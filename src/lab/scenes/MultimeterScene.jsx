@@ -30,7 +30,7 @@ const DEMO_OBJECTS = [
   { id: 'r12k', name: '12 kΩ 电阻', range: 'ohm1k', kind: 'ohm', value: 12000 },
   { id: 'cell', name: '1.5 V 干电池', range: 'dcv2p5', kind: 'dcv', value: 1.52 },
   { id: 'bulbU', name: '灯泡两端 2.8 V', range: 'dcv10', kind: 'dcv', value: 2.79 },
-  { id: 'diode', name: '二极管（黑笔接＋）', range: 'ohm1k', kind: 'ohm', value: 900 },
+  { id: 'diode', name: '二极管（×100 档，黑笔接＋）', range: 'ohm100', kind: 'ohm', value: 900 },
 ]
 
 const TASK_DEFS = [
@@ -38,7 +38,7 @@ const TASK_DEFS = [
   { id: 'ohmZero', t: 'Ω×1 短接调零：指针指 0 Ω', d: '档位旋到 Ω 的 1 档，两笔放「短接片」，转 Ω ADJ 到 0 Ω' },
   { id: 'r1', t: '测 R₁：读数 12 Ω', d: '两笔分别接 R₁ 两柱，读数应 ≈12，不用乘倍率' },
   { id: 'r2', t: '换 ×1k 重新调零，测 R₂：12 kΩ', d: '换档必须重新短接调零，再测 R₂，读数 12 ×1k = 12 kΩ' },
-  { id: 'diode', t: '二极管：正接读数小、反接 ∞', d: 'Ω 档内部电池正极接黑表笔，所以黑笔接 ＋ 端才导通' },
+  { id: 'diode', t: '二极管：正接读数小、反接 ∞', d: 'Ω×100 档：Ω 档内部电池正极接黑表笔，黑笔接 ＋（阳极）读数约 9×100 Ω，反接 ∞' },
   { id: 'bulbU', t: '测灯泡电压：约 2.8 V', d: '直流 10 V 档，红笔接高电位，并联在灯泡两端' },
   { id: 'bulbI', t: '测灯泡电流：约 0.31 A', d: '点断口铜排打开，把表串进去（500 mA 档）' },
   { id: 'off', t: '收表：旋到 OFF，表笔归位', d: '做完把档位旋到 OFF（或交流最高档），表笔放回笔架' },
@@ -287,11 +287,16 @@ export default function MultimeterScene() {
       }
     }
     if (range.kind === 'dca') {
-      const rowMax = 50
+      // 10 A 档读最内 0–10 行（与 10V～ 共用），其余 mA 档读 0–50 行
+      const tenA = range.id === 'a10'
+      const rowMax = tenA ? 10 : 50
       const rv = clamp(f, 0, 1.05) * rowMax
       return {
-        row: '0–50 刻度（第二排内圈）', rowValue: rv, actual: fmtNum(m.value, 'A'), unit: 'A', mult: range.full / rowMax,
-        note: `0–50 线 ${rv.toFixed(1)} × ${(range.full / rowMax * 1000).toFixed(0)} mA = ${fmtNum(m.value, 'A')}`,
+        row: tenA ? '0–10 刻度（第三排，10 A 专用）' : '0–50 刻度（第二排内圈）',
+        rowValue: rv, actual: fmtNum(m.value, 'A'), unit: 'A', mult: range.full / rowMax,
+        note: tenA
+          ? `0–10 线 ${rv.toFixed(1)} × 1 = ${fmtNum(m.value, 'A')}`
+          : `0–50 线 ${rv.toFixed(1)} × ${(range.full / rowMax * 1000).toFixed(0)} mA = ${fmtNum(m.value, 'A')}`,
       }
     }
     return { row: '—', rowValue: 0, actual: '—', unit: '', mult: 1, note: '' }
@@ -309,7 +314,7 @@ export default function MultimeterScene() {
     if (both('short', 'short') && range.kind === 'ohm' && s.range2 === 'ohm1' && m.frac > 0.985) s.seen.ohmZero = true
     if (both('r1a', 'r1b') && s.range2 === 'ohm1' && Number.isFinite(m.value) && Math.abs(m.value - 12) < 0.9) s.seen.r1 = true
     if (both('r2a', 'r2b') && s.range2 === 'ohm1k' && Math.abs(m.value - 12000) < 900) s.seen.r2 = true
-    if (both('da', 'dk') && range.kind === 'ohm') {
+    if (both('da', 'dk') && s.range2 === 'ohm100') {
       if (s.probes.black.target === 'da' && Number.isFinite(m.value) && m.value < 3000) s.seen.diodeF = true
       if (s.probes.black.target === 'dk') s.seen.diodeR = true
     }
@@ -467,7 +472,7 @@ export default function MultimeterScene() {
     const rows = [
       { c: '#1E6B3B', t: '最上排 Ω', d: '左 ∞、右 0，刻度不均匀；读数 × 倍率' },
       { c: '#A8281F', t: '第二排 0–250 / 0–50', d: '直流电压、直流电流共用；按量程换算' },
-      { c: '#8A3229', t: '第三排 0–10', d: '交流 10 V 专用；本表无交流源，可当关机位' },
+      { c: '#8A3229', t: '第三排 0–10', d: '交流 10 V 与直流 10 A 共用；10 A 档读它，示数即安培数' },
     ]
     rows.forEach((r, i) => {
       const yy = g2.y + 48 * k + i * 54 * k
@@ -748,7 +753,7 @@ export default function MultimeterScene() {
         items: [
           [['Ω 刻度（上）：左 ∞ 右 0，'], ['不均匀', '#1E6B3B', 1], ['；读出数乘倍率才是电阻。']],
           [['第二排印了两套数 '], ['0–250 与 0–50', '#A8281F', 1], ['，直流 V 和 mA 共用，按量程选一套读。']],
-          [['第三排 '], ['0–10', '#8A3229', 1], [' 只配交流 10 V 档，可当关机位；dB、hFE 附加刻度不用。']],
+          [['第三排 '], ['0–10', '#8A3229', 1], [' 是交流 10 V 与直流 10 A 共用行：10 A 档直接读示数，不必换算；dB、hFE 附加刻度不用。']],
           [['表盘正中的 Ω 读数 '], ['15', '#1E6B3B', 1], [' 就是 ×1 档的内阻；×10 档中值变 150 Ω，所以换档必须重新调零。']],
         ],
       },
@@ -1074,12 +1079,12 @@ export default function MultimeterScene() {
             '先点「机械调零」把指针压到左端 0',
             'Ω×1 → 点「短接表笔」→ 拖 Ω ADJ 到 0 Ω（指针满偏）',
             '两笔拖到 R₁ 两柱读 12；换 ×1k 重新调零测 R₂ 读 12 kΩ',
-            'Ω×1k 测二极管：黑笔接 ＋ 读数小，反接 ∞',
+            'Ω×100 测二极管：黑笔接 ＋ 读数约 9（×100 ≈ 900 Ω），反接 ∞',
             '直流 10 V 档红笔接高电位测灯泡电压；点断口铜排，500 mA 档串进去测电流',
             '做完旋到 OFF，表笔回笔架',
           ]}
           hint={tab === 1
-            ? '口诀：Ω 看上排乘倍率；直流 V/A 看第二排（0–250 或 0–50）；交流 10 V 看第三排。'
+            ? '口诀：Ω 看上排乘倍率；直流 V/A 看第二排（0–250 或 0–50）；交流 10 V 与直流 10 A 都看第三排 0–10。'
             : 'Ω 档内部电池正极接黑表笔：黑接二极管 ＋ 导通。换倍率必重调零；测电流先打开断口，不能并在灯泡上。'}
         />
       </div>

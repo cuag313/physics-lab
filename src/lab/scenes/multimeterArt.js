@@ -188,7 +188,7 @@ export function drawMultimeter(ctx, b, st = {}) {
   T(ctx, 'MF-47', cx, face.y + face.h * 0.11, {
     size: Math.round(w * 0.028), color: '#6B7075', align: 'center', bold: true,
   })
-  T(ctx, 'A–V–Ω', cx - Rs * 0.52, face.y + face.h * 0.905, {
+  T(ctx, 'A–V–Ω', cx - Rs * 0.18, face.y + face.h * 0.905, {
     size: Math.round(w * 0.030), color: '#8A9096', align: 'center', bold: true,
   })
 
@@ -449,23 +449,23 @@ function drawDcScale(ctx, cx, cy, Rs, ang, w) {
   ctx.beginPath()
   ctx.arc(cx, cy, rOut, ang(0), ang(1))
   ctx.stroke()
-  // 外圈数字 0–250
+  // 外圈数字 0–250：印在刻线外侧（与 Ω 数字错行，不压刻度）
   for (const v of [0, 50, 100, 150, 200, 250]) {
-    const p = arcPos(cx, cy, Rs * 0.720, ang(v / 250))
+    const p = arcPos(cx, cy, Rs * 0.838, ang(v / 250))
     scaleNum(ctx, String(v), p.x, p.y, {
       size: Math.round(w * 0.0205), color: '#A8281F', align: 'center', bold: true,
     })
   }
-  // 内圈数字 0–50
+  // 内圈数字 0–50：刻线内侧单独一行
   for (const v of [0, 10, 20, 30, 40, 50]) {
-    const p = arcPos(cx, cy, Rs * 0.652, ang(v / 50))
+    const p = arcPos(cx, cy, Rs * 0.694, ang(v / 50))
     scaleNum(ctx, String(v), p.x, p.y, {
       size: Math.round(w * 0.0175), color: '#8A3229', align: 'center',
     })
   }
 }
 
-/** 交流 10 V 刻度 */
+/** 交流 10 V / 直流 10 A 共用刻度（第三圈，0–10） */
 function drawAcScale(ctx, cx, cy, Rs, ang, w) {
   const rOut = Rs * 0.585
   for (let i = 0; i <= 50; i += 1) {
@@ -477,21 +477,32 @@ function drawAcScale(ctx, cx, cy, Rs, ang, w) {
       major ? '#3B4147' : '#7C8388', Math.max(0.7, w * (major ? 0.0028 : 0.0020)))
   }
   for (const v of [0, 2, 4, 6, 8, 10]) {
-    const p = arcPos(cx, cy, Rs * 0.528, ang(v / 10))
+    const p = arcPos(cx, cy, Rs * 0.512, ang(v / 10))
     scaleNum(ctx, String(v), p.x, p.y, {
       size: Math.round(w * 0.0175), color: '#A8281F', align: 'center',
     })
   }
+  // 这一行两只档共用：两端各标一次，指住这排刻度
+  const lb = arcPos(cx, cy, Rs * 0.612, ang(-0.095))
+  const rb = arcPos(cx, cy, Rs * 0.612, ang(1.095))
+  T(ctx, '10V~', lb.x, lb.y, {
+    size: Math.round(w * 0.0148), color: '#8A3229', align: 'center', bold: true,
+  })
+  T(ctx, '10A', rb.x, rb.y, {
+    size: Math.round(w * 0.0148), color: '#8A3229', align: 'center', bold: true,
+  })
   // dB / hFE 圈：只留两道淡弧，交代“还有别的刻度”
   ctx.strokeStyle = 'rgba(120,128,134,0.55)'
   ctx.lineWidth = Math.max(0.7, w * 0.0022)
   ctx.beginPath()
-  ctx.arc(cx, cy, Rs * 0.476, ang(0.02), ang(0.98))
+  ctx.arc(cx, cy, Rs * 0.452, ang(0.02), ang(0.98))
   ctx.stroke()
-  T(ctx, 'dB', arcPos(cx, cy, Rs * 0.476, ang(0.03)).x, arcPos(cx, cy, Rs * 0.476, ang(0.03)).y - Rs * 0.05, {
+  const pd = arcPos(cx, cy, Rs * 0.452, ang(0.05))
+  const ph = arcPos(cx, cy, Rs * 0.452, ang(0.95))
+  T(ctx, 'dB', pd.x, pd.y - Rs * 0.045, {
     size: Math.round(w * 0.015), color: '#8A9196', align: 'center',
   })
-  T(ctx, 'hFE', arcPos(cx, cy, Rs * 0.476, ang(0.97)).x, arcPos(cx, cy, Rs * 0.476, ang(0.97)).y - Rs * 0.05, {
+  T(ctx, 'hFE', ph.x, ph.y - Rs * 0.045, {
     size: Math.round(w * 0.015), color: '#8A9196', align: 'center',
   })
 }
