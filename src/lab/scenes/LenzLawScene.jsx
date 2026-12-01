@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
 import { lenzJudge, lenzTable } from '../physics/lenzLaw'
 import { eventToCanvas } from '../utils/pointerPos'
+import { drawKnowledgeCard } from '../ui/knowledgeCard'
 
 /**
  * LenzLawScene — 楞次定律探究
@@ -35,24 +36,66 @@ function wrap(ctx, text, maxW) {
   return lines
 }
 
-const BOARD_TEXT = {
-  purpose: '探究感应电流的方向：磁铁插入/拔出线圈时，感应电流磁场如何阻碍磁通量的变化，理解楞次定律与“来拒去留”。',
-  principle: [
-    ['① 原磁场穿过线圈', '条形磁铁产生的磁场穿过闭合线圈，在线圈内部形成原磁场 B；磁铁不动时 Φ 不变。'],
-    ['② 磁通量发生变化', '磁铁靠近（插入）→ Φ 增大；远离（拔出）→ Φ 减小。只有 Φ 变化才产生感应电动势。'],
-    ['③ 感应磁场：增反减同', 'Φ 增大时感应磁场 B′ 与原磁场反向（增反）；Φ 减小时同向（减同）——B′ 总要阻碍 Φ 的变化。'],
-    ['④ 右手螺旋定则定电流', '右手握住螺线管，大拇指指向 B′ 方向，四指环绕方向即感应电流方向；靠近时同名极相斥（来拒），远离时异名极相吸（去留）。'],
-  ],
-  conclusion: [
-    '感应电流的磁场总要阻碍引起感应电流的磁通量变化（楞次定律）。',
-    '增反减同、来拒去留；ε = −dΦ/dt，方向由阻碍关系判定，与速度大小无关。',
-  ],
-  notes: [
-    '回路必须闭合才有感应电流；断开时只有感应电动势，无电流、无磁场作用力。',
-    '感应电流是短暂脉冲：磁铁停止运动，电流随即消失；来回运动则输出交流电。',
-    '因果顺序：Φ 变化 → 感应电动势 → 感应电流 → 感应磁场 → 阻碍变化，不可颠倒。',
-  ],
-}
+const BOARD_SECTIONS = [
+  {
+    t: '① 实验目的', c: '#B3261E',
+    items: [
+      [['观察磁铁靠近 / 远离铝环时的', ], ['「来拒去留」', '#B3261E', 1], ['现象，理解它的成因。']],
+      [['掌握判断感应电流方向的四步法：', ], ['Φ 变化 → B′ → I → F', '#0E4B86', 1], ['。']],
+      [['会用十二字诀 ', ], ['来拒去留、增反减同、增缩减扩', '#1E6B3B', 1], ['快速判断。']],
+    ],
+  },
+  {
+    t: '② 装置与现象', c: '#8A5A2B',
+    items: [
+      [['条形磁铁 + 悬挂的铝环（可自由摆动）：磁铁不动时，环纹丝不动。']],
+      [['磁铁靠近 → 环', ], ['向远离方向摆开', '#B3261E', 1], ['（来拒）；磁铁远离 → 环', ], ['被吸回来', '#0E4B86', 1], ['（去留）。']],
+      [['网友戏称「渣男定律」：你靠近它就躲，你离开它又追。']],
+    ],
+  },
+  {
+    t: '③ 判断四步法', c: '#1E6B3B',
+    items: [
+      [['1）定原磁场：磁铁外部磁感线从 ', ], ['N 出、S 入', '#B3261E', 1], ['，画出穿过环的原磁场 B。']],
+      [['2）看 Φ 变化：靠近 → Φ ', ], ['增大', '#B3261E', 1], ['；远离 → Φ ', ], ['减小', '#0E4B86', 1], ['。']],
+      [['3）定 B′：', ], ['增反减同', '#1E6B3B', 1], ['——B′ 总要阻碍 Φ 的变化。']],
+      [['4）定 I 与 F：右手螺旋定则得电流方向，再由安培力判断环的受力。']],
+    ],
+  },
+  {
+    t: '④ 增反减同', c: '#0E4B86',
+    items: [
+      [['Φ 增大：B′ 与原磁场 ', ], ['反向', '#B3261E', 1], ['（增反）——好像要"顶回去"。']],
+      [['Φ 减小：B′ 与原磁场 ', ], ['同向', '#0E4B86', 1], ['（减同）——好像要"补上来"。']],
+      [['口诀本质：感应磁场永远和"磁通量的变化"对着干，而不是和原磁场对着干。']],
+    ],
+  },
+  {
+    t: '⑤ 右手螺旋定则', c: '#8A5A2B',
+    items: [
+      [['右手握住环，让', ], ['大拇指指向 B′', '#B3261E', 1], ['，四指环绕的方向就是感应电流方向。']],
+      [['从磁铁这一侧看：B′ 指向观察者 → 电流 ', ], ['逆时针 ↺', '#1E6B3B', 1], ['；B′ 背离观察者 → 顺时针 ↻。']],
+      [['判定时先定 B′，再定电流，顺序不能颠倒。']],
+    ],
+  },
+  {
+    t: '⑥ 来拒去留与增缩减扩', c: '#1E6B3B',
+    items: [
+      [['靠近被斥（来拒）、远离被吸（去留）：环受到的安培力总在', ], ['阻碍相对运动', '#B3261E', 1], ['。']],
+      [['增缩减扩：Φ 增大时环有', ], ['收缩', '#0E4B86', 1], ['趋势，Φ 减小时有', ], ['扩张', '#8A5A2B', 1], ['趋势（对可变形线圈）。']],
+      [['本质一致：一切表现都在阻碍磁通量的变化。']],
+    ],
+  },
+  {
+    t: '⑦ 注意', c: '#B3261E',
+    items: [
+      [['环必须闭合才有感应电流；铝环电阻小、电流大，现象明显（换成塑料环则无此现象）。']],
+      [['电流是', ], ['短暂脉冲', '#B3261E', 1], ['：磁铁停下，电流立即消失；来回运动则输出交变电流。']],
+      [['因果链：Φ 变化 → 感应电动势 → 感应电流 → 感应磁场 → 阻碍变化，不可颠倒。']],
+      [['ε = −dΦ/dt 的负号，就是"阻碍"的数学表达。']],
+    ],
+  },
+]
 
 export default function LenzLawScene() {
   const canvasRef = useRef(null)
@@ -68,6 +111,8 @@ export default function LenzLawScene() {
     boardPlaying: false,
     boardTimer: 0,
     boardPol: 'N', // 板书演示用磁极
+    ringSwing: 0,  // 铝环摆角（度，平滑跟随）
+    cardScroll: 0, // 知识卡滚动
     toast: null,
     // Tab2 设备状态
     polarity: 'N',      // 磁铁朝向线圈的一端
@@ -81,253 +126,363 @@ export default function LenzLawScene() {
   function reset() {
     Object.assign(S.current, {
       polarity: 'N', motion: 'approach', closed: true, speed: 1,
-      step: 0, boardPlaying: false, boardTimer: 0, boardPol: 'N', phase: 0,
+      step: 0, boardPlaying: false, boardTimer: 0, boardPol: 'N', phase: 0, ringSwing: 0, cardScroll: 0,
     })
     say('参数已复位')
   }
 
-  // ── 布局 ──────────────────────────────────────────────────
+  // ── 布局：舞台铺满整页；Tab1 的卡片画在舞台内右侧 ──────
   function layout(W, H) {
     const PAD = 10
-    const palW = clamp(W * 0.21, 210, 250)
-    const top = 50
-    const stage = { x: PAD, y: top, w: W - palW - PAD * 3, h: H - top - 14 }
+    const s = S.current
+    // Tab2 仍用右侧控制面板（待按新方案重做）；Tab1 铺满整个页面
+    const palW = s.tab === 2 ? clamp(W * 0.21, 210, 250) : 0
+    const top = 10
+    const stage = { x: PAD, y: top, w: W - palW - PAD * (palW ? 3 : 2), h: H - top - 14 }
     const pal = { x: W - palW - PAD, y: top, w: palW, h: H - top - 14 }
     return { W, H, stage, pal, palW }
   }
 
   function pushArea(a) { canvasRef.current._clickAreas.push(a) }
 
-  // ══════════════════════════════════════════════════════════
-  //  Tab1：符号板书
-  // ══════════════════════════════════════════════════════════
-  function boardLayout(A) {
-    const x0 = A.stage.x + 16, y0 = A.stage.y + 16
-    const w = A.stage.w - 32, h = A.stage.h - 32
-    const figW = clamp(w * 0.46, 360, 520)
-    const textX = x0 + figW + 24
-    const textW = w - figW - 24
-    return { x0, y0, w, h, figW, textX, textW }
-  }
-
-  function arrow(ctx, x1, y1, x2, y2, color, width = 1.6, head = 6) {
-    ctx.strokeStyle = color; ctx.lineWidth = width
+  function arrow(ctx, x1, y1, x2, y2, color, width = 1.8, head = 8) {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
     const ang = Math.atan2(y2 - y1, x2 - x1)
     ctx.beginPath()
     ctx.moveTo(x2, y2)
-    ctx.lineTo(x2 - head * Math.cos(ang - 0.45), y2 - head * Math.sin(ang - 0.45))
-    ctx.lineTo(x2 - head * Math.cos(ang + 0.45), y2 - head * Math.sin(ang + 0.45))
+    ctx.lineTo(x2 - head * Math.cos(ang - 0.42), y2 - head * Math.sin(ang - 0.42))
+    ctx.lineTo(x2 - head * Math.cos(ang + 0.42), y2 - head * Math.sin(ang + 0.42))
     ctx.closePath(); ctx.fillStyle = color; ctx.fill()
   }
 
-  function drawBoardFigure(ctx, B) {
-    const { x0, y0, figW } = B
-    const step = S.current.step
-    const pol = S.current.boardPol
-    const cy = y0 + 130
-
-    // 线圈（螺线管）：右侧一组竖直椭圆环
-    const coilCX = x0 + figW * 0.58
-    const coilR = 34
-    ctx.strokeStyle = C.coil; ctx.lineWidth = 2
-    for (let i = 0; i < 7; i++) {
-      const lx = coilCX - 24 + i * 8
-      ctx.beginPath()
-      ctx.ellipse(lx, cy, 7, coilR, 0, 0, Math.PI * 2)
-      ctx.stroke()
-    }
-    // 线圈骨架
-    ctx.strokeStyle = '#8C9AA2'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(coilCX - 28, cy - coilR); ctx.lineTo(coilCX + 28, cy - coilR)
-    ctx.moveTo(coilCX - 28, cy + coilR); ctx.lineTo(coilCX + 28, cy + coilR); ctx.stroke()
-
-    // 磁铁（左侧，N/S 朝线圈）
-    const magX = x0 + figW * 0.16, magW = 64, magH = 22
-    const nColor = C.pos, sColor = C.neg
-    const nearLabel = pol
-    const farLabel = pol === 'N' ? 'S' : 'N'
-    const nearColor = pol === 'N' ? nColor : sColor
-    const farColor = pol === 'N' ? sColor : nColor
-    ctx.fillStyle = farColor
-    ctx.beginPath(); ctx.roundRect(magX - magW / 2, cy - magH / 2, magW / 2, magH, 3); ctx.fill()
-    ctx.fillStyle = nearColor
-    ctx.beginPath(); ctx.roundRect(magX, cy - magH / 2, magW / 2, magH, 3); ctx.fill()
-    setFont(ctx, 11, 'bold'); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(farLabel, magX - magW / 4, cy + 1)
-    ctx.fillText(nearLabel, magX + magW / 4, cy + 1)
-
-    // ① 原磁场 B：N 极朝线圈时向右（离 N），S 极朝线圈时向左（指 S）
-    if (step >= 0) {
-      const origDir = pol === 'N' ? 1 : -1
-      for (let i = 0; i < 3; i++) {
-        const yy = cy - coilR + 12 + i * (coilR - 12)
-        const bx1 = coilCX - coilR * 0.6, bx2 = coilCX + coilR * 0.6
-        arrow(ctx, origDir > 0 ? bx1 : bx2, yy, origDir > 0 ? bx2 : bx1, yy, 'rgba(44,111,175,0.55)', 1.3, 5)
-      }
-      setFont(ctx, 9, 'bold'); ctx.fillStyle = C.blue; ctx.textAlign = 'center'
-      ctx.fillText('原磁场 B', coilCX, cy - coilR - 12)
-    }
-
-    // ② Φ 变化：靠近增大 / 远离减小（板书固定演示“靠近→增大”）
-    if (step >= 1) {
-      setFont(ctx, 10, 'bold'); ctx.fillStyle = C.ink; ctx.textAlign = 'center'
-      ctx.fillText('磁铁靠近 → Φ 增大', coilCX, cy + coilR + 16)
-      // 运动方向箭头（磁铁指向线圈）
-      arrow(ctx, magX + magW / 2 + 4, cy, coilCX - coilR - 6, cy, C.gold, 2, 7)
-    }
-
-    // ③ 感应磁场 B′：增反（与原磁场反向）
-    if (step >= 2) {
-      const origDir = pol === 'N' ? 1 : -1
-      const indDir = -origDir // 增反
-      for (let i = 0; i < 3; i++) {
-        const yy = cy - coilR + 12 + i * (coilR - 12)
-        const bx1 = coilCX - coilR * 0.6, bx2 = coilCX + coilR * 0.6
-        arrow(ctx, indDir > 0 ? bx1 : bx2, yy, indDir > 0 ? bx2 : bx1, yy, 'rgba(46,125,50,0.7)', 1.3, 5)
-      }
-      setFont(ctx, 9, 'bold'); ctx.fillStyle = C.green; ctx.textAlign = 'center'
-      ctx.fillText('感应磁场 B′（增反）', coilCX, cy - coilR - 28)
-    }
-
-    // ④ 电流旋向 + 感应极性 + 受力
-    if (step >= 3) {
-      const res = lenzJudge({ polarity: pol, motion: 'approach' })
-      // 线圈近端感应极性：标在绕组内部左侧，不压外轮廓
-      const indPole = res.inducedPole
-      const ipx = coilCX - 20
-      ctx.fillStyle = indPole === 'N' ? nColor : sColor
-      ctx.beginPath(); ctx.roundRect(ipx - 11, cy - 12, 22, 24, 5); ctx.fill()
-      setFont(ctx, 10, 'bold'); ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(indPole, ipx, cy + 1)
-      // 电流旋向弧线
-      setFont(ctx, 13, 'bold'); ctx.fillStyle = C.tealDark; ctx.textAlign = 'center'
-      ctx.fillText(`感应电流 ${res.currentSymbol}`, coilCX + 4, cy + coilR + 34)
-      // 受力标注
-      setFont(ctx, 9.5, 'bold'); ctx.fillStyle = C.red
-      ctx.fillText('来拒（排斥）：同名极相斥', coilCX, cy + coilR + 50)
-    }
+  /* 三次贝塞尔取点与切向（用于磁感线箭头的正确定向） */
+  function bez(p0, p1, p2, p3, t) {
+    const u = 1 - t
+    const x = u * u * u * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t * t * t * p3[0]
+    const y = u * u * u * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t * t * t * p3[1]
+    const dx = 3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0])
+    const dy = 3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1])
+    return { x, y, dx, dy }
   }
 
-  function drawBoardText(ctx, B) {
-    const x = B.textX, w = B.textW
-    let y = B.y0 + 6
-    const maxY = B.y0 + B.h - 120
-    const secs = [
-      { title: '🎯 实验目的', color: C.blue, lines: [BOARD_TEXT.purpose] },
-      { title: '📐 实验原理', color: C.green, lines: BOARD_TEXT.principle },
-      { title: '✅ 主要结论', color: C.gold, lines: BOARD_TEXT.conclusion },
-      { title: '⚠ 注意事项', color: C.red, lines: BOARD_TEXT.notes },
-    ]
-    for (const sec of secs) {
-      setFont(ctx, 10.5, 'bold'); ctx.fillStyle = sec.color
-      ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-      ctx.fillText(sec.title, x, y); y += 18
-      for (const ln of sec.lines) {
-        const head = Array.isArray(ln) ? ln[0] : null
-        const body = Array.isArray(ln) ? ln[1] : ln
-        if (y > maxY) break
-        if (head) {
-          setFont(ctx, 9, 'bold'); ctx.fillStyle = C.ink
-          ctx.fillText(head, x, y); y += 14
-        }
-        setFont(ctx, 8.6); ctx.fillStyle = '#37474F'
-        const lines = wrap(ctx, body, w - 4)
-        for (const l of lines) { if (y > maxY) break; ctx.fillText(l, x, y); y += 13 }
-        y += 4
-      }
-      y += 8
-    }
-    // 对照小卡
-    const cy = B.y0 + B.h - 104
-    ctx.fillStyle = '#F5F9F5'
-    ctx.beginPath(); ctx.roundRect(x, cy, w, 74, 8); ctx.fill()
-    ctx.strokeStyle = '#D7E4DA'; ctx.lineWidth = 1; ctx.stroke()
-    setFont(ctx, 9.5, 'bold'); ctx.fillStyle = C.green
-    ctx.fillText('🔗 规律速记', x + 12, cy + 12)
-    const cmp = [
-      '增反：Φ 增大 → 感应磁场与原磁场反向。',
-      '减同：Φ 减小 → 感应磁场与原磁场同向。',
-      '来拒去留：靠近排斥，远离吸引。',
-    ]
-    cmp.forEach((t, i) => { setFont(ctx, 8.4); ctx.fillStyle = '#37474F'; ctx.fillText(t, x + 12, cy + 30 + i * 15) })
-  }
+  // ══════════════════════════════════════════════════════════
+  //  Tab1：磁铁 + 悬挂铝环（对照演示视频：来拒去留 / 增反减同）
+  // ══════════════════════════════════════════════════════════
+  const FIG = { w: 1040, h: 520 }
 
-  const BOARD_STEPS = [
-    { head: '① 原磁场穿过线圈', body: '磁铁产生的磁场穿过闭合线圈，形成原磁场 B；磁铁不动时磁通量 Φ 不变。' },
-    { head: '② 磁通量发生变化', body: '磁铁靠近（插入）Φ 增大，远离（拔出）Φ 减小；只有 Φ 变化才产生感应电动势。' },
-    { head: '③ 感应磁场：增反减同', body: 'Φ 增大时 B′ 与原磁场反向，Φ 减小时同向；B′ 总要阻碍 Φ 的变化。' },
-    { head: '④ 右手螺旋定则定电流', body: '大拇指指向 B′，四指环绕即电流方向；靠近同名极相斥（来拒），远离异名极相吸（去留）。' },
-  ]
-
-  function drawBoardStepBar(ctx, B) {
-    const s = S.current
-    const x = B.x0, y = B.y0 + B.h - 58
-    const w = B.w
-    const labels = ['原磁场', 'Φ 变化', '感应磁场', '电流受力']
-
-    // Start 自动分步
-    const startW = 104, polW = 104, gap = 10
-    ctx.beginPath(); ctx.roundRect(x, y, startW, 26, 13)
-    ctx.fillStyle = s.boardPlaying ? C.gold : C.teal
-    ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
-    setFont(ctx, 10, 'bold'); ctx.fillStyle = '#fff'
+  /** 条形磁铁：右端为朝向铝环的一端（pol 决定右端是 N 还是 S） */
+  function drawBarMagnet(ctx, mx, my, mw, mh, pol = 'N') {
+    const x = mx - mw / 2, y = my - mh / 2, half = mw / 2
+    const rightIsN = pol === 'N'
+    const gS = ctx.createLinearGradient(0, y, 0, y + mh)
+    gS.addColorStop(0, '#4E90CE'); gS.addColorStop(0.35, '#2C6FAF'); gS.addColorStop(1, '#173F6B')
+    const gN = ctx.createLinearGradient(0, y, 0, y + mh)
+    gN.addColorStop(0, '#EE6B5C'); gN.addColorStop(0.35, '#C62828'); gN.addColorStop(1, '#7E1713')
+    ctx.save()
+    ctx.shadowColor = 'rgba(20,30,40,0.25)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 4
+    ctx.fillStyle = rightIsN ? gS : gN; ctx.fillRect(x, y, half, mh)
+    ctx.fillStyle = rightIsN ? gN : gS; ctx.fillRect(x + half, y, half, mh)
+    ctx.restore()
+    ctx.strokeStyle = 'rgba(10,20,30,0.45)'; ctx.lineWidth = 1.2
+    ctx.strokeRect(x, y, mw, mh)
+    setFont(ctx, 22, 'bold'); ctx.fillStyle = '#fff'
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(s.boardPlaying ? '⏸ 暂停' : (s.step === 3 ? '▶ 重放' : '▶ Start'), x + startW / 2, y + 13)
-    pushArea({ n: 'boardStart', x, y, w: startW, h: 26, onClick: () => {
-      if (s.boardPlaying) { s.boardPlaying = false }
-      else { if (s.step >= 3) s.step = 0; s.boardPlaying = true; s.boardTimer = 0 }
-      forceUpdate((n) => n + 1)
-    } })
-    s.boardDbg = { step: s.step, pol: s.boardPol, playing: s.boardPlaying }
+    ctx.fillText(rightIsN ? 'S' : 'N', x + half / 2, my + 1)
+    ctx.fillText(rightIsN ? 'N' : 'S', x + half * 1.5, my + 1)
+  }
 
-    // 板书磁极切换
-    const polX = x + startW + gap
-    const pols = [['N', 'N 极朝线圈'], ['S', 'S 极朝线圈']]
-    pols.forEach(([k, label], i) => {
-      const px = polX + i * ((polW - 6) / 2)
-      const pw = (polW - 6) / 2
-      const on = s.boardPol === k
-      ctx.beginPath(); ctx.roundRect(px, y, pw, 26, 13)
-      ctx.fillStyle = on ? C.teal : '#EEF3F5'
-      ctx.fill(); ctx.strokeStyle = on ? C.teal : C.line; ctx.lineWidth = 1; ctx.stroke()
-      setFont(ctx, 9.5, on ? 'bold' : '')
-      ctx.fillStyle = on ? '#fff' : C.sub
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(label, px + pw / 2, y + 13)
-      pushArea({ n: `boardPol:${k}`, x: px, y, w: pw, h: 26, onClick: () => { s.boardPol = k; forceUpdate((n) => n + 1) } })
-    })
+  /** 磁感线：从 N 极面出发、绕过外侧回到 S 极面（箭头指向 S 极面） */
+  function drawFieldLines(ctx, mx, my, mw, pol = 'N', alpha = 1) {
+    ctx.save()
+    ctx.globalAlpha = alpha
+    const halfM = mw / 2
+    for (let k = 1; k <= 5; k++) {
+      const dy = 14 + k * 4
+      const cxc = 150 + k * 55
+      const cyc = 66 + k * 26
+      for (const sg of [-1, 1]) {
+        const p0 = [mx + halfM - 6, my + sg * dy]
+        const p1 = [mx + halfM + cxc * 0.8, my + sg * cyc]
+        const p2 = [mx - halfM - cxc * 0.8, my + sg * cyc]
+        const p3 = [mx - halfM + 6, my + sg * dy]
+        ctx.beginPath(); ctx.moveTo(p0[0], p0[1])
+        ctx.bezierCurveTo(p1[0], p1[1], p2[0], p2[1], p3[0], p3[1])
+        ctx.strokeStyle = sg > 0 ? 'rgba(214,164,60,0.85)' : 'rgba(214,164,60,0.85)'
+        ctx.lineWidth = 1.5; ctx.stroke()
+        // 箭头：由 N 极面出发、指向 S 极面（pol='N' 时 N 在右，箭头向左）
+        const fdir = pol === 'N' ? -1 : 1
+        for (const tt of [0.34, 0.62]) {
+          const q = bez(p0, p1, p2, p3, tt)
+          const len = Math.hypot(q.dx, q.dy) || 1
+          const ux = (fdir * q.dx) / len, uy = (fdir * q.dy) / len
+          const h = 7
+          ctx.beginPath()
+          ctx.moveTo(q.x, q.y)
+          ctx.lineTo(q.x - ux * h - uy * h * 0.55, q.y - uy * h + ux * h * 0.55)
+          ctx.lineTo(q.x - ux * h + uy * h * 0.55, q.y - uy * h - ux * h * 0.55)
+          ctx.closePath(); ctx.fillStyle = 'rgba(198,146,42,0.95)'; ctx.fill()
+        }
+      }
+    }
+    ctx.restore()
+  }
 
-    // 步骤胶囊
-    const stepsX = polX + polW + gap
-    const stepW = (x + w - stepsX - gap * 3) / 4
-    for (let i = 0; i < 4; i++) {
-      const bx = stepsX + i * (stepW + gap)
-      const on = s.step === i
-      ctx.beginPath(); ctx.roundRect(bx, y, stepW, 26, 13)
-      ctx.fillStyle = on ? C.tealDark : '#EEF3F5'
-      ctx.fill(); ctx.strokeStyle = on ? C.tealDark : C.line; ctx.lineWidth = 1; ctx.stroke()
-      setFont(ctx, 9, on ? 'bold' : '')
-      ctx.fillStyle = on ? '#fff' : C.sub
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(`${i + 1}·${labels[i]}`, bx + stepW / 2, y + 13)
-      pushArea({ n: `boardStep:${i}`, x: bx, y, w: stepW, h: 26, onClick: () => { s.boardPlaying = false; s.step = i; forceUpdate((n) => n + 1) } })
+  /** 悬挂铝环：正视细椭圆环 + 吊线 + 支架 */
+  function drawRing(ctx, cx, cy, rx, ry, swing) {
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.rotate(swing)
+    // 支架吊线
+    ctx.strokeStyle = '#9FB0B8'; ctx.lineWidth = 1.4
+    ctx.beginPath(); ctx.moveTo(0, -ry); ctx.lineTo(0, -ry - 62); ctx.stroke()
+    // 环体（金属渐变）
+    for (const [ox, w] of [[-2.6, 5.2]]) {
+      ctx.beginPath(); ctx.ellipse(ox, 0, rx, ry, 0, 0, Math.PI * 2)
+      ctx.strokeStyle = 'rgba(120,140,150,0.55)'; ctx.lineWidth = w + 2.2; ctx.stroke()
+      ctx.beginPath(); ctx.ellipse(ox, 0, rx, ry, 0, 0, Math.PI * 2)
+      const g = ctx.createLinearGradient(-rx, -ry, rx, ry)
+      g.addColorStop(0, '#F4F8FA'); g.addColorStop(0.45, '#B9C8D0'); g.addColorStop(1, '#7E9199')
+      ctx.strokeStyle = g; ctx.lineWidth = w; ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  /** 环上的感应电流箭头（从磁铁一侧看 CCW → 上端向左、下端向右） */
+  function drawRingCurrent(ctx, cx, cy, rx, ry, ccw, alpha = 1) {
+    ctx.save()
+    ctx.globalAlpha = alpha
+    const dir = ccw ? -1 : 1
+    const arcs = [
+      [-Math.PI * 0.72, -Math.PI * 0.18],
+      [Math.PI * 0.18, Math.PI * 0.72],
+    ]
+    for (const [a0, a1] of arcs) {
+      const s0 = dir > 0 ? a0 : a1
+      const s1 = dir > 0 ? a1 : a0
+      ctx.beginPath(); ctx.ellipse(cx, cy, rx + 8, ry + 8, 0, s0, s1, dir < 0)
+      ctx.strokeStyle = C.tealDark; ctx.lineWidth = 3.4; ctx.lineCap = 'round'; ctx.stroke()
+      // 箭头在末端
+      const ae = s1
+      const px = cx + (rx + 8) * Math.cos(ae), py = cy + (ry + 8) * Math.sin(ae)
+      const tdx = -(rx + 8) * Math.sin(ae) * dir, tdy = (ry + 8) * Math.cos(ae) * dir
+      const len = Math.hypot(tdx, tdy) || 1
+      const ux = tdx / len, uy = tdy / len
+      const h = 9
+      ctx.beginPath()
+      ctx.moveTo(px, py)
+      ctx.lineTo(px - ux * h - uy * h * 0.6, py - uy * h + ux * h * 0.6)
+      ctx.lineTo(px - ux * h + uy * h * 0.6, py - uy * h - ux * h * 0.6)
+      ctx.closePath(); ctx.fillStyle = C.tealDark; ctx.fill()
+    }
+    ctx.restore()
+  }
+
+  /** 环内磁场箭头（水平），len 按强度；标签放在箭头尾部外侧 */
+  function drawInnerB(ctx, cx, cy, len, color, dir, label) {
+    const x1 = cx - (len / 2) * dir, x2 = cx + (len / 2) * dir
+    // 白色描边，避免与环线交叠时看不清
+    ctx.save()
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 8; ctx.lineCap = 'round'
+    ctx.beginPath(); ctx.moveTo(x1, cy); ctx.lineTo(x2, cy); ctx.stroke()
+    ctx.restore()
+    arrow(ctx, x1, cy, x2, cy, color, 3, 11)
+    if (label) {
+      setFont(ctx, 12.5, 'bold')
+      ctx.textAlign = dir > 0 ? 'right' : 'left'
+      ctx.textBaseline = 'middle'
+      const tx = x1 - dir * 8
+      const tw = ctx.measureText(label).width + 10
+      ctx.beginPath()
+      ctx.roundRect(dir > 0 ? tx - tw + 5 : tx - 5, cy - 9, tw, 18, 4)
+      ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fill()
+      ctx.fillStyle = color
+      ctx.fillText(label, tx, cy + 1)
+    }
+  }
+
+  /** Tab1 图形区（设计坐标系 1040×520） */
+  function drawBoardFigure(ctx, box) {
+    const s = S.current
+    const step = s.step
+    const pol = s.boardPol
+    const ph = s.phase          // 0..1 循环
+    const my = 250              // 轴线 y
+    const magW = 320, magH = 76
+    const mxHome = 300
+    const ringX = 672, ringY = my
+    const ringRx = 28, ringRy = 116
+
+    // 磁铁位置：step0 来回运动；step1/2 靠近；step3 远离
+    let mx = mxHome
+    if (step === 0) mx = mxHome + 46 * Math.sin(ph * Math.PI * 2)
+    else if (step <= 2) mx = mxHome + 62
+    else mx = mxHome - 34
+
+    const near = step === 0 ? Math.sin(ph * Math.PI * 2) >= 0 : step <= 2
+    // 环的目标摆角：靠近被推开（右）、远离被吸回（左）
+    const swing = ((s.ringSwing || 0) * Math.PI) / 180
+
+    ctx.save()
+    ctx.translate(box.x, box.y)
+    const sc = Math.min(box.w / FIG.w, box.h / FIG.h)
+    ctx.translate((box.w - FIG.w * sc) / 2, (box.h - FIG.h * sc) / 2)
+    ctx.scale(sc, sc)
+
+    // 顶部支架横梁
+    ctx.strokeStyle = '#B7C6CD'; ctx.lineWidth = 6; ctx.lineCap = 'round'
+    ctx.beginPath(); ctx.moveTo(ringX - 116, 54); ctx.lineTo(ringX + 74, 54); ctx.stroke()
+    ctx.strokeStyle = '#D6E0E4'; ctx.lineWidth = 2
+    ctx.beginPath(); ctx.moveTo(ringX - 116, 58); ctx.lineTo(ringX + 74, 58); ctx.stroke()
+
+    // 磁感线（在磁铁下层）
+    drawFieldLines(ctx, mx, my, magW, pol, 1)
+
+    // 铝环（吊线从横梁到环顶）
+    drawRing(ctx, ringX + swing * 30, ringY, ringRx, ringRy, swing)
+
+    // 磁铁
+    drawBarMagnet(ctx, mx, my, magW, magH, pol)
+    // 磁铁标签
+    setFont(ctx, 12.5, 'bold'); ctx.fillStyle = '#7A8790'
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+    ctx.fillText('条形磁铁', mx, my + magH / 2 + 16)
+    setFont(ctx, 12.5, 'bold'); ctx.fillStyle = '#8A5A2B'
+    ctx.textBaseline = 'bottom'
+    ctx.fillText('悬挂铝环', ringX, ringY - ringRy - 16)
+
+    // 运动方向箭头
+    if (step === 0 || step === 3) {
+      const dir = step === 3 ? -1 : (near ? 1 : -1)
+      const from = mx + dir * (magW / 2 + 16)
+      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 9; ctx.lineCap = 'round'
+      ctx.beginPath(); ctx.moveTo(from, my - magH / 2 - 46); ctx.lineTo(from + dir * 56, my - magH / 2 - 46); ctx.stroke(); ctx.restore()
+      arrow(ctx, from, my - magH / 2 - 46, from + dir * 56, my - magH / 2 - 46, C.gold, 2.6, 10)
+      setFont(ctx, 12, 'bold'); ctx.fillStyle = '#B07E1E'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
+      ctx.fillText(dir > 0 ? '靠近' : '远离', from + dir * 27, my - magH / 2 - 52)
     }
 
-    setFont(ctx, 9, 'bold'); ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText(BOARD_STEPS[s.step].head, x, y + 34)
-    setFont(ctx, 8.6); ctx.fillStyle = '#37474F'
-    const lines = wrap(ctx, BOARD_STEPS[s.step].body, w - 4)
-    lines.forEach((l, i) => ctx.fillText(l, x, y + 34 + 13 + i * 12))
+    // ── 按步骤叠加标注（右侧说明区，x 从 ringX+96 起） ──
+    const annX = ringX + 96
+    if (step === 0) {
+      // 现象：来拒 / 去留
+      const rep = near
+      setFont(ctx, 16, 'bold'); ctx.fillStyle = rep ? C.red : C.blue
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText(rep ? '环被推开' : '环被吸回', annX, ringY - 58)
+      setFont(ctx, 13.5); ctx.fillStyle = C.ink
+      ctx.fillText(rep ? '磁铁靠近 → 环远离' : '磁铁远离 → 环靠近', annX, ringY - 30)
+      setFont(ctx, 13.5, 'bold'); ctx.fillStyle = rep ? C.red : C.blue
+      ctx.fillText(rep ? '（来拒）' : '（去留）', annX, ringY - 6)
+      arrow(ctx, ringX + ringRx + 16, ringY + 30, ringX + ringRx + 16 + (rep ? 58 : -58), ringY + 30, rep ? C.red : C.blue, 2.8, 11)
+    } else if (step === 1) {
+      // Φ 增 → B′ 反向
+      const origB = pol === 'N' ? 1 : -1
+      drawInnerB(ctx, ringX + 14, ringY - 8, 128, 'rgba(198,40,40,0.92)', origB, 'B（原磁场）')
+      drawInnerB(ctx, ringX + 14, ringY + 78, 128, C.tealDark, -origB, 'B′（感应磁场）')
+      setFont(ctx, 14.5, 'bold'); ctx.fillStyle = C.red
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText('靠近 → Φ 增大', annX, ringY - 58)
+      setFont(ctx, 14.5, 'bold'); ctx.fillStyle = C.tealDark
+      ctx.fillText('B′ 与 B 反向', annX, ringY - 32)
+      setFont(ctx, 13); ctx.fillStyle = C.sub
+      ctx.fillText('⇒ 增反', annX, ringY - 8)
+      setFont(ctx, 12.5); ctx.fillStyle = C.sub
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+      ctx.fillText('穿过环的磁感线变多 → Φ ↑', ringX, ringY + ringRy + 18)
+    } else if (step === 2) {
+      // 右手螺旋定则 → 电流方向
+      const res = lenzJudge({ polarity: pol, motion: 'approach', closed: true })
+      drawRingCurrent(ctx, ringX + swing * 30, ringY, ringRx, ringRy, res.inducedCurrent === 'CCW')
+      drawInnerB(ctx, ringX, ringY + 84, 120, C.tealDark, res.inducedB, "B′")
+      setFont(ctx, 14.5, 'bold'); ctx.fillStyle = C.tealDark
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText('拇指指 B′', annX, ringY - 58)
+      ctx.fillText('四指绕向 = 电流', annX, ringY - 32)
+      setFont(ctx, 13.5, 'bold'); ctx.fillStyle = C.ink
+      ctx.fillText(res.inducedCurrent === 'CCW' ? '从磁铁侧看：逆时针 ↺' : '从磁铁侧看：顺时针 ↻', annX, ringY - 4)
+    } else {
+      // 安培力：来拒 / 去留 + 增缩减扩
+      const resL = lenzJudge({ polarity: pol, motion: 'leave', closed: true })
+      setFont(ctx, 14.5, 'bold'); ctx.fillStyle = C.red
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText('远离 → Φ 减小', annX, ringY - 58)
+      setFont(ctx, 14.5, 'bold'); ctx.fillStyle = C.blue
+      ctx.fillText('B′ 与 B 同向（减同）', annX, ringY - 32)
+      setFont(ctx, 14.5, 'bold'); ctx.fillStyle = C.red
+      ctx.fillText('安培力把环拉回 → 去留', annX, ringY - 6)
+      drawInnerB(ctx, ringX, ringY + 84, 120, C.blue, resL.inducedB, 'B′（同向）')
+    }
+
+    // 底部一句话
+    setFont(ctx, 13.5, 'bold'); ctx.fillStyle = '#37474F'
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+    const tips = [
+      '现象版：靠近就推开、远离就吸回 —— 俗称「渣男定律」，本质是感应电流在阻碍磁通量的变化',
+      '第一步：Φ 增大 → 感应磁场 B′ 与原磁场反向（增反）；Φ 减小 → 同向（减同）',
+      '第二步：右手握住铝环，拇指指向 B′，四指环绕方向就是感应电流方向',
+      '第三步：再由安培力判断环的受力 —— 靠近被斥、远离被吸，与「来拒去留」完全吻合',
+    ]
+    ctx.fillText(tips[step], FIG.w / 2, FIG.h - 40)
+    ctx.restore()
+  }
+
+  /** 底部步骤条 + 控制按钮 */
+  function drawBoardBar(ctx, box) {
+    const s = S.current
+    const y = box.y + box.h - 34
+    const steps = ['① 现象：来拒去留', '② 增反减同', '③ 右手定则定电流', '④ 安培力验证']
+    const gap = 8
+    const ctrlW = 210
+    const bw = (box.w - ctrlW - gap * (steps.length + 1)) / steps.length
+    steps.forEach((lb, i) => {
+      const x = box.x + i * (bw + gap)
+      const on = s.step === i
+      ctx.beginPath(); ctx.roundRect(x, y, bw, 30, 8)
+      ctx.fillStyle = on ? C.teal : '#F4F9FA'; ctx.fill()
+      ctx.strokeStyle = on ? C.tealDark : '#D6E4E9'; ctx.lineWidth = 1; ctx.stroke()
+      setFont(ctx, 12, 'bold'); ctx.fillStyle = on ? '#fff' : '#5D7079'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(lb, x + bw / 2, y + 16)
+      pushArea({ n: `boardStep:${i}`, x, y, w: bw, h: 30, onClick: () => { s.step = i; s.boardPlaying = false; s.phase = 0 } })
+    })
+    // 控制按钮
+    const cx0 = box.x + box.w - ctrlW
+    const bw2 = (ctrlW - gap * 2) / 3
+    const plays = [
+      [s.boardPlaying ? '⏸ 暂停' : '▶ 播放', () => { s.boardPlaying = !s.boardPlaying; s.boardTimer = 0 }],
+      ['↺ 重放', () => { s.step = 0; s.phase = 0; s.boardPlaying = true; s.boardTimer = 0 }],
+      [`磁极 ${s.boardPol}`, () => { s.boardPol = s.boardPol === 'N' ? 'S' : 'N' }],
+    ]
+    plays.forEach(([lb, fn], i) => {
+      const x = cx0 + i * (bw2 + gap)
+      ctx.beginPath(); ctx.roundRect(x, y, bw2, 30, 8)
+      ctx.fillStyle = i === 0 ? C.tealDark : '#FFFFFF'; ctx.fill()
+      ctx.strokeStyle = i === 0 ? C.tealDark : '#D6E4E9'; ctx.lineWidth = 1; ctx.stroke()
+      setFont(ctx, 12, 'bold'); ctx.fillStyle = i === 0 ? '#fff' : '#5D7079'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(lb, x + bw2 / 2, y + 16)
+      pushArea({ n: `boardBtn:${i}`, x, y, w: bw2, h: 30, onClick: fn })
+    })
   }
 
   function drawBoard(ctx, A) {
-    const B = boardLayout(A)
-    ctx.beginPath(); ctx.roundRect(A.stage.x, A.stage.y, A.stage.w, A.stage.h, 10)
-    ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
-    drawBoardFigure(ctx, B)
-    drawBoardText(ctx, B)
-    drawBoardStepBar(ctx, B)
+    const cardW = clamp(A.stage.w * 0.285, 330, 440)
+    const card = { x: A.stage.x + A.stage.w - cardW - 12, y: A.stage.y + 12, w: cardW, h: A.stage.h - 24 }
+    const box = {
+      x: A.stage.x + 12, y: A.stage.y + 12,
+      w: A.stage.w - cardW - 36, h: A.stage.h - 24,
+    }
+    drawBoardFigure(ctx, box)
+    drawBoardBar(ctx, { ...box, y: box.y, h: box.h })
+    const out = drawKnowledgeCard(ctx, card, BOARD_SECTIONS, {
+      title: '📖 楞次定律知识',
+      scroll: S.current.cardScroll,
+    })
+    canvasRef.current._cardBox = out
+      ? { x: card.x, y: card.y + 2, w: card.w, h: out.cardH, maxScroll: out.maxScroll, scroll: out.scroll }
+      : null
   }
 
   // ══════════════════════════════════════════════════════════
@@ -597,6 +752,14 @@ export default function LenzLawScene() {
     const loop = (now) => {
       const dt = Math.min((now - last) / 1000, 0.05); last = now
       const s = S.current
+      // Tab1 动画相位（磁铁往复）
+      s.phase = (s.phase + dt / 3.6) % 1
+      // 铝环摆角平滑跟随：靠近被推开(+)、远离被吸回(-)
+      {
+        const near = s.step === 0 ? Math.sin(s.phase * Math.PI * 2) >= 0 : s.step <= 2
+        const target = s.step === 0 ? (near ? 4.2 : -3.4) : (s.step === 3 ? -3.2 : 4.6)
+        s.ringSwing += (target - s.ringSwing) * Math.min(1, dt * 4)
+      }
       // Tab1 分步自动播放：每步停留 1.6s，走完停在最后一步
       if (s.boardPlaying) {
         s.boardTimer += dt
@@ -628,11 +791,11 @@ export default function LenzLawScene() {
   }
 
   const purposeText = S.current.tab === 1
-    ? BOARD_TEXT.purpose
+    ? '一根磁铁、一个悬挂的铝环：靠近它就躲、离开它就追——把「来拒去留」拆成 Φ 变化、感应磁场、感应电流、安培力四步看清楚。'
     : '把设备接成闭合回路：选磁铁极性与运动方式，观察检流计偏转、感应电流方向与线圈受力，验证楞次定律。'
 
   const desc = S.current.tab === 1
-    ? '感应电流磁场阻碍引起感应电流的磁通量变化：增反减同、来拒去留；ε = −dΦ/dt。'
+    ? '磁铁靠近 → Φ 增大 → B′ 反向（增反）→ 右手螺旋定则定电流 → 安培力把环推开；远离则减同、被吸回。'
     : '操作设备：换磁极、靠近/远离、通断回路，即时读 Φ 变化、感应电流旋向、感应极性、受力与检流计偏转。'
 
   return (
@@ -640,7 +803,7 @@ export default function LenzLawScene() {
       title="楞次定律探究"
       tab={S.current.tab}
       onTabChange={(t) => { S.current.tab = t; S.current.step = 0; setTab(t); forceUpdate((n) => n + 1) }}
-      tab1Label="📈 符号板书"
+      tab1Label="📈 分步演示"
       tab2Label="🔧 设备操作"
       onReset={reset}
       purpose={purposeText}
@@ -657,6 +820,13 @@ export default function LenzLawScene() {
         ref={canvasRef}
         style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
         onMouseDown={handleDown}
+        onWheel={(e) => {
+          const box = canvasRef.current && canvasRef.current._cardBox
+          if (!box || !box.maxScroll) return
+          const { x, y } = getPos(e)
+          if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) return
+          S.current.cardScroll = clamp(S.current.cardScroll + e.deltaY * 0.5, 0, box.maxScroll)
+        }}
         onMouseMove={() => {}}
         onMouseUp={() => {}}
         onMouseLeave={() => {}}
