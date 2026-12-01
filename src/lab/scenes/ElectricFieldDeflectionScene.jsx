@@ -120,10 +120,11 @@ export default function ElectricFieldDeflectionScene() {
 
   // ── 布局 ──────────────────────────────────────────────────
   function layout(W, H) {
-    const PAD = 10
-    const palW = clamp(W * 0.19, 200, 240)
+    const PAD = 12
+    // Tab1 是整页板书（没有右侧操作面板）→ 舞台铺满整幅画布；Tab2 才留出右栏
+    const palW = S.current.tab === 1 ? 0 : clamp(W * 0.19, 200, 240)
     const top = 50
-    const stage = { x: PAD, y: top, w: W - palW - PAD * 3, h: H - top - 14 }
+    const stage = { x: PAD, y: top, w: W - palW - (palW ? PAD * 3 : PAD * 2), h: H - top - 14 }
     const pal = { x: W - palW - PAD, y: top, w: palW, h: H - top - 14 }
     return { W, H, stage, pal, palW }
   }
@@ -135,7 +136,7 @@ export default function ElectricFieldDeflectionScene() {
     const x0 = A.stage.x + 18, y0 = A.stage.y + 16
     const w = A.stage.w - 36, h = A.stage.h - 32
     // 左侧图形区 + 右侧暖色知识卡（与法拉第/楞次 Tab1 同一版面）
-    const cardW = clamp(w * 0.295, 330, 410)
+    const cardW = clamp(w * 0.28, 360, 440)
     const figW = w - cardW - 22
     const card = { x: x0 + figW + 22, y: y0 + 4, w: cardW, h: h - 104 }
     return { x0, y0, w, h, figW, card, textX: card.x, textW: card.w }
@@ -175,7 +176,7 @@ export default function ElectricFieldDeflectionScene() {
     const ph = boardPhys(s.boardParticle)
 
     const DW = 900, DH = 545
-    const k = Math.min(fw / DW, (fh - 16) / DH)
+    const k = Math.min(fw / DW, (fh - 110) / DH)   // 底部让出分步条
     ctx.save()
     ctx.translate(x0 + (fw - DW * k) / 2, y0 + (fh - DH * k) * 0.22)
     ctx.scale(k, k)
