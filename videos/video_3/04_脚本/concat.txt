@@ -1,0 +1,8 @@
+file 'D:/PythonProject/physics-lab/videos/video_3/04_脚本/seg_ 1.mp4'
+file 'D:/PythonProject/physics-lab/videos/video_3/04_脚本/seg_ 2.mp4'
+file 'D:/PythonProject/physics-lab/videos/video_3/04_脚本/seg_ 3.mp4'
+file 'D:/PythonProject/physics-lab/videos/video_3/04_脚本/seg_ 4.mp4'
+file 'D:/PythonProject/physics-lab/videos/video_3/04_脚本/seg_ 5.mp4'
+file 'D:/PythonProject/physics-lab/videos/video_3/04_脚本/seg_ 6.mp4'
+file 'D:/PythonProject/physics-lab/videos/video_3/04_脚本/seg_ 7.mp4'
+file 'D:/PythonProject/physics-lab/videos/video_3/04_脚本/seg_ 8.mp4'

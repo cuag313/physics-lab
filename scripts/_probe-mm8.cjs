@@ -1,0 +1,22 @@
+const puppeteer = require('puppeteer-core')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+;(async () => {
+  const b = await puppeteer.launch({ executablePath: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', headless: 'new' })
+  const p = await b.newPage()
+  p.on('pageerror', (e) => console.log('ERR', e.stack))
+  await p.setViewport({ width: 1180, height: 760 })
+  await p.goto('http://localhost:5173/physics-lab/', { waitUntil: 'networkidle2' })
+  await sleep(800)
+  await p.evaluate(() => { const e = [...document.querySelectorAll('.category-tab')].find((x) => x.innerText.includes('电学')); if (e) e.click() })
+  await sleep(500)
+  await p.evaluate(() => {
+    const d = [...document.querySelectorAll('div')].filter((x) => x.innerText.trim() === '练习使用多用电表')
+    if (d.length) d[d.length - 1].click()
+  })
+  await sleep(2500)
+  await p.mouse.move(960, 500)
+  for (let i = 0; i < 6; i += 1) { await p.mouse.wheel({ deltaY: 200 }); await sleep(160) }
+  await p.screenshot({ path: 'shot-mm-scroll.png' })
+  console.log('done')
+  await b.close()
+})()

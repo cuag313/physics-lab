@@ -10,6 +10,7 @@ export default function SceneShell({
   onTabChange,
   tab1Label = '实验演示',
   tab2Label = '自己动手',
+  tab3Label = null,
   showTabs = true,
   onReset,
   resetLabel = '重置',
@@ -44,6 +45,16 @@ export default function SceneShell({
             >
               {tab2Label}
             </button>
+            {tab3Label && (
+              <button
+                type="button"
+                className={`scene-tab${tab === 3 ? ' is-on' : ''}`}
+                style={tab === 3 ? styles.tabA : styles.tab}
+                onClick={() => onTabChange(3)}
+              >
+                {tab3Label}
+              </button>
+            )}
           </>
         )}
         {onReset && (

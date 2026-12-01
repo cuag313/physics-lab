@@ -1,0 +1,18 @@
+const puppeteer = require('puppeteer-core')
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+;(async () => {
+  const b = await puppeteer.launch({ executablePath: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', headless: 'new' })
+  const p = await b.newPage()
+  p.on('pageerror', (e) => console.log('ERR', e.stack))
+  await p.setViewport({ width: 1680, height: 1000, deviceScaleFactor: 1 })
+  await p.goto('http://localhost:5173/physics-lab/', { waitUntil: 'networkidle2' })
+  await sleep(800)
+  await p.evaluate(() => { const e = [...document.querySelectorAll('.category-tab')].find((x) => x.innerText.includes('电学')); if (e) e.click() })
+  await sleep(500)
+  await p.evaluate(() => {
+    const d = [...document.querySelectorAll('div')].filter((x) => x.innerText.trim() === '测绘小灯泡伏安特性曲线')
+    if (d.length) d[d.length - 1].click()
+  })
+  await sleep(2000)
+  await b.close()
+})()

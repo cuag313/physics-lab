@@ -89,6 +89,10 @@ export default function ElectricFieldDeflectionScene() {
     toast: null,
     // Tab2 示波器状态
     ...SCOPE_INIT,
+    // Tab3 示波器原理：动画相位 / 每屏周期数 / X 输入类型
+    p3: 0,
+    princN: 2,
+    princX: 'saw',
     drag: null,
     dragSlider: null,
     dragKnob: null,
@@ -97,7 +101,7 @@ export default function ElectricFieldDeflectionScene() {
   function say(text) { S.current.toast = { text, until: Date.now() + 2400 } }
 
   function reset() {
-    Object.assign(S.current, SCOPE_INIT, { phase: 0, step: 0, boardPlaying: false, boardTimer: 0, boardParticle: 'electron' })
+    Object.assign(S.current, SCOPE_INIT, { phase: 0, step: 0, boardPlaying: false, boardTimer: 0, boardParticle: 'electron', p3: 0, princN: 2, princX: 'saw' })
     say('面板已复位到开机前状态')
   }
 
@@ -1092,6 +1096,364 @@ export default function ElectricFieldDeflectionScene() {
 
 
 
+  // ══════════════════════════════════════════════════════════
+  //  Tab3：示波器原理（偏转量 ∝ 电压 → 光点位置表示电压；X 锯齿 = 时间轴）
+  // ══════════════════════════════════════════════════════════
+  /** U_Y(t)：正弦；U_X(t)：锯齿（扫描）或正弦（利萨茹） */
+  function princVolt(t, n, xMode) {
+    const uy = Math.sin(2 * Math.PI * n * t)
+    const ux = xMode === 'sin' ? Math.sin(2 * Math.PI * t) : 2 * t - 1
+    return { uy, ux }
+  }
+
+  /** 小面板卡 */
+  function drawPanelCard(ctx, x, y, w, h, title) {
+    ctx.beginPath(); ctx.roundRect(x, y, w, h, 10)
+    ctx.fillStyle = '#FFFFFF'; ctx.fill()
+    ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
+    if (title) {
+      setFont(ctx, 11.2, 'bold'); ctx.fillStyle = C.tealDark
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+      ctx.fillText(title, x + 12, y + 10)
+    }
+  }
+
+  /** U–t 小图：画一条 u(t) 曲线 + 当前时刻竖线 */
+  function drawVoltChart(ctx, box, kind, n, xMode, tCur, color) {
+    const px0 = box.x + 40, px1 = box.x + box.w - 16
+    const py0 = box.y + 30, py1 = box.y + box.h - 30
+    const yMid = (py0 + py1) / 2
+    const amp = (py1 - py0) / 2 - 6
+    // 坐标轴
+    ctx.strokeStyle = 'rgba(90,110,120,0.55)'; ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(px0 - 6, yMid); ctx.lineTo(px1, yMid); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(px0, py0 - 4); ctx.lineTo(px0, py1 + 4); ctx.stroke()
+    setFont(ctx, 8.6, 'bold'); ctx.fillStyle = '#5D7079'
+    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'
+    ctx.fillText(kind === 'y' ? 'U_Y' : 'U_X', box.x + 10, py0 + 4)
+    setFont(ctx, 8.4); ctx.fillStyle = '#93A5AD'
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+    ctx.fillText('O', px0 - 12, yMid + 2)
+    ctx.textAlign = 'right'; ctx.textBaseline = 'top'
+    ctx.fillText('t', px1, yMid + 3)
+    // ±U 刻度
+    ctx.save()
+    ctx.strokeStyle = 'rgba(90,110,120,0.32)'; ctx.lineWidth = 1
+    ctx.setLineDash([3, 4])
+    ctx.beginPath(); ctx.moveTo(px0, yMid - amp); ctx.lineTo(px1, yMid - amp); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(px0, yMid + amp); ctx.lineTo(px1, yMid + amp); ctx.stroke()
+    ctx.restore()
+    setFont(ctx, 8, 'normal'); ctx.fillStyle = '#A6B6BE'
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'
+    ctx.fillText('+U', px1 - 2, yMid - amp + 2)
+    ctx.textBaseline = 'top'
+    ctx.fillText('−U', px1 - 2, yMid + amp - 2)
+
+    // 曲线
+    const val = (u) => {
+      if (kind === 'y') return Math.sin(2 * Math.PI * n * u)
+      return xMode === 'sin' ? Math.sin(2 * Math.PI * u) : 2 * u - 1
+    }
+    ctx.beginPath()
+    for (let i = 0; i <= 160; i++) {
+      const u = i / 160
+      const xx = px0 + u * (px1 - px0)
+      const yy = yMid - val(u) * amp
+      if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy)
+    }
+    ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.lineJoin = 'round'; ctx.stroke()
+
+    // 当前时刻
+    if (tCur != null) {
+      const xx = px0 + tCur * (px1 - px0)
+      ctx.save()
+      ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(80,100,110,0.55)'; ctx.lineWidth = 1
+      ctx.beginPath(); ctx.moveTo(xx, py0 - 6); ctx.lineTo(xx, py1 + 6); ctx.stroke()
+      ctx.restore()
+      const yy = yMid - val(tCur) * amp
+      ctx.beginPath(); ctx.arc(xx, yy, 3.6, 0, Math.PI * 2)
+      ctx.fillStyle = color; ctx.fill()
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.2; ctx.stroke()
+    }
+  }
+
+  /** 正视荧光屏（带 +X/−X/+Y/−Y 电极标注） */
+  function drawPrincScreen(ctx, g, n, xMode, tCur) {
+    const { cx, cy, r } = g
+    // 玻璃
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    const gg = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.05, cx, cy, r)
+    gg.addColorStop(0, '#3F6B4C'); gg.addColorStop(0.68, '#22402C'); gg.addColorStop(1, '#132018')
+    ctx.fillStyle = gg; ctx.fill()
+    ctx.save()
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip()
+    // 网格
+    ctx.strokeStyle = 'rgba(150,225,175,0.16)'; ctx.lineWidth = 1
+    for (let i = 1; i < 8; i++) {
+      const tt = -1 + (2 * i) / 8
+      ctx.beginPath(); ctx.moveTo(cx + tt * r, cy - r); ctx.lineTo(cx + tt * r, cy + r); ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(cx - r, cy + tt * r); ctx.lineTo(cx + r, cy + tt * r); ctx.stroke()
+    }
+    ctx.strokeStyle = 'rgba(180,240,200,0.4)'
+    ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r); ctx.stroke()
+
+    // 轨迹（0 → 当前）
+    if (tCur > 0.002) {
+      ctx.beginPath()
+      const N = 160
+      for (let i = 0; i <= N; i++) {
+        const u = (i / N) * tCur
+        const { uy, ux } = princVolt(u, n, xMode)
+        const xx = cx + ux * r * 0.82
+        const yy = cy - uy * r * 0.8
+        if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy)
+      }
+      ctx.strokeStyle = 'rgba(224,255,130,0.95)'
+      ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+      ctx.shadowColor = 'rgba(220,255,120,0.75)'; ctx.shadowBlur = 12
+      ctx.stroke()
+    }
+    // 光点
+    const cur = princVolt(tCur, n, xMode)
+    const px2 = cx + cur.ux * r * 0.82
+    const py2 = cy - cur.uy * r * 0.8
+    const sp = ctx.createRadialGradient(px2, py2, 0.5, px2, py2, 14)
+    sp.addColorStop(0, 'rgba(240,255,190,1)')
+    sp.addColorStop(0.4, 'rgba(215,255,130,0.7)')
+    sp.addColorStop(1, 'rgba(190,255,110,0)')
+    ctx.fillStyle = sp
+    ctx.beginPath(); ctx.arc(px2, py2, 14, 0, Math.PI * 2); ctx.fill()
+    ctx.beginPath(); ctx.arc(px2, py2, 2.6, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(250,255,220,1)'; ctx.fill()
+    ctx.restore()
+
+    // 玻璃边
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(120,145,132,0.8)'; ctx.lineWidth = 3; ctx.stroke()
+    const bez = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r)
+    bez.addColorStop(0, 'rgba(226,238,241,0.9)'); bez.addColorStop(0.5, 'rgba(146,164,171,0.9)'); bez.addColorStop(1, 'rgba(226,238,241,0.9)')
+    ctx.strokeStyle = bez; ctx.lineWidth = 6
+    ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, Math.PI * 2); ctx.stroke()
+
+    // 电极标注
+    setFont(ctx, 9.4, 'bold'); ctx.fillStyle = '#4A5A63'
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.fillText('+X', cx + r + 25, cy)
+    ctx.fillText('−X', cx - r - 25, cy)
+    ctx.fillText('+Y', cx, cy - r - 22)
+    ctx.fillText('−Y', cx, cy + r + 22)
+    for (const [dx2, dy2] of [[1, 0], [-1, 0], [0, -1], [0, 1]]) {
+      ctx.beginPath()
+      ctx.arc(cx + dx2 * (r + 10), cy + dy2 * (r + 10), 4, 0, Math.PI * 2)
+      ctx.fillStyle = '#9FB0B8'; ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1; ctx.stroke()
+    }
+  }
+
+  /** Tab3 主体 */
+  /** Tab3 主体 */
+  function drawPrinciple(ctx, A) {
+    const s = S.current
+    const t = s.p3
+    const n = s.princN
+    const xMode = s.princX
+    const st = A.stage
+
+    const ax = st.x + 16, ay = st.y + 12
+    const aw = st.w * 0.30
+    const ah = st.h * 0.925
+    const bx = ax + aw + 16, bw = st.w * 0.275
+    const bh = (st.h * 0.925 - 14) / 2
+    const gx = bx + bw + 16
+    const gw = st.x + st.w - 14 - gx
+
+    // ── 区 A：示波管结构 ──
+    drawPanelCard(ctx, ax, ay, aw, ah, '① 示波管里发生了什么')
+    const tubeL = ax + 26, tubeR = ax + aw - 26
+    const yMid = ay + ah * 0.285
+    const plateH = ah * 0.075
+    const gunW = 24
+    const accA = tubeL + aw * 0.155, accB = tubeL + aw * 0.225
+    const ypA = tubeL + aw * 0.335, ypB = ypA + aw * 0.175
+    const xpA = tubeL + aw * 0.60, xpB = xpA + aw * 0.055
+    const scrX = tubeR - 6
+
+    // 轴线
+    ctx.save()
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(120,140,150,0.45)'; ctx.lineWidth = 1
+    ctx.beginPath(); ctx.moveTo(tubeL, yMid); ctx.lineTo(scrX, yMid); ctx.stroke()
+    ctx.restore()
+
+    // 电子枪
+    ctx.beginPath(); ctx.roundRect(tubeL + 2, yMid - 10, gunW, 20, 4)
+    ctx.fillStyle = '#B9C7CE'; ctx.fill(); ctx.strokeStyle = '#7C8C95'; ctx.lineWidth = 1; ctx.stroke()
+    ctx.beginPath(); ctx.arc(tubeL + 7, yMid, 3, 0, Math.PI * 2)
+    ctx.fillStyle = '#E8A33D'; ctx.fill()
+    setFont(ctx, 9, 'bold'); ctx.fillStyle = '#4A5A63'
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
+    ctx.fillText('电子枪', tubeL + 13, yMid - 14)
+
+    // 加速极板 A / B
+    for (const [xx, lb] of [[accA, 'A'], [accB, 'B']]) {
+      ctx.beginPath(); ctx.moveTo(xx, yMid - 28); ctx.lineTo(xx, yMid - 9); ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(xx, yMid + 9); ctx.lineTo(xx, yMid + 28); ctx.stroke()
+      ctx.strokeStyle = '#2C6FAF'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.stroke()
+      setFont(ctx, 8.8, 'bold'); ctx.fillStyle = '#2C6FAF'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+      ctx.fillText(lb, xx, yMid + 31)
+    }
+    setFont(ctx, 8.6); ctx.fillStyle = '#5D7079'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+    ctx.fillText('加速极板 U₀', (accA + accB) / 2, yMid + 46)
+
+    // Y 偏转板（上下两片）
+    ctx.fillStyle = '#C9D5DA'; ctx.strokeStyle = '#7C8C95'; ctx.lineWidth = 1
+    ctx.beginPath(); ctx.roundRect(ypA, yMid - plateH, ypB - ypA, 7, 3); ctx.fill(); ctx.stroke()
+    ctx.beginPath(); ctx.roundRect(ypA, yMid + plateH - 7, ypB - ypA, 7, 3); ctx.fill(); ctx.stroke()
+    setFont(ctx, 9, 'bold'); ctx.fillStyle = '#C62828'
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
+    ctx.fillText('+Y', (ypA + ypB) / 2, yMid - plateH - 4)
+    ctx.textBaseline = 'top'
+    ctx.fillText('−Y', (ypA + ypB) / 2, yMid + plateH + 4)
+    setFont(ctx, 8.6); ctx.fillStyle = '#5D7079'
+    ctx.fillText('Y 偏转板', (ypA + ypB) / 2, yMid + plateH + 20)
+
+    // X 偏转板（垂直于纸面的左右两片，剖面画成上下两片短板）
+    const xGap = plateH * 1.55
+    for (const sg of [-1, 1]) {
+      ctx.beginPath()
+      ctx.roundRect(xpA, yMid + sg * xGap - 3.5, xpB - xpA + 14, 7, 3)
+      ctx.fillStyle = '#C9D5DA'; ctx.fill()
+      ctx.strokeStyle = '#7C8C95'; ctx.lineWidth = 1; ctx.stroke()
+    }
+    setFont(ctx, 8.4, 'bold'); ctx.fillStyle = '#1F8A70'
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
+    ctx.fillText('+X', (xpA + xpB) / 2 + 7, yMid - xGap - 6)
+    ctx.textBaseline = 'top'
+    ctx.fillText('−X', (xpA + xpB) / 2 + 7, yMid + xGap + 6)
+    setFont(ctx, 8.6); ctx.fillStyle = '#5D7079'
+    ctx.fillText('X 偏转板（⊥纸面）', (xpA + xpB) / 2 + 7, yMid + xGap + 22)
+
+    // 荧光屏（侧视）
+    const scrH = ah * 0.42
+    ctx.beginPath(); ctx.roundRect(scrX - 5, yMid - scrH / 2, 10, scrH, 3)
+    ctx.fillStyle = '#2E4A36'; ctx.fill(); ctx.strokeStyle = '#7C8C95'; ctx.lineWidth = 1; ctx.stroke()
+    const hitY = yMid + Math.max(-plateH * 1.35, Math.min(plateH * 1.35, -princVolt(t, n, xMode).uy * plateH * 1.15))
+    ctx.beginPath(); ctx.arc(scrX - 1, hitY, 4.4, 0, Math.PI * 2)
+    ctx.fillStyle = '#DCFF7E'; ctx.fill()
+    setFont(ctx, 8.8, 'bold'); ctx.fillStyle = '#2E7D6B'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+    ctx.fillText('荧光屏', scrX - 1, yMid + scrH / 2 + 6)
+
+    // 电子轨迹
+    const yAtY = hitY
+    ctx.beginPath()
+    ctx.moveTo(tubeL + 2 + gunW, yMid)
+    ctx.lineTo(accA, yMid)
+    ctx.lineTo(accB, yMid)
+    ctx.lineTo(ypA, yMid)
+    ctx.quadraticCurveTo((ypA + ypB) / 2, yMid + (yAtY - yMid) * 0.28, ypB, yAtY)
+    ctx.lineTo(scrX - 5, yAtY)
+    ctx.strokeStyle = 'rgba(31,138,112,0.85)'; ctx.lineWidth = 1.8; ctx.lineCap = 'round'
+    ctx.stroke()
+
+    // 公式区
+    const fy = ay + ah * 0.625
+    ctx.beginPath(); ctx.moveTo(ax + 18, fy - 14); ctx.lineTo(ax + aw - 18, fy - 14)
+    ctx.strokeStyle = 'rgba(160,180,188,0.55)'; ctx.lineWidth = 1; ctx.stroke()
+    setFont(ctx, 10.4, 'bold'); ctx.fillStyle = C.ink
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+    ctx.fillText('板内类平抛：y = ½at²', ax + 18, fy)
+    ctx.fillStyle = C.sub
+    setFont(ctx, 9.8, 'normal')
+    ctx.fillText('水平匀速 t = L / v₀ 不变 → y ∝ a', ax + 18, fy + 21)
+    setFont(ctx, 10, 'bold'); ctx.fillStyle = C.tealDark
+    ctx.fillText('a = qU / (md)　→　y ∝ U', ax + 18, fy + 42)
+    ctx.fillText('出板后匀速直线 → 屏上 Y ∝ y ∝ U', ax + 18, fy + 63)
+
+    // 三条原理链
+    const ly = ay + ah * 0.805
+    ctx.beginPath(); ctx.moveTo(ax + 18, ly - 14); ctx.lineTo(ax + aw - 18, ly - 14)
+    ctx.strokeStyle = 'rgba(160,180,188,0.55)'; ctx.lineWidth = 1; ctx.stroke()
+    const lines = [
+      ['Y 板加电压', '亮点上下移动：位置 = 电压大小'],
+      ['X 板加锯齿', '亮点匀速横扫：横轴变成时间'],
+      ['两者叠加', '屏上画出 U–t 曲线，即波形'],
+    ]
+    lines.forEach(([k, v], i) => {
+      const yy = ly + i * 26
+      ctx.beginPath(); ctx.arc(ax + 26, yy + 6, 3.2, 0, Math.PI * 2)
+      ctx.fillStyle = C.teal; ctx.fill()
+      setFont(ctx, 9.8, 'bold'); ctx.fillStyle = C.ink
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText(k, ax + 38, yy + 6)
+      const kw = ctx.measureText(k).width
+      setFont(ctx, 9.2, 'normal'); ctx.fillStyle = C.sub
+      ctx.fillText(v, ax + 38 + kw + 8, yy + 6)
+    })
+
+    // ── 区 B：U_Y 与 U_X ──
+    drawPanelCard(ctx, bx, ay, bw, bh, '② Y 板上加待测电压（正弦）')
+    drawVoltChart(ctx, { x: bx + 4, y: ay + 24, w: bw - 8, h: bh - 34 }, 'y', n, xMode, t, '#C62828')
+    setFont(ctx, 8.8); ctx.fillStyle = '#8A6A6A'; ctx.textAlign = 'right'; ctx.textBaseline = 'top'
+    ctx.fillText('电压往复 → 光点上下往复', bx + bw - 12, ay + bh - 18)
+
+    const by2 = ay + bh + 14
+    drawPanelCard(ctx, bx, by2, bw, bh, xMode === 'sin' ? '③ X 板也加正弦（利萨茹）' : '③ X 板加锯齿扫描电压')
+    drawVoltChart(ctx, { x: bx + 4, y: by2 + 24, w: bw - 8, h: bh - 34 }, 'x', n, xMode, t, '#1F8A70')
+    setFont(ctx, 8.8); ctx.fillStyle = '#3F6B5E'; ctx.textAlign = 'right'; ctx.textBaseline = 'top'
+    ctx.fillText(xMode === 'sin' ? '两个正弦合成 → 利萨茹图形' : '电压匀速上升 → 光点匀速右移', bx + bw - 12, by2 + bh - 18)
+
+    // ── 区 C：荧光屏 ──
+    const r = Math.min(gw * 0.395, st.h * 0.375)
+    const g = { cx: gx + gw / 2, cy: ay + r + 30, r }
+    drawPrincScreen(ctx, g, n, xMode, t)
+
+    const capY = g.cy + r + 36
+    setFont(ctx, 11.4, 'bold'); ctx.fillStyle = C.tealDark
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+    const cap = xMode === 'sin'
+      ? `X 也加正弦：屏上出现利萨茹图形（Y:X = ${n}:1）`
+      : `扫描周期 = 信号周期 × ${n}　→　屏上 ${n} 个完整正弦`
+    ctx.fillText(cap, g.cx, capY)
+    setFont(ctx, 9.6); ctx.fillStyle = C.sub
+    ctx.fillText('横向位移代表时间，纵向位移代表电压', g.cx, capY + 20)
+
+    // 控件：每屏周期数 + X 输入类型
+    const btnY = capY + 46
+    const bw1 = 36
+    let bx2 = g.cx - (3 * (bw1 + 6) + 132) / 2
+    setFont(ctx, 9.6, 'bold'); ctx.fillStyle = '#4A5A63'
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+    ctx.fillText('每屏周期数', bx2, btnY + 13)
+    bx2 += 68
+    ;[1, 2, 3].forEach((k) => {
+      const on = n === k
+      ctx.beginPath(); ctx.roundRect(bx2, btnY, bw1, 26, 7)
+      ctx.fillStyle = on ? C.teal : '#FFFFFF'; ctx.fill()
+      ctx.strokeStyle = on ? C.tealDark : '#D6E0E4'; ctx.lineWidth = 1; ctx.stroke()
+      setFont(ctx, 10.4, 'bold'); ctx.fillStyle = on ? '#fff' : '#5D7079'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(String(k), bx2 + bw1 / 2, btnY + 13)
+      pushArea({ n: `princN:${k}`, x: bx2, y: btnY, w: bw1, h: 26, onClick: () => { s.princN = k; say(`扫描周期 = 信号周期 × ${k}`) } })
+      bx2 += bw1 + 6
+    })
+    bx2 += 10
+    ;[['saw', 'X 锯齿'], ['sin', 'X 正弦']].forEach(([k, lb]) => {
+      const on = xMode === k
+      const w2 = 58
+      ctx.beginPath(); ctx.roundRect(bx2, btnY, w2, 26, 13)
+      ctx.fillStyle = on ? '#2C6FAF' : '#FFFFFF'; ctx.fill()
+      ctx.strokeStyle = on ? '#1B4F80' : '#D6E0E4'; ctx.lineWidth = 1; ctx.stroke()
+      setFont(ctx, 9.8, 'bold'); ctx.fillStyle = on ? '#fff' : '#5D7079'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(lb, bx2 + w2 / 2, btnY + 13)
+      pushArea({
+        n: `princX:${k}`, x: bx2, y: btnY, w: w2, h: 26,
+        onClick: () => { s.princX = k; say(k === 'sin' ? 'X 也加正弦：出现利萨茹图形' : 'X 加锯齿：光点匀速扫描，时间被拉开') },
+      })
+      bx2 += w2 + 8
+    })
+  }
+
   // ── 主渲染 ────────────────────────────────────────────────
   function render(R2) {
     const ctx = R2.ctx, W = R2.W, H = R2.H
@@ -1103,6 +1465,8 @@ export default function ElectricFieldDeflectionScene() {
 
     if (s.tab === 1) {
       drawBoard(ctx, A)
+    } else if (s.tab === 3) {
+      drawPrinciple(ctx, A)
     } else {
       drawScope(ctx, A)
     }
@@ -1121,6 +1485,7 @@ export default function ElectricFieldDeflectionScene() {
     canvasRef.current._dbg = (() => {
       const dbg = { tab: s.tab, phase: s.phase, areas: canvasRef.current._clickAreas.map((a) => ({ n: a.n || '', x: Math.round(a.x), y: Math.round(a.y), w: Math.round(a.w), h: Math.round(a.h) })) }
       if (s.tab === 1) dbg.board = { step: s.step, particle: s.boardParticle, playing: s.boardPlaying }
+      if (s.tab === 3) dbg.princ = { p3: Number(s.p3.toFixed(3)), n: s.princN, xMode: s.princX }
       if (s.tab === 2) {
         const md = scopeModel(s)
         dbg.scope = {
@@ -1157,6 +1522,8 @@ export default function ElectricFieldDeflectionScene() {
       if (S.current.playing) S.current.phase = (S.current.phase + dt / 1.8) % 1
       // Tab2 示波器预热：开机后约 1.2 s 出光点
       if (S.current.power && S.current.warm < 1) S.current.warm = Math.min(1, S.current.warm + dt / 1.2)
+      // Tab3 原理动画：一次扫描 4.2 s，循环
+      if (S.current.tab === 3) S.current.p3 = (S.current.p3 + dt / 4.2) % 1
       // Tab1 分步自动播放：每步停留 1.6s，走完停在最后一步
       const s = S.current
       if (s.boardPlaying) {
@@ -1200,11 +1567,15 @@ export default function ElectricFieldDeflectionScene() {
 
   const purposeText = S.current.tab === 1
     ? '电场综合题的两个基本模型：先加速（动能定理）、再偏转（类平抛分解），一张图看清 v₀、y、θ 三件事。'
-    : '示波器就是"带电粒子在电场中偏转"的仪器化：Y 偏转板加待测电压，X 偏转板加锯齿扫描，电子束在荧光屏上写出电压随时间变化的波形。'
+    : S.current.tab === 3
+      ? '一层层拆开机箱：为什么"屏上那一点"就等于"此刻的电压"？偏转量正比于电压，再把时间摊平成横轴，波形就画出来了。'
+      : '示波器就是"带电粒子在电场中偏转"的仪器化：Y 偏转板加待测电压，X 偏转板加锯齿扫描，电子束在荧光屏上写出电压随时间变化的波形。'
 
   const desc = S.current.tab === 1
     ? '电子经加速电压 Uₐ 获得 v₀，垂直射入两块平行偏转板：板内类平抛，出板后沿出射方向匀速直线，打到荧光屏上。'
-    : '开机预热 → 灰度/聚焦把光点调亮调小 → 衰减旋到 ∿ 用机内 50 Hz 正弦 → 扫描范围 100 Hz → 微调「扫描微调」，让扫描频率与信号频率成整数倍，波形就停住；再用位移与增益观察变化。'
+    : S.current.tab === 3
+      ? '电子枪发射 → 加速极板加速 → 两对偏转板 → 荧光屏亮斑；Y 板电压决定纵向位置（Y ∝ U），X 板锯齿波让光点匀速横扫、把时间拉开成横轴；扫描周期是信号周期的 n 倍，屏上就有 n 个正弦波。'
+      : '开机预热 → 灰度/聚焦把光点调亮调小 → 衰减旋到 ∿ 用机内 50 Hz 正弦 → 扫描范围 100 Hz → 微调「扫描微调」，让扫描频率与信号频率成整数倍，波形就停住；再用位移与增益观察变化。'
 
   return (
     <SceneShell
@@ -1213,15 +1584,22 @@ export default function ElectricFieldDeflectionScene() {
       onTabChange={(t) => { S.current.tab = t; S.current.phase = 0; setTab(t); forceUpdate((n) => n + 1) }}
       tab1Label="📈 分步演示"
       tab2Label="📺 示波器"
+      tab3Label="🔬 示波器原理"
       onReset={reset}
       purpose={purposeText}
       desc={desc}
       conclusionOpen={conclusionOpen}
       onConclusionToggle={() => setConclusionOpen((o) => !o)}
       conclusion={{
-        phenomenon: '扫描频率是信号频率的整数倍时波形停住，不成整数倍就滚动；衰减档越大波形越矮，Y 增益越大波形越高。',
-        formula: 'n = f信号 / f扫描 ∈ ℤ → 稳定　·　屏上 Y ∝ U_Y·(Y增益)/衰减　·　X ∝ 1/f扫描',
-        summary: '示波器把"电压随时间变化"画成波形：Y 轴是待测电压（Y 偏转板），X 轴是时间（锯齿扫描），屏上每格同时代表电压与时间。',
+        phenomenon: S.current.tab === 3
+          ? '不加电压时屏上只有一个亮点；Y 板加正弦、X 板加锯齿，亮点就"走"出一条正弦曲线——曲线的横坐标是时间，纵坐标是电压。'
+          : '扫描频率是信号频率的整数倍时波形停住，不成整数倍就滚动；衰减档越大波形越矮，Y 增益越大波形越高。',
+        formula: S.current.tab === 3
+          ? 'y = ½at²，t = L/v₀ 不变 → y ∝ a ∝ U → 屏上 Y ∝ U　·　X ∝ U扫描 ∝ t　·　T扫描 = n·T信号 → 屏上 n 个波形'
+          : 'n = f信号 / f扫描 ∈ ℤ → 稳定　·　屏上 Y ∝ U_Y·(Y增益)/衰减　·　X ∝ 1/f扫描',
+        summary: S.current.tab === 3
+          ? '示波器的本质：把电压换成光点的位移（Y ∝ U），再用锯齿扫描把时间翻译成横向位移（X ∝ t），于是"电压随时间的变化"被原样画在了屏上。'
+          : '示波器把"电压随时间变化"画成波形：Y 轴是待测电压（Y 偏转板），X 轴是时间（锯齿扫描），屏上每格同时代表电压与时间。',
       }}
     >
       <canvas
