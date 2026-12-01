@@ -34,6 +34,7 @@ const SCOPE_INIT = {
   scan: 5,    // 扫描范围：0=10Hz 1=100Hz 2=1K 3=10K 4=100K 5=外X
   sync: 0,    // 0 = 正半周起扫，1 = 负半周起扫
   acdc: 'DC', // DC 直通 / AC 去直流分量
+  guideOpen: 0, // 气泡指南：0 = 全部收起，n = 展开第 n 条
 }
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -651,73 +652,81 @@ export default function ElectricFieldDeflectionScene() {
     return lines
   }
 
-  /** 画圆形荧光屏（面板小屏与大屏共用） */
+  /** 荧光屏：方形（面板小屏）与圆形（放大屏）共用同一套网格与波形 */
   function drawScreenFace(ctx, g, dy, model, tSec, opts = {}) {
-    const { cx, cy, r } = g
+    const square = opts.shape === 'square'
+    const cx = g.cx, cy = g.cy
+    const rx = square ? g.rx : g.r
+    const ry = square ? g.ry : g.r
+    const rMax = Math.max(rx, ry)
     const small = !!opts.small
-    const ticks = opts.ticks !== false && !small
     const on = dy.power && dy.warm >= 1
+    const facePath = () => {
+      ctx.beginPath()
+      if (square) ctx.roundRect(cx - rx, cy - ry, rx * 2, ry * 2, Math.min(rx, ry) * 0.14)
+      else ctx.arc(cx, cy, rx, 0, Math.PI * 2)
+    }
     ctx.save()
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2)
-    const gg = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.35, r * 0.05, cx, cy, r)
-    gg.addColorStop(0, on ? '#31513A' : '#2A3A2E')
-    gg.addColorStop(0.68, on ? '#1C3324' : '#1B241E')
+    facePath()
+    const gg = ctx.createRadialGradient(cx - rx * 0.3, cy - ry * 0.3, rMax * 0.05, cx, cy, rMax * 1.2)
+    gg.addColorStop(0, on ? '#3A5A42' : '#2C3D31')
+    gg.addColorStop(0.68, on ? '#1E3527' : '#1B241E')
     gg.addColorStop(1, '#101815')
     ctx.fillStyle = gg; ctx.fill()
     ctx.clip()
 
-    // 网格
+    // 网格 8×8 + 中心十字
     const gN = 8
     ctx.strokeStyle = `rgba(150,220,170,${on ? 0.16 : 0.10})`; ctx.lineWidth = 1
     for (let i = 1; i < gN; i++) {
       const t = -1 + (2 * i) / gN
-      ctx.beginPath(); ctx.moveTo(cx + t * r, cy - r); ctx.lineTo(cx + t * r, cy + r); ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(cx - r, cy + t * r); ctx.lineTo(cx + r, cy + t * r); ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(cx + t * rx, cy - ry); ctx.lineTo(cx + t * rx, cy + ry); ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(cx - rx, cy + t * ry); ctx.lineTo(cx + rx, cy + t * ry); ctx.stroke()
     }
-    ctx.strokeStyle = `rgba(170,235,190,${on ? 0.34 : 0.14})`
-    ctx.beginPath(); ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke()
-    ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r); ctx.stroke()
-    if (ticks) {
+    ctx.strokeStyle = `rgba(180,240,200,${on ? 0.40 : 0.16})`
+    ctx.beginPath(); ctx.moveTo(cx - rx, cy); ctx.lineTo(cx + rx, cy); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(cx, cy - ry); ctx.lineTo(cx, cy + ry); ctx.stroke()
+    if (!square) {
       ctx.fillStyle = `rgba(170,235,190,${on ? 0.22 : 0.10})`
       for (let i = 0; i < 40; i++) {
         const a = (i / 40) * Math.PI * 2
-        const rr0 = r * (i % 5 === 0 ? 0.905 : 0.935)
+        const rr0 = rx * (i % 5 === 0 ? 0.905 : 0.935)
         ctx.beginPath(); ctx.arc(cx + Math.cos(a) * rr0, cy + Math.sin(a) * rr0, i % 5 === 0 ? 1.5 : 0.9, 0, Math.PI * 2); ctx.fill()
       }
     }
 
     if (!dy.power) {
-      setFont(ctx, small ? 8 : 12); ctx.fillStyle = 'rgba(190,215,200,0.55)'
+      setFont(ctx, small ? 10 : 12); ctx.fillStyle = 'rgba(190,215,200,0.55)'
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('电源关闭', cx, cy + r * 0.66)
+      ctx.fillText('电源关闭', cx, cy + ry * 0.62)
     } else if (dy.warm < 1) {
-      setFont(ctx, small ? 8 : 12); ctx.fillStyle = 'rgba(214,240,220,0.7)'
+      setFont(ctx, small ? 10 : 12); ctx.fillStyle = 'rgba(214,240,220,0.72)'
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('预热中…', cx, cy + r * 0.66)
+      ctx.fillText('预热中…', cx, cy + ry * 0.62)
     }
 
     if (on) {
       const alpha = 0.28 + 0.72 * dy.bright
       const glow = 6 + 12 * dy.bright
-      const ox = (dy.xPos - 0.5) * 1.15 * r
-      const oy = -(dy.yPos - 0.5) * 1.15 * r
+      const ox = (dy.xPos - 0.5) * 1.15 * rx
+      const oy = -(dy.yPos - 0.5) * 1.15 * ry
       const sharp = clamp(3.2 + 6 * (1 - dy.focus) + 3 * (1 - dy.aux), 1.4, 12)
 
       if (model.internal && !model.noSeq) {
         const phi = model.frac * Math.PI * 2 * (tSec * 0.55) + (dy.sync ? Math.PI : 0)
-        const spanX = r * 0.88 * dy.xGain
-        const N = small ? 60 : 150
+        const spanX = rx * 0.855 * dy.xGain
+        const N = small ? 70 : 150
         ctx.beginPath()
         for (let i = 0; i <= N; i++) {
           const u = i / N
           const xx = cx + ox + (u - 0.5) * 2 * spanX
-          const yy = cy + oy - model.amp * r * Math.sin(2 * Math.PI * model.n * u + phi)
+          const yy = cy + oy - model.amp * ry * Math.sin(2 * Math.PI * model.n * u + phi)
           if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy)
         }
         ctx.save()
-        ctx.shadowColor = `rgba(220,255,120,${0.75 * alpha})`; ctx.shadowBlur = glow * (small ? 0.6 : 1)
+        ctx.shadowColor = `rgba(220,255,120,${0.75 * alpha})`; ctx.shadowBlur = glow * (small ? 0.65 : 1)
         ctx.strokeStyle = `rgba(214,255,120,${alpha})`
-        ctx.lineWidth = Math.max(1, (small ? 1.1 : 1.5) + 1.5 * (1 - dy.focus) + 0.8 * (1 - dy.aux))
+        ctx.lineWidth = Math.max(1, (small ? 1.3 : 1.5) + 1.5 * (1 - dy.focus) + 0.8 * (1 - dy.aux))
         ctx.lineCap = 'round'; ctx.lineJoin = 'round'
         ctx.stroke()
         ctx.restore()
@@ -734,8 +743,16 @@ export default function ElectricFieldDeflectionScene() {
     }
     ctx.restore()
 
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2)
-    ctx.strokeStyle = 'rgba(120,140,130,0.7)'; ctx.lineWidth = small ? 2 : 3; ctx.stroke()
+    facePath()
+    ctx.strokeStyle = 'rgba(120,140,130,0.75)'; ctx.lineWidth = small ? 2 : 3; ctx.stroke()
+    if (!square) {
+      const bez = ctx.createLinearGradient(cx - rx, cy - ry, cx + rx, cy + ry)
+      bez.addColorStop(0, 'rgba(228,238,241,0.9)')
+      bez.addColorStop(0.5, 'rgba(150,166,172,0.9)')
+      bez.addColorStop(1, 'rgba(228,238,241,0.9)')
+      ctx.strokeStyle = bez; ctx.lineWidth = 5
+      ctx.beginPath(); ctx.arc(cx, cy, rx + 3.5, 0, Math.PI * 2); ctx.stroke()
+    }
   }
 
   /** 面板旋钮：竖直拖动改值 */
@@ -852,51 +869,59 @@ export default function ElectricFieldDeflectionScene() {
   function drawBubbleGuide(ctx, box, dy, model, cur) {
     setFont(ctx, 10.6, 'bold'); ctx.fillStyle = C.ink
     ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('操作指南（按视频顺序）', box.x, box.y)
+    ctx.fillText('操作指南（点气泡展开）', box.x, box.y)
     setFont(ctx, 8.2); ctx.fillStyle = C.sub
-    ctx.fillText('橙色气泡＝你现在该做的一步', box.x, box.y + 15)
+    ctx.fillText('橙色＝你现在该做的一步', box.x, box.y + 15)
 
-    const top = box.y + 38
-    setFont(ctx, 8.4)
-    const items = STEP_GUIDE.map((s) => ({ ...s, lines: wrapText(ctx, s.text, box.w - 44).slice(0, 3) }))
-    const heads = items.map((s) => 30 + s.lines.length * 12.5 + 6)
-    const sumH = heads.reduce((a, b) => a + b, 0)
-    const gap = clamp((box.h - 38 - sumH) / (items.length - 1), 4, 24)
+    const top = box.y + 34
+    setFont(ctx, 8.2)
+    const items = STEP_GUIDE.map((s) => ({ ...s, lines: wrapText(ctx, s.text, box.w - 46).slice(0, 3) }))
+    const openN = dy.guideOpen || 0
+    const heights = items.map((s) => (s.n === openN ? 30 + s.lines.length * 12.5 + 4 : 32))
+    const sumH = heights.reduce((a, b) => a + b, 0)
+    const gap = clamp((box.h - 34 - sumH) / (items.length - 1), 3, 18)
 
     let by = top
     items.forEach((s, i) => {
-      const per = heads[i]
+      const per = heights[i]
       const y = by
       by += per + gap
       const on = s.n === cur
-      // 气泡
-      ctx.beginPath(); ctx.roundRect(box.x + 20, y, box.w - 20, per, 9)
-      ctx.fillStyle = on ? '#FFF3E0' : '#FFFFFF'
-      ctx.fill()
-      ctx.strokeStyle = on ? '#E2A33C' : '#DCE6EA'
-      ctx.lineWidth = on ? 1.8 : 1
-      ctx.stroke()
-      // 尾巴指向左侧面板
+      const open = s.n === openN
+      // 气泡本体
+      ctx.beginPath(); ctx.roundRect(box.x + 22, y, box.w - 22, per, 10)
+      ctx.fillStyle = on ? '#FFF3E0' : '#FFFFFF'; ctx.fill()
+      ctx.strokeStyle = on ? '#E2A33C' : '#DCE6EA'; ctx.lineWidth = on ? 1.7 : 1; ctx.stroke()
+      // 指向面板的小尾巴
+      const my2 = y + 16
       ctx.beginPath()
-      ctx.moveTo(box.x + 20, y + 12)
-      ctx.lineTo(box.x + 9, y + 18)
-      ctx.lineTo(box.x + 20, y + 24)
+      ctx.moveTo(box.x + 22, my2 - 6); ctx.lineTo(box.x + 11, my2); ctx.lineTo(box.x + 22, my2 + 6)
       ctx.closePath()
       ctx.fillStyle = on ? '#FFF3E0' : '#FFFFFF'; ctx.fill()
-      ctx.strokeStyle = on ? '#E2A33C' : '#DCE6EA'; ctx.lineWidth = on ? 1.8 : 1; ctx.stroke()
+      ctx.strokeStyle = on ? '#E2A33C' : '#DCE6EA'; ctx.stroke()
       // 序号
-      ctx.beginPath(); ctx.arc(box.x + 36, y + 15, 10, 0, Math.PI * 2)
-      ctx.fillStyle = on ? '#E2A33C' : '#CBD8DD'; ctx.fill()
-      setFont(ctx, 10, 'bold'); ctx.fillStyle = on ? '#fff' : '#5A6A72'
+      ctx.beginPath(); ctx.arc(box.x + 34, y + 16, 9.5, 0, Math.PI * 2)
+      ctx.fillStyle = on ? '#E2A33C' : open ? '#9FB2BA' : '#CBD8DD'; ctx.fill()
+      setFont(ctx, 9.6, 'bold'); ctx.fillStyle = on || open ? '#fff' : '#5A6A72'
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(String(s.n), box.x + 36, y + 15)
+      ctx.fillText(String(s.n), box.x + 34, y + 16)
       // 标题
-      setFont(ctx, 9.2, 'bold'); ctx.fillStyle = on ? '#B0741F' : '#33434B'
+      setFont(ctx, 9.4, 'bold'); ctx.fillStyle = on ? '#B0741F' : '#33434B'
       ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-      ctx.fillText(s.title, box.x + 52, y + 8)
-      // 正文
-      setFont(ctx, 8.2); ctx.fillStyle = on ? '#6A4A1C' : '#54666F'
-      s.lines.forEach((ln, k) => ctx.fillText(ln, box.x + 32, y + 26 + k * 12.5))
+      ctx.fillText(s.title, box.x + 50, y + 9)
+      // 展开/收起提示
+      setFont(ctx, 9.5, 'bold'); ctx.fillStyle = on ? '#B0741F' : '#8FA2AB'
+      ctx.textAlign = 'right'; ctx.textBaseline = 'top'
+      ctx.fillText(open ? '−' : '＋', box.x + box.w - 12, y + 8)
+      // 正文：点开才显示
+      if (open) {
+        setFont(ctx, 8.2); ctx.fillStyle = '#54666F'; ctx.textAlign = 'left'
+        s.lines.forEach((ln, k) => ctx.fillText(ln, box.x + 34, y + 28 + k * 12.5))
+      }
+      pushArea({
+        n: `bubble:${s.n}`, x: box.x + 22, y, w: box.w - 22, h: per,
+        onClick: () => { dy.guideOpen = dy.guideOpen === s.n ? 0 : s.n },
+      })
     })
   }
 
@@ -926,22 +951,24 @@ export default function ElectricFieldDeflectionScene() {
     ctx.strokeStyle = '#94A5AD'; ctx.lineWidth = 1; ctx.stroke()
 
     // ── 屏幕方框 ──
-    const scR = { x: px + pw * 0.05, y: py + ph * 0.03, w: pw * 0.63, h: ph * 0.435 }
-    ctx.beginPath(); ctx.roundRect(scR.x, scR.y, scR.w, scR.h, 7)
+    const scR = { x: px + pw * 0.045, y: py + ph * 0.028, w: pw * 0.655, h: ph * 0.475 }
+    ctx.beginPath(); ctx.roundRect(scR.x, scR.y, scR.w, scR.h, 6)
     ctx.fillStyle = '#3B434A'; ctx.fill()
     ctx.strokeStyle = '#262C31'; ctx.lineWidth = 1.2; ctx.stroke()
-    // 四角螺钉
-    for (const [cx2, cy2] of [[scR.x + 11, scR.y + 11], [scR.x + scR.w - 11, scR.y + 11], [scR.x + 11, scR.y + scR.h - 11], [scR.x + scR.w - 11, scR.y + scR.h - 11]]) {
-      ctx.beginPath(); ctx.arc(cx2, cy2, 4.2, 0, Math.PI * 2); ctx.fillStyle = '#6E7A81'; ctx.fill()
-      ctx.strokeStyle = 'rgba(230,238,241,0.55)'; ctx.lineWidth = 1; ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(cx2 - 2.2, cy2); ctx.lineTo(cx2 + 2.2, cy2); ctx.stroke()
+    for (const [cx2, cy2] of [[scR.x + 10, scR.y + 10], [scR.x + scR.w - 10, scR.y + 10], [scR.x + 10, scR.y + scR.h - 10], [scR.x + scR.w - 10, scR.y + scR.h - 10]]) {
+      ctx.beginPath(); ctx.arc(cx2, cy2, 4, 0, Math.PI * 2); ctx.fillStyle = '#6E7A81'; ctx.fill()
+      ctx.strokeStyle = 'rgba(230,238,241,0.5)'; ctx.lineWidth = 1; ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(cx2 - 2, cy2); ctx.lineTo(cx2 + 2, cy2); ctx.stroke()
     }
-    const scr = { cx: scR.x + scR.w / 2, cy: scR.y + scR.h / 2, r: Math.min(scR.w, scR.h) / 2 * 0.865 }
-    drawScreenFace(ctx, scr, dy, model, tSec, { small: true })
+    const scr = {
+      cx: scR.x + scR.w / 2, cy: scR.y + scR.h / 2,
+      rx: scR.w / 2 - 8, ry: scR.h / 2 - 8,
+    }
+    drawScreenFace(ctx, scr, dy, model, tSec, { small: true, shape: 'square' })
 
     // ── 右侧竖排：灰度 / 聚焦 / 辅助聚焦 + 电源灯 ──
-    const kx = px + pw * 0.805
-    const kr = pw * 0.043
+    const kx = px + pw * 0.845
+    const kr = pw * 0.040
     const colKeys = [['bright', '灰度'], ['focus', '聚焦'], ['aux', '辅助']]
     colKeys.forEach(([k, lb], i) => {
       const ky = py + ph * (0.085 + i * 0.082)
@@ -959,7 +986,7 @@ export default function ElectricFieldDeflectionScene() {
     ctx.fillText('开', kx + 10, py2)
 
     // 电源按钮（屏右侧竖列下方，紧挨指示灯）
-    const pwW = pw * 0.215, pwH = 24
+    const pwW = pw * 0.20, pwH = 24
     const pwX = kx - pwW / 2, pwY = py + ph * 0.395
     ctx.beginPath(); ctx.roundRect(pwX, pwY, pwW, pwH, 7)
     ctx.fillStyle = dy.power ? '#2E7D6B' : '#DCE6E9'; ctx.fill()
@@ -1003,18 +1030,20 @@ export default function ElectricFieldDeflectionScene() {
 
     // ── 底部：DC·AC·Y 输入 / X 输入·同步 ──
     const botY = py + ph * 0.885
-    setFont(ctx, 8.4, 'bold'); ctx.fillStyle = '#3F4F57'
-    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'
-    ctx.fillText('DC　AC　Y 输入', px + pw * 0.045, botY - 6)
-    drawPlateSwitch(ctx, px + pw * 0.045, botY, pw * 0.155, 14, ['DC', 'AC'], dy.acdc === 'DC' ? 0 : 1, hlOf('acdc'),
+    setFont(ctx, 8.6, 'bold'); ctx.fillStyle = '#3F4F57'
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
+    ctx.fillText('DC', px + pw * 0.098, botY - 8)
+    ctx.fillText('AC', px + pw * 0.182, botY - 8)
+    drawPlateSwitch(ctx, px + pw * 0.055, botY, pw * 0.17, 14, ['DC', 'AC'], dy.acdc === 'DC' ? 0 : 1, hlOf('acdc'),
       () => { dy.acdc = dy.acdc === 'DC' ? 'AC' : 'DC'; say(dy.acdc === 'AC' ? 'AC 耦合：去掉信号里的直流分量' : 'DC 耦合：直通，含直流分量') }, false)
-    drawBNC(ctx, px + pw * 0.285, botY + 6, pw * 0.030, 'Y')
-    drawBNC(ctx, px + pw * 0.365, botY + 6, pw * 0.030, '')
+    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
+    ctx.fillText('Y 输入', px + pw * 0.35, botY - 8)
+    drawBNC(ctx, px + pw * 0.35, botY + 9, pw * 0.027, '')
 
     setFont(ctx, 8.4, 'bold'); ctx.fillStyle = '#3F4F57'
     ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'
-    ctx.fillText('X 输入', px + pw * 0.615, botY - 6)
-    drawBNC(ctx, px + pw * 0.665, botY + 6, pw * 0.030, 'X')
+    ctx.fillText('X 输入', px + pw * 0.675, botY - 8)
+    drawBNC(ctx, px + pw * 0.675, botY + 9, pw * 0.027, 'X')
     drawPlateSwitch(ctx, px + pw * 0.755, botY, pw * 0.185, 14, ['+', '−'], dy.sync ? 1 : 0, hlOf('sync'),
       () => { dy.sync = dy.sync ? 0 : 1; say(dy.sync ? '同步：负半周起扫' : '同步：正半周起扫') })
     setFont(ctx, 7.6, 'bold'); ctx.fillStyle = '#3F4F57'
@@ -1206,6 +1235,8 @@ export default function ElectricFieldDeflectionScene() {
     </SceneShell>
   )
 }
+
+
 
 
 
