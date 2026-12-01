@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
 import { speedFromAccel, E_CHARGE, M_ELECTRON } from '../physics/chargedDeflection'
 import { eventToCanvas } from '../utils/pointerPos'
+import { drawKnowledgeCard } from '../ui/knowledgeCard'
 
 /**
  * ElectricFieldDeflectionScene — 带电粒子在电场中的偏转（示波管演示装置）
@@ -133,11 +134,11 @@ export default function ElectricFieldDeflectionScene() {
   function boardLayout(A) {
     const x0 = A.stage.x + 18, y0 = A.stage.y + 16
     const w = A.stage.w - 36, h = A.stage.h - 32
-    // 加速段 + 偏转段并排（同参考图构图），右侧留文字栏
-    const figW = clamp(w * 0.665, 640, 950)
-    const textX = x0 + figW + 24
-    const textW = w - figW - 24
-    return { x0, y0, w, h, figW, textX, textW }
+    // 左侧图形区 + 右侧暖色知识卡（与法拉第/楞次 Tab1 同一版面）
+    const cardW = clamp(w * 0.295, 330, 410)
+    const figW = w - cardW - 22
+    const card = { x: x0 + figW + 22, y: y0 + 4, w: cardW, h: h - 104 }
+    return { x0, y0, w, h, figW, card, textX: card.x, textW: card.w }
   }
 
   /* 矢量标签：白描边，压在场线/轨迹上也清楚 */
@@ -176,7 +177,7 @@ export default function ElectricFieldDeflectionScene() {
     const DW = 900, DH = 545
     const k = Math.min(fw / DW, (fh - 16) / DH)
     ctx.save()
-    ctx.translate(x0 + (fw - DW * k) / 2, y0 + (fh - DH * k) * 0.46)
+    ctx.translate(x0 + (fw - DW * k) / 2, y0 + (fh - DH * k) * 0.22)
     ctx.scale(k, k)
 
     const cy = 270
@@ -259,7 +260,7 @@ export default function ElectricFieldDeflectionScene() {
     ctx.fillText(electron ? '+' : '−', axB + 18, cy)
     setFont(ctx, 12.5, 'bold'); ctx.fillStyle = C.blue
     ctx.textAlign = 'left'
-    ctx.fillText('U₁', bxMid + 18, yBat + 1)
+    ctx.fillText('U₁', bxMid + 16, yBat + 18)
 
     // 分段标题 + 读数
     setFont(ctx, 12, 'bold'); ctx.fillStyle = C.tealDark
@@ -295,7 +296,7 @@ export default function ElectricFieldDeflectionScene() {
       const xx = px0 + (px1 - px0) * (0.14 + i * 0.225)
       arrow(ctx, xx, vFrom, xx, vTo, 'rgba(44,111,175,0.55)', 1.4, 6)
     }
-    drawVectorLabel(ctx, px0 + (px1 - px0) * 0.36 - 14, cy - 20, 'E', C.blue, 11)
+    drawVectorLabel(ctx, px0 + (px1 - px0) * 0.25, dTop + 20, 'E', C.blue, 11.5)
 
     // U₂ 电势差（上板右端上方小标注，避开出板速度三角）
     const ux = px1 - 52
@@ -342,11 +343,6 @@ export default function ElectricFieldDeflectionScene() {
       }
       ctx.stroke()
       ctx.restore()
-      // 板内受力方向（与偏转同向）
-      const fx = px0 + (px1 - px0) * 0.42
-      const fEnd = dir > 0 ? dBot - 16 : dTop + 16
-      arrow(ctx, fx, cy, fx, fEnd, C.red, 2.2, 8)
-      drawVectorLabel(ctx, fx + 16, cy + dir * 22, 'F', C.red, 11)
     }
 
     // ══ ③ 出板：速度分解 ══
@@ -363,7 +359,7 @@ export default function ElectricFieldDeflectionScene() {
       arrow(ctx, ex, ey, ex + len, ey, C.blue, 1.8, 8)
       arrow(ctx, ex + len, ey, ex + len, ey + dir * vyLen, C.blue, 1.8, 8)
       arrow(ctx, ex, ey, ex + len, ey + dir * vyLen, C.red, 2.6, 9)
-      drawVectorLabel(ctx, ex + len * 0.46, ey - dir * 15, 'v₀', C.blue, 11)
+      drawVectorLabel(ctx, ex + len * 0.62, ey - dir * 15, 'v₀', C.blue, 11)
       drawVectorLabel(ctx, ex + len + 15, ey + dir * vyLen * 0.5, 'v_y', C.blue, 11)
       drawVectorLabel(ctx, ex + len * 0.55, ey + dir * vyLen * 0.55 + dir * 17, 'v', C.red, 12)
 
@@ -376,7 +372,7 @@ export default function ElectricFieldDeflectionScene() {
       else ctx.arc(ex, ey, 30, 0, -th, true)
       ctx.stroke()
       ctx.restore()
-      drawVectorLabel(ctx, ex + 36, ey + dir * 11, 'θ', C.red, 11.5)
+      drawVectorLabel(ctx, ex + 24, ey - dir * 15, 'θ', C.red, 11.5)
 
       // y 偏移（出板处竖直双箭头）
       const yx = ex - 16
@@ -394,13 +390,14 @@ export default function ElectricFieldDeflectionScene() {
       // 出板口径
       setFont(ctx, 11.6, 'bold'); ctx.fillStyle = C.tealDark
       ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-      const tx0 = ex + len + 44
-      ctx.fillText('③ 出板：tanθ = v_y/v₀', tx0, ey - 58)
+      const tx0 = ex + len + 40
+      const ty0 = ey + 44
+      ctx.fillText('③ 出板：tanθ = v_y/v₀', tx0, ty0)
       setFont(ctx, 10.2); ctx.fillStyle = C.sub
-      ctx.fillText(`y = ${ph.y1mm.toFixed(2)} mm`, tx0, ey - 44)
-      ctx.fillText(`tanθ = ${ph.tanT.toFixed(3)}`, tx0, ey - 26)
-      ctx.fillText(`θ ≈ ${(ph.theta * 180 / Math.PI).toFixed(1)}°`, tx0, ey - 8)
-      ctx.fillText('出板后无场：沿 v 匀速', tx0, ey + 10)
+      ctx.fillText(`y = ${ph.y1mm.toFixed(2)} mm`, tx0, ty0 + 19)
+      ctx.fillText(`tanθ = ${ph.tanT.toFixed(3)}`, tx0, ty0 + 35)
+      ctx.fillText(`θ ≈ ${(ph.theta * 180 / Math.PI).toFixed(1)}°`, tx0, ty0 + 51)
+      ctx.fillText('出板后沿 v 匀速', tx0, ty0 + 67)
 
     }
 
@@ -415,16 +412,9 @@ export default function ElectricFieldDeflectionScene() {
       px = px0 + (px1 - px0) * u
       py = cy + dir * bend * u * u
     } else {
-      const u = s.phase % 1
-      if (u < 0.70) {
-        const uu = u / 0.70
-        px = px0 + (px1 - px0) * uu
-        py = cy + dir * bend * uu * uu
-      } else {
-        const uu = (u - 0.70) / 0.30
-        px = ex + len * 0.9 * uu
-        py = ey + dir * vyLen * 0.9 * uu
-      }
+      const u = Math.min(1, (s.phase % 1) * 1.3)
+      px = px0 + (px1 - px0) * u
+      py = cy + dir * bend * u * u
     }
     ctx.save()
     const pg = ctx.createRadialGradient(px - 2, py - 2, 1, px, py, 7)
@@ -435,10 +425,13 @@ export default function ElectricFieldDeflectionScene() {
     ctx.strokeStyle = 'rgba(20,40,55,0.45)'; ctx.lineWidth = 1; ctx.stroke()
     ctx.restore()
 
-    // 加速段受力（F 与运动同向）
+    // 受力 F：始终从粒子出发（加速段与运动同向；板内沿场方向）
     if (step === 0) {
-      arrow(ctx, px + 10, py, px + 52, py, C.red, 2.2, 8)
-      drawVectorLabel(ctx, px + 62, py - 14, 'F', C.red, 12)
+      arrow(ctx, px + 12, py, px + 58, py, C.red, 2.2, 8)
+      drawVectorLabel(ctx, px + 44, py - 16, 'F', C.red, 12)
+    } else if (px < px1 - 18) {
+      arrow(ctx, px, py + dir * 11, px, py + dir * 62, C.red, 2.2, 8)
+      drawVectorLabel(ctx, px + 16, py + dir * 40, 'F', C.red, 12)
     }
 
     // 入射速度 v₀（B 板右侧 → 偏转板左端）
@@ -448,64 +441,61 @@ export default function ElectricFieldDeflectionScene() {
     ctx.restore()
   }
 
-  const BOARD_TEXT = {
-    purpose: '电场综合题的两个基本模型：先加速、再偏转。加速段用动能定理求 v₀，偏转段用类平抛分解求偏移量 y 与偏转角 θ。',
-    principle: [
-      ['① 加速（动能定理）', 'qU₁ = ½mv₀² − 0，得 v₀ = √(2qU₁/m)；电场力做正功，粒子从静止被加速到 v₀。U₁ 越大、粒子越轻，v₀ 越大。'],
-      ['② 偏转（类平抛分解）', '沿板方向：匀速，x = v₀t，穿出用时 t = L/v₀；垂直板方向：初速为零的匀加速，a = qU₂/(md)，y = ½at²。'],
-      ['③ 出板（速度方向）', '竖直速度 v_y = at，偏转角 tanθ = v_y/v₀ = U₂L/(2U₁d)；板外无场，沿 v 做匀速直线。'],
-    ],
-    conclusion: [
-      '把 t = L/v₀ 代入 y = ½at²，得 y = qU₂L²/(2mdv₀²) = U₂L²/(4U₁d)：偏转量与 q、m 无关，只由电压比和几何决定。',
-      '同一装置里 U₂ 加倍 → y 与 tanθ 都加倍；U₁ 加倍 → 偏转量减半；粒子在板内是抛物线，出板后是直线。',
-    ],
-    notes: ['忽略重力与空气阻力；粒子须平行于板、从两板中央射入；偏转过大（y ≥ d/2）会打到极板上。'],
-  }
+  const BOARD_SECTIONS = [
+    {
+      t: '① 两个基本模型', c: '#2563EB',
+      items: [
+        [['电场综合题的套路：先', ''], ['加速', '#2563EB', 1], ['、再', ''], ['偏转', '#2563EB', 1], ['，一步一个模型。']],
+      ],
+    },
+    {
+      t: '② 加速段：动能定理', c: '#10B981',
+      items: [
+        [['qU₁ = ½mv₀² − 0，得 ', ''], ['v₀ = √(2qU₁/m)', '#10B981', 1], ['。']],
+        [['电场力做正功，粒子由静止加速；U₁ 越大、粒子越轻 → v₀ 越大。']],
+      ],
+    },
+    {
+      t: '③ 偏转段：类平抛分解', c: '#EA580C',
+      items: [
+        [['沿板方向：匀速 ', ''], ['x = v₀t', '#EA580C', 1], ['，穿出用时 ', ''], ['t = L/v₀', '#EA580C', 1], ['。']],
+        [['垂直板方向：初速为零、匀加速，', ''], ['a = qU₂/(md)', '#EA580C', 1], ['，', ''], ['y = ½at²', '#EA580C', 1], ['。']],
+      ],
+    },
+    {
+      t: '④ 出板：速度方向', c: '#B3261E',
+      items: [
+        [['v_y = at，', ''], ['tanθ = v_y/v₀ = U₂L/(2U₁d)', '#B3261E', 1], ['。']],
+        [['板外无场，沿合速度 v 做匀速直线，不再偏转。']],
+      ],
+    },
+    {
+      t: '⑤ 主要结论', c: '#CA8A04',
+      items: [
+        [['代入 t 得 ', ''], ['y = U₂L²/(4U₁d)', '#CA8A04', 1], ['——与 q、m 无关，只由电压比和几何决定。']],
+        [['U₂ 加倍 → y、tanθ 都加倍；U₁ 加倍 → 偏转量减半。']],
+      ],
+    },
+    {
+      t: '⑥ 读图与注意', c: '#0E7490',
+      items: [
+        [['电子带负电：受力与 E 反向；本图 A 板为负、B 板为正，电子被加速到 B 板。']],
+        [['偏转板：上负下正 → 电子向下偏；换成质子极性翻转，轨迹向上。']],
+        [['y ≥ d/2 会打到极板，公式失效；忽略重力，粒子从中线平行射入。']],
+      ],
+    },
+    {
+      t: '⑦ 电场力 ↔ 洛伦兹力', c: '#7C3AED',
+      items: [
+        [['电场力 F = qE：做功、改速度大小，轨迹是抛物线（本场景）。']],
+        [['洛伦兹力 F = qvB：不做功、只改方向，轨迹是圆（下一节）。']],
+      ],
+    },
+  ]
 
-  function drawBoardText(ctx, B) {
-    const x = B.textX, w = B.textW
-    let y = B.y0 + 6
-    // 留给底部步骤条与对照卡的高度，避免正文压到对照卡
-    const maxY = B.y0 + B.h - 192
-    const secs = [
-      { title: '🎯 实验目的', color: C.blue, lines: [BOARD_TEXT.purpose] },
-      { title: '📐 实验原理', color: C.green, lines: BOARD_TEXT.principle },
-      { title: '✅ 主要结论', color: C.gold, lines: BOARD_TEXT.conclusion },
-      { title: '⚠ 注意事项', color: C.red, lines: BOARD_TEXT.notes },
-    ]
-    for (const sec of secs) {
-      setFont(ctx, 12.2, 'bold'); ctx.fillStyle = sec.color
-      ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-      ctx.fillText(sec.title, x, y); y += 21
-      for (const ln of sec.lines) {
-        const head = Array.isArray(ln) ? ln[0] : null
-        const body = Array.isArray(ln) ? ln[1] : ln
-        if (y > maxY) break
-        if (head) {
-          setFont(ctx, 10.8, 'bold'); ctx.fillStyle = C.ink
-          ctx.fillText(head, x, y); y += 15.5
-        }
-        setFont(ctx, 10.5); ctx.fillStyle = '#37474F'
-        const lines = wrap(ctx, body, w - 4)
-        for (const l of lines) { if (y > maxY) break; ctx.fillText(l, x, y); y += 15.6 }
-        y += 4
-      }
-      y += 8
-    }
-    // 对照小卡：紧跟正文，避免右上栏中段出现大片空白；高度不足时贴底部
-    const cy = Math.min(y + 16, B.y0 + B.h - 186)
-    ctx.fillStyle = '#F5F9F5'
-    ctx.beginPath(); ctx.roundRect(x, cy, w, 92, 8); ctx.fill()
-    ctx.strokeStyle = '#D7E4DA'; ctx.lineWidth = 1; ctx.stroke()
-    setFont(ctx, 10.4, 'bold'); ctx.fillStyle = C.green
-    ctx.fillText('🔗 电场力 ↔ 洛伦兹力（下一节）', x + 12, cy + 14)
-    setFont(ctx, 9.4); ctx.fillStyle = '#37474F'
-    const cmp = [
-      '电场力 F=qE：可做功，改变速度大小；轨迹是抛物线。',
-      '洛伦兹力 F=qv×B：永不做功，只改方向；轨迹是圆。',
-      '本场景只研究电场力作用下的偏转。',
-    ]
-    cmp.forEach((t, i) => { ctx.fillText(t, x + 12, cy + 36 + i * 17) })
+  function drawBoardCard(ctx, B) {
+    const out = drawKnowledgeCard(ctx, B.card, BOARD_SECTIONS, { title: '📖 加速 + 偏转 知识卡' })
+    canvasRef.current._cardScroll = { max: out.maxScroll }
   }
 
   function wrap(ctx, text, maxW) {
@@ -593,7 +583,7 @@ export default function ElectricFieldDeflectionScene() {
     ctx.beginPath(); ctx.roundRect(A.stage.x, A.stage.y, A.stage.w, A.stage.h, 10)
     ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
     drawBoardFigure(ctx, B)
-    drawBoardText(ctx, B)
+    drawBoardCard(ctx, B)
     drawBoardStepBar(ctx, B)
   }
 
@@ -971,7 +961,7 @@ export default function ElectricFieldDeflectionScene() {
   function handleUp() { S.current.dragSlider = null }
 
   const purposeText = S.current.tab === 1
-    ? BOARD_TEXT.purpose
+    ? '电场综合题的两个基本模型：先加速（动能定理）、再偏转（类平抛分解），一张图看清 v₀、y、θ 三件事。'
     : '把设备接好线：合上电源预热，调加速电压打出电子束，再加偏转电压，观察屏上落点随参数变化。'
 
   const desc = S.current.tab === 1
