@@ -299,13 +299,16 @@ export default function ElectricFieldDeflectionScene() {
     }
     drawVectorLabel(ctx, px0 + (px1 - px0) * 0.25, dTop + 20, 'E', C.blue, 11.5)
 
-    // U₂ 电势差（上板右端上方小标注，避开出板速度三角）
-    const ux = px1 - 52
+    // U₂ = 两偏转板之间的电势差（跨整段板距，与 U₁ 同一读法）
+    const uxL = px0 - 34
     ctx.strokeStyle = C.blue; ctx.lineWidth = 1.5
-    ctx.beginPath(); ctx.moveTo(ux, dTop - 12); ctx.lineTo(ux, dTop + 34); ctx.stroke()
-    arrow(ctx, ux, dTop + 26, ux, dTop + 34, C.blue, 1.5, 7)
-    arrow(ctx, ux, dTop - 5, ux, dTop - 12, C.blue, 1.5, 7)
-    drawVectorLabel(ctx, ux + 15, dTop + 10, 'U₂', C.blue, 12)
+    ctx.beginPath(); ctx.moveTo(uxL, dTop + 6); ctx.lineTo(uxL, dBot - 6); ctx.stroke()
+    arrow(ctx, uxL, dTop + 16, uxL, dTop + 4, C.blue, 1.5, 7)
+    arrow(ctx, uxL, dBot - 16, uxL, dBot - 4, C.blue, 1.5, 7)
+    drawVectorLabel(ctx, uxL - 2, dTop - 18, 'U₂', C.blue, 12)
+    setFont(ctx, 9.6); ctx.fillStyle = C.sub
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+    ctx.fillText('两板电压', uxL - 2, dTop - 8)
 
 
     // 板长 L
@@ -436,7 +439,7 @@ export default function ElectricFieldDeflectionScene() {
     }
 
     // 入射速度 v₀（B 板右侧 → 偏转板左端）
-    arrow(ctx, axB + 12, cy, px0 - 10, cy, C.teal, 2.2, 8)
+    arrow(ctx, axB + 12, cy, px0 - 52, cy, C.teal, 2.2, 8)
     drawVectorLabel(ctx, (axB + px0) / 2, cy - 16, 'v₀', C.teal, 12)
 
     ctx.restore()
