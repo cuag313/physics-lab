@@ -884,12 +884,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'electricFieldDeflection',
     name: '带电粒子在电场中的偏转',
-    description: '示波管演示：电子经 Ua 加速后垂直射入偏转板做类平抛运动，出板后匀速直线打到荧光屏；可叠图对比多组偏转电压、加正交磁场做速度选择器，也可沿场方向做直线加速/减速；自己动手可放入电子枪、极板、荧光屏并连线，调节参数实时看轨迹与落点',
+    description: '示波管演示：电子经加速电压 Uₐ 获得 v₀，垂直射入偏转板做类平抛运动，出板后匀速直线打到荧光屏；Tab1 符号板书讲目的/原理/结论，Tab2 操作示波管设备读落点与偏转量',
     category: 'electric',
     subCategory: '高中电磁学',
     difficulty: 3,
     grade: '高三',
-    tags: ['电场偏转', '类平抛', '示波管', '速度选择器', '直线加速减速', '动能定理', '自己动手'],
+    tags: ['电场偏转', '类平抛', '示波管', '电场力', '洛伦兹力对照'],
     examLevel: '★★★',
   },
 
@@ -967,12 +967,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'lorentzForce',
     name: '洛伦兹力与带电粒子偏转',
-    description: '带电粒子在磁场中做圆周运动，计算半径和周期',
+    description: '洛伦兹力演示仪：电子垂直射入匀强磁场，受 F=qvB 做匀速圆周运动，r=mv/(qB)、T=2πm/(qB)；Tab1 符号板书推导 r 与周期，Tab2 操作设备成环、量半径随 U、I 的变化',
     category: 'electric',
     subCategory: '高中电磁学',
     difficulty: 3,
     grade: '高三',
-    tags: ['洛伦兹力', 'qvB', '圆周运动', '质谱仪', '回旋加速器'],
+    tags: ['洛伦兹力', 'qvB', '圆周运动', '质谱仪', '回旋加速器', '电场偏转对照'],
     examLevel: '★★★',
   },
 
