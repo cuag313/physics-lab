@@ -171,7 +171,7 @@ export default function LabPage({ onBack }) {
               key={exp.key}
               style={{
                 ...styles.experimentCard,
-                opacity: exp.comingSoon ? 0.5 : 1,
+                opacity: exp.comingSoon ? 0.66 : 1,
                 cursor: exp.comingSoon ? 'not-allowed' : 'pointer',
                 borderColor: exp.comingSoon ? '#21262d' : '#30363d',
               }}
@@ -219,7 +219,7 @@ export default function LabPage({ onBack }) {
 
               {/* 状态指示 */}
               {exp.comingSoon ? (
-                <div style={styles.comingSoon}>🔜 即将上线</div>
+                <div style={styles.comingSoon}>{exp.comingSoonText || '🔜 即将上线'}</div>
               ) : (
                 <div style={styles.startHint}>▶ 点击进入实验</div>
               )}
@@ -478,7 +478,7 @@ const styles = {
   },
   comingSoon: {
     fontSize: 12,
-    color: '#484f58',
+    color: '#8b949e',
     textAlign: 'center',
     padding: '6px 0',
     borderTop: '1px solid #21262d',

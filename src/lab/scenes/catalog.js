@@ -1004,12 +1004,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'alternatingCurrent',
     name: '交流电的产生与描述',
-    description: '线圈在磁场中转动产生交流电，理解峰值/有效值/频率',
+    description: '线圈在匀强磁场中匀速转动产生正弦交流电，理解中性面、峰值与有效值',
     category: 'electric',
     subCategory: '高中电磁学',
     difficulty: 3,
     grade: '高二',
-    tags: ['交流电', '正弦交流电', '有效值', '频率', '发电机'],
+    tags: ['交流电', '中性面', '正弦交流电', '有效值', '发电机'],
     examLevel: '★★★',
   },
   {
