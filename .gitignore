@@ -61,3 +61,14 @@ tab2_*.png
 assets-gen/
 public/assets/equipment/_backup/
 .mimocode/
+
+# ---- 调试产物清理（2026-12-05）：根目录截图/对照页、归档目录 ----
+/_archive/
+/gen/
+/*.png
+/*.gif
+/*.jpg
+/*.jpeg
+/tools/*.png
+/tools/*.html
+/public/assets/equipment/**/_*.png
