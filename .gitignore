@@ -72,3 +72,9 @@ public/assets/equipment/_backup/
 /tools/*.png
 /tools/*.html
 /public/assets/equipment/**/_*.png
+
+# ---- 临时调试脚本与抽帧产物（2026-12-05）----
+# 下划线开头=一次性调试脚本，不再入库；已跟踪的历史脚本保持原样
+/tools/gen/
+/tools/_*
+/scripts/_*
