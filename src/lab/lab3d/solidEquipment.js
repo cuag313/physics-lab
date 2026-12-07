@@ -1459,7 +1459,7 @@ function buildLeadPart(w, h, kind) {
     lead.position.set(f * len * 0.72, yBody - r * 0.3, 0)
     g.add(lead)
   }
-  return { group: g, thickness: yBody + r, stand: false, shell: body }
+  return { group: g, thickness: yBody + r, stand: false, shell: [body] }
 }
 
 /**
@@ -1642,7 +1642,7 @@ function buildTube(w, h) {
   const cap = cyl(r * 1.06, r * 1.06, 0.03, MAT.bakelite(), 26)
   cap.position.set(0, baseH + H, 0)
   g.add(cap)
-  return { group: g, thickness: 0.1, stand: false, shell: glass }
+  return { group: g, thickness: 0.1, stand: false, shell: [glass] }
 }
 
 /**
@@ -1706,7 +1706,7 @@ function buildTestPencil(w, h) {
   g.add(tip)
   const win = box(len * 0.12, 0.03, 0.05, std('#e2562f', { roughness: 0.4, emissive: new THREE.Color('#4a1206'), emissiveIntensity: 0.6 }), -len * 0.22, y + 0.03, 0.02)
   g.add(win)
-  return { group: g, thickness: 0.09, stand: false, shell: barrel }
+  return { group: g, thickness: 0.09, stand: false, shell: [barrel] }
 }
 
 /**

@@ -5,7 +5,7 @@
  *      · 保险丝（过流熔断）· 测电笔 · 验电器 · 电阻箱 · 多用电表三档 · 电磁继电器 · 市电
  */
 import { describe, expect, it } from 'vitest'
-import { solveCircuit, CFG, resBoxOhms, TERM_IDS } from './electricLab'
+import { solveCircuit, circuitStatus, CFG, resBoxOhms, TERM_IDS } from './electricLab'
 
 const loop = (comps, wires) => solveCircuit(comps, wires)
 const near = (a, b, tol = 1e-3) => Math.abs(a - b) <= tol
@@ -18,6 +18,28 @@ describe('TERM_IDS 注册', () => {
       expect(TERM_IDS[t], t).toBeTruthy()
       expect(TERM_IDS[t].length).toBeGreaterThan(1)
     }
+  })
+})
+
+describe('磁与电磁演示器材（小/大线圈 · 螺线管 · 电铃）', () => {
+  for (const [type, R] of [['smallCoil', 1.2], ['largeCoil', 2.6], ['solenoid', 6], ['electricBell', 18]]) {
+    it(`${type}：两柱接入后按 ${R}Ω 限流，I = 3/(${R}+0.1)`, () => {
+      expect(TERM_IDS[type]).toEqual(['a', 'b'])
+      const out = loop(
+        [{ id: 1, type: 'battery' }, { id: 2, type }],
+        [{ id: 1, a: '1:p', b: '2:a' }, { id: 2, a: '2:b', b: '1:n' }])
+      expect(out[2]._R).toBe(R)
+      expect(near(out[2]._I, 3 / (R + CFG.VS.r), 1e-6)).toBe(true)
+    })
+  }
+
+  it('小线圈 1.2Ω 接 3V 电池：2.3A 是正常实验电流，状态栏不误报电源短路', () => {
+    const comps = [{ id: 1, type: 'battery' }, { id: 2, type: 'smallCoil' }]
+    const wires = [{ id: 1, a: '1:p', b: '2:a' }, { id: 2, a: '2:b', b: '1:n' }]
+    const out = loop(comps, wires)
+    const status = circuitStatus(comps, wires, out)
+    expect(status.some((x) => String(x.text).includes('电源短路'))).toBe(false)
+    expect(status.some((x) => String(x.text).includes('2.308'))).toBe(true)
   })
 })
 
@@ -295,6 +317,64 @@ describe('伏安法测电阻的系统误差（内接 / 外接）', () => {
     expect(va.measured).toBeLessThan(5)
     expect(5 - va.measured).toBeLessThan(1e-3)
     expect(va.errorPct).toBeLessThan(0)
+  })
+
+  it('多只电流表：只认与 R 串联的那只，不拿并联支路的读数算 R', () => {
+    // B 表在 15Ω 支路（并联），A 表才与待测 5Ω 串联；旧逻辑取第一只 B 会算出 ~15Ω。
+    const out = loop(
+      [
+        { id: 1, type: 'battery' },
+        { id: 2, type: 'ammeterA' },   // B：并联支路
+        { id: 3, type: 'resistor15' },
+        { id: 4, type: 'ammeterA' },   // A：与 R 串联
+        { id: 5, type: 'resistor5' },
+        { id: 6, type: 'voltmeter' },
+      ],
+      [
+        { id: 1, a: '1:p', b: '2:neg' },
+        { id: 2, a: '2:mid', b: '3:a' },
+        { id: 3, a: '3:b', b: '1:n' },
+        { id: 4, a: '1:p', b: '4:neg' },
+        { id: 5, a: '4:mid', b: '5:a' },
+        { id: 6, a: '5:b', b: '1:n' },
+        { id: 7, a: '6:full', b: '5:a' },
+        { id: 8, a: '6:neg', b: '5:b' },
+      ])
+    const va = out._va.find((x) => x.id === 5)
+    expect(va).toBeTruthy()
+    expect(va.measured).toBeGreaterThan(4.99)
+    expect(va.measured).toBeLessThan(5.01)
+    expect(Math.abs(va.errorPct)).toBeLessThan(0.2)
+  })
+
+  it('电压表跨两只串联电阻：合法并联，不误报“电压表必须并联”', () => {
+    const out = loop(
+      [
+        { id: 1, type: 'battery' },
+        { id: 2, type: 'resistor5' },
+        { id: 3, type: 'resistor10' },
+        { id: 4, type: 'voltmeter' },
+      ],
+      [
+        { id: 1, a: '1:p', b: '2:a' },
+        { id: 2, a: '2:b', b: '3:a' },
+        { id: 3, a: '3:b', b: '1:n' },
+        { id: 4, a: '4:full', b: '2:a' },
+        { id: 5, a: '4:neg', b: '3:b' },
+      ])
+    expect(out.diagnostics.voltmeterSeries).toBe(false)
+    expect(out[4]._V).toBeGreaterThan(2.9)
+  })
+
+  it('电压表真的串在回路里时才报错', () => {
+    const out = loop(
+      [{ id: 1, type: 'battery' }, { id: 2, type: 'voltmeter' }, { id: 3, type: 'resistor5' }],
+      [
+        { id: 1, a: '1:p', b: '2:full' },
+        { id: 2, a: '2:neg', b: '3:a' },
+        { id: 3, a: '3:b', b: '1:n' },
+      ])
+    expect(out.diagnostics.voltmeterSeries).toBe(true)
   })
 
   it('电路里没有定值电阻时不产生测量记录（不乱报）', () => {

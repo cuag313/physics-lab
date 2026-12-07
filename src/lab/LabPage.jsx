@@ -251,10 +251,19 @@ export default function LabPage({ onBack }) {
         <div style={styles.labTitle}>
           <span>{CATEGORIES.find(c => c.key === currentExperiment?.category)?.icon}</span>
           <span>{currentExperiment?.name ?? '自由实验'}</span>
+          {currentExperiment?.headerSubtitle && (
+            <span style={styles.labSubtitle}>· {currentExperiment.headerSubtitle}</span>
+          )}
         </div>
         <div style={styles.labMeta}>
-          <span>{currentExperiment?.grade}</span>
-          <span>{DIFFICULTY_LABELS[currentExperiment?.difficulty ?? 0]}</span>
+          {currentExperiment?.headerMeta ? (
+            <span>{currentExperiment.headerMeta}</span>
+          ) : (
+            <>
+              <span>{currentExperiment?.grade}</span>
+              <span>{DIFFICULTY_LABELS[currentExperiment?.difficulty ?? 0]}</span>
+            </>
+          )}
           {currentExperiment?.beyondCurriculum && (
             <span style={{
               fontSize: 11,
@@ -552,6 +561,13 @@ const styles = {
     whiteSpace: 'nowrap',
     overflow: 'visible',
     alignItems: 'center',
+  },
+  labSubtitle: {
+    fontSize: 11.5,
+    fontWeight: 400,
+    color: '#8b949e',
+    marginLeft: 2,
+    whiteSpace: 'nowrap',
   },
   sceneFallback: {
     flex: 1,

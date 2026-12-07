@@ -1218,13 +1218,15 @@ export const EXPERIMENT_CATALOG = [
   },
   {
     key: 'electricLab3D',
-    name: '电学自由搭建（SVG）',
-    description: '写实 SVG 器材自由搭建电路：拖入元件、接线柱连线、开关通断、滑变调亮度，可剖视内部结构（与「简单电路·自己动手」同源）',
+    name: '电路沙盒（SVG）',
+    description: '自由搭建 + 电路图一键搭建：从 NB 电路图库选一张（简单电路 / 串并联 / 伏安法 / 滑动变阻器 / 动态电路…），整张电路自动搭到桌面；也可从元件库自由拖拽接线，并用右下角电路图对照、导出 SVG',
     category: 'electric',
     subCategory: '虚拟实验室',
     difficulty: 1,
     grade: '九年级',
-    tags: ['SVG器材', '自由搭建', '内部结构', '电路'],
+    headerMeta: '综合仿真实验',
+    headerSubtitle: '电学自由搭建',
+    tags: ['电路沙盒', '一键搭建', '电路图', 'SVG器材', '自由搭建', '内部结构'],
     examLevel: '★',
   },
 ]

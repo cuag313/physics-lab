@@ -820,7 +820,8 @@ export function createLabRenderer(container, opt = {}) {
         if (entry.build.pointer) entry.build.pointer.rotation.z = -(deg * Math.PI) / 180
       }
       if (c.type === 'bulb') {
-        const bright = (o._P || 0) > 0 ? Math.min(1, o._P / BULB_RATED) : 0
+        const rated = Number(c.ratedP) > 0 ? Number(c.ratedP) : BULB_RATED
+        const bright = (o._P || 0) > 0 ? Math.min(1, o._P / rated) : 0
         // 灯丝色温与 2D 共用同一份色表：暗红 → 橙红 → 亮黄 → 刺白
         const { core, halo } = bulbTempColor(bright)
         const target = entry.build.bulbMat || null

@@ -134,6 +134,10 @@ export const TERM_IDS = {
   handGenerator: ['a', 'b'],         // 手摇发电机：黑柱 a（负）/ 红柱 b（正）
   handGeneratorDC: ['a', 'b'],       // 手摇发电机（直流款，换向器整流，同样的两柱）
   conductorRod: ['a', 'b'],          // 导体棒 AB：两端接线柱；在磁铁缝里拖 → 当感应电源（ε = k·v）
+  smallCoil: ['a', 'b'],             // 小线圈：两端，作为一段小电阻
+  largeCoil: ['a', 'b'],             // 大线圈：两端
+  solenoid: ['a', 'b'],              // 螺线管：两端
+  electricBell: ['a', 'b'],          // 电铃：两端
 }
 
 const keyOf = (cid, tid) => cid + ':' + tid
@@ -281,12 +285,15 @@ export function solveCircuit(comps, wires, opts) {
     if (c.type === 'battery' || c.type === 'accumulator') {
       const a = netOf(c, 'n')
       const bb = netOf(c, 'p')
-      const emf = c.type === 'accumulator' ? CFG.ACC_V : CFG.VS.V
-      const g = 1 / CFG.VS.r
+      const emf = c.type === 'accumulator'
+        ? (Number(c.voltage) > 0 ? Number(c.voltage) : CFG.ACC_V)
+        : (Number(c.voltage) > 0 ? Number(c.voltage) : CFG.VS.V)
+      const rIn = Number(c.r) > 0 ? Number(c.r) : CFG.VS.r
+      const g = 1 / rIn
       A[a][a] += g; A[bb][bb] += g; A[a][bb] -= g; A[bb][a] -= g
-      b[a] -= emf / CFG.VS.r
-      b[bb] += emf / CFG.VS.r
-      els.push({ kind: 'V', a, b: bb, V: emf, r: CFG.VS.r, comp: c, tA: 'n', tB: 'p' })
+      b[a] -= emf / rIn
+      b[bb] += emf / rIn
+      els.push({ kind: 'V', a, b: bb, V: emf, r: rIn, comp: c, tA: 'n', tB: 'p' })
     } else if (c.type === 'handGenerator' || c.type === 'handGeneratorDC') {
       /* 手摇发电机：电动势由飞轮转速决定（每 ~70 ms 由 BuilderSVG 写回 c.emf），
          交流款瞬时值在正负之间摆、直流款靠换向器整成同一方向；
@@ -317,7 +324,14 @@ export function solveCircuit(comps, wires, opts) {
       const a = netOf(c, 'a')
       const bb = netOf(c, 'b')
       /* 3 V 小灯泡 5 Ω（配电池组）；6 V 小灯泡 48 Ω（配手摇发电机） */
-      const R = c.type === 'bulb6' ? CFG.BULB6_R : CFG.BULB_R
+      const R = Number(c.r) > 0 ? Number(c.r) : (c.type === 'bulb6' ? CFG.BULB6_R : CFG.BULB_R)
+      stampR(A, a, bb, R)
+      els.push({ kind: 'R', a, b: bb, R, comp: c, tA: 'a', tB: 'b' })
+    } else if (c.type === 'smallCoil' || c.type === 'largeCoil' || c.type === 'solenoid' || c.type === 'electricBell') {
+      // 电磁学演示器材：线圈 / 螺线管按一段小电阻接入；电铃按线圈内阻接入（未做发声动态）
+      const a = netOf(c, 'a')
+      const bb = netOf(c, 'b')
+      const R = c.type === 'smallCoil' ? 1.2 : c.type === 'largeCoil' ? 2.6 : c.type === 'solenoid' ? 6.0 : 18.0
       stampR(A, a, bb, R)
       els.push({ kind: 'R', a, b: bb, R, comp: c, tA: 'a', tB: 'b' })
     } else if (c.type === 'switch' || c.type === 'wallSwitch') {
@@ -556,10 +570,10 @@ export function solveCircuit(comps, wires, opts) {
     const c = e.comp
     const o = out[c.id]
     if (c.type === 'bulb' || c.type === 'bulb6') {
-      const R = c.type === 'bulb6' ? CFG.BULB6_R : CFG.BULB_R
+      const R = Number(c.r) > 0 ? Number(c.r) : (c.type === 'bulb6' ? CFG.BULB6_R : CFG.BULB_R)
       o._I = Math.abs(I)
       o._P = I * I * R
-      o._rated = c.type === 'bulb6' ? CFG.BULB6_RATED : CFG.BULB_RATED
+      o._rated = Number(c.ratedP) > 0 ? Number(c.ratedP) : (c.type === 'bulb6' ? CFG.BULB6_RATED : CFG.BULB_RATED)
     } else if (c.type === 'galvanometer') {
       o._I = I // 电流由「+」柱流入为正（中央零点，负值就是指针往另一边偏）
       o._fs = e.fs ?? CFG.GALV_FS
@@ -581,8 +595,10 @@ export function solveCircuit(comps, wires, opts) {
       o._I = I
       // 端电压 = 电动势 − 内阻分压；短路时 I 很大，端电压趋近 0（这是「短路为什么危险」的教学点）
       const isAC = c.type === 'mains' || c.type === 'acSource' || c.type === 'handGenerator' || c.type === 'handGeneratorDC'
-      const emf = isAC ? CFG.MAINS_V : c.type === 'accumulator' ? CFG.ACC_V : CFG.VS.V
-      const rIn = isAC ? CFG.MAINS_R : CFG.VS.r
+      const emf = isAC ? CFG.MAINS_V
+        : c.type === 'accumulator' ? (Number(c.voltage) > 0 ? Number(c.voltage) : CFG.ACC_V)
+        : (Number(c.voltage) > 0 ? Number(c.voltage) : CFG.VS.V)
+      const rIn = isAC ? CFG.MAINS_R : (Number(c.r) > 0 ? Number(c.r) : CFG.VS.r)
       if (c.type === 'handGenerator' || c.type === 'handGeneratorDC') {
         o._emf = Math.abs(Number(c.emf) || 0)
         o._rIn = CFG.HANDGEN_R
@@ -606,6 +622,10 @@ export function solveCircuit(comps, wires, opts) {
       // 取两者较大值：滑块停在某端时另一段的电流≈0，若直接覆盖会把「线圈有电流」抹成 0
       o._I = Math.max(o._I || 0, Math.abs(I))
     } else if (c.type === 'resistor5' || c.type === 'resistor10' || c.type === 'resistor15') {
+      o._I = Math.abs(I)
+      o._R = e.R
+      o._P = I * I * e.R
+    } else if (c.type === 'smallCoil' || c.type === 'largeCoil' || c.type === 'solenoid' || c.type === 'electricBell') {
       o._I = Math.abs(I)
       o._R = e.R
       o._P = I * I * e.R
@@ -734,13 +754,12 @@ export const VOLTAMMETRY_R = { resistor5: 5, resistor10: 10, resistor15: 15 }
  */
 export function voltammetry(comps, wires, out) {
   const { netOf } = buildNets(comps, wires)
-  const am = comps.find((c) => (c.type === 'ammeter' || c.type === 'ammeterA'))
+  const ams = comps.filter((c) => (c.type === 'ammeter' || c.type === 'ammeterA'))
   const vm = comps.find((c) => c.type === 'voltmeter')
-  if (!am || !vm) return []
+  if (!ams.length || !vm) return []
 
-  const aSet = new Set([netOf(am, meterRangeTap(am, wires)), netOf(am, 'neg')])
   const vSet = new Set([netOf(vm, meterRangeTap(vm, wires)), netOf(vm, 'neg')])
-  if (aSet.size === 1 || vSet.size === 1) return [] // 两柱短接在一处，读数无意义
+  if (vSet.size === 1) return [] // 电压表两柱短接在一处，读数无意义
 
   const list = []
   for (const c of comps) {
@@ -748,6 +767,20 @@ export function voltammetry(comps, wires, out) {
     if (!R) continue
     const rSet = new Set([netOf(c, 'a'), netOf(c, 'b')])
     if (rSet.size === 1) continue
+    const iR = Math.abs(out?.[c.id]?._I || 0)
+    if (!(iR > 1e-6)) continue
+
+    /* 电路里可能有多只电流表（如「电路识别」里分别测干路/支路）。
+       只有真正与这只 R 串联、读数与 R 电流一致的那只，才能拿来算 R=U/I。
+       取第一只会在并联支路上算出 10Ω 却标成 5Ω 的「偏小 100%」假误差。 */
+    const am = ams.find((a) => {
+      const iA = Math.abs(out?.[a.id]?._I || 0)
+      return iA > 1e-6 && Math.abs(iA - iR) <= Math.max(1e-6, iR * 0.02)
+    })
+    if (!am) continue
+
+    const aSet = new Set([netOf(am, meterRangeTap(am, wires)), netOf(am, 'neg')])
+    if (aSet.size === 1) continue
 
     let mode = null
     if (vSet.size === rSet.size && [...vSet].every((k) => rSet.has(k))) {
@@ -855,9 +888,15 @@ function detectMisuse(comps, wires, out) {
     if (c.type === 'voltmeter') {
       const par = sharesPair(comps, wires, c)
       if (!par) {
-        const probe = probeSolve(comps, wires, c.id, 1e-4) // 探针：短接该表时所在支路电流
-        const isc = Math.abs(probe[c.id]?._Iv || 0)
-        if (isc > 0.01) diag.voltmeterSeries = true
+        /* 电压表串进回路时，电源电流几乎全部从它里面流过（两者读数相等且都很小）。
+           不能只看「有没有和单个元件同节点对」：跨在两只串联电阻两端、
+           或跨在「电源 + 电阻」整条支路上，都是合法的并联测量。 */
+        const src = comps.find((x) => ['battery', 'accumulator', 'mains', 'acSource', 'handGenerator', 'handGeneratorDC'].includes(x.type))
+        const iSrc = Math.abs(out[src?.id]?._I || 0)
+        const iVm = Math.abs(out[c.id]?._Iv ?? out[c.id]?._I ?? 0)
+        if (iSrc > 1e-8 && iVm > 1e-8 && Math.abs(iVm - iSrc) <= Math.max(1e-8, iSrc * 0.02)) {
+          diag.voltmeterSeries = true
+        }
       }
     }
   }
@@ -921,7 +960,7 @@ export function circuitStatus(comps, wires, out) {
 
   let shorted = false
   for (const c of bat) {
-    const lim = (c.type === 'mains' || c.type === 'acSource') ? 15 : (c.type === 'handGenerator' || c.type === 'handGeneratorDC') ? 3 : 1.2
+    const lim = (c.type === 'mains' || c.type === 'acSource') ? 15 : (c.type === 'handGenerator' || c.type === 'handGeneratorDC') ? 3 : 2.5
     if (Math.abs(out[c.id]?._I || 0) > lim) shorted = true
   }
   if (shorted) parts.push({ tone: 'bad', text: '⚠ 电源短路！电流过大，请检查导线连接' })

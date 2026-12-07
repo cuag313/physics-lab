@@ -1389,6 +1389,61 @@ export function motorNBSVG({ body = 'mt_body.png', coilFrame = 0, ringFrame = 0,
     </svg>`
 }
 
+/* ── 电磁学演示器材的通用小画法：线圈 / 螺线管 / 磁铁架 / 导轨 ──
+   这些器材不参与电学求解（或只作小电阻），但必须在元件库里“看得出是什么”。 */
+function verticalCoilSVG(w, h, turns, tone = '#b87333') {
+  const cx = w / 2, top = 30, bottom = h - 42, rx = w * 0.255
+  const gid = `vc-${w}-${h}`
+  let rings = ''
+  for (let i = 0; i < turns; i++) {
+    const y = top + 8 + ((bottom - top - 16) * i) / Math.max(1, turns - 1)
+    rings += `<ellipse cx="${cx}" cy="${y.toFixed(1)}" rx="${rx.toFixed(1)}" ry="5.2" fill="none" stroke="${tone}" stroke-width="4.2" opacity="0.95"/>
+      <ellipse cx="${cx}" cy="${(y - 1.6).toFixed(1)}" rx="${rx.toFixed(1)}" ry="4.1" fill="none" stroke="#f3c98b" stroke-width="1.2" opacity="0.8"/>`
+  }
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8a5329"/><stop offset=".28" stop-color="#d9a15f"/>
+      <stop offset=".58" stop-color="#b87333"/><stop offset="1" stop-color="#7a451f"/>
+    </linearGradient></defs>
+    <ellipse cx="${cx}" cy="${h - 14}" rx="${w * 0.38}" ry="7" fill="#0f172a" opacity=".13"/>
+    <rect x="${cx - rx - 5}" y="${bottom - 2}" width="${2 * rx + 10}" height="13" rx="5" fill="#d9c6a4" stroke="#b5a17d"/>
+    <rect x="${cx - rx}" y="${top}" width="${2 * rx}" height="${bottom - top}" rx="${rx * 0.35}" fill="url(#${gid})" opacity=".25"/>
+    ${rings}
+    <rect x="${cx - rx}" y="${top}" width="${2 * rx}" height="9" rx="4" fill="#8a5329"/>
+    <rect x="${cx - rx}" y="${bottom - 9}" width="${2 * rx}" height="9" rx="4" fill="#8a5329"/>
+    <circle cx="${cx - rx * 0.72}" cy="${bottom + 8}" r="5.6" fill="#242c36"/>
+    <circle cx="${cx + rx * 0.72}" cy="${bottom + 8}" r="5.6" fill="#a92d2d"/>
+    <text x="${cx - rx * 0.72}" y="${bottom + 26}" text-anchor="middle" font-size="9" fill="#64748b">a</text>
+    <text x="${cx + rx * 0.72}" y="${bottom + 26}" text-anchor="middle" font-size="9" fill="#64748b">b</text>
+  </svg>`
+}
+
+function horizontalCoilSVG(w, h, turns, tone = '#b87333') {
+  const cy = h * 0.46, x0 = 24, x1 = w - 24, ry = h * 0.19
+  const gid = `hc-${w}-${h}`
+  let rings = ''
+  for (let i = 0; i < turns; i++) {
+    const x = x0 + 8 + ((x1 - x0 - 16) * i) / Math.max(1, turns - 1)
+    rings += `<ellipse cx="${x.toFixed(1)}" cy="${cy}" rx="5.0" ry="${ry.toFixed(1)}" fill="none" stroke="${tone}" stroke-width="4.0"/>
+      <ellipse cx="${(x - 1.5).toFixed(1)}" cy="${cy}" rx="3.9" ry="${(ry - 1.2).toFixed(1)}" fill="none" stroke="#f3c98b" stroke-width="1.1" opacity=".8"/>`
+  }
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8a5329"/><stop offset=".35" stop-color="#d9a15f"/>
+      <stop offset=".66" stop-color="#b87333"/><stop offset="1" stop-color="#7a451f"/>
+    </linearGradient></defs>
+    <ellipse cx="${w / 2}" cy="${h - 12}" rx="${w * 0.43}" ry="7" fill="#0f172a" opacity=".13"/>
+    <rect x="${x0 - 6}" y="${cy - ry - 4}" width="${x1 - x0 + 12}" height="${2 * ry + 8}" rx="${ry + 4}" fill="#d9c6a4" stroke="#b5a17d" opacity=".9"/>
+    <rect x="${x0 - 10}" y="${cy - 3}" width="${x1 - x0 + 20}" height="6" rx="3" fill="#7a8794"/>
+    <rect x="${x0 - 6}" y="${cy - ry - 4}" width="${x1 - x0 + 12}" height="${2 * ry + 8}" rx="${ry + 4}" fill="url(#${gid})" opacity=".22"/>
+    ${rings}
+    <circle cx="${x0 - 14}" cy="${cy + ry + 15}" r="5.6" fill="#242c36"/>
+    <circle cx="${x1 + 14}" cy="${cy + ry + 15}" r="5.6" fill="#a92d2d"/>
+    <text x="${x0 - 14}" y="${cy + ry + 33}" text-anchor="middle" font-size="9" fill="#64748b">a</text>
+    <text x="${x1 + 14}" y="${cy + ry + 33}" text-anchor="middle" font-size="9" fill="#64748b">b</text>
+  </svg>`
+}
+
 export const TYPES = {
   /* ── 电池组（两节干电池串联 3V，平放电池槽实拍图；黑/红柱就是照片上的接线柱，不再另画帽子） ──
    * 图 battery_c.png 已按实体紧裁（原图 y 92~164）并 4 倍放大锐化，1024×288，按 150×42 等比贴。
@@ -1560,7 +1615,7 @@ export const TYPES = {
 
   /* ── 电流表（1:1 复刻 iconsnewname/电流表_6.png：中心零位 −50..0..50，黑/红两柱） ── */
   ammeter: {
-    label: '电流表', w: 150, h: 150, meter: 'I', centerZero: true,
+    label: '灵敏电流计', w: 150, h: 150, meter: 'I', centerZero: true,
     terminals: [
       { id: 'neg', label: '−', name: '负接线柱', x: 35, y: 114 },
       { id: 'pos', label: '+', name: '正接线柱', x: 115, y: 114 },
@@ -1604,7 +1659,7 @@ export const TYPES = {
 
   /* ── 安培表（1:1 复刻 iconsnewname/8电流表.png：黑壳白盘双刻度 + 黑外伸底座三柱） ── */
   ammeterA: {
-    label: '安培表', w: 150, h: 150, meter: 'I',
+    label: '电流表（0.6A/3A）', w: 150, h: 150, meter: 'I',
     terminals: [
       { id: 'neg', label: '−', name: '负接线柱', x: 33, y: 120 },
       { id: 'mid', label: '0.6', name: '0.6A 接线柱', x: 75, y: 120 },
@@ -2640,7 +2695,7 @@ export const TYPES = {
     </svg>` }
   },
   jouleTube: {
-    label: '焦耳定律演示器', w: 190, h: 190,
+    label: '焦耳定律（管式）', w: 190, h: 190,
     terminals: [
       { id: 'a', label: 'a', name: '接线柱 a', x: 30, y: 166 },
       { id: 'b', label: 'b', name: '接线柱 b', x: 160, y: 166 },
@@ -2842,7 +2897,7 @@ export const TYPES = {
    * 两侧各插一支温度计（玻璃泡浸在发热电阻丝里），底板下沿四颗接线柱 A1/A2、B1/B2。
    * 通电后电阻丝红热、温度计红液柱上升（热量由 BuilderSVG 按 Q = P·t 积分后传进来）。 */
   jouleSet: {
-    label: '焦耳定律演示器', w: 210, h: 150,
+    label: '焦耳定律（A/B）', w: 210, h: 150,
     terminals: [
       { id: 'a1', label: 'A1', name: 'A 组（5 Ω）接线柱 1', x: 52, y: 120 },
       { id: 'a2', label: 'A2', name: 'A 组（5 Ω）接线柱 2', x: 76, y: 120 },
@@ -3152,7 +3207,7 @@ export const TYPES = {
    * 表盘照真实教学表画：弧刻度 −50…0…+50，中央零位加粗红；
    * 透视（.inner）里露出上下磁钢 + 线圈，说明指针为什么会被电流"推"动。 */
   galvanometer: {
-    label: '灵敏电流计', w: 176, h: 132, meter: true,
+    label: '灵敏电流计（大）', w: 176, h: 132, meter: true,
     terminals: [
       { id: 'neg', label: '−', name: '黑柱（−）', x: 38, y: 112 },
       { id: 'pos', label: '+', name: '红柱（+）', x: 138, y: 112 },
@@ -3363,6 +3418,135 @@ export const TYPES = {
       <text x="${bx + 12}" y="${by - 6.5}" text-anchor="middle" font-size="9" font-weight="700" fill="#8A6A3A">B</text>
     </svg>` }
   },
+
+  /* ── 磁与电磁演示器材：从 NB 电磁学器材栏补齐的常用件 ── */
+  barMagnet: {
+    label: '条形磁铁', w: 220, h: 76, terminals: [],
+    render() {
+      return `<svg width="220" height="76" viewBox="0 0 220 76">
+        <defs>
+          <linearGradient id="bm-r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ef6b6b"/><stop offset=".55" stop-color="#d94b4b"/><stop offset="1" stop-color="#a92d2d"/></linearGradient>
+          <linearGradient id="bm-s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fa8ef"/><stop offset=".55" stop-color="#3f7dd6"/><stop offset="1" stop-color="#2858a9"/></linearGradient>
+        </defs>
+        <ellipse cx="110" cy="63" rx="94" ry="7" fill="#0f172a" opacity=".13"/>
+        <rect x="10" y="20" width="200" height="34" rx="7" fill="#cbd5e1" stroke="#94a3b8"/>
+        <path d="M18 20h92v34H18a7 7 0 0 1-7-7V27a7 7 0 0 1 7-7Z" fill="url(#bm-r)"/>
+        <path d="M110 20h92a7 7 0 0 1 7 7v20a7 7 0 0 1-7 7h-92Z" fill="url(#bm-s)"/>
+        <rect x="14" y="23" width="192" height="5" rx="2.5" fill="#fff" opacity=".33"/>
+        <text x="54" y="45" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">N</text>
+        <text x="166" y="45" text-anchor="middle" font-size="20" font-weight="700" fill="#fff">S</text>
+      </svg>`
+    },
+  },
+  compass: {
+    label: '小磁针', w: 150, h: 150, terminals: [],
+    render() {
+      return `<svg width="150" height="150" viewBox="0 0 150 150">
+        <ellipse cx="75" cy="137" rx="42" ry="7" fill="#0f172a" opacity=".14"/>
+        <circle cx="75" cy="72" r="57" fill="#f8f3e6" stroke="#b8860b" stroke-width="4"/>
+        <circle cx="75" cy="72" r="50" fill="#fffdf7" stroke="#d9c6a4" stroke-width="1"/>
+        ${compassSVG(75, 72, 44, -Math.PI / 2)}
+        <text x="75" y="24" text-anchor="middle" font-size="9" fill="#a92d2d" font-weight="700">N</text>
+        <text x="75" y="130" text-anchor="middle" font-size="9" fill="#2858a9" font-weight="700">S</text>
+        <text x="24" y="76" text-anchor="middle" font-size="8" fill="#94a3b8">W</text>
+        <text x="126" y="76" text-anchor="middle" font-size="8" fill="#94a3b8">E</text>
+        <rect x="68" y="126" width="14" height="10" rx="3" fill="#b8860b"/>
+      </svg>`
+    },
+  },
+  magnetRack: {
+    label: '磁铁架', w: 240, h: 230, terminals: [],
+    render() {
+      return `<svg width="240" height="230" viewBox="0 0 240 230">
+        <ellipse cx="120" cy="215" rx="88" ry="9" fill="#0f172a" opacity=".15"/>
+        <rect x="36" y="192" width="168" height="22" rx="7" fill="#8a6a45" stroke="#6b5235"/>
+        <rect x="38" y="196" width="164" height="6" rx="3" fill="#c9a86f" opacity=".6"/>
+        <rect x="112" y="48" width="12" height="150" rx="4" fill="#7a8794" stroke="#5c6874"/>
+        <rect x="40" y="36" width="156" height="12" rx="5" fill="#7a8794" stroke="#5c6874"/>
+        <path d="M60 48v18M174 48v18" stroke="#5c6874" stroke-width="2"/>
+        <path d="M54 66h18M168 66h18" stroke="#5c6874" stroke-width="2"/>
+        <rect x="43" y="66" width="162" height="28" rx="6" fill="#cbd5e1" stroke="#94a3b8"/>
+        <path d="M50 66h74v28H50a6 6 0 0 1-6-6V72a6 6 0 0 1 6-6Z" fill="#d94b4b"/>
+        <path d="M124 66h74a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-74Z" fill="#3f7dd6"/>
+        <text x="82" y="86" text-anchor="middle" font-size="15" fill="#fff" font-weight="700">N</text>
+        <text x="158" y="86" text-anchor="middle" font-size="15" fill="#fff" font-weight="700">S</text>
+        <text x="120" y="126" text-anchor="middle" font-size="10" fill="#64748b">悬挂条形磁铁</text>
+      </svg>`
+    },
+  },
+  magnetRail: {
+    label: '导轨（带磁铁）', w: 300, h: 176, terminals: [],
+    render() {
+      return `<svg width="300" height="176" viewBox="0 0 300 176">
+        <ellipse cx="150" cy="158" rx="126" ry="10" fill="#0f172a" opacity=".14"/>
+        <rect x="18" y="132" width="264" height="24" rx="7" fill="#c9a86f" stroke="#8a6a45"/>
+        <rect x="30" y="100" width="240" height="9" rx="4.5" fill="#cbd5e1" stroke="#7a8794"/>
+        <rect x="30" y="122" width="240" height="9" rx="4.5" fill="#cbd5e1" stroke="#7a8794"/>
+        <rect x="102" y="42" width="18" height="86" rx="5" fill="#d94b4b" stroke="#a92d2d"/>
+        <rect x="180" y="42" width="18" height="86" rx="5" fill="#3f7dd6" stroke="#2858a9"/>
+        <path d="M111 46h78v16h-78z" fill="#8a6a45" stroke="#6b5235"/>
+        <text x="111" y="58" text-anchor="middle" font-size="9" fill="#fff" font-weight="700">N</text>
+        <text x="189" y="58" text-anchor="middle" font-size="9" fill="#fff" font-weight="700">S</text>
+        <rect x="76" y="86" width="148" height="8" rx="4" fill="#94a3b8"/>
+        <rect x="110" y="79" width="80" height="13" rx="4" fill="#e2e8f0" stroke="#94a3b8"/>
+        <text x="150" y="90" text-anchor="middle" font-size="8" fill="#64748b">导体棒</text>
+      </svg>`
+    },
+  },
+  inductionRig: {
+    label: '切割磁感线', w: 300, h: 190, terminals: [],
+    render() {
+      return `<svg width="300" height="190" viewBox="0 0 300 190">
+        <ellipse cx="150" cy="174" rx="126" ry="9" fill="#0f172a" opacity=".14"/>
+        <rect x="24" y="150" width="252" height="18" rx="6" fill="#c9a86f" stroke="#8a6a45"/>
+        <path d="M94 52h46v20H94a10 10 0 0 1-10-10v0a10 10 0 0 1 10-10Z" fill="#d94b4b"/>
+        <path d="M160 52h46a10 10 0 0 1 10 10v0a10 10 0 0 1-10 10h-46Z" fill="#3f7dd6"/>
+        <rect x="86" y="62" width="128" height="72" rx="9" fill="none" stroke="#b8860b" stroke-width="4"/>
+        <path d="M84 62h132M84 134h132" stroke="#b8860b" stroke-width="7" stroke-linecap="round"/>
+        <line x1="104" y1="96" x2="196" y2="96" stroke="#94a3b8" stroke-width="8" stroke-linecap="round"/>
+        <line x1="104" y1="96" x2="196" y2="96" stroke="#e2e8f0" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="104" cy="96" r="5" fill="#242c36"/><circle cx="196" cy="96" r="5" fill="#a92d2d"/>
+        <text x="150" y="118" text-anchor="middle" font-size="9" fill="#64748b">导体棒切割磁感线</text>
+      </svg>`
+    },
+  },
+  smallCoil: {
+    label: '小线圈', w: 136, h: 176,
+    terminals: [{ id: 'a', label: 'a', name: '线圈 a 端', x: 43, y: 142 }, { id: 'b', label: 'b', name: '线圈 b 端', x: 93, y: 142 }],
+    render() { return verticalCoilSVG(136, 176, 7) },
+  },
+  largeCoil: {
+    label: '大线圈', w: 176, h: 220,
+    terminals: [{ id: 'a', label: 'a', name: '线圈 a 端', x: 56, y: 186 }, { id: 'b', label: 'b', name: '线圈 b 端', x: 120, y: 186 }],
+    render() { return verticalCoilSVG(176, 220, 11) },
+  },
+  solenoid: {
+    label: '螺线管', w: 260, h: 128,
+    terminals: [{ id: 'a', label: 'a', name: '螺线管 a 端', x: 10, y: 98 }, { id: 'b', label: 'b', name: '螺线管 b 端', x: 250, y: 98 }],
+    render() { return horizontalCoilSVG(260, 128, 14) },
+  },
+  electricBell: {
+    label: '电铃', w: 200, h: 210,
+    terminals: [{ id: 'a', label: 'a', name: '电铃 a 端', x: 58, y: 178 }, { id: 'b', label: 'b', name: '电铃 b 端', x: 142, y: 178 }],
+    render() {
+      return `<svg width="200" height="210" viewBox="0 0 200 210">
+        <ellipse cx="100" cy="196" rx="76" ry="9" fill="#0f172a" opacity=".15"/>
+        <rect x="24" y="180" width="152" height="16" rx="5" fill="#8a6a45" stroke="#6b5235"/>
+        <rect x="60" y="126" width="80" height="56" rx="10" fill="#d9c6a4" stroke="#b5a17d"/>
+        <rect x="72" y="140" width="56" height="12" rx="6" fill="#a92d2d" opacity=".8"/>
+        <path d="M48 126a52 52 0 0 1 104 0Z" fill="#cbd5e1" stroke="#7a8794" stroke-width="3"/>
+        <path d="M60 126a40 40 0 0 1 80 0" fill="none" stroke="#fff" stroke-width="2" opacity=".6"/>
+        <circle cx="100" cy="124" r="6" fill="#7a8794"/>
+        <path d="M100 124l-26 32" stroke="#5c6874" stroke-width="4" stroke-linecap="round"/>
+        <circle cx="72" cy="158" r="7" fill="#5c6874"/>
+        <rect x="30" y="92" width="14" height="38" rx="4" fill="#b87333" stroke="#8a5329"/>
+        <rect x="156" y="92" width="14" height="38" rx="4" fill="#b87333" stroke="#8a5329"/>
+        <circle cx="58" cy="178" r="5.6" fill="#242c36"/><circle cx="142" cy="178" r="5.6" fill="#a92d2d"/>
+        <text x="100" y="38" text-anchor="middle" font-size="12" fill="#64748b">电铃</text>
+      </svg>`
+    },
+  },
+
 }
 
 /* 手摇发电机配套的 6 V 小灯泡：画法 / 尺寸 / 接线柱与 3 V 小灯泡完全一样（直接沿用），
@@ -3370,7 +3554,7 @@ export const TYPES = {
    串这只灯泡约 0.37 W ≈ 额定的一半，肉眼能看见灯丝发亮、有光芒；
    若用 3 V 那只（5 Ω），6 V 直连功率会到 6.9 W，直接烧掉。 */
 export const BULB6 = { ohm: 48, rated: 0.75 }
-TYPES.bulb6 = { ...TYPES.bulb, label: '小灯泡', ...BULB6 }
+TYPES.bulb6 = { ...TYPES.bulb, label: '小灯泡（6V）', ...BULB6 }
 
 /** 一支小磁针（SVG 片段）：白盘 + 红(N)/蓝(S) 针；ang 为 N 极方向（屏幕坐标，y 向下） */
 function compassSVG(x, y, r, ang) {

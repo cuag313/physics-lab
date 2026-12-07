@@ -18,8 +18,15 @@ import { TYPES, RHEO_TRACK, figURL, rheostatMode } from './electricSvgInstrument
 import { wireCurve, curveD, curveMid, wireLayers, wrapLayers } from '../render/wireSvg.js'
 import { createLabRenderer } from '../lab3d/three-render.js'
 import { renderIcon, SOLID_TYPES } from '../lab3d/solidEquipment.js'
+import CircuitDiagram, { diagramFromCircuit } from './CircuitDiagram.jsx'
+import CircuitLibrary from './CircuitLibrary.jsx'
+import CircuitEditor from './CircuitEditor.jsx'
+import nbCircuits from './nbCircuits.json'
+import extraCircuits from './extraCircuits.json'
 
 const CW = 1800, CH = 1100
+// 自建电路（如「练习使用电流表」）排在 NB 提取电路前面，便于在库里一眼看到
+const ALL_CIRCUITS = [...extraCircuits.circuits, ...nbCircuits.circuits]
 
 /* =======================  样式（移植自源实验，限定在 .esvg-root 内）  ======================= */
 const CSS = `
@@ -27,25 +34,36 @@ const CSS = `
   font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
   background:#eef2f7;color:#1f2937;overflow:hidden;user-select:none;-webkit-user-select:none}
 .esvg-root *{box-sizing:border-box;margin:0;padding:0}
-.esvg-topbar{height:52px;flex:0 0 52px;display:flex;align-items:center;justify-content:space-between;
-  padding:0 16px;background:linear-gradient(180deg,#1e293b,#0f172a);color:#e2e8f0;
+.esvg-topbar{min-height:44px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
+  flex-wrap:nowrap;gap:8px;padding:7px 14px;background:linear-gradient(180deg,#1e293b,#0f172a);color:#e2e8f0;
   box-shadow:0 2px 10px rgba(15,23,42,.28);z-index:30}
-.esvg-brand{display:flex;align-items:center;gap:9px}
-.esvg-brand .logo{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;font-size:17px;
-  background:linear-gradient(145deg,#38bdf8,#2563eb);box-shadow:0 0 12px rgba(56,189,248,.55)}
-.esvg-brand h1{font-size:15px;font-weight:600;letter-spacing:.5px}
-.esvg-tools{display:flex;gap:8px;flex-wrap:wrap}
-/* 操作说明挪到左上、紧贴标题（用户要求：不要挤在右上角一排按钮尾巴上） */
-.esvg-help{margin-left:14px;padding:6px 11px;font-size:12.5px;border-radius:8px;cursor:pointer;
-  border:1px solid rgba(148,163,184,.45);background:rgba(148,163,184,.14);color:#e2e8f0;
-  font-family:inherit;transition:.18s;white-space:nowrap}
-.esvg-help:hover{background:rgba(56,189,248,.22);border-color:#38bdf8;color:#e0f2fe}
+.esvg-tools{display:flex;align-items:center;justify-content:center;gap:8px;margin:0;flex-wrap:nowrap}
+@media(max-width:980px){.esvg-tools{gap:5px}.esvg-tools .btn{padding:0 8px;font-size:10.5px}}
+/* 场景右上角的“更多”气泡：第二行菜单压缩成一行后，低频操作折叠到这里 */
+.esvg-more-wrap{position:absolute;top:52px;right:14px;z-index:60}
+.esvg-more-btn{display:flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:15px;
+  border:1px solid rgba(148,163,184,.4);background:rgba(15,23,42,.82);color:#cbd5e1;
+  font:inherit;font-size:11.5px;cursor:pointer;box-shadow:0 3px 12px rgba(15,23,42,.22);backdrop-filter:blur(6px)}
+.esvg-more-btn:hover,.esvg-more-btn.on{background:#1d4ed8;border-color:#60a5fa;color:#fff}
+.esvg-more-pop{position:absolute;top:calc(100% + 8px);right:0;width:216px;padding:10px;
+  background:rgba(15,23,42,.97);border:1px solid rgba(148,163,184,.35);border-radius:12px;
+  box-shadow:0 16px 36px rgba(2,6,23,.45);backdrop-filter:blur(10px)}
+.esvg-more-title{font-size:10px;color:#94a3b8;letter-spacing:.6px;margin:2px 2px 7px}
+.esvg-more-wire{display:flex;align-items:center;gap:8px;padding:2px 2px 4px}
+.esvg-more-wire span{font-size:11.5px;color:#cbd5e1}
+.esvg-more-dot{width:18px;height:18px;min-width:18px;min-height:18px;flex:0 0 18px;box-sizing:border-box;
+  border-radius:50%;padding:0;cursor:pointer}
+.esvg-more-sep{height:1px;background:rgba(148,163,184,.2);margin:7px 2px}
+.esvg-more-item{display:flex;align-items:center;gap:8px;width:100%;padding:8px 9px;border:0;border-radius:8px;
+  background:transparent;color:#e2e8f0;font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.esvg-more-item:hover{background:rgba(56,189,248,.16)}
+.esvg-more-item.on{background:rgba(56,189,248,.22);color:#e0f2fe}
 .esvg-root .btn{border:1px solid rgba(148,163,184,.35);background:rgba(148,163,184,.12);color:#e2e8f0;
   padding:6px 12px;font-size:12.5px;border-radius:8px;cursor:pointer;transition:.18s;font-family:inherit}
 .esvg-root .btn:hover{background:rgba(148,163,184,.28);border-color:rgba(148,163,184,.6)}
 .esvg-root .btn.on{background:linear-gradient(180deg,#38bdf8,#0ea5e9);border-color:#38bdf8;color:#04263a;font-weight:600}
 .esvg-body{flex:1;display:flex;min-height:0}
-.esvg-palette{width:160px;flex:0 0 160px;background:#fff;border-right:1px solid #dbe3ec;
+.esvg-palette{width:172px;flex:0 0 172px;background:#fff;border-right:1px solid #dbe3ec;
   padding:11px 9px;overflow-y:auto}
 .esvg-ptitle{font-size:12px;color:#64748b;letter-spacing:1px;margin-bottom:9px;text-align:center}
 .esvg-pgroup{font-size:10.5px;color:#94a3b8;letter-spacing:.5px;margin:10px 2px 6px;
@@ -138,6 +156,12 @@ const CSS = `
   transition:opacity .15s;pointer-events:none;z-index:9;font-weight:600}
 .esvg-readout::after{content:"";position:absolute;left:50%;bottom:-6px;transform:translateX(-50%);
   border:6px solid transparent;border-top-color:#0f172a;border-bottom:0}
+/* 双量程电表的量程小牌：点一下在 0.6A/3A（3V/15V）之间切换，等效于把线改接到另一个量程柱 */
+.esvg-range{position:absolute;right:-10px;top:-10px;z-index:10;padding:2px 7px;border-radius:6px;
+  border:1px solid #0ea5e9;background:rgba(224,242,254,.96);color:#075985;font-size:10.5px;font-weight:700;
+  font-family:inherit;cursor:pointer;line-height:1.5;box-shadow:0 2px 6px rgba(14,165,233,.25)}
+.esvg-range:hover{background:#bae6fd}
+.esvg-range::after{content:" ⇄";font-weight:400}
 .esvg-ghost{position:fixed;z-index:999;pointer-events:none;padding:8px 14px;border-radius:10px;
   background:rgba(37,99,235,.92);color:#fff;font-size:13px;box-shadow:0 8px 22px rgba(37,99,235,.4);
   transform:translate(-50%,-50%)}
@@ -169,6 +193,89 @@ const CSS = `
 .esvg-card b{color:#1d4ed8}
 .esvg-card .close{float:right;border:none;background:#eef2f7;width:28px;height:28px;border-radius:50%;
   cursor:pointer;font-size:14px;color:#475569;font-family:inherit}
+/* ══════════ 电路沙盒：NB 徽标 / 电路图库 / 右下角电路图 ══════════ */
+.esvg-nbbadge{font-size:10.5px;letter-spacing:.5px;color:#7dd3fc;border:1px solid rgba(56,189,248,.45);
+  background:rgba(56,189,248,.12);padding:2px 7px;border-radius:999px;white-space:nowrap}
+.esvg-root .btn.primary{background:linear-gradient(180deg,#fbbf24,#f59e0b);border-color:#fbbf24;color:#3b2402;
+  font-weight:700;box-shadow:0 0 14px rgba(251,191,36,.35)}
+.esvg-root .btn.primary:hover{background:linear-gradient(180deg,#fcd34d,#fbbf24)}
+.esvg-body{position:relative}
+.csx-peek{position:absolute;right:14px;bottom:12px;width:330px;z-index:26;background:#fff;
+  border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;
+  box-shadow:0 18px 44px rgba(15,23,42,.22),0 2px 8px rgba(15,23,42,.08)}
+.csx-peek.nb{border-color:#93c5fd;box-shadow:0 18px 44px rgba(37,99,235,.18),0 2px 8px rgba(15,23,42,.08)}
+.csx-peek-head{display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:8px 10px 7px;background:linear-gradient(180deg,#f8fafc,#eef2f7);border-bottom:1px solid #e2e8f0}
+.csx-peek-head b{font-size:12.5px;color:#0f172a;letter-spacing:.5px}
+.csx-peek-sub{display:block;margin-top:1px;font-size:10.5px;color:#64748b;max-width:230px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.csx-peek.nb .csx-peek-sub{color:#2563eb;font-weight:600}
+.csx-peek-ops{display:flex;gap:5px}
+.csx-peek-ops button{border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:7px;
+  font-size:11px;padding:3px 8px;cursor:pointer;font-family:inherit}
+.csx-peek-ops button:hover{background:#eff6ff;border-color:#93c5fd;color:#1d4ed8}
+.csx-peek-body{background:#fff;padding:4px 8px 2px}
+.csx-peek-body svg{display:block;width:100%;height:auto}
+.csx-peek-foot{padding:5px 10px 7px;font-size:10.5px;color:#94a3b8;line-height:1.45;border-top:1px dashed #e2e8f0}
+.csx-diagram-empty{display:grid;place-items:center;background:#fff;color:#94a3b8;font-size:12px;
+  border:1px dashed #cbd5e1;border-radius:10px}
+
+.csx-lib-overlay{position:fixed;inset:0;z-index:280;background:rgba(15,23,42,.64);
+  display:grid;place-items:center;padding:20px;backdrop-filter:blur(5px)}
+.csx-lib{width:min(1260px,97vw);height:min(900px,92vh);display:flex;flex-direction:column;
+  background:#f4f7fb;border-radius:18px;overflow:hidden;box-shadow:0 30px 80px rgba(2,6,23,.5)}
+.csx-lib-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;
+  padding:16px 20px 13px;background:linear-gradient(135deg,#0f172a,#1e3a5f 70%,#1d4ed8);color:#e2e8f0}
+.csx-lib-head h3{font-size:17px;letter-spacing:.5px;display:flex;align-items:center;gap:9px}
+.csx-lib-head p{margin-top:5px;font-size:12px;color:#b6c6dc;line-height:1.5}
+.csx-lib-tag{font-size:10.5px;font-weight:600;color:#7dd3fc;border:1px solid rgba(125,211,252,.5);
+  background:rgba(56,189,248,.14);padding:2px 8px;border-radius:999px;letter-spacing:.5px}
+.csx-lib-close{border:none;background:rgba(255,255,255,.12);color:#e2e8f0;width:32px;height:32px;
+  border-radius:50%;font-size:18px;cursor:pointer;line-height:1;font-family:inherit}
+.csx-lib-close:hover{background:rgba(255,255,255,.24)}
+.csx-lib-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:11px 20px;background:#fff;border-bottom:1px solid #e2e8f0;flex-wrap:wrap}
+.csx-lib-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.csx-lib-tab{border:1px solid #dbe3ec;background:#f8fafc;color:#475569;font-size:12px;
+  padding:6px 11px;border-radius:999px;cursor:pointer;font-family:inherit;transition:.15s}
+.csx-lib-tab:hover{border-color:#93c5fd;color:#1d4ed8;background:#eff6ff}
+.csx-lib-tab.on{background:linear-gradient(180deg,#38bdf8,#0ea5e9);border-color:#38bdf8;color:#04263a;font-weight:700}
+.csx-lib-search{width:230px;border:1px solid #dbe3ec;background:#f8fafc;border-radius:10px;
+  padding:7px 11px;font-size:12px;color:#334155;outline:none;font-family:inherit}
+.csx-lib-search:focus{border-color:#60a5fa;background:#fff;box-shadow:0 0 0 3px rgba(96,165,250,.18)}
+.csx-lib-grid{flex:1;overflow:auto;padding:16px 20px 20px;display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;align-items:start;
+  gap:16px;align-content:start}
+@media(max-width:1000px){.csx-lib-grid{grid-template-columns:1fr}}
+.csx-lib-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;
+  display:grid;grid-template-columns:216px minmax(0,1fr);align-items:stretch;transition:.16s}
+.csx-lib-card:hover{border-color:#93c5fd;box-shadow:0 12px 26px rgba(37,99,235,.14);transform:translateY(-2px)}
+.csx-lib-card.active{border-color:#f59e0b;box-shadow:0 0 0 2px rgba(245,158,11,.35)}
+.csx-lib-thumb{position:relative;border:none;padding:10px;background:#fff;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;width:100%;border-right:1px solid #eef2f7}
+.csx-lib-thumb svg{display:block;width:100%;height:auto}
+.csx-lib-build{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);
+  background:linear-gradient(180deg,#fbbf24,#f59e0b);color:#3b2402;font-size:12.5px;font-weight:800;
+  padding:8px 15px;border-radius:999px;box-shadow:0 10px 24px rgba(245,158,11,.45);
+  opacity:0;transition:.18s;white-space:nowrap;pointer-events:none}
+.csx-lib-thumb:hover .csx-lib-build{opacity:1;transform:translate(-50%,-50%) scale(1)}
+.csx-lib-thumb:hover{background:#f8fbff}
+.csx-lib-meta{padding:12px 14px 12px;display:flex;flex-direction:column;gap:7px;flex:1;min-width:0}
+.csx-lib-title{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.csx-lib-title b{font-size:14px;color:#0f172a}
+.csx-lib-lv{font-size:10px;color:#0369a1;background:#e0f2fe;border-radius:999px;padding:1px 6px}
+.csx-lib-lv.senior{color:#7c3aed;background:#ede9fe}
+.csx-lib-now{font-size:10px;color:#92400e;background:#fef3c7;border-radius:999px;padding:1px 6px;font-weight:700}
+.csx-lib-meta p{font-size:11.5px;color:#64748b;line-height:1.6;min-height:36px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.csx-lib-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding-top:8px;border-top:1px dashed #eef2f7;font-size:10.5px;color:#94a3b8}
+.csx-lib-btn{border:none;background:#eff6ff;color:#1d4ed8;font-size:11.5px;font-weight:700;
+  padding:5px 10px;border-radius:8px;cursor:pointer;font-family:inherit;white-space:nowrap}
+.csx-lib-btn:hover{background:#dbeafe}
+.csx-lib-none{grid-column:1/-1;text-align:center;color:#94a3b8;font-size:13px;padding:60px 0}
+.csx-lib-footbar{display:flex;justify-content:space-between;gap:12px;padding:9px 20px;
+  background:#fff;border-top:1px solid #e2e8f0;font-size:10.5px;color:#94a3b8}
 `
 
 /* =======================  SVG 渐变（移植自源实验）  ======================= */
@@ -270,12 +377,51 @@ const PALETTE_ICONS = {
 </svg>`,
 }
 
+/** 元件库兜底缩略图：直接复用器材自己的 SVG，CSS 统一缩到 42×26。
+ *  新增器材时不再需要手工补一张 PNG，元件库也不会出现“只有文字没有图标”的空项。 */
+const paletteFallback = (type) => {
+  const t = TYPES[type]
+  if (!t || typeof t.render !== 'function') return ''
+  try {
+    let svg = t.render({ id: `pal-${type}`, showRead: false, closed: false, voltage: 3 })
+    // 器材 render 有的没写 viewBox，直接塞进 42×26 的格子会被裁掉左上角；
+    // 补一个和器材原始坐标一致的 viewBox，CSS 等比缩放后整件器材都能看见。
+    if (svg && !svg.includes('viewBox')) {
+      svg = svg.replace('<svg', `<svg viewBox="0 0 ${t.w || 160} ${t.h || 120}"`)
+    }
+    // 家电类 render 的图形常集中在画布下方，等比 contain 会缩成一个小点；
+    // 用 slice 把 42×26 的格子填满，图标才看得清。
+    if (svg && !/^\s*<svg[^>]*preserveAspectRatio=/.test(svg)) {
+      svg = svg.replace('<svg', '<svg preserveAspectRatio="xMidYMid slice"')
+    }
+    return svg
+  } catch {
+    return ''
+  }
+}
+
 /* 元件库分组（按教学批次展示） */
 const PALETTE_GROUPS = [
-  { title: '基础器材', keys: ['battery', 'accumulator', 'bulb', 'switch', 'ammeter', 'ammeterA', 'voltmeter', 'rheostat'] },
-  { title: '初中必做实验', keys: ['resistor5', 'resistor10', 'resistor15', 'switch2', 'motor', 'diode', 'jouleTube'] },
-  { title: '家庭电路', keys: ['mains', 'energyMeter', 'fuse', 'testPencil', 'electroscope'] },
-  { title: '高中拓展', keys: ['resBox', 'multimeter', 'relay'] },
+  {
+    title: '电源与开关',
+    keys: ['battery', 'accumulator', 'mains', 'acSource', 'switch', 'switch2', 'wallSwitch', 'breaker'],
+  },
+  {
+    title: '灯泡与电阻',
+    keys: ['bulb', 'bulb6', 'resistor5', 'resistor10', 'resistor15', 'rheostat', 'resBox', 'jouleTube', 'jouleSet', 'heater', 'kettle', 'riceCooker', 'washer'],
+  },
+  {
+    title: '电表与测量',
+    keys: ['ammeterA', 'ammeter', 'voltmeter', 'galvanometer', 'multimeter', 'energyMeter', 'testPencil', 'electroscope'],
+  },
+  {
+    title: '磁与电磁',
+    keys: ['barMagnet', 'horseshoeMagnet', 'compass', 'magnetRack', 'magnetRail', 'inductionRig', 'smallCoil', 'largeCoil', 'solenoid', 'electromagnet', 'ostersBoard', 'conductorRod', 'electricBell'],
+  },
+  {
+    title: '电动机与生活用电',
+    keys: ['motor', 'diode', 'fuse', 'relay', 'socket2', 'socket3'],
+  },
 ]
 
 /* =======================  小电动机转子层（rAF 自转）  =======================
@@ -369,8 +515,8 @@ const keyOf = (cid, tid) => cid + ':' + tid
 
 /** 3D 读数浮层里的表名 */
 const METER_NAME = {
-  ammeter: '电流表',
-  ammeterA: '安培表',
+  ammeter: '灵敏电流计',
+  ammeterA: '电流表',
   voltmeter: '电压表',
   energyMeter: '电能表',
   multimeter: '多用电表',
@@ -389,6 +535,13 @@ export default function ElectricSvgLabScene() {
   const [wireColor, setWireColor] = useState(WIRE_COLORS[0].hex)
   const [view3d, setView3d] = useState(false)  // false=平面画布，true=3D 实验台（交互验收通过前默认 2D）
   const [icon3d, setIcon3d] = useState({})     // 3D 模式下的元件库图标（实体渲染出的 dataURL）
+  const [libOpen, setLibOpen] = useState(false)   // 电路图库弹窗
+  const [editorOpen, setEditorOpen] = useState(false) // 电路图编辑器
+  const [peekOpen, setPeekOpen] = useState(true)  // 右下角“电路图”对照小窗
+  const [moreOpen, setMoreOpen] = useState(false) // 场景右上角“更多”气泡
+  const [presetKey, setPresetKey] = useState(null) // 当前一键搭建的电路（对应 nbCircuits.json）
+  const [handDiagram, setHandDiagram] = useState(null) // 手画电路图（编辑器生成时保留，供右下角对照/导出）
+  const [topoDirty, setTopoDirty] = useState(true) // 搭建后是否改过拓扑（改过就显示自动电路图）
   const uidRef = useRef(1)
   const dragRef = useRef(null)
   const lastUpRef = useRef(null)
@@ -412,6 +565,21 @@ export default function ElectricSvgLabScene() {
   const handlersRef = useRef({})         // 3D 回调转发目标（始终持有最新闭包）
   compsRef.current = comps
   wiresRef.current = wires
+
+  /* 右上角“更多”气泡：点外面 / Esc 收起，避免它一直压着画布 */
+  useEffect(() => {
+    if (!moreOpen) return undefined
+    const onPointer = (e) => {
+      if (!e.target.closest || !e.target.closest('.esvg-more-wrap')) setMoreOpen(false)
+    }
+    const onKey = (e) => { if (e.key === 'Escape') setMoreOpen(false) }
+    document.addEventListener('pointerdown', onPointer)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('pointerdown', onPointer)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [moreOpen])
 
   /* ── 求解（comps/wires 变化即重算） ── */
   const solved = useMemo(() => solveCircuit(comps, wires), [comps, wires])
@@ -447,6 +615,8 @@ export default function ElectricSvgLabScene() {
     if (d.ammeterParallel) out.push({ tone: 'bad', text: '电流表必须串联' })
     if (d.voltmeterSeries) out.push({ tone: 'bad', text: '电压表必须并联' })
     for (const x of solved._va || []) {
+      // 电压表内阻 10 MΩ，分流误差常在 0.001% 量级；这种“几乎为 0”的提示只会挤占状态栏
+      if (Math.abs(x.errorPct) < 0.02) continue
       out.push({
         tone: 'warn',
         text: x.mode === 'internal'
@@ -482,6 +652,7 @@ export default function ElectricSvgLabScene() {
     if (type === 'resBox') c.dials = [0, 0, 0, 0]
     if (type === 'multimeter') c.mode = 'V'
     setComps((cs) => cs.concat(c))
+    setTopoDirty(true)
     return c
   }, [])
 
@@ -492,6 +663,7 @@ export default function ElectricSvgLabScene() {
       if (ws.some((w) => (w.a === a && w.b === b) || (w.a === b && w.b === a))) return ws
       return ws.concat({ id: uidRef.current++, a, b, color: color || wireColor })
     })
+    setTopoDirty(true)
   }, [wireColor])
 
   // 3D 回调转发：渲染器只在挂载时捕获一次回调，经此转发保证永远拿到最新闭包
@@ -501,10 +673,13 @@ export default function ElectricSvgLabScene() {
     setComps((cs) => cs.filter((c) => c.id !== id))
     setWires((ws) => ws.filter((w) => !w.a.startsWith(id + ':') && !w.b.startsWith(id + ':')))
     setSelected((s) => (s && s.kind === 'comp' && s.id === id ? null : s))
+    setTopoDirty(true)
   }, [])
 
   const clearAll = useCallback(() => {
     setComps([]); setWires([]); setSelected(null); setPending(null); stopPreview()
+    setPresetKey(null); setTopoDirty(true)
+    setHandDiagram(null)
     setToast('桌面已清空 —— 从左侧拖入元件重新开始')
   }, [])
 
@@ -537,11 +712,105 @@ export default function ElectricSvgLabScene() {
       w(ids.switch, 'a', ids.battery, 'n'),
     ])
     setSelected(null); setPending(null); stopPreview()
+    setPresetKey(null); setTopoDirty(true)
+    setHandDiagram(null)
     setToast('示例电路已就绪 —— 单击开关闭合电路，拖动变阻器滑片调亮度 🎛')
   }, [])
 
   // 首次进入自动载入示例电路
   useEffect(() => { loadDemo() }, [loadDemo])
+
+  /* ── 一键搭建：NB 电路图 → 桌面实物电路 ──
+     电路数据由 nbCircuits.json 提供（从 D:\NB物理实验 的 .nbres 解密、筛选、换算坐标而来）。
+     item.flip 表示这只电路的电池极性需要反过来，才能让多数指针表正偏。 */
+  const buildPreset = useCallback((item) => {
+    if (!item || !item.parts || !item.parts.length) return
+    const ids = item.parts.map(() => uidRef.current++)
+    const bi = item.parts.findIndex((p) => p.type === 'battery')
+    const list = item.parts.map((p, i) => {
+      const t = TYPES[p.type]
+      const w = t ? t.w : 150
+      const h = t ? t.h : 100
+      return {
+        id: ids[i], type: p.type,
+        x: Math.max(0, Math.min(CW - w, Math.round(p.x))),
+        y: Math.max(0, Math.min(CH - h, Math.round(p.y))),
+        closed: false, showRead: false, f: 0.4, rmax: CFG.RHEO_MAX,
+        ...p.props,
+      }
+    })
+    const mapTerm = (pi, tid) => {
+      if (!item.flip || pi !== bi) return tid
+      return tid === 'n' ? 'p' : tid === 'p' ? 'n' : tid
+    }
+    const ws = item.wires.map(([a, ta, b, tb]) => ({
+      id: uidRef.current++,
+      a: keyOf(ids[a], mapTerm(a, ta)),
+      b: keyOf(ids[b], mapTerm(b, tb)),
+      color: WIRE_COLORS[0].hex,
+    }))
+    setComps(list)
+    setWires(ws)
+    setSelected(null); setPending(null); stopPreview()
+    setPresetKey(item.key); setTopoDirty(false); setLibOpen(false)
+    setHandDiagram(null)
+    setToast(`⚡ 已一键搭建「${item.name}」 —— ${item.desc}`)
+  }, [])
+
+  /* ── 手画原理图 → 实物电路 ──
+     CircuitEditor 输出「器材 + 端子级连接」，这里只负责分配全局 id 并落到桌面。 */
+  const buildSchematic = useCallback((out) => {
+    if (!out || !out.comps.length) return
+    const ids = out.comps.map(() => uidRef.current++)
+    const list = out.comps.map((p, i) => ({
+      ...p,
+      id: ids[i],
+      x: Math.max(0, Math.min(CW - (TYPES[p.type]?.w || 150), Math.round(p.x))),
+      y: Math.max(0, Math.min(CH - (TYPES[p.type]?.h || 120), Math.round(p.y))),
+    }))
+    const ws = out.wires.map((w) => ({
+      id: uidRef.current++,
+      a: keyOf(ids[w.a - 1], w.ta),
+      b: keyOf(ids[w.b - 1], w.tb),
+      color: WIRE_COLORS[0].hex,
+    }))
+    setComps(list)
+    setWires(ws)
+    setSelected(null); setPending(null); stopPreview()
+    setPresetKey(null); setHandDiagram(out.diagram || null); setTopoDirty(false); setEditorOpen(false)
+    setToast(`✏️ 已按手画电路图生成实物接线 —— ${list.length} 件器材、${ws.length} 根导线，可继续拖动改线`)
+  }, [])
+
+  /* ── 右下角电路图：刚搭建时用 NB 原图，动过拓扑后自动生成 ── */
+  const activeItem = useMemo(
+    () => ALL_CIRCUITS.find((c) => c.key === presetKey) || null,
+    [presetKey],
+  )
+  const peekDiagram = useMemo(() => {
+    if (!topoDirty) {
+      if (activeItem) return activeItem.diagram
+      if (handDiagram) return handDiagram
+    }
+    if (!comps.length) return null
+    return diagramFromCircuit(comps, wires)
+  }, [topoDirty, activeItem, handDiagram, comps, wires])
+
+  const exportDiagram = () => {
+    const svg = document.querySelector('#csx-peek svg')
+    if (!svg) { setToast('当前还没有可导出的电路图'); return }
+    const clone = svg.cloneNode(true)
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    const blob = new Blob([clone.outerHTML], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${activeItem && !topoDirty ? activeItem.name : '电路图'}.svg`
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 800)
+    setToast('电路图已导出为 SVG')
+  }
 
   /* ── 交互：拖拽 / 连线 ── */
   const canvasPoint = (e) => {
@@ -688,8 +957,39 @@ export default function ElectricSvgLabScene() {
     }
   }, [])
 
-  const onUp = (e) => {
-    window.removeEventListener('pointermove', onMove)
+  /* 双量程电表：当前接在哪根量程柱上（full=3A/15V，mid=0.6A/3V） */
+  const rangeTapOf = useCallback((c) => {
+    const has = (tid) => wiresRef.current.some((w) => w.a === `${c.id}:${tid}` || w.b === `${c.id}:${tid}`)
+    if (c.type === 'ammeterA') return has('full') ? 'full' : 'mid'
+    if (c.type === 'voltmeter') return has('full') ? 'full' : 'mid'
+    return null
+  }, [])
+
+  /* 点量程小牌 = 把线从当前量程柱整体挪到另一根（0.6A ⇄ 3A / 3V ⇄ 15V） */
+  const toggleRange = useCallback((c) => {
+    const cur = rangeTapOf(c)
+    if (!cur) return
+    const to = cur === 'full' ? 'mid' : 'full'
+    setWires((ws) => {
+      const out = ws.map((w) => {
+        if (w.a === `${c.id}:${cur}`) return { ...w, a: `${c.id}:${to}` }
+        if (w.b === `${c.id}:${cur}`) return { ...w, b: `${c.id}:${to}` }
+        return w
+      })
+      const seen = new Set()
+      return out.filter((w) => {
+        const k = [w.a, w.b].sort().join('|')
+        if (seen.has(k)) return false
+        seen.add(k)
+        return true
+      })
+    })
+    setTopoDirty(true)
+    const label = c.type === 'ammeterA' ? (to === 'full' ? '3A' : '0.6A') : (to === 'full' ? '15V' : '3V')
+    setToast(`${c.type === 'ammeterA' ? '电流表' : '电压表'}量程已切到 ${label}`)
+  }, [rangeTapOf])
+
+  const onUp = (e) => {    window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', onUp)
     const d = dragRef.current
     dragRef.current = null
@@ -926,8 +1226,9 @@ export default function ElectricSvgLabScene() {
     const o = solved[c.id] || {}
     if (c.type === 'bulb') {
       const p = o._P || 0
+      const rated = Number(c.ratedP) > 0 ? Number(c.ratedP) : CFG.BULB_RATED
       // bright 按额定功率归一（钳到 1）；over 单独给，用于「刺眼白 + 闪烁」过载警示
-      return { bright: p > 0 ? Math.min(1, p / CFG.BULB_RATED) : 0, over: p > CFG.BULB_RATED * 1.02 }
+      return { bright: p > 0 ? Math.min(1, p / rated) : 0, over: p > rated * 1.02 }
     }
     if (c.type === 'ammeter') return { frac: (o._I || 0) / (o._fs || CFG.AMM_FS_2) } // 中心零位：带符号，正反都能偏
     if (c.type === 'ammeterA') return { frac: Math.abs(o._I || 0) / (o._fs || CFG.AMM_FS) }
@@ -1031,44 +1332,18 @@ export default function ElectricSvgLabScene() {
       <div dangerouslySetInnerHTML={{ __html: SVG_DEFS }} />
 
       <header className="esvg-topbar">
-        <div className="esvg-brand">
-          <div className="logo">⚡</div>
-          <h1>初中物理 · 电学虚拟实验室</h1>
-          <button type="button" className="esvg-help" onClick={() => setHelpOpen(true)}>❓ 操作说明</button>
-        </div>
         <div className="esvg-tools">
-          {/* 导线颜色：红 / 绿 / 黑（选中导线时同步改色） */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginRight: 8 }}>
-            <span style={{ fontSize: 11, color: '#94a3b8' }}>导线</span>
-            {WIRE_COLORS.map((c) => (
-              <button
-                key={c.key}
-                type="button"
-                title={`${c.label}色导线`}
-                onClick={() => {
-                  setWireColor(c.hex)
-                  labApiRef.current?.setWireColor(c.hex)
-                  setWires((ws) => {
-                    if (selected && selected.kind === 'wire') {
-                      return ws.map((w) => (w.id === selected.id ? { ...w, color: c.hex } : w))
-                    }
-                    // 没选中导线时，直接改桌面上所有导线（3D 里点线不好选中，
-                    // 不给这条"整盘换色"的路，用户会以为颜色按钮坏了）
-                    if (!ws.length) return ws
-                    setToast(`导线已统一为${c.label}色`)
-                    return ws.map((w) => ({ ...w, color: c.hex }))
-                  })
-                }}
-                style={{
-                  width: 20, height: 20, borderRadius: '50%', background: c.hex, cursor: 'pointer',
-                  border: wireColor === c.hex ? '2px solid #fff' : '2px solid rgba(255,255,255,0.25)',
-                  padding: 0,
-                }}
-              />
-            ))}
-          </div>
-          {/* 视图切换（req 9）：平面画布 / 3D 实验台 随时互切 */}
-          <button type="button" className={`btn${view3d ? '' : ' on'}`} onClick={() => setView3d(false)} title="切回 2D 平面画布（调试）">📐 平面画布</button>
+          <button type="button" className="btn primary" onClick={() => setLibOpen(true)} title="从 NB 电路图库选一张，一键搭到桌面">
+            📚 电路图库
+          </button>
+          <button type="button" className="btn" onClick={() => setEditorOpen(true)} title="手画标准电路图，按拓扑一键生成实物接线">
+            ✏️ 画电路图
+          </button>
+          <button type="button" className={`btn${peekOpen ? ' on' : ''}`} onClick={() => setPeekOpen((v) => !v)}
+            title="显示/隐藏右下角的电路原理图">
+            🧭 电路图
+          </button>
+          <button type="button" className={`btn${view3d ? '' : ' on'}`} onClick={() => setView3d(false)} title="切回 2D 平面画布">📐 平面画布</button>
           <button type="button" className={`btn${view3d ? ' on' : ''}`} onClick={() => setView3d(true)} title="可旋转 3D 实验台">🧊 3D 实验台</button>
           <button type="button" className={`btn${readAll ? ' on' : ''}`} onClick={() => setReadAll((v) => !v)} title="把每只电表的读数直接以数字显示">
             {readAll ? '🔢 读数（开）' : '🔢 读数'}
@@ -1076,10 +1351,64 @@ export default function ElectricSvgLabScene() {
           <button type="button" className={`btn${dissect ? ' on' : ''}`} onClick={() => setDissect((d) => !d)}>
             {dissect ? '🔍 内部结构（开）' : '🔍 内部结构'}
           </button>
-          <button type="button" className="btn" onClick={loadDemo}>🧪 示例电路</button>
-          <button type="button" className="btn" onClick={clearAll}>🗑 清空桌面</button>
         </div>
       </header>
+
+      {/* 第二行菜单已压成一行；低频操作折叠进场景右上角的“更多”气泡 */}
+      <div className="esvg-more-wrap">
+        <button
+          type="button"
+          className={`esvg-more-btn${moreOpen ? ' on' : ''}`}
+          onClick={() => setMoreOpen((v) => !v)}
+          aria-expanded={moreOpen}
+          title="更多操作"
+        >
+          ⋯ 更多
+        </button>
+        {moreOpen && (
+          <div className="esvg-more-pop" role="menu">
+            <div className="esvg-more-title">导线颜色</div>
+            <div className="esvg-more-wire">
+              <span>导线</span>
+              {WIRE_COLORS.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  title={`${c.label}色导线`}
+                  className="esvg-more-dot"
+                  onClick={() => {
+                    setWireColor(c.hex)
+                    labApiRef.current?.setWireColor(c.hex)
+                    setWires((ws) => {
+                      if (selected && selected.kind === 'wire') {
+                        return ws.map((w) => (w.id === selected.id ? { ...w, color: c.hex } : w))
+                      }
+                      if (!ws.length) return ws
+                      setToast(`导线已统一为${c.label}色`)
+                      return ws.map((w) => ({ ...w, color: c.hex }))
+                    })
+                  }}
+                  style={{
+                    background: c.hex,
+                    border: wireColor === c.hex ? '2px solid #fff' : '2px solid rgba(255,255,255,0.25)',
+                  }}
+                />
+              ))}
+            </div>
+            <div className="esvg-more-sep" />
+            <button type="button" className="esvg-more-item" onClick={() => { setMoreOpen(false); loadDemo() }}>
+              🧪 示例电路
+            </button>
+            <button type="button" className="esvg-more-item" onClick={() => { setMoreOpen(false); clearAll() }}>
+              🗑 清空桌面
+            </button>
+            <div className="esvg-more-sep" />
+            <button type="button" className="esvg-more-item" onClick={() => { setMoreOpen(false); setHelpOpen(true) }}>
+              ❓ 操作说明
+            </button>
+          </div>
+        )}
+      </div>
 
       <div className="esvg-body">
         <aside className={`esvg-palette${view3d ? ' is3d' : ''}`}>
@@ -1099,7 +1428,7 @@ export default function ElectricSvgLabScene() {
                       __html:
                         view3d && icon3d[type]
                           ? `<img src="${icon3d[type]}" alt="">`
-                          : PALETTE_ICONS[type] || '',
+                          : PALETTE_ICONS[type] || paletteFallback(type),
                     }}
                   />
                   <span>{TYPES[type].label}</span>
@@ -1269,6 +1598,20 @@ export default function ElectricSvgLabScene() {
                         style={{ opacity: c.showRead ? 1 : 0, color: ro.color }}
                       >{ro.text}</div>
                     )}
+                    {(c.type === 'ammeterA' || c.type === 'voltmeter') && (() => {
+                      const tap = rangeTapOf(c)
+                      const isA = c.type === 'ammeterA'
+                      const txt = isA ? (tap === 'full' ? '3A' : '0.6A') : (tap === 'full' ? '15V' : '3V')
+                      return (
+                        <button
+                          type="button"
+                          className="esvg-range"
+                          title={`当前 ${txt} 量程，点击切到 ${isA ? (tap === 'full' ? '0.6A' : '3A') : (tap === 'full' ? '3V' : '15V')}`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => { e.stopPropagation(); toggleRange(c) }}
+                        >{txt}</button>
+                      )
+                    })()}
                   </div>
                 )
               })}
@@ -1296,6 +1639,35 @@ export default function ElectricSvgLabScene() {
           </div>
           )}
         </main>
+
+        {peekOpen && (
+          <section className={`csx-peek${!topoDirty && activeItem ? ' nb' : ''}`} id="csx-peek" aria-label="电路图">
+            <header className="csx-peek-head">
+              <div>
+                <b>电路图</b>
+                <span className="csx-peek-sub">
+                  {!topoDirty && activeItem ? `NB 原图 · ${activeItem.name}`
+                    : !topoDirty && handDiagram ? '手画电路图 · 按图接线'
+                      : '当前电路 · 自动生成'}
+                </span>
+              </div>
+              <div className="csx-peek-ops">
+                <button type="button" onClick={exportDiagram} title="导出当前电路图（SVG）">导出</button>
+                <button type="button" onClick={() => setPeekOpen(false)} title="收起">×</button>
+              </div>
+            </header>
+            <div className="csx-peek-body">
+              <CircuitDiagram data={peekDiagram} width={310} height={180} title="当前电路图" />
+            </div>
+            <footer className="csx-peek-foot">
+              {!topoDirty && activeItem
+                ? '这是 NB 的原始电路图；改动接线后会自动切换为当前电路'
+                : !topoDirty && handDiagram
+                  ? '这是你手画的电路图；改动接线后自动切换为当前电路'
+                  : '改过接线后自动重绘；点「📚 电路图库」可换一张 NB 原图'}
+            </footer>
+          </section>
+        )}
       </div>
 
       <footer className="esvg-statusbar">
@@ -1328,6 +1700,13 @@ export default function ElectricSvgLabScene() {
             <button type="button" className="close" onClick={() => setHelpOpen(false)}>✕</button>
             <h2>操作说明</h2>
             <ul>
+              <li><b>一键搭建</b>：点顶部「📚 电路图库」→ 选一张 NB 电路图 → 整张电路自动搭到桌面。</li>
+              <li><b>手画电路图</b>：点「✏️ 画电路图」→ 左侧点符号、点画布放置，用「连线」连两个接线柱 → 「生成实物接线」，按拓扑自动摆放器材并接好线。</li>
+              <li><b>电流表量程</b>：电流表有 − / 0.6A / 3A 三个柱；把电路里的线从 3A 柱改接到 0.6A 柱（或反过来）即换量程，读数按所接柱自动换算。</li>
+              <li><b>电路图对照</b>：右下角小窗显示当前电路的原理图；刚搭建时是 NB 原图，改线后自动重绘，可导出 SVG。</li>
+              <li><b>自由搭建</b>：从左侧「元件库」拖入器材，按下面的方法连线，随时从零搭自己的电路。</li>
+            </ul>
+            <ul>
               <li><b>添加元件</b>：从左侧「元件库」按住元件，拖到桌面上松手。</li>
               <li><b>移动元件</b>：按住元件本体拖动（导线会自动跟随）。</li>
               <li><b>连线</b>：点击一个接线柱（变黄），再点击另一个接线柱，自动生成导线。</li>
@@ -1349,13 +1728,27 @@ export default function ElectricSvgLabScene() {
             <ul>
               <li>电池组 3V（内阻 0.1Ω） · 蓄电池 12V · 小灯泡 5Ω（额定 3V / 1.8W） · 家庭电源 220V</li>
               <li>定值电阻 5Ω / 10Ω / 15Ω（色环标识） · 小电动机线圈 4Ω · 二极管导通压降 2V</li>
-              <li>电流表内阻 0.01Ω（量程 0.6A） · 电压表内阻 10MΩ（量程 3V）</li>
+              <li>电流表内阻 0.01Ω（0.6A / 3A 双量程） · 电压表内阻 10MΩ（3V / 15V 双量程）</li>
               <li>滑动变阻器最大阻值 10Ω，接线采用「一上一下」原则。</li>
               <li>保险丝额定熔断电流 0.5A · 测电笔氖管起辉电压 30V · 继电器吸合电流 50mA。</li>
             </ul>
           </div>
         </div>
       )}
+
+      <CircuitLibrary
+        open={libOpen}
+        onClose={() => setLibOpen(false)}
+        circuits={ALL_CIRCUITS}
+        onBuild={buildPreset}
+        activeKey={presetKey}
+      />
+
+      <CircuitEditor
+        open={editorOpen}
+        onClose={() => setEditorOpen(false)}
+        onBuild={buildSchematic}
+      />
     </div>
   )
 }

@@ -1,0 +1,48 @@
+{
+  "circuits": [
+    {
+      "key": "nb-ammeter-practice",
+      "name": "练习使用电流表",
+      "group": "测量实验",
+      "level": "初中",
+      "desc": "按 NB「练习使用电流表」原图复刻：电池盒、两只开关、小灯泡、电流表。S1 控制总电路，S2 并在灯两端可演示局部短路；电流表可改接 0.6A / 3A 量程。",
+      "source": "NB物理实验 · 练习使用电流表",
+      "file": null,
+      "parts": [
+        { "type": "battery", "props": { "voltage": 3, "r": 0.1 }, "nbClass": "DCPower", "x": 150, "y": 600 },
+        { "type": "switch", "props": { "closed": true }, "nbClass": "SingleSwitch", "x": 620, "y": 610 },
+        { "type": "switch", "props": { "closed": false }, "nbClass": "SingleSwitch", "x": 380, "y": 100 },
+        { "type": "bulb", "props": { "r": 5, "ratedP": 1.8, "ratedU": 3 }, "nbClass": "Bulb", "x": 430, "y": 280 },
+        { "type": "ammeterA", "props": {}, "nbClass": "AmMeter", "x": 1120, "y": 180 }
+      ],
+      "wires": [
+        [0, "p", 1, "a"],
+        [1, "b", 4, "full"],
+        [4, "neg", 3, "b"],
+        [3, "a", 0, "n"],
+        [2, "a", 3, "a"],
+        [2, "b", 3, "b"]
+      ],
+      "diagram": {
+        "viewBox": [0, 0, 1000, 620],
+        "topo": false,
+        "comps": [
+          { "kind": "battery", "x": 0, "y": 240, "rot": 0, "label": "E1" },
+          { "kind": "switch", "x": 200, "y": 120, "rot": 0, "label": "S1", "closed": true },
+          { "kind": "switch", "x": 400, "y": 0, "rot": 0, "label": "S2" },
+          { "kind": "bulb", "x": 400, "y": 120, "rot": 0, "label": "L1" },
+          { "kind": "ammeter", "x": 420, "y": 240, "rot": 0, "label": "A1" }
+        ],
+        "wires": [
+          { "a": 0, "b": 1, "pa": "r", "pb": "l", "pts": [] },
+          { "a": 1, "b": 3, "pa": "r", "pb": "l", "pts": [] },
+          { "a": 3, "b": 4, "pa": "r", "pb": "r", "pts": [] },
+          { "a": 4, "b": 0, "pa": "l", "pb": "l", "pts": [] },
+          { "a": 2, "b": 3, "pa": "l", "pb": "l", "pts": [] },
+          { "a": 2, "b": 3, "pa": "r", "pb": "r", "pts": [] }
+        ]
+      },
+      "flip": false
+    }
+  ]
+}
