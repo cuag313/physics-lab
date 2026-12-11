@@ -813,3 +813,29 @@ html.force-landscape .cse-side {
 html.force-landscape .cse-hint {
   display: none;
 }
+
+/* ===== 手机紧凑态：右侧数据栏折叠成小药丸 ===== */
+html.force-landscape .mp-chips {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  z-index: 60;
+}
+html.force-landscape .mp-chip {
+  appearance: none;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+  background: #fff;
+  color: #2b3a4a;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  line-height: 1.2;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+}
+html.force-landscape .mp-chip:active {
+  background: #eef4fb;
+}

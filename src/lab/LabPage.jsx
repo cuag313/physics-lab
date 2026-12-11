@@ -9,6 +9,8 @@ import { useState, useCallback, useEffect, Suspense } from 'react'
 import ExperimentBench from './ui/ExperimentBench'
 import MobileZoom from './ui/MobileZoom'
 import { installCanvasPointerBridge } from './utils/canvasPointerBridge'
+import { installRotatedScroll } from './utils/rotatedScroll'
+import { installMobilePanels } from './utils/mobilePanels'
 import { getScene } from './scenes/registry'
 import { PRESETS } from './scenes'
 import { EXPERIMENT_CATALOG, CATEGORIES, DIFFICULTY_LABELS } from './scenes/catalog'
@@ -21,7 +23,11 @@ export default function LabPage({ onBack }) {
   const [gradeFilter, setGradeFilter] = useState('all')
 
   // 手机强制横屏下：修正 canvas 的 rect 与触摸→鼠标翻译（桌面/平板不生效）
-  useEffect(() => { installCanvasPointerBridge() }, [])
+  useEffect(() => {
+    installCanvasPointerBridge()
+    installRotatedScroll()
+    installMobilePanels()
+  }, [])
 
   const handleSelectExperiment = useCallback((exp) => {
     if (exp.comingSoon) return
@@ -55,6 +61,17 @@ export default function LabPage({ onBack }) {
     document.body.classList.remove('in-experiment')
     try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) } catch (_) {}
   }, [])
+
+  // 深链：?exp=<key> 直接进对应实验（方便分享与逐项自测）
+  useEffect(() => {
+    let key = ''
+    try {
+      key = new URLSearchParams(window.location.search).get('exp') || ''
+    } catch (_) { key = '' }
+    if (!key) return
+    const exp = EXPERIMENT_CATALOG.find((e) => e.key === key)
+    if (exp) handleSelectExperiment(exp)
+  }, [handleSelectExperiment])
 
   // 进入实验：统一手机横屏（真横屏或强制横屏，只保留一种体验）
   // 回目录：必须退出横屏
@@ -606,3 +623,5 @@ const styles = {
     position: 'relative',
   },
 }
+
+

@@ -104,27 +104,27 @@ function polyWalk(pts) {
    X 沿磁场（向右），Y 竖直向上，Z 沿转轴（负向指向观察者左下）。 */
 const CAM_R = [0.938, 0, 0.347]
 const CAM_U = [-0.1056, 0.9752, 0.1941]
-function projector(cx, cy, k) {
+function _projector(cx, cy, k) {
   return (x, y, z) => ({
     x: cx + k * (x * CAM_R[0] + z * CAM_R[2]),
     y: cy - k * (x * CAM_U[0] + y * CAM_U[1] + z * CAM_U[2]),
   })
 }
-function fillPoly(ctx, pts, fill, stroke, lw) {
+function _fillPoly(ctx, pts, fill, stroke, lw) {
   ctx.beginPath()
   pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)))
   ctx.closePath()
   if (fill) { ctx.fillStyle = fill; ctx.fill() }
   if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1; ctx.stroke() }
 }
-function label(ctx, text, x, y, opt = {}) {
+function _label(ctx, text, x, y, opt = {}) {
   ctx.font = opt.font || `11px ${FONT}`
   ctx.fillStyle = opt.color || C.sub
   ctx.textAlign = opt.align || 'left'
   ctx.textBaseline = opt.base || 'middle'
   ctx.fillText(text, x, y)
 }
-function chip(ctx, text, x, y, color, font) {
+function _chip(ctx, text, x, y, color, font) {
   ctx.save()
   ctx.font = font || `10px ${FONT}`
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
@@ -136,7 +136,7 @@ function chip(ctx, text, x, y, color, font) {
   ctx.fillText(text, x, y + 0.5)
   ctx.restore()
 }
-function smoothPath(ctx, pts) {
+function _smoothPath(ctx, pts) {
   ctx.beginPath()
   ctx.moveTo(pts[0].x, pts[0].y)
   for (let i = 1; i < pts.length - 1; i += 1) {
@@ -147,7 +147,7 @@ function smoothPath(ctx, pts) {
   const n = pts.length - 1
   ctx.lineTo(pts[n].x, pts[n].y)
 }
-function samplePath(pts, u) {
+function _samplePath(pts, u) {
   let total = 0
   const seg = []
   for (let i = 1; i < pts.length; i += 1) {
@@ -167,8 +167,8 @@ function samplePath(pts, u) {
   }
   return pts[0]
 }
-const POLE_IN = 0.56, POLE_OUT = 1.40, POLE_H = 0.50, POLE_D = 0.36, POLE_C = 0.38
-const COIL_L = 0.60, COIL_W = 0.42
+const _POLE_IN = 0.56, _POLE_OUT = 1.40, _POLE_H = 0.50, _POLE_D = 0.36, _POLE_C = 0.38
+const _COIL_L = 0.60, _COIL_W = 0.42
 
 /* ───────────── 物理参数（用真实数量级，动画放慢） ───────────── */
 const PHY = { N: 100, B: 0.5, S: 0.02, f: 50 }
@@ -398,21 +398,21 @@ export default function AlternatingCurrentScene() {
   }
 
   /* 闭合回路：交流电源 ~ + 小灯泡 + 方向箭头 */
-  function drawCircuit(ctx, box, iNow, s, wv) {
+  function drawCircuit(ctx, box, iNow, s, _wv) {
     ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, 12)
     ctx.fillStyle = C.card; ctx.fill()
     ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
 
     const padT = 56, padB = 74
     const availH = box.h - padT - padB
-    const lh = Math.min(availH, 330)
+    const lh = Math.max(48, Math.min(availH, 330))
     const lw = Math.min(box.w - 104, lh * 1.42)
     const Lx = box.x + (box.w - lw) / 2
     const Rx = Lx + lw
     const Ty = box.y + padT + (availH - lh) / 2
     const By = Ty + lh
     const gCy = (Ty + By) / 2
-    const rG = Math.min(26, lh * 0.15)
+    const rG = Math.max(4, Math.min(26, lh * 0.15))
     const bulbX = (Lx + Rx) / 2
     const rB = 15
     const bright = Math.min(1, Math.abs(iNow))
@@ -646,7 +646,7 @@ export default function AlternatingCurrentScene() {
     const nearM = Math.abs(Math.cos(th)) < 0.18          // 接近中性面（θ≈90°/270°，cosθ = 0）
     const nearP = Math.abs(Math.sin(th)) < 0.18          // 接近垂直面（θ≈0°/180°，sinθ = 0）
     const colW = [table.w * 0.20, table.w * 0.40, table.w * 0.40]
-    const rowH = [30, 28, 28, 28]
+
     const x0 = table.x + 14
     const hdr = ['', '中性面（与 B 垂直）', '与中性面垂直的平面']
     let xAt = x0
@@ -1126,7 +1126,7 @@ export default function AlternatingCurrentScene() {
 }
 
 /* ── 3D → 2D 正交投影 ── */
-function makeProj(cx, cy, sc, yaw, pitch, roll) {
+function _makeProj(cx, cy, sc, yaw, pitch, roll) {
   const cyw = Math.cos(yaw), syw = Math.sin(yaw)
   const cp = Math.cos(pitch), sp = Math.sin(pitch)
   const cr = Math.cos(roll), sr = Math.sin(roll)
@@ -1146,6 +1146,7 @@ const btn = (bg, fg) => ({
 })
 const lab = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#5A6A74' }
 const val = { color: '#4A90D9', fontWeight: 700, minWidth: 34 }
+
 
 
 

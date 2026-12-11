@@ -37,13 +37,20 @@ function ZoomHost({ children }) {
   const gestureRef = useRef(null)
   const [moving, setMoving] = useState(false)
   /* 「双指可放大」只在本次会话第一次进实验时提一句，之后不再打扰 */
-  const [hint] = useState(() => {
+  const [hint, setHint] = useState(() => {
     try {
       if (sessionStorage.getItem('mz-hint-shown') === '1') return false
       sessionStorage.setItem('mz-hint-shown', '1')
     } catch (e) { /* 隐私模式 */ }
     return true
   })
+
+  // 提示条只露一会儿，别一直压在场景上（用户反馈的「字幕叠加」）
+  useEffect(() => {
+    if (!hint) return undefined
+    const t = setTimeout(() => setHint(false), 3600)
+    return () => clearTimeout(t)
+  }, [hint])
 
   const commit = useCallback((next) => {
     viewRef.current = next
@@ -73,6 +80,7 @@ function ZoomHost({ children }) {
     if (!host) return undefined
 
     const onStart = (e) => {
+      setHint(false)
       const v = viewRef.current
       if (e.touches.length === 2) {
         // 非 1:1：任何位置都能继续缩放；1:1：别从器材/按钮上抢走手势
@@ -191,5 +199,6 @@ function ZoomHost({ children }) {
     </div>
   )
 }
+
 
 

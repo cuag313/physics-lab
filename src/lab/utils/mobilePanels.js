@@ -1,0 +1,151 @@
+/**
+ * 手机紧凑态：把各场景右侧的数据/说明栏（.scene-side）折叠成一颗小药丸，
+ * 免得它霸占画布宽度、把场景挤成一条缝。桌面与平板完全不生效。
+ *
+ * 只做「折叠 + 展开」两件事，不改场景本身的结构与样式，
+ * 场景卸载时自动清理残留的按钮。
+ */
+
+const isCompact = () => typeof window !== 'undefined'
+  && window.matchMedia && window.matchMedia('(pointer: coarse)').matches
+  && (window.innerWidth <= 700 || window.innerHeight <= 560)
+
+const isForced = () => document.documentElement.classList.contains('force-landscape')
+
+let observer = null
+let timer = 0
+
+function ensureHost() {
+  let host = document.querySelector('.mp-chips')
+  if (host) return host
+  const root = document.getElementById('root')
+  if (!root) return null
+  host = document.createElement('div')
+  host.className = 'mp-chips'
+  root.appendChild(host)
+  return host
+}
+
+function togglePanel(panel, btn) {
+  const hidden = panel.dataset.mpCollapsed === '1'
+  if (hidden) {
+    panel.dataset.mpCollapsed = '0'
+    panel.style.removeProperty('display')
+    btn.textContent = '✕ 收起'
+  } else {
+    panel.dataset.mpCollapsed = '1'
+    panel.style.setProperty('display', 'none', 'important')
+    btn.textContent = '📊 数据'
+  }
+}
+
+function scan() {
+  if (!isCompact() || !isForced()) return
+  const host = ensureHost()
+  if (!host) return
+  const panels = [...document.querySelectorAll('.scene-side')]
+  const floats = findFloatingCards()
+
+  // 清理已经不在页面上的按钮
+  ;[...host.children].forEach((btn) => {
+    if (!btn.dataset.mpFor || !document.querySelector(`[data-mp-id="${btn.dataset.mpFor}"]`)) btn.remove()
+  })
+
+  panels.forEach((panel, i) => {
+    if (panel.parentElement && panel.parentElement.closest('.scene-side')) return
+    if (!panel.dataset.mpId) panel.dataset.mpId = `s${Date.now()}_${i}`
+    const id = panel.dataset.mpId
+    if (panel.dataset.mpReady === '1') return
+    panel.dataset.mpReady = '1'
+    // 默认折叠，给画布让出宽度
+    panel.dataset.mpCollapsed = '1'
+    panel.style.setProperty('display', 'none', 'important')
+
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'mp-chip'
+    btn.dataset.mpFor = id
+    btn.textContent = '📊 数据'
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation()
+      togglePanel(panel, btn)
+    })
+    host.appendChild(btn)
+  })
+
+  floats.forEach((el) => {
+    if (el.dataset.mpReady === '1') return
+    el.dataset.mpReady = '1'
+    el.dataset.mpId = `f${Date.now()}_${Math.round(Math.random() * 1e4)}`
+    el.dataset.mpCollapsed = '1'
+    el.style.setProperty('display', 'none', 'important')
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'mp-chip'
+    btn.dataset.mpFor = el.dataset.mpId
+    btn.textContent = '📋 记录'
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation()
+      const collapsed = el.dataset.mpCollapsed === '1'
+      if (collapsed) {
+        el.dataset.mpCollapsed = '0'
+        el.style.removeProperty('display')
+        btn.textContent = '✕ 收起'
+      } else {
+        el.dataset.mpCollapsed = '1'
+        el.style.setProperty('display', 'none', 'important')
+        btn.textContent = '📋 记录'
+      }
+    })
+    host.appendChild(btn)
+  })
+}
+
+/** 场景里浮在画布上的「数据/记录」卡片：手机上默认收起，点药丸再看 */
+const FLOAT_KEYWORDS = /实验数据|数据记录|记录表|实验记录|数据表/
+const seenOnce = new WeakSet()
+
+function findFloatingCards() {
+  const canvas = document.querySelector('canvas')
+  const cr = canvas ? canvas.getBoundingClientRect() : null
+  if (!cr) return []
+  const canvasArea = Math.max(1, cr.width * cr.height)
+  const out = []
+  document.querySelectorAll('#root div').forEach((el) => {
+    if (el.dataset.mpReady === '1') return
+    if (el.contains(canvas)) return
+    if (el.children.length > 24) return
+    const st = getComputedStyle(el)
+    if (st.position !== 'absolute' && st.position !== 'fixed') return
+    const txt = (el.textContent || '').slice(0, 60)
+    if (!FLOAT_KEYWORDS.test(txt)) return
+    const r = el.getBoundingClientRect()
+    if (r.width < 120 || r.height < 60) return
+    const ix = Math.max(0, Math.min(cr.right, r.right) - Math.max(cr.left, r.left))
+    const iy = Math.max(0, Math.min(cr.bottom, r.bottom) - Math.max(cr.top, r.top))
+    if ((ix * iy) / canvasArea < 0.15) return
+    // 二次确认：连扫两次都还在，才认定是常驻面板（避免误伤弹窗）
+    if (!seenOnce.has(el)) { seenOnce.add(el); return }
+    out.push(el)
+  })
+  return out
+}
+
+function schedule() {
+  clearTimeout(timer)
+  timer = setTimeout(scan, 260)
+}
+
+export function installMobilePanels() {
+  if (typeof window === 'undefined') return
+  if (window.__mzPanels) return
+  window.__mzPanels = true
+
+  const root = document.getElementById('root')
+  if (!root) return
+  observer = new MutationObserver(schedule)
+  observer.observe(root, { childList: true, subtree: true })
+  window.addEventListener('resize', schedule)
+  schedule()
+}
+

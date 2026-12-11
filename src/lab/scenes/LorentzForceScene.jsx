@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
 import SceneShell from '../ui/SceneShell'
-import { beamPhysicsT, B_PER_A, I_ON, U_ON, maxFitRadius, plateDeflect, PLATE, UD_MAX } from '../physics/lorentz'
+import { beamPhysicsT, I_ON, U_ON, maxFitRadius, plateDeflect, PLATE, UD_MAX } from '../physics/lorentz'
 
 // 3D 演示仪按懒加载挂进 Tab2，不拖慢首屏
 const Lorentz3DView = lazy(() => import('./Lorentz3DView'))
@@ -332,7 +332,7 @@ export default function LorentzForceScene() {
 
   /** ① v ⊥ B：圆周（轨迹从枪口起笔，一圈画完 → 连成整圆 → 下一周期重来） */
   function drawFigCircle(ctx, F, B, s) {
-    const r = Math.min(F.h * 0.30, F.w * 0.235)
+    const r = Math.max(4, Math.min(F.h * 0.30, F.w * 0.235))
     const O = { x: F.x + F.w * 0.46, y: F.y + F.h * 0.34 }
     const E = { x: O.x, y: O.y + r } // 入射点：圆的最低点
     const a0 = Math.PI / 2 // 入射点角度（屏幕上圆的最低点，canvas 角度顺时针为正）
@@ -538,13 +538,13 @@ export default function LorentzForceScene() {
     })
   }
 
-  function drawMiniCircle(ctx, A, s) {
+  function drawMiniCircle(ctx, A, _s) {
     ctx.beginPath(); ctx.roundRect(A.x, A.y, A.w, A.h, 8)
     ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.strokeStyle = '#E6EEF0'; ctx.lineWidth = 1; ctx.stroke()
     for (let y = A.y + 16; y < A.y + A.h - 6; y += 26) {
       for (let x = A.x + 16; x < A.x + A.w - 6; x += 26) cross(ctx, x, y, 3, 'rgba(142,68,173,0.45)', 1.1)
     }
-    const r = Math.min(A.h * 0.32, A.w * 0.28)
+    const r = Math.max(4, Math.min(A.h * 0.32, A.w * 0.28))
     const O = { x: A.x + A.w * 0.5, y: A.y + A.h * 0.48 }
     ctx.beginPath(); ctx.arc(O.x, O.y, r, 0, Math.PI * 2)
     ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 5; ctx.stroke()
@@ -1104,3 +1104,4 @@ export default function LorentzForceScene() {
     </SceneShell>
   )
 }
+
