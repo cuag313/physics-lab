@@ -13,9 +13,9 @@ import { useCompactUI } from '../utils/compactUI.js'
  * 桌面/平板不加这一层（useCompactUI 为 false 时直接透传 children），DOM 结构都不变。
  */
 
-const MIN_S = 1
+const MIN_S = 0.35
 const MAX_S = 4
-const EPS = 1.02
+const EPS = 0.02
 /* 双指落点在这类元素上时不抢手势，交给场景自己处理（拖器材/点接线柱）。
    注意别用 [class*="comp"] —— 会连 .esb-root.compact 一起命中，导致整页都抢不到手势 */
 const INTERACTIVE = '.esb-comp,.esvg-comp,button,[role="button"],input,textarea,select'
@@ -54,6 +54,8 @@ function ZoomHost({ children }) {
     const host = hostRef.current
     const w = host?.clientWidth || 0
     const h = host?.clientHeight || 0
+    /* 缩到 1:1 以下就是"看全场景"：直接居中，不再跟手平移（否则会拖出画面外） */
+    if (s < 1 - EPS) return { x: (w - w * s) / 2, y: (h - h * s) / 2 }
     return {
       x: clamp(x, w - w * s, 0),
       y: clamp(y, h - h * s, 0),
@@ -73,8 +75,8 @@ function ZoomHost({ children }) {
     const onStart = (e) => {
       const v = viewRef.current
       if (e.touches.length === 2) {
-        // 放大态：任何位置都能继续双指缩放；1:1 态：别从器材/按钮上抢走手势
-        if (v.s <= MIN_S + 0.01) {
+        // 非 1:1：任何位置都能继续缩放；1:1：别从器材/按钮上抢走手势
+        if (Math.abs(v.s - 1) < 0.01) {
           const t0 = e.touches[0]
           const el = document.elementFromPoint(t0.clientX, t0.clientY)
           if (el && el.closest(INTERACTIVE)) { gestureRef.current = null; return }
@@ -91,7 +93,7 @@ function ZoomHost({ children }) {
           y0: v.y,
         }
         setMoving(true)
-      } else if (e.touches.length === 1 && v.s > EPS) {
+      } else if (e.touches.length === 1 && Math.abs(v.s - 1) > EPS && v.s >= 1) {
         const t0 = e.touches[0]
         gestureRef.current = {
           kind: 'pan',
@@ -136,7 +138,7 @@ function ZoomHost({ children }) {
       if (e.touches.length >= 2) return
       gestureRef.current = null
       setMoving(false)
-      if (viewRef.current.s <= EPS) commit({ s: 1, x: 0, y: 0 })
+      if (Math.abs(viewRef.current.s - 1) < EPS) commit({ s: 1, x: 0, y: 0 })
     }
 
     host.addEventListener('touchstart', onStart, { passive: true })
@@ -155,7 +157,7 @@ function ZoomHost({ children }) {
   useEffect(() => {
     const onResize = () => {
       const v = viewRef.current
-      if (v.s <= 1) return
+      if (Math.abs(v.s - 1) < EPS) return
       const b = bounds(v.s, v.x, v.y)
       commit({ s: v.s, x: b.x, y: b.y })
     }
@@ -167,7 +169,7 @@ function ZoomHost({ children }) {
     }
   }, [bounds, commit])
 
-  const zoomed = view.s > EPS
+  const zoomed = Math.abs(view.s - 1) > EPS
 
   return (
     <div ref={hostRef} className={`mz-host${zoomed ? ' zoomed' : ''}`}>
@@ -185,7 +187,9 @@ function ZoomHost({ children }) {
           {view.s.toFixed(1)}× · 复位
         </button>
       )}
-      {!zoomed && hint && <span className="mz-hint">双指捏合可放大查看</span>}
+      {!zoomed && hint && <span className="mz-hint">双指开合：放大看细节 / 缩小看全场景</span>}
     </div>
   )
 }
+
+

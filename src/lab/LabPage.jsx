@@ -8,6 +8,7 @@
 import { useState, useCallback, useEffect, Suspense } from 'react'
 import ExperimentBench from './ui/ExperimentBench'
 import MobileZoom from './ui/MobileZoom'
+import { installCanvasPointerBridge } from './utils/canvasPointerBridge'
 import { getScene } from './scenes/registry'
 import { PRESETS } from './scenes'
 import { EXPERIMENT_CATALOG, CATEGORIES, DIFFICULTY_LABELS } from './scenes/catalog'
@@ -18,6 +19,9 @@ export default function LabPage({ onBack }) {
   const [activeCategory, setActiveCategory] = useState('mechanics')
   const [showBeyond, setShowBeyond] = useState(true)
   const [gradeFilter, setGradeFilter] = useState('all')
+
+  // 手机强制横屏下：修正 canvas 的 rect 与触摸→鼠标翻译（桌面/平板不生效）
+  useEffect(() => { installCanvasPointerBridge() }, [])
 
   const handleSelectExperiment = useCallback((exp) => {
     if (exp.comingSoon) return
