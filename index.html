@@ -152,5 +152,46 @@
         syncMode()
       })()
     </script>
+    <script>
+      /* 部署换包后，旧 index.html 仍可能被浏览器 / 微信内置浏览器缓存着，
+         它引用的哈希包已经被新部署删掉 → 整页白屏（只看得见浏览器标题）。
+         这里兜底：脚本加载失败，或 6 秒后 #root 还是空的，就带新参数重载一次；
+         重载完还是空，就画一张"重新加载"卡片，别让人对着黑屏。 */
+      (function () {
+        var KEY = 'lab-fresh-reload-at'
+        var lastReload = 0
+        try { lastReload = +sessionStorage.getItem(KEY) || 0 } catch (e) { lastReload = 0 }
+
+        function fallbackCard() {
+          var root = document.getElementById('root')
+          if (!root || root.childElementCount) return
+          root.innerHTML = '<div style="min-height:100vh;display:grid;place-items:center;padding:24px;'
+            + 'font:15px/1.7 -apple-system,BlinkMacSystemFont,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
+            + 'color:#334155;background:#f8fafc;text-align:center">'
+            + '<div><p style="margin:0 0 8px;font-size:17px;font-weight:700;color:#0f172a">页面没有加载出来</p>'
+            + '<p style="margin:0 0 18px;color:#64748b">多半是旧版本被缓存了，点下面按钮重新加载</p>'
+            + '<button onclick="location.replace(location.pathname+\'?fresh=\'+Date.now())" '
+            + 'style="border:none;border-radius:999px;padding:11px 26px;background:#2563eb;color:#fff;'
+            + 'font-size:15px;font-weight:700;font-family:inherit">重新加载</button></div></div>'
+        }
+
+        function freshReload() {
+          if (Date.now() - lastReload < 20000) { fallbackCard(); return }  // 刚重载过还是空：不再循环
+          try { sessionStorage.setItem(KEY, String(Date.now())) } catch (e) { /* 隐私模式 */ }
+          location.replace(location.pathname + '?fresh=' + Date.now())
+        }
+
+        // 入口 JS 404（旧 HTML 引用了已被删掉的哈希包）会在这里冒出来
+        window.addEventListener('error', function (e) {
+          var t = e.target
+          if (t && t.tagName === 'SCRIPT') freshReload()
+        }, true)
+
+        setTimeout(function () {
+          var root = document.getElementById('root')
+          if (root && !root.childElementCount) freshReload()
+        }, 6000)
+      })()
+    </script>
   </body>
 </html>
