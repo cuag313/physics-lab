@@ -19,6 +19,7 @@ import { wireCurve, curveD, curveMid, wireLayers, wrapLayers } from '../render/w
 import { createLabRenderer } from '../lab3d/three-render.js'
 import { renderIcon, SOLID_TYPES } from '../lab3d/solidEquipment.js'
 import { isCompactUI, useCompactUI } from '../utils/compactUI.js'
+import { mapClientToCanvas } from '../utils/pointerPos.js'
 import CircuitDiagram, { diagramFromCircuit } from './CircuitDiagram.jsx'
 import CircuitLibrary from './CircuitLibrary.jsx'
 import CircuitEditor from './CircuitEditor.jsx'
@@ -826,10 +827,9 @@ export default function ElectricSvgLabScene() {
   }
 
   /* ── 交互：拖拽 / 连线 ── */
-  const canvasPoint = (e) => {
-    const r = canvasRef.current.getBoundingClientRect()
-    return { x: e.clientX - r.left, y: e.clientY - r.top }
-  }
+  /* 强制横屏时 #root 整体旋转 90°，rect 是旋转后的包围盒，clientX - rect.left 会算错。
+     mapClientToCanvas 里做了逆变换，两种姿态都能拿到正确的画布坐标。 */
+  const canvasPoint = (e) => mapClientToCanvas(canvasRef.current, e.clientX, e.clientY)
 
   // 元件库拖出
   const onPaletteDown = (e, type) => {
@@ -888,10 +888,11 @@ export default function ElectricSvgLabScene() {
       window.addEventListener('pointerup', onUp)
       return
     }
+    const p0 = canvasPoint(e)
     dragRef.current = {
       kind: 'move', compId: c.id,
-      offx: e.clientX - canvasRef.current.getBoundingClientRect().left - c.x,
-      offy: e.clientY - canvasRef.current.getBoundingClientRect().top - c.y,
+      offx: p0.x - c.x,
+      offy: p0.y - c.y,
       sx: e.clientX, sy: e.clientY, moved: false,
     }
     window.addEventListener('pointermove', onMove)

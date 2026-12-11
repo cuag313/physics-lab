@@ -7,6 +7,7 @@
 
 import { useState, useCallback, useEffect, Suspense } from 'react'
 import ExperimentBench from './ui/ExperimentBench'
+import MobileZoom from './ui/MobileZoom'
 import { getScene } from './scenes/registry'
 import { PRESETS } from './scenes'
 import { EXPERIMENT_CATALOG, CATEGORIES, DIFFICULTY_LABELS } from './scenes/catalog'
@@ -288,6 +289,7 @@ export default function LabPage({ onBack }) {
       </div>
 
       <div className="lab-body" style={styles.labBody}>
+        <MobileZoom>
         {SceneComp ? (
           <Suspense fallback={<SceneFallback />}>
             <SceneComp {...sceneEntry.props} />
@@ -300,6 +302,7 @@ export default function LabPage({ onBack }) {
             category={currentExperiment?.category ?? null}
           />
         )}
+        </MobileZoom>
       </div>
     </div>
   )

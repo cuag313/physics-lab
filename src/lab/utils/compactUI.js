@@ -11,7 +11,15 @@
  */
 import { useEffect, useState } from 'react'
 
-const QUERY = '(pointer: coarse), (max-width: 820px), (max-height: 560px)'
+/**
+ * 手机判定：决定"手机专用改造"（浮层折叠、双指缩放等）是否生效。
+ *
+ * 只有手指操作 + 小视口才算手机：
+ *  - 竖持手机：视口宽 390~430（即使整页被 rotate 成横屏，CSS 视口宽度仍是竖屏宽）；
+ *  - 真横屏手机：视口高 390~430。
+ * 平板（1024×768）、笔记本、台式机都不会命中，保证大屏显示一点不受影响。
+ */
+const QUERY = '(pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 560px)'
 
 export function isCompactUI() {
   if (typeof window === 'undefined' || !window.matchMedia) return false
