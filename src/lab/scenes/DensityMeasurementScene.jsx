@@ -69,7 +69,10 @@ export default function DensityMeasurementScene() {
   const [trials, setTrials] = useState([])
   const [activeObjIdx, setActiveObjIdx] = useState(-1)
   const [, forceUpdate] = useState(0)
-  const triggerRender = useCallback(() => forceUpdate(n => n + 1), [])
+  const triggerRender = useCallback(() => {
+    sim.current.dirty = true
+    forceUpdate(n => n + 1)
+  }, [])
 
   function getLayout() {
     const s = sim.current, w = s.screenW, h = s.screenH
@@ -96,7 +99,7 @@ export default function DensityMeasurementScene() {
     const DESIGN_H = 430
     function resize() {
       const r = { width: canvas.clientWidth, height: canvas.clientHeight }
-      const dpr = devicePixelRatio || 1
+      const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = r.width * dpr
       canvas.height = r.height * dpr
       const k = Math.min(1, r.height / DESIGN_H) || 1
@@ -104,6 +107,7 @@ export default function DensityMeasurementScene() {
       sim.current.screenW = r.width / k
       sim.current.screenH = r.height / k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      sim.current.dirty = true
     }
     resize()
     window.addEventListener('resize', resize)
@@ -114,8 +118,19 @@ export default function DensityMeasurementScene() {
       sim.current.anim += dt
       const diff = sim.current.beamTargetAngle - sim.current.beamAngle
       sim.current.beamAngle += diff * Math.min(1, dt * 8)
-      if (Math.abs(diff) > 0.0001) triggerRender()
-      drawFrame(ctx)
+      if (Math.abs(diff) > 0.0001) {
+        sim.current.dirty = true
+        // 指针在动：只在必要时触发 React 更新，避免每帧整树重渲染把手机拖死
+        if (!sim.current.lastUI || ts - sim.current.lastUI > 220) {
+          sim.current.lastUI = ts
+          triggerRender()
+        }
+      }
+      // 只在内容真的变了才重绘（手机上一帧全画布重绘很贵）
+      if (sim.current.dirty) {
+        sim.current.dirty = false
+        drawFrame(ctx)
+      }
       rafRef.current = requestAnimationFrame(loop)
     }
     rafRef.current = requestAnimationFrame(loop)
