@@ -36,24 +36,61 @@ export default function BuilderPalette({
 }) {
   const isRight = side === 'right'
   const dragRef = useRef(null)
+  const listRef = useRef(null)
   const suppressUntilRef = useRef(0)
 
+  /* 手机「强制横屏」时整页被 rotate(90deg)：器材栏的排列方向（滚动方向）在屏幕上变成横向，
+     而"往画布拖"的方向变成竖向。所以这里按位移主轴自己判定是滚动还是拖拽，
+     不再依赖浏览器原生滚动（旋转后原生滚动方向与手指不一致，表现为"滚不动"）。 */
+  const isForcedLandscape = () => typeof document !== 'undefined'
+    && document.documentElement.classList.contains('force-landscape')
+
   /* 拖拽加入：在器材上按下 → 拖进桌面 → 松手，按落点放置（onDropAt）。
-   * 原地点击仍然走 onAdd；位移超过 6px 才算拖，拖完抑制一次 click，免得加两个。 */
+   * 沿器材栏方向滑动 = 滚动列表；垂直器材栏方向拖动 = 把器材拖到桌面。
+   * 原地点击仍然走 onAdd。 */
   const handlePointerDown = (it) => (e) => {
-    if (e.button !== undefined && e.button !== 0) return
-    const d = { type: it.type, x0: e.clientX, y0: e.clientY, moved: false }
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    const list = listRef.current
+    const d = {
+      type: it.type,
+      x0: e.clientX,
+      y0: e.clientY,
+      startTop: list ? list.scrollTop : 0,
+      startLeft: list ? list.scrollLeft : 0,
+      rotated: isForcedLandscape(),
+      mode: 'pending',
+    }
     dragRef.current = d
+
     const move = (ev) => {
-      if (Math.abs(ev.clientX - d.x0) > 6 || Math.abs(ev.clientY - d.y0) > 6) d.moved = true
+      const dx = ev.clientX - d.x0
+      const dy = ev.clientY - d.y0
+      /* 器材栏自身的排列方向（右侧栏=纵向，底栏=横向）与「指向画布方向」。
+         整页被 rotate(90deg) 时，画布坐标 x↔屏幕 y、y↔屏幕 -x，两个方向要一起换。 */
+      const along = isRight ? (d.rotated ? -dx : dy) : (d.rotated ? dy : dx)
+      const across = isRight ? (d.rotated ? dy : dx) : (d.rotated ? -dx : dy)
+      if (d.mode === 'pending') {
+        if (Math.abs(along) > 8 || Math.abs(across) > 8) {
+          d.mode = Math.abs(along) > Math.abs(across) ? 'scroll' : 'drag'
+        }
+      }
+      if (d.mode === 'scroll' && list) {
+        if (isRight) list.scrollTop = d.startTop - along
+        else list.scrollLeft = d.startLeft - along
+        if (ev.cancelable) ev.preventDefault()
+      }
     }
     const up = (ev) => {
       dragRef.current = null
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
       window.removeEventListener('pointercancel', up)
-      if (!d.moved) return
-      suppressUntilRef.current = performance.now() + 400   // 拖完 400ms 内的 click 不算点击
+      if (d.mode === 'scroll') {
+        suppressUntilRef.current = performance.now() + 300   // 滚动顺手带出的 click 不算点击
+        return
+      }
+      if (d.mode !== 'drag') return
+      suppressUntilRef.current = performance.now() + 400     // 拖完 400ms 内的 click 不算点击
       if (onDropAt) onDropAt(d.type, ev.clientX, ev.clientY)
       else if (onAdd) onAdd(d.type)
     }
@@ -75,6 +112,7 @@ export default function BuilderPalette({
 .bp-ic img{width:40px;height:24px;object-fit:contain}`}</style>
       <div
         className="toolbox-list"
+        ref={listRef}
         style={isRight ? styles.scrollRight : styles.scrollBottom}
       >
         <div style={isRight ? styles.labelRight : styles.label}>器材</div>
@@ -136,6 +174,8 @@ const styles = {
     overflowX: 'hidden',
     WebkitOverflowScrolling: 'touch',
     overscrollBehaviorY: 'contain',
+    /* 滚动自己做（见 handlePointerDown）：旋转 90° 后原生滚动方向和手指对不上 */
+    touchAction: 'none',
     padding: '8px 6px',
     width: '100%',
   },
@@ -147,6 +187,7 @@ const styles = {
     overflowY: 'hidden',
     WebkitOverflowScrolling: 'touch',
     overscrollBehaviorX: 'contain',
+    touchAction: 'none',
     padding: '8px 10px',
     minHeight: 56,
   },
@@ -177,7 +218,7 @@ const styles = {
     minHeight: 44,
     fontSize: 12,
     color: '#24292f',
-    touchAction: 'manipulation',
+    touchAction: 'none',
     boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
   },
   chipRight: {
@@ -195,7 +236,7 @@ const styles = {
     width: '100%',
     fontSize: 11,
     color: '#24292f',
-    touchAction: 'manipulation',
+    touchAction: 'none',
     boxShadow: '0 1px 2px rgba(0,0,0,0.04)',
     flexShrink: 0,
   },
@@ -225,3 +266,4 @@ const styles = {
     flexShrink: 0,
   },
 }
+

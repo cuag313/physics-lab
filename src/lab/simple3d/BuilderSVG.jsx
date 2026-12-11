@@ -25,6 +25,7 @@ import {
 import MotorRotorLayer from './MotorRotorLayer.jsx'
 import MotorNBSpinLayer from './MotorNBSpinLayer.jsx'
 import HandCrankLayer from './HandCrankLayer.jsx'
+import { mapClientToCanvas } from '../utils/pointerPos.js'
 
 /* 画布逻辑尺寸（与完整实验室一致的 1800×1100 比例，内部等比缩放适配容器） */
 const CW = 1800
@@ -33,14 +34,6 @@ const CH = 1100
 /* 接线柱锚点：柱帽正下方的柱脚（导线真正夹住的地方） */
 const TERM_DROP = 7
 const WIRE_W = 4.2
-
-const WIRE_COLORS = [
-  { key: 'red', hex: '#e53935' },
-  { key: 'blue', hex: '#2f6fdc' },
-  { key: 'pe', hex: '#8bc34a' },
-  { key: 'green', hex: '#2e9e44' },
-  { key: 'black', hex: '#1c1f24' },
-]
 
 const keyOf = (cid, tid) => cid + ':' + tid
 
@@ -242,19 +235,8 @@ function wireGeom(c1, tid1, c2, tid2, seed, t1 = 1, t2 = 1) {
 }
 
 /* 简单电路入门器材（类型与引擎 TYPES / TERM_IDS 一一对应） */
-const PALETTE = [
-  { type: 'battery', name: '电池组' },
-  { type: 'accumulator', name: '蓄电池' },
-  { type: 'bulb', name: '灯泡' },
-  { type: 'switch', name: '开关' },
-  { type: 'resistor5', name: '定值电阻 5Ω' },
-  { type: 'rheostat', name: '滑动变阻器' },
-  { type: 'ammeter', name: '电流表' },
-  { type: 'ammeterA', name: '安培表' },
-  { type: 'voltmeter', name: '电压表' },
-]
 
-const METER_NAME = { ammeter: '电流表', ammeterA: '安培表', voltmeter: '电压表' }
+const _METER_NAME = { ammeter: '电流表', ammeterA: '安培表', voltmeter: '电压表' }
 
 /* ══════════════════════════════════════════════════════════════════════
  *  电子流动层 —— 合上开关、导线里真有电流时才出现
@@ -825,7 +807,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
   const solved = useMemo(() => solveCircuit(liveComps(), wires), [comps, wires, crankTick, rodTick])
   solvedRef.current = solved
 
-  const nextId = () => uidRef.current++
+  const _nextId = () => uidRef.current++
   const T = (c) => TYPES[c.type]
 
   /* ── 元件增删 ── */
@@ -883,13 +865,16 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       const cs = compsRef.current
       const cv = canvasRef.current
       const n = cs.length
-      let visW = CW, visH = CH, sx = 1, sy = 1
+      let visW = CW, visH = CH, ox = 0, oy = 0
       if (cv) {
-        const r = cv.getBoundingClientRect()
-        sx = r.width > 0 ? CW / r.width : 1
-        sy = r.height > 0 ? CH / r.height : 1
-        visW = Math.min(r.width, Math.max(240, window.innerWidth - r.left)) * sx
-        visH = Math.min(r.height, Math.max(200, window.innerHeight - r.top)) * sy
+        /* 可见区域按「滚动容器的视口」算，再用滚动量平移到画布坐标。
+           原来用 r.width / window.innerWidth 这套：手机强制横屏时画布被 rotate(90deg)，
+           宽高互换，算出来的格子会落到看不见的地方（点了器材像是"没加上"）。 */
+        const sc = cv.parentElement
+        visW = (sc && sc.clientWidth) || CW
+        visH = (sc && sc.clientHeight) || CH
+        ox = (sc && sc.scrollLeft) || 0
+        oy = (sc && sc.scrollTop) || 0
       }
       const cols = Math.max(1, Math.min(3, Math.floor(visW / Math.max(1, t ? t.w + 60 : 300))))
       const rows = Math.max(1, Math.floor(visH / Math.max(1, t ? t.h + 70 : 300)))
@@ -909,16 +894,16 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       let px = null
       let py = null
       for (let i = 0; i < gw * gh; i++) {
-        const cx = (i % gw) * cw2 + (cw2 - tw) / 2
-        const cy = Math.floor(i / gw) * ch2 + (ch2 - th) / 2
+        const cx = ox + (i % gw) * cw2 + (cw2 - tw) / 2
+        const cy = oy + Math.floor(i / gw) * ch2 + (ch2 - th) / 2
         if (!hit(cx, cy)) { px = cx; py = cy; break }
       }
       if (px === null) {
         const slot = n % Math.max(1, cols * rows)
         const cw = visW / cols
         const chh = visH / rows
-        px = (slot % cols) * cw + (cw - tw) / 2
-        py = Math.floor(slot / cols) * chh + (chh - th) / 2
+        px = ox + (slot % cols) * cw + (cw - tw) / 2
+        py = oy + Math.floor(slot / cols) * chh + (chh - th) / 2
       }
       addComp(type, px, py)
     },
@@ -927,10 +912,13 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       const t = TYPES[type]
       const cv = canvasRef.current
       if (!t || !cv) return null
-      const r = cv.getBoundingClientRect()
-      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
-        const x = (clientX - r.left) * (CW / r.width) - t.w / 2
-        const y = (clientY - r.top) * (CH / r.height) - t.h / 2
+      /* 强制横屏时画布被整体旋转，必须走逆变换，不能用 clientX - rect.left */
+      const p = mapClientToCanvas(cv, clientX, clientY)
+      const cw = cv.clientWidth || CW
+      const chh = cv.clientHeight || CH
+      if (p.x >= 0 && p.x <= cw && p.y >= 0 && p.y <= chh) {
+        const x = p.x * (CW / cw) - t.w / 2
+        const y = p.y * (CH / chh) - t.h / 2
         return addComp(type, x, y)
       }
       const cs = compsRef.current
@@ -944,12 +932,49 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
     },
   }), [addComp])
 
-  /* ── 坐标换算：容器像素 → 画布逻辑坐标（等比缩放）── */
+  /* ── 坐标换算：容器像素 → 画布逻辑坐标（等比缩放）──
+     手机强制横屏时整个 #root 被 rotate(90deg)，getBoundingClientRect 返回的是
+     旋转后的包围盒；直接 clientX - rect.left 会算出一个错点（表现为器材拖着乱跳、
+     导线永远接不上、器材丢到画布外），所以统一走 mapClientToCanvas 的逆变换。 */
   const canvasPoint = (e) => {
-    const r = canvasRef.current.getBoundingClientRect()
-    const sx = CW / r.width
-    const sy = CH / r.height
-    return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy }
+    const cv = canvasRef.current
+    if (!cv) return { x: 0, y: 0 }
+    const p = mapClientToCanvas(cv, e.clientX, e.clientY)
+    const cw = cv.clientWidth || CW
+    const chh = cv.clientHeight || CH
+    return { x: p.x * (CW / cw), y: p.y * (CH / chh) }
+  }
+
+  /* 拖空白处平移画布：桌面用原生滚动条即可；手机强制横屏时整页被 rotate(90deg)，
+     原生滚动方向和手指对不上，这里自己把位移换算回画布方向再滚。 */
+  const onBoardDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    if (e.target.closest('.esb-comp,.esb-term,.esb-plug,.esb-log,.esb-dissect,.esb-cut,.esb-speed,.esb-del')) return
+    const sc = e.currentTarget
+    const rotated = document.documentElement.classList.contains('force-landscape')
+    const d = { x0: e.clientX, y0: e.clientY, l0: sc.scrollLeft, t0: sc.scrollTop, moved: false }
+    const move = (ev) => {
+      const dx = ev.clientX - d.x0
+      const dy = ev.clientY - d.y0
+      if (!d.moved && Math.hypot(dx, dy) < 8) return
+      d.moved = true
+      if (rotated) {
+        sc.scrollLeft = d.l0 - dy
+        sc.scrollTop = d.t0 + dx
+      } else {
+        sc.scrollLeft = d.l0 - dx
+        sc.scrollTop = d.t0 - dy
+      }
+      if (ev.cancelable) ev.preventDefault()
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
   }
 
   const stopPreview = () => {
@@ -1761,7 +1786,9 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
           filter:drop-shadow(0 0 0 #fff)}
       `}</style>
 
-      <div className="esb-scroll">
+      {/* 画布 1800×1100 比视口大：桌面靠原生滚动条；手机强制横屏时整页被旋转，
+          原生滚动方向和手指对不上，这里自己接管"拖空白处平移画布" */}
+      <div className="esb-scroll" style={{ touchAction: 'none' }} onPointerDown={onBoardDown}>
       <div className="esb-canvas" ref={canvasRef}>
         {/* 导线层 */}
         <svg className="esb-wirelayer" width={CW} height={CH}>
