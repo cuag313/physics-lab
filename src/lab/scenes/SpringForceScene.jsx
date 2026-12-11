@@ -468,7 +468,7 @@ export default function SpringForceScene() {
     ctx.fillText(label, cx, by + ellipseH / 2 + (bh - ellipseH) / 2)
   }
 
-  function shade(c, p) {
+  function _shade(c, p) {
     const n = parseInt(c.replace('#', ''), 16)
     return `rgb(${Math.min(255, Math.max(0, (n >> 16) + p))},${Math.min(255, Math.max(0, ((n >> 8) & 0xff) + p))},${Math.min(255, Math.max(0, (n & 0xff) + p))})`
   }
@@ -633,7 +633,7 @@ export default function SpringForceScene() {
     const sp = s.springs[selectedSpring - 1]
     const disp = Math.max(0, sp.pos - sp.restLength)
     const force = sp.k * disp
-    const diff = Math.abs(force - sp.k * disp)
+    const _diff = Math.abs(force - sp.k * disp)
     return (
       <div style={{ background: '#fafafa', borderRadius: 8, padding: '10px', border: '1px solid #e0e0e0', marginTop: 8 }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: '#333', marginBottom: 6 }}>📊 弹簧{selectedSpring} 验证数据</div>
@@ -670,7 +670,7 @@ export default function SpringForceScene() {
       </div>
       <div style={S.main}>
         {/* 左面板 */}
-        <div style={S.leftPanel}>
+        <div className="mp-params" style={S.leftPanel}>
           <div style={S.panelTitle}>⚙️ 参数控制</div>
 
           {/* 弹簧1 */}
@@ -728,7 +728,7 @@ export default function SpringForceScene() {
         </div>
 
         {/* 右面板 */}
-        <div style={S.rightPanel}>
+        <div className="scene-side" style={S.rightPanel}>
           <div style={S.panelTitle}>📊 数据与控制</div>
 
           <div style={S.secTitle}>参考虚线</div>
@@ -800,3 +800,5 @@ const S = {
   check: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#555', margin: '4px 0', cursor: 'pointer' },
   formulaBox: { background: '#f0f7ff', borderRadius: 8, padding: '8px 10px', borderLeft: '3px solid #1565C0', marginTop: 8 },
 }
+
+

@@ -1,4 +1,4 @@
-﻿import { useRef, useEffect, useState } from 'react'
+import { useRef, useEffect, useState } from 'react'
 
 /**
  * BernoulliPrincipleScene — 流体压强与流速关系
@@ -78,8 +78,8 @@ export default function BernoulliPrincipleScene() {
         // 粒子Y钳位在管道内
         const narrowScale2 = narrowRatio / 100
         const dist2 = Math.abs(p.x - 0.5) * 2
-        const localScale2 = dist2 < 0.3 ? narrowScale2 : dist2 < 0.6 ? narrowScale2 + (1 - narrowScale2) * ((dist2 - 0.3) / 0.3) : 1
-        const hRatio = localScale2
+        const _localScale2 = dist2 < 0.3 ? narrowScale2 : dist2 < 0.6 ? narrowScale2 + (1 - narrowScale2) * ((dist2 - 0.3) / 0.3) : 1
+
         const margin = 0.05
         p.y = Math.max(margin, Math.min(1 - margin, p.y))
       })
@@ -109,7 +109,7 @@ export default function BernoulliPrincipleScene() {
       </div>
 
       <div style={S.body}>
-        <div style={S.sidebar}>
+        <div className="mp-params" style={S.sidebar}>
           {/* 模式 */}
           <div style={S.card}>
             <div style={S.cardTitle}>🔬 实验模式</div>
@@ -193,7 +193,7 @@ export default function BernoulliPrincipleScene() {
         </div>
 
         {/* 右侧 */}
-        <div style={S.rightPanel}>
+        <div className="scene-side" style={S.rightPanel}>
           <div style={S.panelCard}>
             <div style={S.panelTitle}>📊 压强分析</div>
 
@@ -295,16 +295,16 @@ function render(ctx, W, H, mode, s, flowSpeed, narrowRatio) {
 
 /* ==================== 管道几何辅助 ==================== */
 // 获取管道在x位置的半高（贝塞尔平滑过渡）
-function getPipeHalfH(x, pipeLeft, pipeRight, pipeMid, wideH, narrowH) {
+function _getPipeHalfH(x, pipeLeft, pipeRight, pipeMid, wideH, narrowH) {
   const totalW = pipeRight - pipeLeft
   const t = (x - pipeLeft) / totalW // 0~1
   // 用cos平滑：0→1→0 的缩放因子
-  const cosFactor = (1 - Math.cos(t * Math.PI * 2)) / 2 // 0→1→0（中间=1）
+  const _cosFactor = (1 - Math.cos(t * Math.PI * 2)) / 2 // 0→1→0（中间=1）
   // 但我们需要中间=窄，两端=宽
   // 实际上 narrowRatio 是窄处占宽处的比例
   // 所以中间缩放因子 = narrowRatio/100
   const narrowScale = narrowH / wideH
-  const scale = 1 - (1 - narrowScale) * Math.max(0, 1 - Math.abs(t - 0.5) * 4) // 梯形过渡
+  const _scale = 1 - (1 - narrowScale) * Math.max(0, 1 - Math.abs(t - 0.5) * 4) // 梯形过渡
   // 用更平滑的过渡
   const dist = Math.abs(t - 0.5) * 2 // 0(中间) ~ 1(两端)
   const smoothScale = dist < 0.3 ? narrowScale : dist < 0.6 ? narrowScale + (1 - narrowScale) * ((dist - 0.3) / 0.3) : 1
@@ -320,7 +320,7 @@ function drawPipe(ctx, W, H, s, flowSpeed, narrowRatio) {
   const pipeRight = W * 0.92
   const pipeMid = W / 2
   const wideH = pipeH
-  const narrowH = pipeH * (narrowRatio / 100)
+
   const segments = 60
 
   // ---- 管道轮廓 ----
@@ -403,12 +403,12 @@ function drawPipe(ctx, W, H, s, flowSpeed, narrowRatio) {
   ctx.fillText('变截面管道 — 流速与压强', W / 2, H * 0.03)
 }
 
-function drawSpeedAnnotation(ctx, x, y, text, color) {
+function _drawSpeedAnnotation(ctx, x, y, text, color) {
   ctx.fillStyle = color; ctx.font = 'bold 11px sans-serif'
   ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
   ctx.fillText(text, x, y)
 }
-function drawPressureAnnotation(ctx, x, y, text, color) {
+function _drawPressureAnnotation(ctx, x, y, text, color) {
   ctx.fillStyle = color; ctx.font = 'bold 11px sans-serif'
   ctx.textAlign = 'center'; ctx.textBaseline = 'top'
   ctx.fillText(text, x, y)
@@ -691,3 +691,5 @@ const S = {
   resultBox: { fontSize: 12, color: '#333', background: '#E8F5E9', borderRadius: 4, padding: 8, textAlign: 'center' },
   warning: { fontSize: 10, color: '#E65100', background: '#FFF3E0', borderRadius: 4, padding: '6px 8px', lineHeight: 1.5, border: '1px solid #FFE0B2' },
 }
+
+

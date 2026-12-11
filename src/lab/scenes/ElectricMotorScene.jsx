@@ -180,6 +180,7 @@ function Section({ c, title, items }) {
 function MotorKnowledgeCard({ recRef }) {
   return (
     <div
+      className="scene-side"
       style={{
         flex: '0 0 auto', width: 'min(332px, 36%)', margin: '10px 10px 10px 4px',
         display: 'flex', flexDirection: 'column', minHeight: 0,
@@ -604,3 +605,4 @@ export default function ElectricMotorScene() {
     </SceneShell>
   )
 }
+

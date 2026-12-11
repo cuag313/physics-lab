@@ -136,7 +136,7 @@ export default function PascalPrincipleScene() {
 
       <div style={S.body}>
         {/* 左侧控制 */}
-        <div style={S.sidebar}>
+        <div className="mp-params" style={S.sidebar}>
           <div style={S.card}>
             <div style={S.cardTitle}>🎛️ 实验控制</div>
 
@@ -210,7 +210,7 @@ export default function PascalPrincipleScene() {
         </div>
 
         {/* 右侧分析面板 */}
-        <div style={S.rightPanel}>
+        <div className="scene-side" style={S.rightPanel}>
           <div style={S.panelCard}>
             <div style={S.panelTitle}>📊 帕斯卡原理分析</div>
 
@@ -312,7 +312,7 @@ function render(ctx, W, H, s, smallArea, largeArea, force, pressure, outputForce
   drawPressureLabel(ctx, W, pipeY + pipeH + 20, pressure, s)
 }
 
-function drawFluid(ctx, W, H, sx, lx, py, ph, sr, lr, s) {
+function drawFluid(ctx, W, H, sx, lx, py, ph, sr, lr, _s) {
   const top = py
   const bottom = py + ph
 
@@ -334,7 +334,7 @@ function drawFluid(ctx, W, H, sx, lx, py, ph, sr, lr, s) {
   ctx.fillRect(Math.min(sx + sr, lx - lr), py, Math.abs(lx - lr - sx - sr), ph)
 }
 
-function drawCylinder(ctx, cx, top, r, pipeTop, color, label, area, isLeft) {
+function drawCylinder(ctx, cx, top, r, pipeTop, color, label, area, _isLeft) {
   const h = pipeTop - top
   if (h <= 0) return
 
@@ -494,3 +494,5 @@ const S = {
   footnote: { fontSize: 10, color: '#999' },
   warning: { fontSize: 10, color: '#E65100', background: '#FFF3E0', borderRadius: 4, padding: '6px 8px', lineHeight: 1.5, border: '1px solid #FFE0B2' },
 }
+
+

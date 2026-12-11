@@ -816,16 +816,25 @@ html.force-landscape .cse-hint {
 
 /* ===== 手机紧凑态：右侧数据栏折叠成小药丸 ===== */
 html.force-landscape .mp-chips {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
+  position: fixed;
+  left: var(--stage-left, 100%);
+  top: 0;
+  width: var(--stage-w, 100vh);
+  height: var(--stage-h, 100vw);
+  transform: rotate(90deg);
+  transform-origin: top left;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  justify-content: flex-end;
   gap: 6px;
+  padding: 10px;
+  box-sizing: border-box;
+  pointer-events: none;
   z-index: 60;
 }
 html.force-landscape .mp-chip {
+  pointer-events: auto;
   appearance: none;
   border: 1px solid rgba(0, 0, 0, 0.14);
   background: #fff;
@@ -839,3 +848,34 @@ html.force-landscape .mp-chip {
 html.force-landscape .mp-chip:active {
   background: #eef4fb;
 }
+
+/* ===== 手机紧凑态：参数栏收窄、熔化曲线改单列 ===== */
+html.force-landscape .mp-params {
+  width: 176px !important;
+  min-width: 176px !important;
+  flex: 0 0 176px !important;
+  padding: 8px 10px !important;
+}
+html.force-landscape .mp-melt {
+  flex-direction: column !important;
+}
+html.force-landscape .mp-melt > .mp-demo {
+  flex: 1 1 auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+
+/* 手机横屏：电路沙盒元件库压缩成小牌，减少无谓滚动 */
+html.force-landscape .esvg-palette { padding: 6px 5px; }
+html.force-landscape .esvg-palette .esvg-ptitle { display: none; }
+html.force-landscape .esvg-palette .esvg-pgroup { margin: 6px 2px 4px; padding-top: 5px; font-size: 9.5px; }
+html.force-landscape .esvg-palette .esvg-pitem { padding: 3px 5px; margin-bottom: 4px; font-size: 10.5px; gap: 4px; border-radius: 8px; }
+html.force-landscape .esvg-palette .esvg-pitem svg { width: 26px; height: 16px; flex: 0 0 26px; }
+html.force-landscape .esvg-palette.is3d { padding: 5px 4px; }
+html.force-landscape .esvg-palette.is3d .esvg-pitem { padding: 3px 2px; margin-bottom: 4px; gap: 1px; }
+html.force-landscape .esvg-palette.is3d .esvg-pitem > span:first-child { height: 22px; }
+html.force-landscape .esvg-palette.is3d .esvg-pitem svg { width: 34px; height: 22px; }
+html.force-landscape .esvg-palette.is3d .esvg-pitem > span:first-child img { width: 34px; height: 26px; }
+html.force-landscape .esvg-palette.is3d .esvg-pitem > span:last-child { font-size: 8.5px; }
+html.force-landscape .esvg-palette .esvg-ptip { font-size: 9px; }

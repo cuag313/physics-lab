@@ -18,11 +18,9 @@ let timer = 0
 function ensureHost() {
   let host = document.querySelector('.mp-chips')
   if (host) return host
-  const root = document.getElementById('root')
-  if (!root) return null
   host = document.createElement('div')
   host.className = 'mp-chips'
-  root.appendChild(host)
+  document.body.appendChild(host)
   return host
 }
 
@@ -35,15 +33,16 @@ function togglePanel(panel, btn) {
   } else {
     panel.dataset.mpCollapsed = '1'
     panel.style.setProperty('display', 'none', 'important')
-    btn.textContent = '📊 数据'
+    btn.textContent = panel.classList.contains('mp-params') ? '⚙ 参数' : '📊 数据'
   }
 }
 
 function scan() {
+  window.__mzScanCount = (window.__mzScanCount || 0) + 1
   if (!isCompact() || !isForced()) return
   const host = ensureHost()
   if (!host) return
-  const panels = [...document.querySelectorAll('.scene-side')]
+  const panels = [...document.querySelectorAll('.scene-side, .mp-params')]
   const floats = findFloatingCards()
 
   // 清理已经不在页面上的按钮
@@ -65,7 +64,7 @@ function scan() {
     btn.type = 'button'
     btn.className = 'mp-chip'
     btn.dataset.mpFor = id
-    btn.textContent = '📊 数据'
+    btn.textContent = panel.classList.contains('mp-params') ? '⚙ 参数' : '📊 数据'
     btn.addEventListener('click', (e) => {
       e.stopPropagation()
       togglePanel(panel, btn)
@@ -131,21 +130,35 @@ function findFloatingCards() {
   return out
 }
 
+// 场景动画会高频触发 DOM 变更，必须用节流而不是防抖，否则 scan 永远被推迟
 function schedule() {
-  clearTimeout(timer)
-  timer = setTimeout(scan, 260)
+  if (timer) return
+  timer = setTimeout(() => { timer = 0; scan() }, 300)
 }
 
 export function installMobilePanels() {
   if (typeof window === 'undefined') return
   if (window.__mzPanels) return
-  window.__mzPanels = true
-
-  const root = document.getElementById('root')
-  if (!root) return
-  observer = new MutationObserver(schedule)
-  observer.observe(root, { childList: true, subtree: true })
-  window.addEventListener('resize', schedule)
-  schedule()
+  const attach = () => {
+    const root = document.getElementById('root')
+    if (!root) return false
+    observer = new MutationObserver(schedule)
+    observer.observe(root, { childList: true, subtree: true })
+    window.addEventListener('resize', schedule)
+    // 场景切换后 React 可能整棵替换，定时补扫一遍最稳
+    setInterval(schedule, 1200)
+    schedule()
+    window.__mzPanels = true
+    return true
+  }
+  if (attach()) return
+  let n = 0
+  const t = setInterval(() => { if (attach() || ++n > 100) clearInterval(t) }, 100)
 }
+
+
+
+
+
+
 
