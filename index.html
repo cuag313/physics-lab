@@ -156,11 +156,18 @@
       /* 部署换包后，旧 index.html 仍可能被浏览器 / 微信内置浏览器缓存着，
          它引用的哈希包已经被新部署删掉 → 整页白屏（只看得见浏览器标题）。
          这里兜底：脚本加载失败，或 6 秒后 #root 还是空的，就带新参数重载一次；
-         重载完还是空，就画一张"重新加载"卡片，别让人对着黑屏。 */
+         重载完还是空，就画一张"重新加载"卡片，并把真实报错抄在下面，方便定位。 */
       (function () {
         var KEY = 'lab-fresh-reload-at'
         var lastReload = 0
         try { lastReload = +sessionStorage.getItem(KEY) || 0 } catch (e) { lastReload = 0 }
+        var errText = ''
+
+        function esc(v) {
+          return String(v || '').replace(/[<>&]/g, function (c) {
+            return { '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c]
+          })
+        }
 
         function fallbackCard() {
           var root = document.getElementById('root')
@@ -169,10 +176,14 @@
             + 'font:15px/1.7 -apple-system,BlinkMacSystemFont,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
             + 'color:#334155;background:#f8fafc;text-align:center">'
             + '<div><p style="margin:0 0 8px;font-size:17px;font-weight:700;color:#0f172a">页面没有加载出来</p>'
-            + '<p style="margin:0 0 18px;color:#64748b">多半是旧版本被缓存了，点下面按钮重新加载</p>'
+            + '<p style="margin:0 0 14px;color:#64748b">多半是旧版本被缓存了，点下面按钮重新加载</p>'
             + '<button onclick="location.replace(location.pathname+\'?fresh=\'+Date.now())" '
             + 'style="border:none;border-radius:999px;padding:11px 26px;background:#2563eb;color:#fff;'
-            + 'font-size:15px;font-weight:700;font-family:inherit">重新加载</button></div></div>'
+            + 'font-size:15px;font-weight:700;font-family:inherit">重新加载</button>'
+            + (errText ? '<pre style="margin:16px 0 0;padding:10px;border-radius:8px;background:#eef2f7;'
+              + 'color:#b91c1c;font-size:11px;line-height:1.5;text-align:left;white-space:pre-wrap;'
+              + 'word-break:break-all;max-width:92vw">' + esc(errText) + '</pre>' : '')
+            + '</div></div>'
         }
 
         function freshReload() {
@@ -181,11 +192,24 @@
           location.replace(location.pathname + '?fresh=' + Date.now())
         }
 
-        // 入口 JS 404（旧 HTML 引用了已被删掉的哈希包）会在这里冒出来
+        // 脚本 404 / 语法错误 / 运行时异常都记下来
         window.addEventListener('error', function (e) {
           var t = e.target
-          if (t && t.tagName === 'SCRIPT') freshReload()
+          if (t && t.tagName === 'SCRIPT') {
+            errText = 'script load failed: ' + (t.src || '')
+            freshReload()
+            return
+          }
+          if (e && e.message) {
+            errText = e.message + (e.filename ? '\n@ ' + e.filename + ':' + (e.lineno || 0) : '')
+            fallbackCard()
+          }
         }, true)
+        window.addEventListener('unhandledrejection', function (e) {
+          var r = e && e.reason
+          errText = 'promise: ' + ((r && (r.stack || r.message)) || r)
+          fallbackCard()
+        })
 
         setTimeout(function () {
           var root = document.getElementById('root')
