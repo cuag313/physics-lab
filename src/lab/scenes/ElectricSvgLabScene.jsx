@@ -13,11 +13,12 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { solveCircuit, circuitStatus, CFG, TERM_IDS } from '../engine/electricLab.js'
+import { solveCircuit, circuitStatus, CFG } from '../engine/electricLab.js'
 import { TYPES, RHEO_TRACK, figURL, rheostatMode } from './electricSvgInstruments.js'
 import { wireCurve, curveD, curveMid, wireLayers, wrapLayers } from '../render/wireSvg.js'
 import { createLabRenderer } from '../lab3d/three-render.js'
 import { renderIcon, SOLID_TYPES } from '../lab3d/solidEquipment.js'
+import { isCompactUI, useCompactUI } from '../utils/compactUI.js'
 import CircuitDiagram, { diagramFromCircuit } from './CircuitDiagram.jsx'
 import CircuitLibrary from './CircuitLibrary.jsx'
 import CircuitEditor from './CircuitEditor.jsx'
@@ -219,6 +220,16 @@ const CSS = `
 .csx-peek-foot{padding:5px 10px 7px;font-size:10.5px;color:#94a3b8;line-height:1.45;border-top:1px dashed #e2e8f0}
 .csx-diagram-empty{display:grid;place-items:center;background:#fff;color:#94a3b8;font-size:12px;
   border:1px dashed #cbd5e1;border-radius:10px}
+/* ── 手机紧凑界面（强制横屏 844×390 / 真横屏 844×390）：
+      电路图小窗缩成一张窄卡、说明文字不占地方，状态条压扁一行 ── */
+.esvg-root.compact .csx-peek{right:8px;bottom:8px;width:min(60%,252px);border-radius:10px}
+.esvg-root.compact .csx-peek-head{padding:5px 8px 4px}
+.esvg-root.compact .csx-peek-head b{font-size:11px}
+.esvg-root.compact .csx-peek-sub{font-size:9.5px;max-width:140px}
+.esvg-root.compact .csx-peek-ops button{font-size:10px;padding:2px 6px}
+.esvg-root.compact .csx-peek-body{padding:2px 5px 0}
+.esvg-root.compact .csx-peek-foot{display:none}
+.esvg-root.compact .esvg-statusbar{flex:0 0 24px;gap:8px;padding:0 8px;font-size:10px}
 
 .csx-lib-overlay{position:fixed;inset:0;z-index:280;background:rgba(15,23,42,.64);
   display:grid;place-items:center;padding:20px;backdrop-filter:blur(5px)}
@@ -537,7 +548,9 @@ export default function ElectricSvgLabScene() {
   const [icon3d, setIcon3d] = useState({})     // 3D 模式下的元件库图标（实体渲染出的 dataURL）
   const [libOpen, setLibOpen] = useState(false)   // 电路图库弹窗
   const [editorOpen, setEditorOpen] = useState(false) // 电路图编辑器
-  const [peekOpen, setPeekOpen] = useState(true)  // 右下角“电路图”对照小窗
+  const [peekOpen, setPeekOpen] = useState(() => !isCompactUI())  // 右下角“电路图”对照小窗（手机上默认收起，别压住场景）
+  /* 手机（844×390）画布很小：所有浮层卡都按紧凑尺寸渲染，免得把器材挡住 */
+  const compact = useCompactUI()
   const [moreOpen, setMoreOpen] = useState(false) // 场景右上角“更多”气泡
   const [presetKey, setPresetKey] = useState(null) // 当前一键搭建的电路（对应 nbCircuits.json）
   const [handDiagram, setHandDiagram] = useState(null) // 手画电路图（编辑器生成时保留，供右下角对照/导出）
@@ -632,9 +645,9 @@ export default function ElectricSvgLabScene() {
      电流的大小由电流表读数 / 灯泡亮度 / 状态栏表达，别往线上去涂。 */
   const wireStroke = (w) => w.color || '#475569'
 
-  const nextId = () => uidRef.current++
+  const _nextId = () => uidRef.current++
   const T = (c) => TYPES[c.type]
-  const termPos = (c, tid) => {
+  const _termPos = (c, tid) => {
     const t = T(c).terminals.find((x) => x.id === tid)
     return t ? { x: c.x + t.x, y: c.y + t.y } : null
   }
@@ -687,7 +700,7 @@ export default function ElectricSvgLabScene() {
   const loadDemo = useCallback(() => {
     const ids = {}
     const mk = (type, x, y, extra = {}) => {
-      const t = TYPES[type]
+
       const c = {
         id: uidRef.current++, type, x, y,
         closed: false, showRead: false, f: 0.4, rmax: CFG.RHEO_MAX, ...extra,
@@ -1327,7 +1340,7 @@ export default function ElectricSvgLabScene() {
   )
 
   return (
-    <div className="esvg-root">
+    <div className={`esvg-root${compact ? ' compact' : ''}`}>
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
       <div dangerouslySetInnerHTML={{ __html: SVG_DEFS }} />
 

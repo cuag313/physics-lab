@@ -26,6 +26,7 @@ import MotorRotorLayer from './MotorRotorLayer.jsx'
 import MotorNBSpinLayer from './MotorNBSpinLayer.jsx'
 import HandCrankLayer from './HandCrankLayer.jsx'
 import { mapClientToCanvas } from '../utils/pointerPos.js'
+import { useCompactUI } from '../utils/compactUI.js'
 
 /* 画布逻辑尺寸（与完整实验室一致的 1800×1100 比例，内部等比缩放适配容器） */
 const CW = 1800
@@ -696,6 +697,11 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
   /* 电能表走字倍速：真实时间里 100 W 点一小时才 1 度电，肉眼看不到转盘与计数器在动；
    * 1× 用来说明"真表就是走得很慢"，60× / 600× 才能把 W = Pt 演出来。 */
   const [meterSpeed, setMeterSpeed] = useState(1)
+  /* 手机（强制横屏 / 真横屏）只有 844×390 的可用画布：实验记录这类信息卡会整块压住场景，
+   * 这里默认折成右下角一颗小药丸，点开才铺开（桌面端照旧常显，不打扰原有布局） */
+  const compact = useCompactUI()
+  const [logOpen, setLogOpen] = useState(false)
+  useEffect(() => { if (!compact) setLogOpen(false) }, [compact])
   const seqRef = useRef(0)
 
   const uidRef = useRef(1)
@@ -1624,7 +1630,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
   )
 
   return (
-    <div className={`esb-root${dissect ? ' dissect' : ''}`}>
+    <div className={`esb-root${dissect ? ' dissect' : ''}${compact ? ' compact' : ''}`}>
       <style>{`
         .esb-root{position:relative;flex:1;min-height:0;background:#eef2f7;
           font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
@@ -1776,6 +1782,28 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         .esb-log-tbl th,.esb-log-tbl td{padding:3px 7px;border-bottom:1px solid #eef2f7;text-align:center;white-space:nowrap}
         .esb-log-tbl th{position:sticky;top:0;background:#f8fafc;font-weight:600;color:#475569}
         .esb-log-tbl td.note{text-align:left;color:#64748b}
+        /* ── 手机紧凑界面：浮层一律缩小，实验记录默认折成小药丸 ── */
+        .esb-root.compact .esb-status{left:8px;bottom:8px;padding:4px 9px;font-size:10.5px;
+          max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:8px}
+        .esb-root.compact .esb-flow-legend{left:8px;bottom:36px;padding:4px 8px;font-size:9.5px;gap:6px}
+        .esb-root.compact .esb-dissect,
+        .esb-root.compact .esb-cut,
+        .esb-root.compact .esb-speed{right:8px;top:8px;padding:5px 9px;font-size:10.5px;border-radius:8px}
+        .esb-root.compact .esb-cut,
+        .esb-root.compact .esb-speed{top:40px}
+        /* 折叠态：右下角一颗小药丸，只报条数，不挡画布 */
+        .esb-logchip{position:absolute;right:8px;bottom:8px;z-index:20;display:inline-flex;align-items:center;gap:5px;
+          padding:5px 10px;border-radius:999px;border:1px solid #dbe3ec;background:rgba(255,255,255,.96);
+          color:#334155;font-size:10.5px;font-weight:700;font-family:inherit;cursor:pointer;
+          box-shadow:0 4px 12px rgba(2,6,23,.2)}
+        .esb-logchip b{color:#1d4ed8}
+        /* 展开态：贴着底边的一张矮抽屉（不超过画布高度一半），随时能收起 */
+        .esb-root.compact .esb-log{left:8px;right:8px;bottom:8px;width:auto;max-height:52%;
+          border-radius:10px;font-size:11px;background:#fff;z-index:24}
+        .esb-root.compact .esb-log-body{max-height:none;flex:1;min-height:0}
+        .esb-root.compact .esb-log-tbl th,
+        .esb-root.compact .esb-log-tbl td{padding:2px 5px}
+        .esb-log-ops{display:flex;align-items:center;gap:2px}
         .esb-lg-item{display:inline-flex;align-items:center}
         .esb-lg-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:5px;
           background:#ffd54a;border:1px solid #8a6a00;position:relative}
@@ -2170,11 +2198,22 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
           </div>
         )}
 
-        {/* 实验记录（右下角，表格）：合闸/断开自动记一行 */}
+        {/* 实验记录（右下角，表格）：合闸/断开自动记一行。
+            手机屏只有 844×390，这张卡会整块压住场景 —— 默认折成一颗小药丸，点开才铺开 */}
+        {compact && !logOpen ? (
+          <button type="button" className="esb-logchip" onClick={() => setLogOpen(true)} title="展开实验记录表">
+            📋 记录{records.length ? <b>&nbsp;{records.length}</b> : ''}
+          </button>
+        ) : (
         <div className="esb-log">
           <div className="esb-log-h">
             <span className="esb-log-t">📋 实验记录</span>
-            <button className="esb-log-clear" onClick={() => { setRecords([]); seqRef.current = 0 }}>清空</button>
+            <div className="esb-log-ops">
+              <button className="esb-log-clear" onClick={() => { setRecords([]); seqRef.current = 0 }}>清空</button>
+              {compact && (
+                <button className="esb-log-clear" onClick={() => setLogOpen(false)} title="收起，露出画布">收起 ▾</button>
+              )}
+            </div>
           </div>
           <div className="esb-log-body">
             {records.length === 0 ? (
@@ -2195,6 +2234,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
             )}
           </div>
         </div>
+        )}
       </div>
   )
 })
