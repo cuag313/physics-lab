@@ -246,7 +246,7 @@ export default function HallEffectScene() {
   useEffect(() => { S.current.tab = tab }, [tab])
 
   const rerender = () => forceUpdate((n) => n + 1)
-  const r = calcHall(S.current)
+  const _r = calcHall(S.current)
 
   /* ── 画布主循环 ── */
   const renderRef = useRef(() => {})
@@ -362,7 +362,7 @@ export default function HallEffectScene() {
   function handleWheel(e) {
     const box = canvasRef.current._cardBox
     if (!box || box.maxScroll <= 0) return
-    const { x, y } = eventToCanvas(canvasRef.current, e)
+    const { x } = eventToCanvas(canvasRef.current, e)
     if (x < box.x || x > box.x + box.w) return
     e.preventDefault()
     S.current.cardScroll = Math.max(0, Math.min(box.maxScroll, S.current.cardScroll + e.deltaY * 0.6))
@@ -609,13 +609,13 @@ export default function HallEffectScene() {
     const pcy = by + bh * 0.47
     const x0 = pcx - Wp / 2, yT = pcy - Hp / 2, yB = yT + Hp
     const xR = x0 + Wp
-    const ox = KX * Dp, oy = KY * Dp
+    const _ox = KX * Dp, _oy = KY * Dp
 
     /* 电压表：薄片正上方 */
     const vmx = pcx + 150, vmy = by + bh * 0.215, vmS = 1.4
     const vTopY = vmy + 20.5 * vmS
     const vL = vmx - 27 * vmS, vR = vmx + 27 * vmS
-    const vBot = vmy + 31 * vmS
+
 
     /* ① 远磁极 N（右上） */
     if (s.step > 0) {

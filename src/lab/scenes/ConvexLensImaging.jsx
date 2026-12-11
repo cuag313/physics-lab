@@ -263,7 +263,7 @@ export default function ConvexLensImaging({ preset }) {
 
   // ========== 光具座背景 ==========
   function drawOpticalBenchBg(ctx, renderer) {
-    const [ox, oy] = renderer.worldToScreen(0, 0)
+    const [_ox, oy] = renderer.worldToScreen(0, 0)
     const w = renderer.screenW
 
     // 主轴（中心轴）
@@ -330,7 +330,7 @@ export default function ConvexLensImaging({ preset }) {
 
     const objTop = { x: objX, y: h }
     const lensHit1 = { x: lensX, y: h }
-    const lensO = { x: lensX, y: 0 }
+    const _lensO = { x: lensX, y: 0 }
 
     // 光线①入射段：火焰 平行主轴 到透镜
     drawRay(ctx, renderer, objTop, lensHit1, '#FFD700', 0.9)
@@ -459,7 +459,7 @@ export default function ConvexLensImaging({ preset }) {
     if (!obj || !lens) return
 
     const [ox, oy] = renderer.worldToScreen(obj.x, 0)
-    const [lx, ly] = renderer.worldToScreen(lens.x, 0)
+    const [lx, _ly] = renderer.worldToScreen(lens.x, 0)
     const f = lens.getParam('focalLength')
     const u = lens.x - obj.x
 
@@ -508,7 +508,7 @@ export default function ConvexLensImaging({ preset }) {
 
     // v 标注（只在实像时）
     if (imgResult && imgResult.isReal) {
-      const [ix, iy] = renderer.worldToScreen(imgResult.imgX, 0)
+      const [ix, _iy] = renderer.worldToScreen(imgResult.imgX, 0)
       const v = imgResult.v
       if (v > 0.3) {
         const midX = (lx + ix) / 2

@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import useAudio from '../audio/useAudio'
 import WaveVisualizer from '../audio/WaveVisualizer'
 
@@ -14,7 +14,7 @@ export default function SoundLoudnessScene() {
   const [playing, setPlaying] = useState(false)
   const [freq] = useState(440)
   const [volume, setVolume] = useState(0.5)
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
 
   useEffect(() => {
     if (!playing) return
@@ -24,15 +24,15 @@ export default function SoundLoudnessScene() {
 
   useEffect(() => {
     if (playing) audio.setVolume(0, volume)
-  }, [volume, playing])
+  }, [volume, playing, audio])
 
   const handlePlay = useCallback(() => {
     audio.play(freq, 'sine', volume); setPlaying(true)
-  }, [freq, volume])
+  }, [freq, volume, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false)
-  }, [])
+  }, [audio])
 
   const getLoudnessDesc = (v) => {
     if (v < 0.05) return '几乎听不到'

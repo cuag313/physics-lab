@@ -12,7 +12,6 @@ import useAudio from '../audio/useAudio'
 export default function SoundDopplerScene() {
   const audio = useAudio()
   const canvasRef = useRef(null)
-  const animRef = useRef(null)
 
   const [playing, setPlaying] = useState(false)
   const [sourceFreq, setSourceFreq] = useState(440)
@@ -34,15 +33,15 @@ export default function SoundDopplerScene() {
       audio.setFrequency(0, Math.max(20, Math.min(4000, observedFreq)))
     }, 30)
     return () => clearInterval(id)
-  }, [playing, observedFreq])
+  }, [playing, observedFreq, audio])
 
   const handlePlay = useCallback(() => {
     audio.play(observedFreq, 'sine', volume); setPlaying(true)
-  }, [observedFreq, volume])
+  }, [observedFreq, volume, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false); setTime(0)
-  }, [])
+  }, [audio])
 
   // 绘制动画
   useEffect(() => {
@@ -90,7 +89,7 @@ export default function SoundDopplerScene() {
 
     // 速度箭头
     if (sourceSpeed > 0) {
-      const arrowLen = Math.min(40, sourceSpeed * 1.5)
+      const _arrowLen = Math.min(40, sourceSpeed * 1.5)
       const ax = sourceX + sourceDir * 20
       ctx.strokeStyle = '#D32F2F'; ctx.lineWidth = 2
       ctx.beginPath(); ctx.moveTo(sourceX, cy); ctx.lineTo(ax, cy); ctx.stroke()
@@ -124,8 +123,6 @@ export default function SoundDopplerScene() {
     } else {
       ctx.fillStyle = '#1976D2'; ctx.fillText('↓ 远离：频率降低（音调变低）', cx, cy + 60)
     }
-
-    animRef.current = requestAnimationFrame(() => {})
   }, [playing, time, sourceFreq, sourceSpeed, sourceDir, observedFreq])
 
   return (

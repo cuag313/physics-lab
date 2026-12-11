@@ -152,7 +152,7 @@ export default function LeverBalanceScene({ preset }) {
   // ============================================================
   //  物理更新
   // ============================================================
-  function updatePhysics(dt) {
+  function updatePhysics(_dt) {
     const L = lever.current
     const ws = weights.current
 
@@ -473,7 +473,7 @@ export default function LeverBalanceScene({ preset }) {
   }
 
   // ── 调色板 ──
-  function drawPalette(ctx, r) {
+  function drawPalette(ctx, _r) {
     const padX = 16, padY = 16
     const panelW = 72, itemH = 34
     const panelH = PALETTE.length * itemH + 36

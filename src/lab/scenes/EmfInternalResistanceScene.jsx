@@ -3,10 +3,7 @@ import { eventToCanvas } from '../utils/pointerPos'
 import SceneShell from '../ui/SceneShell'
 import InfoDock from '../ui/InfoDock'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
-import {
-  rr, T, chip, softCard, clamp, line, drawBoard, drawLead, drawButton,
-  drawMeterArt, drawBatteryArt, drawSwitchArt, drawRheostatArt, rangeTicks,
-} from './labArtKit'
+import { rr, T, chip, softCard, clamp, drawBoard, drawLead, drawButton, drawMeterArt, drawBatteryArt, drawSwitchArt, drawRheostatArt, rangeTicks } from './labArtKit'
 import { drawSchematic, drawMethodChart, drawDataTable, drawUIChart, fitLine } from './emfArt'
 
 /**
@@ -671,7 +668,7 @@ export default function EmfInternalResistanceScene() {
     ]
   }
 
-  function buildTaskSections(s, m, fit, done) {
+  function buildTaskSections(s, m, fit, _done) {
     const nextTask = TASK_DEFS.find((d) => !s.tasks[d.id])
     return [
       {

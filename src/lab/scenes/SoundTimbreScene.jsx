@@ -15,7 +15,7 @@ export default function SoundTimbreScene() {
   const [waveType, setWaveType] = useState('sine')
   const [freq] = useState(440)
   const [volume] = useState(0.4)
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
 
   useEffect(() => {
     if (!playing) return
@@ -25,18 +25,18 @@ export default function SoundTimbreScene() {
 
   const handlePlay = useCallback(() => {
     audio.play(freq, waveType, volume); setPlaying(true)
-  }, [freq, waveType, volume])
+  }, [freq, waveType, volume, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false)
-  }, [])
+  }, [audio])
 
   const handleTypeChange = useCallback((t) => {
     setWaveType(t)
     if (playing) {
       audio.stop(); audio.play(freq, t, volume)
     }
-  }, [playing, freq, volume])
+  }, [playing, freq, volume, audio])
 
   const waveColors = { sine: '#1976D2', square: '#D32F2F', triangle: '#388E3C', sawtooth: '#FF6F00' }
   const waveLabels = { sine: '正弦波', square: '方波', triangle: '三角波', sawtooth: '锯齿波' }

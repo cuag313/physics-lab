@@ -23,9 +23,7 @@ import { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
 import { eventToCanvas } from '../utils/pointerPos'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
-import {
-  C, FONT, setFont, txt, arrow, poly, polyWalk, rrp, softCard, pill, readout, sceneLayout, dotLabel,
-} from '../ui/canvasKit'
+import { C, txt, poly, polyWalk, rrp, softCard, pill, readout, sceneLayout } from '../ui/canvasKit'
 
 const TAU = Math.PI * 2
 
@@ -192,7 +190,7 @@ function transformerSymbol(ctx, cx, cy, h, o) {
 
 /** 学生电源（低压交流） */
 function drawPowerBox(ctx, x, y, w, h, o) {
-  const { u = 12, phase = 0 } = o
+  const { u = 12, _phase = 0 } = o
   ctx.save()
   ctx.shadowColor = 'rgba(30,50,60,0.18)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4
   const g = ctx.createLinearGradient(x, y, x, y + h)
@@ -329,7 +327,7 @@ export default function TransformerScene() {
     return t >= 1 && t <= 3 ? t : 1
   })
   const [conclusionOpen, setConclusionOpen] = useState(false)
-  const [running, setRunningState] = useState(true)
+  const [_running, setRunningState] = useState(true)
 
   const S = useRef({
     tab: 1,
@@ -477,7 +475,7 @@ export default function TransformerScene() {
   function handleWheel(e) {
     const box = canvasRef.current._cardBox
     if (!box || box.maxScroll <= 0) return
-    const { x, y } = eventToCanvas(canvasRef.current, e)
+    const { x } = eventToCanvas(canvasRef.current, e)
     if (x < box.x || x > box.x + box.w) return
     e.preventDefault()
     S.current.cardScroll = Math.max(0, Math.min(box.maxScroll, S.current.cardScroll + e.deltaY * 0.6))

@@ -39,7 +39,7 @@ const SCOPE_INIT = {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 function setFont(ctx, size, weight = '') { ctx.font = `${weight ? weight + ' ' : ''}${size}px ${FONT}` }
-function fitFont(ctx, text, maxW, size, weight = '') {
+function _fitFont(ctx, text, maxW, size, weight = '') {
   let fs = size
   setFont(ctx, fs, weight)
   while (ctx.measureText(text).width > maxW && fs > 6.5) { fs -= 0.5; setFont(ctx, fs, weight) }

@@ -11,14 +11,13 @@ import useAudio from '../audio/useAudio'
 export default function SoundStringScene() {
   const audio = useAudio()
   const canvasRef = useRef(null)
-  const animRef = useRef(null)
 
   const [playing, setPlaying] = useState(false)
   const [length, setLength] = useState(1.0)      // 弦长 m
   const [tension, setTension] = useState(100)     // 张力 N
   const [linearDensity, setLinearDensity] = useState(0.005) // 线密度 kg/m
   const [harmonic, setHarmonic] = useState(1)     // 第几谐波
-  const [volume, setVolume] = useState(0.3)
+  const [volume, _setVolume] = useState(0.3)
   const [time, setTime] = useState(0)
 
   // 基频 f = (1/2L) * √(T/μ)
@@ -32,15 +31,15 @@ export default function SoundStringScene() {
       audio.setFrequency(0, currentFreq)
     }, 30)
     return () => clearInterval(id)
-  }, [playing, currentFreq])
+  }, [playing, currentFreq, audio])
 
   const handlePlay = useCallback(() => {
     audio.play(currentFreq, 'sine', volume); setPlaying(true)
-  }, [currentFreq, volume])
+  }, [currentFreq, volume, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false); setTime(0)
-  }, [])
+  }, [audio])
 
   // 绘制驻波动画
   useEffect(() => {
@@ -109,8 +108,6 @@ export default function SoundStringScene() {
     ctx.beginPath()
     ctx.moveTo(cx - strLen / 2, cy + amp + 15); ctx.lineTo(cx + strLen / 2, cy + amp + 15)
     ctx.stroke()
-
-    animRef.current = requestAnimationFrame(() => {})
   }, [playing, time, harmonic, currentFreq, length, tension, linearDensity])
 
   return (

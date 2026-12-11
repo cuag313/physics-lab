@@ -478,7 +478,7 @@ export default function DensityMeasurementScene() {
     })
   }
 
-  function drawDragging(ctx, L) {
+  function drawDragging(ctx, _L) {
     const s = sim.current
     if (!s.dragging) return
     const dx = s.dragX, dy = s.dragY

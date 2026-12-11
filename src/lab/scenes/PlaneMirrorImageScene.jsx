@@ -84,7 +84,7 @@ export default function PlaneMirrorImageScene({ preset }) {
   }
 
   function drawBg(ctx, renderer) {
-    const [ox, oy] = renderer.worldToScreen(0, 0)
+    const [_ox, oy] = renderer.worldToScreen(0, 0)
     const w = renderer.screenW
 
     // 主轴
@@ -286,7 +286,7 @@ export default function PlaneMirrorImageScene({ preset }) {
     const oh = objHRef.current
     const [oxs, oys] = renderer.worldToScreen(ox, 0)
     const [ix, iy] = renderer.worldToScreen(img.x, 0)
-    const [mx, my] = renderer.worldToScreen(mirrorX, 0)
+    const [mx, _my] = renderer.worldToScreen(mirrorX, 0)
 
     const objTop = oys - oh * renderer.scale
     const imgTop = oys - img.height * renderer.scale
@@ -334,8 +334,8 @@ export default function PlaneMirrorImageScene({ preset }) {
     const img = getImage()
     const ox = objXRef.current
     const [oxs, oys] = renderer.worldToScreen(ox, 0)
-    const [ix, iy] = renderer.worldToScreen(img.x, 0)
-    const [mx, my] = renderer.worldToScreen(mirrorX, 0)
+    const [ix, _iy] = renderer.worldToScreen(img.x, 0)
+    const [mx, _my] = renderer.worldToScreen(mirrorX, 0)
 
     const dist = img.dist
     if (dist < 0.3) return
@@ -394,7 +394,7 @@ export default function PlaneMirrorImageScene({ preset }) {
   }
 
   // 绘制文字说明
-  function drawDescription(ctx, renderer) {
+  function drawDescription(ctx, _renderer) {
     const img = getImage()
     const x = 16
     let y = 20

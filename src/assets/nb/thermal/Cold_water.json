@@ -1,0 +1,257 @@
+{
+  "frames": {
+    "Cold_water/Bitmap 1": {
+      "frame": { "x": 2, "y": 2, "w": 130, "h": 29 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 29 },
+      "sourceSize": { "w": 130, "h": 29 }
+    },
+    "Cold_water/Bitmap 10": {
+      "frame": { "x": 134, "y": 2, "w": 128, "h": 69 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 69 },
+      "sourceSize": { "w": 128, "h": 69 }
+    },
+    "Cold_water/Bitmap 12": {
+      "frame": { "x": 264, "y": 2, "w": 128, "h": 83 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 83 },
+      "sourceSize": { "w": 128, "h": 83 }
+    },
+    "Cold_water/Bitmap 16": {
+      "frame": { "x": 394, "y": 2, "w": 128, "h": 87 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 87 },
+      "sourceSize": { "w": 128, "h": 87 }
+    },
+    "Cold_water/Bitmap 2": {
+      "frame": { "x": 524, "y": 2, "w": 130, "h": 150 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 150 },
+      "sourceSize": { "w": 130, "h": 150 }
+    },
+    "Cold_water/Bitmap 3": {
+      "frame": { "x": 656, "y": 2, "w": 129, "h": 26 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 129, "h": 26 },
+      "sourceSize": { "w": 129, "h": 26 }
+    },
+    "Cold_water/Bitmap 38": {
+      "frame": { "x": 787, "y": 2, "w": 130, "h": 150 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 150 },
+      "sourceSize": { "w": 130, "h": 150 }
+    },
+    "Cold_water/Bitmap 4": {
+      "frame": { "x": 2, "y": 154, "w": 129, "h": 34 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 129, "h": 34 },
+      "sourceSize": { "w": 129, "h": 34 }
+    },
+    "Cold_water/Bitmap 40": {
+      "frame": { "x": 133, "y": 154, "w": 130, "h": 150 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 150 },
+      "sourceSize": { "w": 130, "h": 150 }
+    },
+    "Cold_water/Bitmap 44": {
+      "frame": { "x": 265, "y": 154, "w": 130, "h": 150 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 150 },
+      "sourceSize": { "w": 130, "h": 150 }
+    },
+    "Cold_water/Bitmap 45": {
+      "frame": { "x": 397, "y": 154, "w": 130, "h": 150 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 150 },
+      "sourceSize": { "w": 130, "h": 150 }
+    },
+    "Cold_water/Bitmap 48": {
+      "frame": { "x": 529, "y": 154, "w": 130, "h": 150 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 150 },
+      "sourceSize": { "w": 130, "h": 150 }
+    },
+    "Cold_water/Bitmap 5": {
+      "frame": { "x": 661, "y": 154, "w": 130, "h": 47 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 47 },
+      "sourceSize": { "w": 130, "h": 47 }
+    },
+    "Cold_water/Bitmap 50": {
+      "frame": { "x": 793, "y": 154, "w": 130, "h": 149 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 149 },
+      "sourceSize": { "w": 130, "h": 149 }
+    },
+    "Cold_water/Bitmap 51": {
+      "frame": { "x": 2, "y": 306, "w": 130, "h": 149 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 149 },
+      "sourceSize": { "w": 130, "h": 149 }
+    },
+    "Cold_water/Bitmap 52": {
+      "frame": { "x": 134, "y": 306, "w": 130, "h": 145 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 145 },
+      "sourceSize": { "w": 130, "h": 145 }
+    },
+    "Cold_water/Bitmap 53": {
+      "frame": { "x": 266, "y": 306, "w": 130, "h": 144 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 144 },
+      "sourceSize": { "w": 130, "h": 144 }
+    },
+    "Cold_water/Bitmap 54": {
+      "frame": { "x": 398, "y": 306, "w": 130, "h": 142 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 142 },
+      "sourceSize": { "w": 130, "h": 142 }
+    },
+    "Cold_water/Bitmap 56": {
+      "frame": { "x": 530, "y": 306, "w": 130, "h": 140 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 140 },
+      "sourceSize": { "w": 130, "h": 140 }
+    },
+    "Cold_water/Bitmap 57": {
+      "frame": { "x": 662, "y": 306, "w": 130, "h": 138 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 130, "h": 138 },
+      "sourceSize": { "w": 130, "h": 138 }
+    },
+    "Cold_water/Bitmap 59": {
+      "frame": { "x": 794, "y": 306, "w": 129, "h": 135 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 129, "h": 135 },
+      "sourceSize": { "w": 129, "h": 135 }
+    },
+    "Cold_water/Bitmap 6": {
+      "frame": { "x": 2, "y": 457, "w": 129, "h": 55 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 129, "h": 55 },
+      "sourceSize": { "w": 129, "h": 55 }
+    },
+    "Cold_water/Bitmap 60": {
+      "frame": { "x": 133, "y": 457, "w": 128, "h": 130 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 130 },
+      "sourceSize": { "w": 128, "h": 130 }
+    },
+    "Cold_water/Bitmap 61": {
+      "frame": { "x": 263, "y": 457, "w": 128, "h": 127 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 127 },
+      "sourceSize": { "w": 128, "h": 127 }
+    },
+    "Cold_water/Bitmap 62": {
+      "frame": { "x": 393, "y": 457, "w": 128, "h": 125 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 125 },
+      "sourceSize": { "w": 128, "h": 125 }
+    },
+    "Cold_water/Bitmap 63": {
+      "frame": { "x": 523, "y": 457, "w": 128, "h": 120 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 120 },
+      "sourceSize": { "w": 128, "h": 120 }
+    },
+    "Cold_water/Bitmap 65": {
+      "frame": { "x": 653, "y": 457, "w": 128, "h": 112 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 112 },
+      "sourceSize": { "w": 128, "h": 112 }
+    },
+    "Cold_water/Bitmap 66": {
+      "frame": { "x": 783, "y": 457, "w": 128, "h": 112 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 112 },
+      "sourceSize": { "w": 128, "h": 112 }
+    },
+    "Cold_water/Bitmap 67": {
+      "frame": { "x": 2, "y": 589, "w": 128, "h": 112 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 112 },
+      "sourceSize": { "w": 128, "h": 112 }
+    },
+    "Cold_water/Bitmap 68": {
+      "frame": { "x": 132, "y": 589, "w": 128, "h": 112 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 112 },
+      "sourceSize": { "w": 128, "h": 112 }
+    },
+    "Cold_water/Bitmap 7": {
+      "frame": { "x": 262, "y": 589, "w": 129, "h": 62 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 129, "h": 62 },
+      "sourceSize": { "w": 129, "h": 62 }
+    },
+    "Cold_water/Bitmap 70": {
+      "frame": { "x": 393, "y": 589, "w": 129, "h": 112 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 129, "h": 112 },
+      "sourceSize": { "w": 129, "h": 112 }
+    },
+    "Cold_water/Bitmap 71": {
+      "frame": { "x": 524, "y": 589, "w": 128, "h": 112 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 128, "h": 112 },
+      "sourceSize": { "w": 128, "h": 112 }
+    },
+    "Cold_water/Bitmap 9": {
+      "frame": { "x": 654, "y": 589, "w": 129, "h": 66 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 129, "h": 66 },
+      "sourceSize": { "w": 129, "h": 66 }
+    },
+    "Cold_water/烧杯_qc.png": {
+      "frame": { "x": 785, "y": 589, "w": 159, "h": 188 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 159, "h": 188 },
+      "sourceSize": { "w": 159, "h": 188 }
+    }
+  },
+  "meta": {
+    "app": "Adobe Animate",
+    "version": "22.0.5.191",
+    "image": "Cold_water.png",
+    "format": "RGBA8888",
+    "size": { "w": 1024, "h": 1024 },
+    "scale": "1"
+  }
+}

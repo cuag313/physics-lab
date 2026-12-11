@@ -95,8 +95,9 @@ export default function ElectromagnetScene() {
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   /** 物理：线圈 + 滑变 + 电流表内阻 + 电源内阻串联；磁性 ∝ N·I·μ */
@@ -175,7 +176,7 @@ export default function ElectromagnetScene() {
     const x0 = left + (areaW - loopW) / 2
     const y0 = top + Math.max(chipUp + 4, (areaH - (loopH + chipUp + chipDn)) / 2) + chipUp
     const x1 = x0 + loopW, y1 = y0 + loopH
-    const midX = x0 + loopW / 2
+
 
     // 上边：滑变（左）、电流表（右）；下边：电源、电磁铁、开关
     const rheoX = x0 + loopW * 0.26
@@ -723,7 +724,7 @@ function drawEM(ctx, cx, baseY, o) {
   const { scale, turns, I, pins, core, on, time, needle } = o
   const sc = scale
   const g = emGeom(cx, baseY, sc, turns)
-  const { cy, coreLen, coreH, coilW, coilH, cL, cR, cT, cB } = g
+  const { cy, coreLen, coreH, coilW, coilH, cL, cT: _cT, cB: _cB } = g
   const hot = on ? Math.min(1, Math.max(0, I) / 0.6) : 0
   const lift = core ? 0 : 64 * sc            // 抽出：铁芯整体抬到线圈上方
   const ccy = cy - lift
@@ -734,7 +735,7 @@ function drawEM(ctx, cx, baseY, o) {
     : '#C08434'
 
   // ── 软铁芯：一根水平圆柱（两端不收缩、不画端面圆）
-  const yT = cy - coreH / 2, yB = cy + coreH / 2
+  const _yT = cy - coreH / 2, _yB = cy + coreH / 2
   ctx.fillStyle = coreBody; ctx.strokeStyle = coreLine; ctx.lineWidth = 1.1 * sc
   ctx.beginPath(); ctx.roundRect(cx - coreLen / 2, ccy - coreH / 2, coreLen, coreH, coreH / 2); ctx.fill(); ctx.stroke()
   ctx.fillStyle = 'rgba(240,246,252,0.48)'

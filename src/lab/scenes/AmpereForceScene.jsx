@@ -324,7 +324,7 @@ export default function AmpereForceScene() {
     // ⑤ 三根单匝导线
     for (let i = 0; i < 3; i++) {
       const bx = c1.x + 22 + i * 42
-      const wy = c1.y + 190 + i * 0
+      const wy = c1.y + 190
       ctx.strokeStyle = '#C0763C'
       ctx.lineWidth = 2.2
       ctx.beginPath()
@@ -890,8 +890,8 @@ export default function AmpereForceScene() {
 
   function evaluateTasks(s, fits = {}) {
     const fI = fits.fI || modeFit(s, 'I')
-    const fL = fits.fL || modeFit(s, 'L')
-    const fA = fits.fA || modeFit(s, 'A')
+    const _fL = fits.fL || modeFit(s, 'L')
+    const _fA = fits.fA || modeFit(s, 'A')
     const lens = new Set(s.records.filter((p) => p.mode === 'L').map((p) => p.Lcm))
     const angles = new Set(s.records.filter((p) => p.mode === 'A').map((p) => p.theta))
     const cI = s.records.filter((p) => p.mode === 'I').length
@@ -1066,7 +1066,7 @@ export default function AmpereForceScene() {
    * ================================================================ */
   const s = S.current
   const doneCount = TASK_DEFS.filter((d) => s.tasks[d.id]).length
-  const m = measure(s)
+  const _m = measure(s)
 
   const toolbar = (
     <>

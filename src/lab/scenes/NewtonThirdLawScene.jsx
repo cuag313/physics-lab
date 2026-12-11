@@ -63,8 +63,8 @@ export default function NewtonThirdLawScene() {
   })
 
   const [mode, setMode] = useState('spring')
-  const [forceA, setForceA] = useState(0)
-  const [forceB, setForceB] = useState(0)
+  const [_forceA, setForceA] = useState(0)
+  const [_forceB, setForceB] = useState(0)
   const [, forceUpdate] = useState(0)
   const [cursor, setCursor] = useState('default')
   const [isDragging, setIsDragging] = useState(false)
@@ -162,7 +162,7 @@ export default function NewtonThirdLawScene() {
         s.collisionForce = 0
       } else {
         // 用碰前速度差计算碰撞力，半正弦分布
-        const dv = Math.abs(s.preCollisionV_A - s.preCollisionV_B)
+        const _dv = Math.abs(s.preCollisionV_A - s.preCollisionV_B)
         const peakForce = s.cartA_m * Math.abs(s.cartA_v - s.preCollisionV_A) / collisionDuration * 2
         s.collisionForce = peakForce * Math.sin(Math.PI * s.collisionTime / collisionDuration)
       }
@@ -545,7 +545,7 @@ export default function NewtonThirdLawScene() {
   }
 
   // ========== 力的图像 ==========
-  function drawForceGraph(ctx, R) {
+  function drawForceGraph(ctx, _R) {
     const s = S.current
     const gw = 220
     const gh = 100

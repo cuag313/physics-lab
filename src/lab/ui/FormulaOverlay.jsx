@@ -13,7 +13,7 @@ export default function FormulaOverlay({ instruments, circuitValid }) {
   const resistors = instruments.filter(i =>
     i.type === 'resistor' || i.type === 'bulb' || i.type === 'ammeter'
   )
-  const voltmeters = instruments.filter(i => i.type === 'voltmeter')
+  const _voltmeters = instruments.filter(i => i.type === 'voltmeter')
   const bulbs = instruments.filter(i => i.type === 'bulb')
 
   // 计算总电阻、总电流

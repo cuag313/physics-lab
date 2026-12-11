@@ -181,7 +181,7 @@ export function schematicToCircuit(comps, wires, opt = {}) {
   }
 
   return {
-    comps: list.map(({ _src, w, h, ...rest }) => rest),
+    comps: list.map(({ _src, _w, h: _h, ...rest }) => rest),
     wires: outWires,
     missing,
   }

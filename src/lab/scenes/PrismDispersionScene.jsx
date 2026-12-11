@@ -72,7 +72,7 @@ export default function PrismDispersionScene() {
     hits: [],
   })
 
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
   const rerender = () => setTick(t => t + 1)
 
   useEffect(() => {
@@ -241,7 +241,7 @@ export default function PrismDispersionScene() {
         let curPt = { x: h1.x, y: h1.y }
         let curDir = { x: r1.x, y: r1.y }
         let lastFace = entryIdx
-        let exited = false
+
 
         for (let bounce = 0; bounce < 5; bounce++) {
           // 找下一个交面
@@ -334,7 +334,7 @@ export default function PrismDispersionScene() {
         ctx.fillStyle = '#8b949e'
         ctx.fillText('白光被分解为七色光谱，称为光的色散。', 18, 65)
         ctx.restore()
-      } catch(e) {}
+      } catch(_e) {}
 
 
 

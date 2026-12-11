@@ -215,7 +215,7 @@ export default function CircularMotionScene() {
   }
 
   // ========== 图像 ==========
-  function drawGraph(ctx, R) {
+  function drawGraph(ctx, _R) {
     const s = S.current
     const gw = 240, gh = 130, gx = 16, gy = 16
 

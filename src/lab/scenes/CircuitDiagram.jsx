@@ -261,7 +261,7 @@ export function bestPorts(a, b, u, usedPairs) {
 }
 
 /* ── 正交布线 ── */
-export function routePts(pa, pb, stub = 26, box = null) {  const s1 = { x: pa.x + pa.dx * stub, y: pa.y + pa.dy * stub }
+export function routePts(pa, pb, stub = 26, _box = null) {  const s1 = { x: pa.x + pa.dx * stub, y: pa.y + pa.dy * stub }
   const s2 = { x: pb.x + pb.dx * stub, y: pb.y + pb.dy * stub }
   // 目标在柱子的“背后”（例如从灯泡右柱往回接到左边电池）：
   // 直接走中线会穿过器材本体，改走图幅外侧的绕行车道。

@@ -25,7 +25,7 @@ export const MAT = {
   glassFace: { color: '#dfe9f5', roughness: 0.12, metalness: 0.08 },
 }
 
-function Metal({ children, ...props }) {
+function _Metal({ children, ...props }) {
   return (
     <meshStandardMaterial {...MAT.metal} {...props}>
       {children}
@@ -341,7 +341,7 @@ export function Resistor3D({ position = [0, 0, 0], ohms = 10 }) {
 }
 
 /* ---------- 滑动变阻器 ---------- */
-export function Rheostat3D({ position = [0, 0, 0], slider = 0.5, onSlider }) {
+export function Rheostat3D({ position = [0, 0, 0], slider = 0.5, _onSlider }) {
   const sliderRef = useRef()
 
   useFrame(() => {

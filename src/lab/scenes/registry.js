@@ -73,6 +73,7 @@ const LOADERS = {
   millikan: () => import('./MillikanScene'),
   meltingCurve: () => import('./MeltingCurveScene'),
   boilingWater: () => import('./BoilingWaterScene'),
+  thermometer: () => import('./ThermometerScene'),
   specificHeat: () => import('./SpecificHeatScene'),
   brownianMotion: () => import('./BrownianMotionScene'),
   diffusion: () => import('./DiffusionScene'),

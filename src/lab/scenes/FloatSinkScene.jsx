@@ -109,10 +109,10 @@ export default function FloatSinkScene() {
   }, [])
 
   function updateBeakerLayout(rect) {
-    const w = rect.width, h = rect.height
-    const bw = w * BEAKER.widthRatio
+    const _w = rect.width, h = rect.height
+
     const bh = h * BEAKER.heightRatio
-    const bx = w * 0.50
+
     const by = h * BEAKER.topRatio
     const liquidH = bh * BEAKER.liquidRatio
     const liquidY = by + bh - liquidH
@@ -127,7 +127,7 @@ export default function FloatSinkScene() {
   // ============================================================
   //  物理更新
   // ============================================================
-  function updatePhysics(dt) {
+  function updatePhysics(_dt) {
     const s = sim.current
     s.animPhase += 0.03
 
@@ -367,7 +367,7 @@ export default function FloatSinkScene() {
     const w = rect.width
     const s = sim.current
     const bx = w * 0.50
-    const beakerH = s.beakerH
+
     const liquidTop = s.liquidTop
     const liquidBottom = s.liquidBottom
 
@@ -576,8 +576,8 @@ export default function FloatSinkScene() {
   }
 
   // ── 密度对比条（左上角） ──
-  function drawDensityComparison(ctx, rect) {
-    const h = rect.height
+  function drawDensityComparison(ctx, _rect) {
+
     const panelW = 200, panelH = 120
     const px = 16, py = 16
 
@@ -763,7 +763,6 @@ export default function FloatSinkScene() {
     let y = py + 38
 
     // ── 理论最大浮力（完全浸没时） ──
-    const F浮max = s.G物 / Math.max(s.浸入比, 0.001) * 1  // 粗略估计
     // 更准确：F浮max = ρ液 * g * V物，但G物 = ρ物 * g * V物，所以 F浮max = G物 * ρ液/ρ物
     const rhoRatio = s.liquidDensity / Math.max(s.objectDensity, 1)
     const F浮maxN = s.G物 * rhoRatio

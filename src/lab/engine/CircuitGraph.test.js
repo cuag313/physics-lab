@@ -30,7 +30,7 @@ function buildSeriesLoop(g, { voltage = 6, bulbR = 15, switchClosed = true, with
 describe('CircuitGraph.validate', () => {
   it('伏安法电路：开关闭合验证通过，电流≈0.24A，灯泡电压≈3.6V', () => {
     const g = new CircuitGraph()
-    const { bat, bulb, am } = buildSeriesLoop(g, { voltage: 6, bulbR: 15, withAmmeter: true, withRheostat: true })
+    const { bulb, am } = buildSeriesLoop(g, { voltage: 6, bulbR: 15, withAmmeter: true, withRheostat: true })
     const vm = g.addComponent('voltmeter', 0, 0, {})
     g.addWire({ componentId: vm.id, portIndex: 0 }, { componentId: bulb.id, portIndex: 0 })
     g.addWire({ componentId: vm.id, portIndex: 1 }, { componentId: bulb.id, portIndex: 1 })

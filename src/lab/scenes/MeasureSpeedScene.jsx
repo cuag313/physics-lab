@@ -68,7 +68,7 @@ export default function MeasureSpeedScene() {
   const [endPos, setEndPos] = useState(1.60)
   const [trials, setTrials] = useState([])
   const [moving, setMoving] = useState(false)
-  const [paused, setPaused] = useState(false)
+  const [paused, _setPaused] = useState(false)
   const [, forceUpdate] = useState(0)
   const triggerRender = useCallback(() => forceUpdate(n => n + 1), [])
 

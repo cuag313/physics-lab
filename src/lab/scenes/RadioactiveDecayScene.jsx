@@ -83,8 +83,9 @@ export default function RadioactiveDecayScene() {
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   function decayInfo(s) {
@@ -149,7 +150,7 @@ export default function RadioactiveDecayScene() {
     ctx.fillText('🎯 实验目的：理解放射性衰变规律和半衰期概念，对比三种射线穿透力', W / 2, 70)
 
     // 原子核可视化
-    drawAtoms(ctx, W * 0.10, 80, W * 0.38, H - 140, s)
+    drawAtoms(ctx, W * 0.10, 80, W * 0.38, H - 140, s, info)
 
     // 衰变曲线
     const gx = W * 0.52, gy = 80, gw = W * 0.44, gh = H * 0.40
@@ -195,7 +196,7 @@ export default function RadioactiveDecayScene() {
   }
 
   // 原子核网格
-  function drawAtoms(ctx, x, y, w, h, s) {
+  function drawAtoms(ctx, x, y, w, h, s, info) {
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ddd'
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke()
 

@@ -120,8 +120,9 @@ export default function ElectricEnergyScene() {
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   /** 物理：两条支路并联在 220 V 两端，各自 I = P/U，干路 I = I₁ + I₂（电能表量的是干路） */
@@ -826,7 +827,7 @@ function drawPanelSwitch(ctx, cx, cy, closed, o) {
 
 /** 回路中的电能表（符号化：铭牌条 + 铝盘 + 6 位计数器 + 600 r/kW·h） */
 function drawMeterSym(ctx, cx, cy, MW, MH, o) {
-  const { kwh, I, on, disc, time } = o
+  const { kwh, I, on, disc } = o
   const x = cx - MW / 2, y = cy - MH / 2
   // 外壳
   const g = ctx.createLinearGradient(x, y, x, y + MH)

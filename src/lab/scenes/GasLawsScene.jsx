@@ -1,4 +1,6 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
+import LessonPanel from '../ui/LessonPanel'
+import { THERMAL_LESSONS } from './thermalLessons'
 
 /**
  * GasLawsScene — 气体实验定律
@@ -14,8 +16,8 @@ export default function GasLawsScene() {
   const [volume, setVolume] = useState(5) // L
   const [pressure, setPressure] = useState(2) // atm
   const [temperature, setTemperature] = useState(300) // K
-  const S = useRef({ raf: null, last: 0 })
-  const nR = 8.314e-5 * 1 // n*R in L·atm/K (n=1mol, R=0.08206)
+  const _S = useRef({ raf: null, last: 0 })
+  const _nR = 8.314e-5 * 1 // n*R in L·atm/K (n=1mol, R=0.08206)
 
   // 理想气体: pV = nRT => p = nRT/V
   const nRval = 0.08206 // L·atm/(mol·K)
@@ -303,6 +305,7 @@ export default function GasLawsScene() {
           pV = nRT (n=1mol)
         </span>
       </div>
+      <LessonPanel {...THERMAL_LESSONS.gasLaws} />
       <div className="scene-split" style={styles.main}>
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
       </div>

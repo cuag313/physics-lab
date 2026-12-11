@@ -59,8 +59,9 @@ export default function SimpleCircuitScene() {
     R.resize(); canvasRef.current._R = R
     const loop = () => { S.current.time += 1 / 60; render(R); animRef.current = requestAnimationFrame(loop) }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   function render(R) {
@@ -240,7 +241,7 @@ export default function SimpleCircuitScene() {
   }
 
   /* ─── 知识面板：暖色卡片 + 彩色小节标题（目的 / 器材 / 步骤 / 状态 / 电流与电子 / 符号 / 注意事项）─── */
-  function drawKnowledge(ctx, ro, on, s) {
+  function drawKnowledge(ctx, ro, on, _s) {
     const { x, y, w, h } = ro
     const pad = 16
     const left = x + pad
@@ -329,7 +330,7 @@ export default function SimpleCircuitScene() {
     let fs = FITS[FITS.length - 1], contentH = 0
     for (const cand of FITS) { fs = cand; contentH = measure(cand); if (headH + contentH + tipH + 14 <= h) break }
     const cardH = Math.min(h, headH + contentH + tipH + 14)
-    const overflow = headH + contentH + tipH + 14 > h
+
     const R = rhythm(fs)
 
     ctx.save()

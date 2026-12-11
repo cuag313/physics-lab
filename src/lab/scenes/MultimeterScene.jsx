@@ -659,7 +659,7 @@ export default function MultimeterScene() {
     }
   }
 
-  function drawReadout(ctx, r, k, m, dec, circ) {
+  function drawReadout(ctx, r, k, m, dec, _circ) {
     const s = S.current
     softCard(ctx, r.x, r.y, r.w, r.h, '#FFFFFF', '#DFE7EC')
     T(ctx, '指针读数', r.x + 14 * k, r.y + 18 * k, { size: Math.round(10.5 * k), bold: true, color: '#25313A' })

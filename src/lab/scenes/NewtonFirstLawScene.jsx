@@ -49,8 +49,8 @@ export default function NewtonFirstLawScene() {
   })
 
   const [friction, setFriction] = useState(0.02)
-  const [phase, setPhase] = useState('idle')
-  const [dist, setDist] = useState(0)
+  const [_phase, setPhase] = useState('idle')
+  const [_dist, setDist] = useState(0)
   const [, forceUpdate] = useState(0)
   const [cursor, setCursor] = useState('default')
   const [isDragging, setIsDragging] = useState(false)
@@ -487,7 +487,7 @@ export default function NewtonFirstLawScene() {
   }
 
   function drawInferencePanel(ctx, R) {
-    const s = S.current
+
     const pw = 260
     const ph = 100
     const px = 16

@@ -15,7 +15,7 @@ export default function WaveVisualizer({
   freq = 440,           // 当前频率，用于自适应时间轴
   sampleRate = 44100,   // 采样率
   lineColor = '#1976D2',
-  lineColor2 = '#D32F2F', // 第二路颜色（拍频）
+  _lineColor2 = '#D32F2F', // 第二路颜色（拍频）
   waveType = 'sine',
   style = {},
 }) {
@@ -56,7 +56,7 @@ export default function WaveVisualizer({
     animRef.current = requestAnimationFrame(draw)
   }, [getWaveform, getSpectrum, mode, freq, sampleRate, lineColor, waveType])
 
-  function drawWaveform(ctx, w, h, getData, freq, sr, color, wType) {
+  function drawWaveform(ctx, w, h, getData, freq, sr, color, _wType) {
     const data = getData?.()
     const ox = 45, oy = 12, pw = w - ox - 12, ph = h - oy * 2 - 14
 
@@ -127,7 +127,7 @@ export default function WaveVisualizer({
     ctx.fillText('t (ms)', ox + pw / 2, oy + ph + 12)
   }
 
-  function drawSpectrum(ctx, w, h, offsetY, getData, sr, color) {
+  function drawSpectrum(ctx, w, h, offsetY, getData, sr, _color) {
     const data = getData?.()
     const ox = 45, oy = offsetY + 12, pw = w - ox - 12, ph = h - 26
 

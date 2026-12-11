@@ -68,11 +68,11 @@ export class InstrumentBase {
     return this.params[key]?.value ?? 0
   }
 
-  update(dt) {
+  update(_dt) {
     // 子类覆盖
   }
 
-  render(ctx, renderer) {
+  render(_ctx, _renderer) {
     // 子类覆盖
   }
 

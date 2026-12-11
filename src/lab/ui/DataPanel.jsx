@@ -15,7 +15,7 @@ export default function DataPanel({ instruments, circuitValid, selectedInstrumen
   const [dataPoints, setDataPoints] = useState([])
   const [autoRecord, setAutoRecord] = useState(false)
   const [recordInterval, setRecordInterval] = useState(1000) // ms
-  const lastRecordRef = useRef(0)
+  const _lastRecordRef = useRef(0)
   const intervalRef = useRef(null)
 
   // 电学仪器

@@ -67,8 +67,9 @@ export default function PracticeRheostatScene() {
     R.resize(); canvasRef.current._R = R
     const loop = () => { S.current.time += 1 / 60; render(R); animRef.current = requestAnimationFrame(loop) }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   function solve() {
@@ -134,7 +135,7 @@ export default function PracticeRheostatScene() {
     // 元件位置：滑变在上边中点，灯泡在左边中点，电流表在右边中点，电源/开关在下边
     const rheoX = midX
     const bulbY = midY
-    const amX = x1
+
     const battX = x0 + loopW * 0.28
     const swX = x0 + loopW * 0.72
 

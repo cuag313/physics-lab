@@ -1,0 +1,33 @@
+{
+  "frames": {
+    "SensorTemperature/Bitmap 2": {
+      "frame": { "x": 2, "y": 2, "w": 312, "h": 17 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 312, "h": 17 },
+      "sourceSize": { "w": 312, "h": 17 }
+    },
+    "SensorTemperature/Bitmap 3": {
+      "frame": { "x": 316, "y": 2, "w": 111, "h": 32 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 111, "h": 32 },
+      "sourceSize": { "w": 111, "h": 32 }
+    },
+    "SensorTemperature/温度传感器a.png": {
+      "frame": { "x": 2, "y": 36, "w": 379, "h": 187 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 379, "h": 187 },
+      "sourceSize": { "w": 379, "h": 187 }
+    }
+  },
+  "meta": {
+    "app": "Adobe Animate",
+    "version": "22.0.5.191",
+    "image": "SensorTemperature.png",
+    "format": "RGBA8888",
+    "size": { "w": 512, "h": 256 },
+    "scale": "1"
+  }
+}

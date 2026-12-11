@@ -12,7 +12,6 @@ import useAudio from '../audio/useAudio'
 export default function SoundResonanceScene() {
   const audio = useAudio()
   const canvasRef = useRef(null)
-  const animRef = useRef(null)
 
   const [playing, setPlaying] = useState(false)
   const [driveFreq, setDriveFreq] = useState(100)
@@ -33,7 +32,7 @@ export default function SoundResonanceScene() {
 
   useEffect(() => {
     if (playing) audio.setFrequency(0, driveFreq)
-  }, [driveFreq, playing])
+  }, [driveFreq, playing, audio])
 
   useEffect(() => {
     if (playing) audio.setVolume(0, volume * Math.min(getAmplitude(driveFreq, naturalFreq) / 5, 1))
@@ -42,12 +41,12 @@ export default function SoundResonanceScene() {
   const handlePlay = useCallback(() => {
     audio.play(driveFreq, 'sine', volume); setPlaying(true)
     historyRef.current = []
-  }, [driveFreq, volume])
+  }, [driveFreq, volume, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false); setSweeping(false)
     if (sweepRef.current) clearInterval(sweepRef.current)
-  }, [])
+  }, [audio])
 
   const handleSweep = useCallback(() => {
     if (sweeping) {
@@ -151,8 +150,6 @@ export default function SoundResonanceScene() {
     ctx.fillText('0', ox - 4, oy + ph)
     ctx.textAlign = 'center'
     ctx.fillText('驱动频率 (Hz)', ox + pw / 2, oy + ph + 18)
-
-    animRef.current = requestAnimationFrame(() => {})
   }, [driveFreq, naturalFreq, historyRef.current.length])
 
   const curAmp = getAmplitude(driveFreq, naturalFreq)

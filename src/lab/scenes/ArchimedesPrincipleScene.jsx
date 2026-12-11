@@ -130,7 +130,7 @@ export default function ArchimedesPrincipleScene() {
     resize()
     window.addEventListener('resize', resize)
 
-    function loop(ts) {
+    function loop(_ts) {
       updatePhysics()
       drawFrame(ctx, canvas.getBoundingClientRect())
       animRef.current = requestAnimationFrame(loop)

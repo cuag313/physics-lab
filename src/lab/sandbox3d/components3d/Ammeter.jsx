@@ -31,7 +31,7 @@ function roundedRect(ctx, x, y, w, h, r) {
   ctx.quadraticCurveTo(x, y, x + r, y)
 }
 
-export default function Ammeter3D({ comp = {}, results, onTermHover, onTermClick }) {
+export default function Ammeter3D({ comp = {}, results, _onTermHover, _onTermClick }) {
   void comp
   void results
   const [tex, setTex] = useState(null)

@@ -68,7 +68,7 @@ export default function UniversalGravitationScene() {
   const [m2, setM2] = useState(50)
   const [r, setR] = useState(3.0)
   const [mode, setMode] = useState('inverse')
-  const [, forceUpdate] = useState(0)
+  const [, _forceUpdate] = useState(0)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -344,7 +344,7 @@ export default function UniversalGravitationScene() {
   }
 
   // ========== 1/r² 曲线图 ==========
-  function drawGraph(ctx, R) {
+  function drawGraph(ctx, _R) {
     const st = S.current
     const gw = 210, gh = 120, gx = 16, gy = 16
 

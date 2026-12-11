@@ -12,13 +12,12 @@ import useAudio from '../audio/useAudio'
 export default function SoundEchoScene() {
   const audio = useAudio()
   const canvasRef = useRef(null)
-  const animRef = useRef(null)
 
   const [playing, setPlaying] = useState(false)
   const [distance, setDistance] = useState(170) // m（声源到障碍物）
   const [volume, setVolume] = useState(0.4)
   const [time, setTime] = useState(0)
-  const [echoTime, setEchoTime] = useState(0)
+  const [_echoTime, setEchoTime] = useState(0)
   const [echoReceived, setEchoReceived] = useState(false)
 
   const v_sound = 340 // m/s
@@ -37,11 +36,11 @@ export default function SoundEchoScene() {
       audio.play(800, 'square', volume * 0.5)
       setTimeout(() => { audio.stop(); setPlaying(false) }, 300)
     }, expectedTime * 1000)
-  }, [volume, expectedTime])
+  }, [volume, expectedTime, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false); setTime(0); setEchoReceived(false)
-  }, [])
+  }, [audio])
 
   // 计时器
   useEffect(() => {
@@ -98,7 +97,7 @@ export default function SoundEchoScene() {
     // 声波传播动画
     if (playing) {
       const progress = time / expectedTime
-      const waveX = personX + progress * sceneW * 0.5
+
 
       // 前进波（蓝色）
       ctx.strokeStyle = 'rgba(25,118,210,0.4)'; ctx.lineWidth = 2
@@ -139,8 +138,6 @@ export default function SoundEchoScene() {
     // 回声时间
     ctx.fillStyle = '#333'; ctx.font = '12px sans-serif'
     ctx.fillText(`回声时间 t = 2s/v = ${expectedTime.toFixed(2)} s`, w / 2, 30)
-
-    animRef.current = requestAnimationFrame(() => {})
   }, [playing, time, distance, echoReceived, expectedTime, roundTrip])
 
   return (

@@ -316,7 +316,7 @@ function shoelace(pts) {
 }
 
 /** 点在多边形内（射线法） */
-function containsPoint(poly, pt) {
+function _containsPoint(poly, pt) {
   let inside = false
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i], [xj, yj] = poly[j]
@@ -616,7 +616,7 @@ function shapesFromTrace(canvas, width, height) {
     const pts = isl.points.map(([x, y]) => new THREE.Vector2(x * sx, -y * sy))
     try {
       shapes.push(new THREE.Shape(pts))
-    } catch (e) { /* 忽略非法轮廓 */ }
+    } catch (_e) { /* 忽略非法轮廓 */ }
   }
   return shapes
 }

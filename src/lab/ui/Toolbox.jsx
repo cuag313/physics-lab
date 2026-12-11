@@ -1,5 +1,3 @@
-import { useState, useEffect } from 'react'
-
 /**
  * 器材工具箱 v2
  * - 根据实验类别只显示对应器材

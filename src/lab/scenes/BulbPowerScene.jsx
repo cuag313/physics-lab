@@ -35,7 +35,7 @@ const RHEO_MAX = 20        // 20Ω 2A 滑动变阻器
 const UN = 2.5             // 小灯泡额定电压 2.5V
 const IN = 0.3             // 小灯泡额定电流 0.3A
 const PN = UN * IN         // 额定功率 0.75W
-const RATIO_STEP = 60      // 仅用于脚本验收时的参考档数（滑片本身连续可调）
+const _RATIO_STEP = 60      // 仅用于脚本验收时的参考档数（滑片本身连续可调）
 const MAX_REC = 4          // 最多记 4 组
 
 /* 灯丝电阻随电压（温度）升高而变大：R(U) = 4.20·U^0.748（U=2.5V→8.3Ω，正好 0.30A）

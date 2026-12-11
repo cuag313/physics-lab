@@ -42,7 +42,7 @@ export default function InterferenceDiffractionScene() {
   })
 
   // tick 仅用于触发 React 重绘（UI 面板用）
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
   const rerender = () => setTick(t => t + 1)
 
   // ===== 初始化渲染器 + 绑定事件 =====

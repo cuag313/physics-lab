@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect } from 'react'
+import { useRef, useCallback, useEffect, useMemo } from 'react'
 
 /**
  * useAudio — Web Audio API hook（带安全限幅）
@@ -59,9 +59,9 @@ export default function useAudio() {
 
   const stopAll = useCallback(() => {
     oscsRef.current.forEach(osc => {
-      try { osc.stop(); osc.disconnect() } catch (e) { /* */ }
+      try { osc.stop(); osc.disconnect() } catch (_e) { /* */ }
     })
-    gainsRef.current.forEach(g => { try { g.disconnect() } catch (e) { /* */ } })
+    gainsRef.current.forEach(g => { try { g.disconnect() } catch (_e) { /* */ } })
     oscsRef.current = []
     gainsRef.current = []
   }, [])
@@ -98,8 +98,8 @@ export default function useAudio() {
 
   const removeOscillator = useCallback((index) => {
     if (index >= 0 && index < oscsRef.current.length) {
-      try { oscsRef.current[index].stop(); oscsRef.current[index].disconnect() } catch (e) { /* */ }
-      try { gainsRef.current[index].disconnect() } catch (e) { /* */ }
+      try { oscsRef.current[index].stop(); oscsRef.current[index].disconnect() } catch (_e) { /* */ }
+      try { gainsRef.current[index].disconnect() } catch (_e) { /* */ }
       oscsRef.current.splice(index, 1)
       gainsRef.current.splice(index, 1)
     }
@@ -166,7 +166,8 @@ export default function useAudio() {
     }
   }, [stopAll])
 
-  return {
+  // 返回对象必须稳定：成员全是 useCallback，对象每次新建会让所有依赖 audio 的 effect 每帧重跑
+  const api = useMemo(() => ({
     play, addOscillator, removeOscillator,
     setFrequency, setVolume, setMasterVolume,
     pause, resume, stop,
@@ -174,5 +175,13 @@ export default function useAudio() {
     ensureContext,
     get isPlaying() { return oscsRef.current.length > 0 },
     get oscillatorCount() { return oscsRef.current.length },
-  }
+  }), [
+    play, addOscillator, removeOscillator,
+    setFrequency, setVolume, setMasterVolume,
+    pause, resume, stop,
+    getWaveform, getSpectrum, getSampleRate,
+    ensureContext,
+  ])
+
+  return api
 }

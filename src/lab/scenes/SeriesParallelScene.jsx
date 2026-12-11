@@ -65,8 +65,9 @@ export default function SeriesParallelScene() {
     R.resize(); canvasRef.current._R = R
     const loop = () => { S.current.time += 1 / 60; render(R); animRef.current = requestAnimationFrame(loop) }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   /** 两种接法的电学量（理想表，导线无阻） */
@@ -335,7 +336,7 @@ export default function SeriesParallelScene() {
 
   /* ── 并联接法 ── */
   function drawParallel(ctx, g) {
-    const { x0, y0, x1, y1, midX, midY, r1x, r2x, battX, swX, hRes, hMeter, hBat, hSw, scale, ink, wc, lw, on, sol, labelFont } = g
+    const { x0, y0, x1, y1, midY, r1x, r2x, battX, swX, hRes, hMeter, hBat, hSw, scale, ink, wc, lw, on, sol, labelFont } = g
     const s = S.current
 
     // 干路 + 两条支路：电源、开关在分叉之前，右边不再另画一条把两条支路短路的导线

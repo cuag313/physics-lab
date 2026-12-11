@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { eventToCanvas } from '../utils/pointerPos'
 import SceneShell from '../ui/SceneShell'
+import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
 
 /**
  * SpecificHeatScene — 探究不同物质吸热能力
@@ -20,9 +21,9 @@ export default function SpecificHeatScene() {
     tab: 1,
     step: 1,
     switchClosed: false,
-    heating: true,
-    mass: 1,          // kg
-    power: 200,       // W 加热功率
+    heating: false,
+    mass: 0.5,        // kg
+    power: 400,       // W 加热功率
     t: 0,
     tempWater: 20,
     tempOil: 20,
@@ -35,7 +36,7 @@ export default function SpecificHeatScene() {
     connecting: null,
     nextId: 1,
     wireColor: '#F44336',
-    _guideOpen: false,
+    _guideOpen: true,
   })
 
   const [tab, setTab] = useState(1)
@@ -64,7 +65,7 @@ export default function SpecificHeatScene() {
     const loop = (now) => {
       const dt = Math.min((now - last) / 1000, 0.05); last = now
       const s = S.current
-      if (s.switchClosed && s.heating) {
+      if (s.heating) {
         s.t += dt
         // ΔT = Q/(cm) = P·Δt/(c·m)
         s.tempWater += s.power * dt / (cWater * s.mass)
@@ -75,8 +76,9 @@ export default function SpecificHeatScene() {
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   function render(R) {
@@ -136,7 +138,7 @@ export default function SpecificHeatScene() {
     ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillStyle = s.heating ? '#E53935' : '#9E9E9E'
     ctx.beginPath(); ctx.roundRect(55, barY - 13, 70, 26, 5); ctx.fill()
-    ctx.fillStyle = '#fff'; ctx.fillText(s.heating ? '🔥 加热' : '⏸ 暂停', 72, barY)
+    ctx.fillStyle = '#fff'; ctx.fillText(s.heating ? '⏸ 暂停' : '🔥 加热', 72, barY)
     canvasRef.current._clickAreas.push({ x: 55, y: barY - 13, w: 70, h: 26, onClick: () => { S.current.heating = !S.current.heating; forceUpdate(n => n + 1) } })
 
     ctx.fillStyle = '#1565C0'; ctx.fillText(`m=${s.mass}kg`, 135, barY)
@@ -156,7 +158,7 @@ export default function SpecificHeatScene() {
 
   function drawTwoBeakers(ctx, cx, cy, s) {
     const bw = 85, bh = 100
-    const on = s.switchClosed && s.heating
+    const on = s.heating
 
     // 水烧杯
     drawBeaker(ctx, cx, cy, bw, bh, s.tempWater, '#1565C0', '水', on, cWater, s.mass)
@@ -348,6 +350,12 @@ export default function SpecificHeatScene() {
     const palW = 150, palX = W - palW - 10
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#e0e0e0'
     ctx.beginPath(); ctx.roundRect(10, 10, palX - 25, H - 20, 8); ctx.fill(); ctx.stroke()
+    if (s.components.length === 0) {
+      ctx.save(); ctx.fillStyle = '#90A4AE'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.font = 'bold 16px sans-serif'; ctx.fillText('把右侧器材拖到这里，组装实验装置', (palX - 5) / 2, H / 2 - 10)
+      ctx.font = '12px sans-serif'; ctx.fillText('拖动可移动位置 · 右键删除 · 点击底部操作说明', (palX - 5) / 2, H / 2 + 16)
+      ctx.restore()
+    }
     for (const comp of s.components) drawComp(ctx, comp)
 
     const bx = 22, by = H - 100, bw = palX - 50
@@ -426,8 +434,16 @@ export default function SpecificHeatScene() {
       onTabChange={(t) => { S.current.tab = t; setTab(t); forceUpdate(n => n + 1) }}
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
+      lesson={tab === 1 ? THERMAL_LESSONS.specificHeat : null}
+      handsOn={THERMAL_HANDS_ON.specificHeat}
     >
       <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onDoubleClick={handleDoubleClick} onContextMenu={handleContextMenu} />
     </SceneShell>
   )
 }
+
+
+
+
+
+

@@ -156,13 +156,15 @@ export default function SelfInductionScene() {
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R2.resize.bind(R2))
+    const onResize = () => R2.resize()
+    window.addEventListener('resize', onResize)
     // 滚轮要能 preventDefault（页面别跟着滚），必须用非 passive 的原生监听
     const cv = canvasRef.current
     if (cv) cv.addEventListener('wheel', handleWheel, { passive: false })
     return () => {
       if (animRef.current) cancelAnimationFrame(animRef.current)
       if (cv) cv.removeEventListener('wheel', handleWheel)
+      window.removeEventListener('resize', onResize)
     }
   }, [])
 
@@ -227,7 +229,7 @@ export default function SelfInductionScene() {
             const ext = 42
             const q1 = { x: p1.x + (w.from.port === 0 ? -ext : ext), y: p1.y }
             const q2 = { x: p2.x + (w.to.port === 0 ? -ext : ext), y: p2.y }
-            const u = 0.5, iu = 0.5
+            const _u = 0.5, _iu = 0.5
             const bx = 0.125 * p1.x + 0.375 * q1.x + 0.375 * q2.x + 0.125 * p2.x
             const by = 0.125 * p1.y + 0.375 * q1.y + 0.375 * q2.y + 0.125 * p2.y
             return { id: w.id, x: Math.round(v.ox + bx * v.sc), y: Math.round(v.oy + by * v.sc) }
@@ -2847,7 +2849,7 @@ export default function SelfInductionScene() {
     const dy = S.current.diy
     // 互感：变压器原线圈（左 0/1）与电源+开关成环；副线圈（右 2/3）只带一个小灯泡
     const mk = (type, x, y, extra) => ({ id: S.current.nextId++, type, x, y, closed: false, ...extra })
-    const DB = TERM.battery * DIYK, DS = TERM.switch * DIYK, DL = TERM.bulb * DIYK
+    const _DB = TERM.battery * DIYK, _DS = TERM.switch * DIYK, _DL = TERM.bulb * DIYK
     const midX = A.area.x1 * 0.50
     const yT = A.area.y1 * 0.26
     const tf = mk('transformer', midX, yT, { h: 1.5, n: 2, kc: 0.9 })
@@ -2875,7 +2877,7 @@ export default function SelfInductionScene() {
   function buildMutualCoil(A) {
     const dy = S.current.diy
     const mk = (type, x, y, extra) => ({ id: S.current.nextId++, type, x, y, closed: false, ...extra })
-    const DB = TERM.battery * DIYK, DS = TERM.switch * DIYK, DL = TERM.bulb * DIYK
+    const _DB = TERM.battery * DIYK, _DS = TERM.switch * DIYK, _DL = TERM.bulb * DIYK
     const midX = A.area.x1 * 0.50
     const yT = A.area.y1 * 0.24
     const mc = mk('mutualcoil', midX, yT, { h: 1.0, core: true })

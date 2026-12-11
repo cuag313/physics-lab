@@ -118,7 +118,7 @@ function helixTube(radius, y0, y1, turns, tubeR, material) {
 }
 
 /** 简易文字贴图（铭牌/型号标签），省掉外部图片依赖 */
-function labelTexture(lines, opt = {}) {  const W = opt.w || 256
+function _labelTexture(lines, opt = {}) {  const W = opt.w || 256
   const H = opt.h || 128
   const cv = document.createElement('canvas')
   cv.width = W
@@ -214,7 +214,7 @@ function photoCanvasLoad(file, onReady) {
       for (const fn of rec.waiters) {
         try {
           fn(rec.canvas)
-        } catch (e) {
+        } catch (_e) {
           /* ignore */
         }
       }
@@ -513,7 +513,7 @@ function buildBattery(w, h, terms = []) {
 }
 
 /** 小灯泡：浅灰底板 + 黑胶木灯座 + 连续螺纹灯口 + 玻璃泡 + 螺旋灯丝 */
-function buildBulb(w, h) {
+function buildBulb(w, _h) {
   const g = new THREE.Group()
   const shell = []
 
@@ -1197,7 +1197,7 @@ function buildAmmeterA(w, h, terms = []) {
  */
 function buildRheostat(w, h, terms = []) {
   const g = new THREE.Group()
-  const W = w * SCALE // 1.9
+
   const shell = []
   // 尺寸按标定表（190×79px）：瓷管 φ0.52、管心高 0.32、滑杆高 0.68。
   const tubeLen = 1.32
@@ -1318,7 +1318,7 @@ function buildRheostat(w, h, terms = []) {
  * 接线柱的白色塑料环座（电池组那种"顶盖上两个大白圆环"的实物特征）。
  * 不挂 userData.terminal —— 热区仍只由 placePosts 的柱决定，避免出现重复命中。
  */
-function addTerminalRings(group, terminals, w, h, topY, zClamp) {
+function _addTerminalRings(group, terminals, w, h, topY, zClamp) {
   if (!terminals) return
   // 环要略深于顶盖（顶盖是浅灰），否则白环贴在浅色顶面上完全看不出来
   const mat = std('#d5dbe4', { roughness: 0.5 })
@@ -1368,7 +1368,7 @@ function placePosts(group, terminals, w, h, stand, thickness, opts = {}) {
  * 图纸是"竖立的深绿 PCB 小块 + 左右两块半导体（P 型红 / N 型蓝）+ 中间 PN 结缝
  * + 两根铜引脚引到底座 + 浅灰小底座"，不是一根黑棒子。
  */
-function buildDiode(w, h) {
+function buildDiode(w, _h) {
   const g = new THREE.Group()
   const shell = []
   const W = w * SCALE // 1.70
@@ -1692,7 +1692,7 @@ function buildElectroscope(w, h) {
 }
 
 /** 试电笔：细长笔杆 + 金属探针 + 氖泡窗 */
-function buildTestPencil(w, h) {
+function buildTestPencil(w, _h) {
   const g = new THREE.Group()
   const len = w * 0.78 * SCALE
   const y = 0.05

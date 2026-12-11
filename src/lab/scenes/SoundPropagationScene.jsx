@@ -14,7 +14,7 @@ export default function SoundPropagationScene() {
   const [airLevel, setAirLevel] = useState(1.0)  // 1.0=满气，0=真空
   const [pumping, setPumping] = useState(false)
   const [medium, setMedium] = useState('air')    // 'air' | 'water' | 'steel'
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
 
   const pumpTimerRef = useRef(null)
 
@@ -28,11 +28,11 @@ export default function SoundPropagationScene() {
   const handleRing = useCallback(() => {
     audio.play(800, 'sine', 0.4 * airLevel)
     setRinging(true)
-  }, [airLevel])
+  }, [airLevel, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setRinging(false)
-  }, [])
+  }, [audio])
 
   // 抽气/充气
   const handlePump = useCallback(() => {
@@ -46,7 +46,7 @@ export default function SoundPropagationScene() {
         return next
       })
     }, 100)
-  }, [pumping, ringing])
+  }, [pumping, ringing, audio])
 
   const handleFill = useCallback(() => {
     if (pumping) return
@@ -59,12 +59,12 @@ export default function SoundPropagationScene() {
         return next
       })
     }, 100)
-  }, [pumping, ringing])
+  }, [pumping, ringing, audio])
 
   const handleReset = useCallback(() => {
     if (pumpTimerRef.current) clearInterval(pumpTimerRef.current)
     audio.stop(); setRinging(false); setAirLevel(1.0); setPumping(false)
-  }, [])
+  }, [audio])
 
   // 介质声速
   const speeds = { air: 340, water: 1480, steel: 5200 }

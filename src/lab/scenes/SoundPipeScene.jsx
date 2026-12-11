@@ -41,15 +41,15 @@ export default function SoundPipeScene() {
       audio.setFrequency(0, currentFreq)
     }, 30)
     return () => clearInterval(id)
-  }, [playing, currentFreq])
+  }, [playing, currentFreq, audio])
 
   const handlePlay = useCallback(() => {
     audio.play(currentFreq, 'sine', volume); setPlaying(true)
-  }, [currentFreq, volume])
+  }, [currentFreq, volume, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false); setTime(0)
-  }, [])
+  }, [audio])
 
   const handleTypeChange = useCallback((t) => {
     setPipeType(t)

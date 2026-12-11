@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { eventToCanvas } from '../utils/pointerPos'
 import SceneShell from '../ui/SceneShell'
+import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
 
 /**
  * PhaseChangeScene — 物态变化综合
@@ -19,7 +20,7 @@ export default function PhaseChangeScene() {
   const S = useRef({
     tab: 1,
     step: 1,
-    switchClosed: false,
+    switchClosed: true,
     heating: true,
     material: 'ice',  // 'ice' | 'dryice' | 'camphor'
     t: 0,
@@ -33,7 +34,7 @@ export default function PhaseChangeScene() {
     connecting: null,
     nextId: 1,
     wireColor: '#F44336',
-    _guideOpen: false,
+    _guideOpen: true,
   })
 
   const [tab, setTab] = useState(1)
@@ -77,8 +78,9 @@ export default function PhaseChangeScene() {
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   function phaseInfo(s) {
@@ -366,7 +368,7 @@ export default function PhaseChangeScene() {
     ctx.beginPath(); ctx.roundRect(bx + (btnW + gap) * 2, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
     ctx.fillStyle = '#fff'; ctx.fillText('↺ 重置', bx + (btnW + gap) * 2 + btnW / 2, btnY + 7)
     canvasRef.current._clickAreas.push({ x: bx + (btnW + gap) * 2, y: btnY, w: btnW, h: btnH, onClick: () => {
-      S.current.t = 0; S.current.temp = -15; S.current.data = []; S.current.records = []; S.current.switchClosed = false
+      S.current.t = 0; S.current.temp = -15; S.current.data = []; S.current.records = []; S.current.switchClosed = true
       forceUpdate(n => n + 1)
     } })
     ctx.textBaseline = 'alphabetic'
@@ -378,6 +380,12 @@ export default function PhaseChangeScene() {
     const palW = 150, palX = W - palW - 10
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#e0e0e0'
     ctx.beginPath(); ctx.roundRect(10, 10, palX - 25, H - 20, 8); ctx.fill(); ctx.stroke()
+    if (s.components.length === 0) {
+      ctx.save(); ctx.fillStyle = '#90A4AE'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.font = 'bold 16px sans-serif'; ctx.fillText('把右侧器材拖到这里，组装实验装置', (palX - 5) / 2, H / 2 - 10)
+      ctx.font = '12px sans-serif'; ctx.fillText('拖动可移动位置 · 右键删除 · 点击底部操作说明', (palX - 5) / 2, H / 2 + 16)
+      ctx.restore()
+    }
     for (const comp of s.components) drawComp(ctx, comp)
 
     const bx = 22, by = H - 100, bw = palX - 50
@@ -453,8 +461,15 @@ export default function PhaseChangeScene() {
       onTabChange={(t) => { S.current.tab = t; setTab(t); forceUpdate(n => n + 1) }}
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
+      lesson={tab === 1 ? THERMAL_LESSONS.phaseChange : null}
+      handsOn={THERMAL_HANDS_ON.phaseChange}
     >
       <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onDoubleClick={handleDoubleClick} onContextMenu={handleContextMenu} />
     </SceneShell>
   )
 }
+
+
+
+
+

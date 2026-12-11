@@ -155,10 +155,10 @@ export default function ConcaveLensImaging({ preset }) {
   }
 
   // 绘制文字说明
-  function drawDescription(ctx, scene, renderer) {
+  function drawDescription(ctx, scene, _renderer) {
     const result = calcImage(scene)
     const lens = scene.instruments.find(i => i.type === 'concaveLens')
-    const f = lens ? lens.getParam('focalLength') : 1.0
+    const _f = lens ? lens.getParam('focalLength') : 1.0
 
     const x = 16
     let y = 20
@@ -207,7 +207,7 @@ export default function ConcaveLensImaging({ preset }) {
   }
 
   function drawBg(ctx, renderer) {
-    const [ox, oy] = renderer.worldToScreen(0, 0)
+    const [_ox, oy] = renderer.worldToScreen(0, 0)
     const w = renderer.screenW
 
     ctx.strokeStyle = 'rgba(255, 152, 0, 0.15)'
@@ -348,7 +348,7 @@ export default function ConcaveLensImaging({ preset }) {
     if (!obj || !lens) return
 
     const [ox, oy] = renderer.worldToScreen(obj.x, 0)
-    const [lx, ly] = renderer.worldToScreen(lens.x, 0)
+    const [lx, _ly] = renderer.worldToScreen(lens.x, 0)
     const f = lens.getParam('focalLength')
     const u = lens.x - obj.x
 
@@ -476,7 +476,7 @@ export default function ConcaveLensImaging({ preset }) {
   const handleContextMenu = useCallback((e) => e.preventDefault(), [])
 
   // ========== 成像规律 ==========
-  function getRule(result, f) {
+  function getRule(result, _f) {
     if (!result) return { text: '将物体放在光轴上观察成像', color: '#484f58' }
     const u = result.objectDistance
     const v = result.v

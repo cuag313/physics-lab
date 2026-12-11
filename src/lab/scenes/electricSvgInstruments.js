@@ -90,7 +90,7 @@ const APPLIANCE = {
   heater: { file: 'heater_body.png', label: '电暖器', P: 1500 },
 }
 
-function applianceSVG(kind, c) {
+function applianceSVG(kind, _c) {
   const art = APPLIANCE[kind]
   /* 用户口径：**家电卡片上的文字一律不要**（标题带、额定参数、"运行中"、并联/串联说明全删），
      只要那台机器本身 —— 照 NB 实拍，机身上是没有任何字的，状态靠蒸汽、指示灯和插头自己看。
@@ -379,7 +379,7 @@ const INNER = {
  * zero/full 为零位与满偏角（相对竖直，向右为正），按实拍图刻度弧实测；
  * 必要时传 clipId，把针的尾部裁进表盘内，看起来像从框后穿出。
  */
-function needleSVG(px, py, len, frac, zero = -52, full = 52, clipId = '') {
+function _needleSVG(px, py, len, frac, zero = -52, full = 52, clipId = '') {
   const a = zero + Math.max(0, Math.min(1, frac)) * (full - zero)
   const c = clipId ? ` clip-path="url(#${clipId})"` : ''
   return `
@@ -1032,8 +1032,8 @@ const breakerType = {
       { id: 'lo', label: 'L出', name: '相线出（右下）', x: 84.3, y: 128.1 },
       { id: 'no', label: 'N出', name: '零线出（右下）', x: 109.7, y: 128.1 },
     ],
-    render(c) {
-      const on = !!c.closed
+    render(_c) {
+
       /* 严格照用户新给的 NB 实拍（1P+N，两个模数）逐件对位：
          · 上排：左模两颗金螺钉（沉在白色凹坑里）+ 右模一颗白按环；
          · 每条模数上印 **蓝字 NOBOOK + 一道蓝横条**（不是实色印带，字是蓝的）；
@@ -2977,8 +2977,8 @@ export const TYPES = {
       const coreX = 20, coreLen = 170, coreH = 26
       const coilW = 132                        // 10 圈，圈间留缝露出铁芯
       const coilH = 56
-      const cL = 105 - coilW / 2, cR = cL + coilW
-      const cT = axisY - coilH / 2, cB = cT + coilH
+      const cL = 105 - coilW / 2, _cR = cL + coilW
+      const cT = axisY - coilH / 2, _cB = cT + coilH
       const liftY = core ? 0 : -58            // 抽出：铁芯抬到线圈上方
       const wire = on
         ? `rgb(${Math.round(201 + 36 * hot)},${Math.round(129 + 34 * hot)},${Math.round(62 - 12 * hot)})`
@@ -2990,7 +2990,7 @@ export const TYPES = {
       const gapX = coilW / loops
       const Rcoil = coreH / 2 + 3
       const rCore = coreH / 2
-      const yT0 = axisY - coreH / 2, yB0 = axisY + coreH / 2
+      const _yT0 = axisY - coreH / 2, _yB0 = axisY + coreH / 2
       const xStart = cL
       const xEndC = cL + gapX * (loops - 0.5 - Math.asin(rCore / Rcoil) / Math.PI)
       const xEnd = xEndC

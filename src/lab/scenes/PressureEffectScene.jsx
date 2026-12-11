@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, useCallback } from 'react'
+import { useRef, useEffect, useState } from 'react'
 
 /**
  * PressureEffectScene — 探究压力作用效果（压强）
@@ -486,7 +486,7 @@ function drawForceArrow(ctx, cx, topY, weightCount, wh, gap, force) {
 
   const arrowStartY = topY - weightCount * (wh + gap) - 24
   const arrowEndY = topY - weightCount * (wh + gap) - 4
-  const arrowLen = arrowEndY - arrowStartY
+
 
   // 箭头线
   ctx.strokeStyle = '#FF4444'
@@ -527,7 +527,7 @@ function drawForceArrow(ctx, cx, topY, weightCount, wh, gap, force) {
 /**
  * 绘制辅助标签
  */
-function drawLabels(ctx, W, H, sx, sw, sy, sh, indentDepth, deform, pressure) {
+function drawLabels(ctx, W, H, sx, sw, sy, sh, _indentDepth, _deform, _pressure) {
   // 海绵标注
   ctx.fillStyle = '#888'
   ctx.font = '11px sans-serif'

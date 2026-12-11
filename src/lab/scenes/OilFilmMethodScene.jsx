@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { eventToCanvas } from '../utils/pointerPos'
 import SceneShell from '../ui/SceneShell'
+import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
 
 /**
  * OilFilmMethodScene — 用油膜法估测分子大小
@@ -33,7 +34,7 @@ export default function OilFilmMethodScene() {
     connecting: null,
     nextId: 1,
     wireColor: '#F44336',
-    _guideOpen: false,
+    _guideOpen: true,
   })
 
   const [tab, setTab] = useState(1)
@@ -67,8 +68,9 @@ export default function OilFilmMethodScene() {
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   function filmInfo(s) {
@@ -142,7 +144,7 @@ export default function OilFilmMethodScene() {
 
     ctx.fillStyle = s.switchClosed ? '#4CAF50' : '#9E9E9E'
     ctx.beginPath(); ctx.roundRect(330, barY - 13, 60, 26, 5); ctx.fill()
-    ctx.fillStyle = '#fff'; ctx.fillText(s.switchClosed ? '▶ 开始' : '⏸ 暂停', 343, barY)
+    ctx.fillStyle = '#fff'; ctx.fillText(s.switchClosed ? '⏸ 暂停' : '▶ 开始', 343, barY)
     canvasRef.current._clickAreas.push({ x: 330, y: barY - 13, w: 60, h: 26, onClick: () => {
       S.current.switchClosed = !S.current.switchClosed
       if (!S.current.switchClosed) { S.current.spread = 0; S.current.area = 0; S.current.t = 0 }
@@ -317,6 +319,12 @@ export default function OilFilmMethodScene() {
     const palW = 150, palX = W - palW - 10
     ctx.fillStyle = '#fff'; ctx.strokeStyle = '#e0e0e0'
     ctx.beginPath(); ctx.roundRect(10, 10, palX - 25, H - 20, 8); ctx.fill(); ctx.stroke()
+    if (s.components.length === 0) {
+      ctx.save(); ctx.fillStyle = '#90A4AE'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.font = 'bold 16px sans-serif'; ctx.fillText('把右侧器材拖到这里，组装实验装置', (palX - 5) / 2, H / 2 - 10)
+      ctx.font = '12px sans-serif'; ctx.fillText('拖动可移动位置 · 右键删除 · 点击底部操作说明', (palX - 5) / 2, H / 2 + 16)
+      ctx.restore()
+    }
     for (const comp of s.components) drawComp(ctx, comp)
 
     const bx = 22, by = H - 100, bw = palX - 50
@@ -392,8 +400,14 @@ export default function OilFilmMethodScene() {
       onTabChange={(t) => { S.current.tab = t; setTab(t); forceUpdate(n => n + 1) }}
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
+      lesson={tab === 1 ? THERMAL_LESSONS.oilFilmMethod : null}
+      handsOn={THERMAL_HANDS_ON.oilFilmMethod}
     >
       <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onDoubleClick={handleDoubleClick} onContextMenu={handleContextMenu} />
     </SceneShell>
   )
 }
+
+
+
+

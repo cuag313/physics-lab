@@ -134,13 +134,13 @@ export function integrateBeam({ start, v0, thetaDeg = 90, B = 0, dir = 'in', Edo
     const dt = (arcStep / 100) / v
     // RK4
     const k1 = acc(x, y, vx, vy)
-    const x2 = x + (vx * dt) / 2, y2 = y + (vy * dt) / 2, z2 = z + (vz * dt) / 2
+    const x2 = x + (vx * dt) / 2, y2 = y + (vy * dt) / 2, _z2 = z + (vz * dt) / 2
     const vx2 = vx + (k1[0] * dt) / 2, vy2 = vy + (k1[1] * dt) / 2
     const k2 = acc(x2, y2, vx2, vy2)
-    const x3 = x + (vx2 * dt) / 2, y3 = y + (vy2 * dt) / 2, z3 = z + (vz * dt) / 2
+    const x3 = x + (vx2 * dt) / 2, y3 = y + (vy2 * dt) / 2, _z3 = z + (vz * dt) / 2
     const vx3 = vx + (k2[0] * dt) / 2, vy3 = vy + (k2[1] * dt) / 2
     const k3 = acc(x3, y3, vx3, vy3)
-    const x4 = x + vx3 * dt, y4 = y + vy3 * dt, z4 = z + vz * dt
+    const x4 = x + vx3 * dt, y4 = y + vy3 * dt, _z4 = z + vz * dt
     const vx4 = vx + k3[0] * dt, vy4 = vy + k3[1] * dt
     const k4 = acc(x4, y4, vx4, vy4)
     x += ((vx + 2 * vx2 + 2 * vx3 + vx4) / 6) * dt

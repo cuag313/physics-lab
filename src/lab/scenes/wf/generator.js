@@ -11,7 +11,7 @@ export default function createGenerator() {
   var symbolTime = 't'
   var symbolVoltage = 'V'
   var symbolResistor = 'R'
-  var i, j, n, s1
+  var i, _j, _n, _s1
 
 // Generator
 // Java-Applet (08.05.1998) umgewandelt
@@ -98,7 +98,7 @@ var vArrows;                                               // Flag: Pfeile für 
 var bArrows;                                               // Flag: Pfeile für Magnetfeld
 var iArrows;                                               // Flag: Pfeile für induzierten Strom
 
-var a1, a2, b1, b2, b3, c1, c2, c3;                        // Koeffizienten für Parallelprojektion
+var a1, a2, b1, b2, b3, c1, _c2, c3;                        // Koeffizienten für Parallelprojektion
 
 // Die Lage im Raum wird durch ein kartesisches Koordinatensystem (x, y, z) beschrieben.
 // (Ursprung im Mittelpunkt des Kommutators, x-y-Ebene waagrecht (Drehachse als y-Achse), z-Achse nach oben)
@@ -131,7 +131,7 @@ function getElement (id, text) {
   
 // Start:
 
-function start () {
+function _start () {
   canvas = getElement("cv");                               // Zeichenfläche
   width = canvas.width; height = canvas.height;            // Abmessungen (Pixel)
   ctx = canvas.getContext("2d");                           // Grafikkontext
@@ -461,7 +461,7 @@ function calcEllipse () {
   var c11 = c*c*m*m+d*d;                                   // Koeffizient von u^2
   var c12 = -m*c*c;                                        // Koeffizient von uv
   var c22 = c*c;                                           // Koeffizient von v^2
-  var c0 = -c*c*d*d;                                       // Konstanter Summand  
+  var _c0 = -c*c*d*d;                                       // Konstanter Summand  
   // Koeffizienten der biquadratischen Gleichung (a^4 + bq a^2 + cq = 0) für die große Halbachse a  
   var bq = -c*c*(1+m*m)-d*d;                               // Koeffizient von a^2
   var cq = c*c*d*d;                                        // Konstanter Summand

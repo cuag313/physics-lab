@@ -26,7 +26,7 @@ const C = {
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 function setFont(ctx, size, weight = '') { ctx.font = `${weight ? weight + ' ' : ''}${size}px ${FONT}` }
-function wrap(ctx, text, maxW) {
+function _wrap(ctx, text, maxW) {
   const lines = []; let cur = ''
   for (const ch of text) {
     if (ctx.measureText(cur + ch).width > maxW && cur) { lines.push(cur); cur = ch } else cur += ch
@@ -764,7 +764,7 @@ export default function LenzLawScene() {
 
   /** 左下：一句话现象提示（随状态变化） */
   function drawT2Caption(ctx, t2) {
-    const res = t2.res || {}
+    const _res = t2.res || {}
     const hold = t2.motion === 'hold'
     const away = t2.theta < -0.015
     const back = t2.theta > 0.015

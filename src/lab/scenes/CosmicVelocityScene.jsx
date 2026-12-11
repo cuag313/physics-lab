@@ -24,7 +24,7 @@ const GM_SUN = 1.327e11   // km³/s²  太阳引力参数
 const AU = 149597870.7     // km      天文单位
 
 // ============ 工具函数 ============
-function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
+function _clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
 
 /** 给定 r0 (km), v0 (km/s), 返回轨道元素 {a, e, h, rp, ra, type} */
 function computeOrbit(r0, v0) {
@@ -101,7 +101,7 @@ export default function CosmicVelocityScene() {
   const [v, setV] = useState(V1)
   const [syncH, setSyncH] = useState(35786)
   const [timeScale, setTimeScale] = useState(600)
-  const [, forceUpdate] = useState(0)
+  const [, _forceUpdate] = useState(0)
 
   // ============ 渲染器初始化 ============
   const createRenderer = useCallback((canvas) => {

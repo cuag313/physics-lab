@@ -29,7 +29,7 @@ const SIZE = {
  * @param {'battery'|'switch'|'switch2'|'capacitor'|'resistor'|'rheostat'|'meter'|'bulb'} kind
  * @param {'h'|'v'} axis 符号沿哪条导线放（水平 / 垂直）；半宽始终指"沿导线方向"的占用
  */
-export function symHalf(kind, scale = 1, cells = 2, axis = 'h') {
+export function symHalf(kind, scale = 1, cells = 2, _axis = 'h') {
   switch (kind) {
     case 'battery': {
       const b = SIZE.battery

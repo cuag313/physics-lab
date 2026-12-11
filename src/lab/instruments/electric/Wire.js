@@ -72,7 +72,7 @@ export class Wire extends InstrumentBase {
     }
   }
 
-  containsPoint(wx, wy) {
+  containsPoint(_wx, _wy) {
     // 导线不参与点击检测
     return false
   }

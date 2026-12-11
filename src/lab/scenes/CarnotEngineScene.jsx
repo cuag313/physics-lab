@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
+import LessonPanel from '../ui/LessonPanel'
+import { THERMAL_LESSONS } from './thermalLessons'
 
 /**
  * CarnotEngineScene — 卡诺循环与热机效率
@@ -261,6 +263,7 @@ export default function CarnotEngineScene() {
           η = {(eta * 100).toFixed(1)}%
         </span>
       </div>
+      <LessonPanel {...THERMAL_LESSONS.carnotEngine} />
       <div className="scene-split" style={styles.main}>
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
       </div>

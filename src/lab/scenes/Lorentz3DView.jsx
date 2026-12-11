@@ -282,7 +282,7 @@ function Part({ id, children, onPick, onFocus, onActivate, selected, hit, mk }) 
 }
 
 /* ── 控制箱 ─────────────────────────────────────────────── */
-function ControlBox({ Ud, U, I, pol, eOn, bOn, closed, dir, onDirToggle, onPolToggle, sel, onPick, onFocus }) {
+function ControlBox({ Ud, U, I, pol, _eOn, bOn, closed, dir, onDirToggle, onPolToggle, sel, onPick, onFocus }) {
   const plate = useMemo(namePlateTex, [])
   const dialUd = useMemo(() => dialTex(['0', '60', '120', '180', '240', '300'], -225, 270), [])
   const dialU = useMemo(() => dialTex(['0', '50', '100', '150', '200', '250'], -225, 270), [])
@@ -729,7 +729,7 @@ function Bubble({ firing, sel, onPick, onFocus }) {
     depthWrite: false,
   }), [])
   const neckTop = G.bubbleY - G.bubbleR + 0.6
-  const neckBot = 30.4
+
   return (
     <group>
       <Part id="bubble" selected={sel === 'bubble'} mk={[0, G.bubbleY, 0, G.bubbleR]} onPick={onPick} onFocus={onFocus}>

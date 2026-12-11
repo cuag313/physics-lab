@@ -12,7 +12,7 @@ export default function SoundNoiseScene() {
   const [playing, setPlaying] = useState(false)
   const [noiseType, setNoiseType] = useState('traffic') // traffic | factory | music
   const [volume, setVolume] = useState(0.4)
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
 
   const noises = {
     traffic: { name: '交通噪声', freq: 200, type: 'sawtooth', dB: 80, color: '#D32F2F' },
@@ -33,7 +33,7 @@ export default function SoundNoiseScene() {
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false)
-  }, [])
+  }, [audio])
 
   const handleTypeChange = useCallback((t) => {
     setNoiseType(t)

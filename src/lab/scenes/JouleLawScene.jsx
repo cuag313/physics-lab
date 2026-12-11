@@ -92,8 +92,9 @@ export default function JouleLawScene() {
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   /** 物理：两瓶 + 滑变 + 电流表内阻串联；两瓶电流相同 */
@@ -614,7 +615,7 @@ export default function JouleLawScene() {
 
 /* ── 煤油瓶（电阻丝 + 温度计 + 气泡）── */
 function drawBottle(ctx, cx, baseY, o) {
-  const { scale, Rw, temp, q, on, time, wc } = o
+  const { scale, temp, q, on, time, wc } = o
   const sc = scale
   const w = 34 * sc, h = 46 * sc
   const by = baseY - 14 * sc - h        // 瓶底 y（留 14sc 给引线）

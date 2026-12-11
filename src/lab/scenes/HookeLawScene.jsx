@@ -53,7 +53,7 @@ export default function HookeLawScene() {
   const [showEquilibrium, setShowEquilibrium] = useState(true)
   const [showValues, setShowValues] = useState(true)
   const [showGuide, setShowGuide] = useState(true)
-  const guideAlpha = useRef(1)
+  const _guideAlpha = useRef(1)
   const [, forceUpdate] = useState(0)
   const triggerRender = useCallback(() => forceUpdate(n => n + 1), [])
 
@@ -493,7 +493,7 @@ export default function HookeLawScene() {
         const startX = L.restEndX
         const endX = startX + dx * s.scale
         const labelText = `Δx = ${(dx * 100).toFixed(1)} cm`
-        const tw = ctx.measureText(labelText).width
+        const _tw = ctx.measureText(labelText).width
         const labelX = (startX + endX) / 2
         ctx.fillStyle = '#ffffff'
         ctx.fillText(labelText, labelX, y + 60 - 11)

@@ -9,7 +9,7 @@ import { useRef, useEffect, useState, useCallback } from 'react'
  * - 等效替代法验证
  * - 验证：F² = F₁² + F₂² + 2F₁F₂cosθ
  */
-export default function ParallelogramRuleScene({ preset }) {
+export default function ParallelogramRuleScene({ _preset }) {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
   const rendererRef = useRef(null)
@@ -185,7 +185,7 @@ export default function ParallelogramRuleScene({ preset }) {
     const w = renderer.screenW
     const h = renderer.screenH
     const [ox, oy] = renderer.worldToScreen(0, 0)
-    const s = renderer.scale
+
 
     // 坐标轴
     ctx.strokeStyle = 'rgba(100, 180, 255, 0.15)'

@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import useAudio from '../audio/useAudio'
 import WaveVisualizer from '../audio/WaveVisualizer'
 
@@ -19,7 +19,7 @@ export default function SoundWaveScene() {
   const [freq2, setFreq2] = useState(444)
   const [volume2, setVolume2] = useState(0.3)
 
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
 
   // 实时刷新波形
   useEffect(() => {
@@ -31,41 +31,41 @@ export default function SoundWaveScene() {
   // 同步频率到振荡器
   useEffect(() => {
     if (playing && !paused) audio.setFrequency(0, freq)
-  }, [freq, playing, paused])
+  }, [freq, playing, paused, audio])
 
   useEffect(() => {
     if (playing && !paused && beatMode) audio.setFrequency(1, freq2)
-  }, [freq2, playing, paused, beatMode])
+  }, [freq2, playing, paused, beatMode, audio])
 
   useEffect(() => {
     if (playing && !paused) audio.setVolume(0, volume)
-  }, [volume, playing, paused])
+  }, [volume, playing, paused, audio])
 
   useEffect(() => {
     if (playing && !paused && beatMode) audio.setVolume(1, volume2)
-  }, [volume2, playing, paused, beatMode])
+  }, [volume2, playing, paused, beatMode, audio])
 
   const handlePlay = useCallback(() => {
     audio.play(freq, waveType, volume)
     if (beatMode) audio.addOscillator(freq2, waveType, volume2)
     setPlaying(true); setPaused(false)
-  }, [freq, waveType, volume, beatMode, freq2, volume2])
+  }, [freq, waveType, volume, beatMode, freq2, volume2, audio])
 
   const handlePause = useCallback(() => {
     if (paused) { audio.resume(); setPaused(false) }
     else { audio.pause(); setPaused(true) }
-  }, [paused])
+  }, [paused, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false); setPaused(false)
-  }, [])
+  }, [audio])
 
   const handleReset = useCallback(() => {
     audio.stop()
     setFreq(440); setWaveType('sine'); setVolume(0.4)
     setFreq2(444); setVolume2(0.3)
     setBeatMode(false); setPlaying(false); setPaused(false)
-  }, [])
+  }, [audio])
 
   const handleBeatToggle = useCallback(() => {
     if (playing && !paused) {
@@ -73,7 +73,7 @@ export default function SoundWaveScene() {
       else audio.removeOscillator(1)
     }
     setBeatMode(b => !b)
-  }, [playing, paused, beatMode, freq2, waveType, volume2])
+  }, [playing, paused, beatMode, freq2, waveType, volume2, audio])
 
   const handlePreset = useCallback((f) => {
     setFreq(f)
@@ -86,7 +86,7 @@ export default function SoundWaveScene() {
       audio.play(freq, t, volume)
       if (beatMode) audio.addOscillator(freq2, t, volume2)
     }
-  }, [playing, paused, freq, volume, beatMode, freq2, volume2])
+  }, [playing, paused, freq, volume, beatMode, freq2, volume2, audio])
 
   const handleExportCSV = useCallback(() => {
     const waveform = audio.getWaveform()
@@ -104,7 +104,7 @@ export default function SoundWaveScene() {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a'); a.href = url; a.download = `waveform_${freq}Hz_${Date.now()}.csv`; a.click()
     URL.revokeObjectURL(url)
-  }, [freq])
+  }, [freq, audio])
 
   const presets = [
     { label: 'C4', f: 262 }, { label: 'A4', f: 440 },

@@ -1,4 +1,6 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
+import LessonPanel from '../ui/LessonPanel'
+import { THERMAL_LESSONS } from './thermalLessons'
 
 /**
  * BrownianMotionScene — 布朗运动模拟
@@ -149,8 +151,8 @@ export default function BrownianMotionScene() {
       ctx.restore()
       s.raf = requestAnimationFrame(loop)
     }
-    s.raf = requestAnimationFrame(loop)
-    return () => { cancelAnimationFrame(s.raf); window.removeEventListener('resize', resize) }
+    S.current.raf = requestAnimationFrame(loop)
+    return () => { cancelAnimationFrame(S.current.raf); window.removeEventListener('resize', resize) }
   }, [temperature, particleCount, showTrail, paused, init])
 
   return (
@@ -181,6 +183,7 @@ export default function BrownianMotionScene() {
           <span style={styles.controlName}>轨迹</span>
         </label>
       </div>
+      <LessonPanel {...THERMAL_LESSONS.brownianMotion} />
       <div className="scene-split" style={styles.main}>
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
       </div>

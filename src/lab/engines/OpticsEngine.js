@@ -101,7 +101,7 @@ export class OpticsEngine {
     const objHeight = source.objectHeight ?? (Math.tan(source.spread / 2) * Math.abs(u) * 0.3)
     const objTopY = axisY + objHeight
     const objTop = { x: objX, y: objTopY }
-    const objBase = { x: objX, y: axisY }
+    const _objBase = { x: objX, y: axisY }
 
     // 三条光线的颜色
     const COLOR_RAY1 = '#FFD700'  // 黄色：平行→过F'
@@ -152,7 +152,7 @@ export class OpticsEngine {
       x: lensX + 40,
       y: axisY + slope2 * 40
     }
-    const ray2_back = {
+    const _ray2_back = {
       x: objX - 10,
       y: objTopY + slope2 * (-10)
     }
@@ -211,7 +211,7 @@ export class OpticsEngine {
       if (isReal && isConvex) {
         // 实像：三条折射光线实际汇聚
         // 像点用红色标记
-        const imgPoint = { x: imgX, y: imgY }
+        const _imgPoint = { x: imgX, y: imgY }
         this.rays.push(new RaySegment(
           { x: imgX - 0.08, y: imgY },
           { x: imgX + 0.08, y: imgY },

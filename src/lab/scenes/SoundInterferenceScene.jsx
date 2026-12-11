@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import useAudio from '../audio/useAudio'
 import WaveVisualizer from '../audio/WaveVisualizer'
 
@@ -16,7 +16,7 @@ export default function SoundInterferenceScene() {
   const [freq, setFreq] = useState(440)
   const [phaseDiff, setPhaseDiff] = useState(0) // 度
   const [volume, setVolume] = useState(0.3)
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
 
   useEffect(() => {
     if (!playing) return
@@ -55,8 +55,8 @@ export default function SoundInterferenceScene() {
 
   const handleStop = useCallback(() => {
     if (audio._osc2) {
-      try { audio._osc2.stop(); audio._osc2.disconnect() } catch(e) {}
-      try { audio._gain2.disconnect() } catch(e) {}
+      try { audio._osc2.stop(); audio._osc2.disconnect() } catch(_e) {}
+      try { audio._gain2.disconnect() } catch(_e) {}
       audio._osc2 = null; audio._gain2 = null
     }
     audio.stop(); setPlaying(false)

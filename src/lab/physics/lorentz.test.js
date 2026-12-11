@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { beamPhysics, beamPhysicsT, plateDeflect, integrateBeam, PLATE, B_PER_A, E_OVER_M } from './lorentz'
+import { beamPhysics, beamPhysicsT, plateDeflect, integrateBeam, PLATE, E_OVER_M } from './lorentz'
 
 describe('lorentz：磁场里的圆', () => {
   it('v = √(2e/m·U)、r = mv/(eB)、T = 2πm/(eB)', () => {

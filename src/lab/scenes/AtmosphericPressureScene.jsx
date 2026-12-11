@@ -22,7 +22,7 @@ export default function AtmosphericPressureScene() {
   const [altitude, setAltitude] = useState(0)
   const [sphereRadius, setSphereRadius] = useState(20)
   const [innerKpa, setInnerKpa] = useState(0)
-  const [tick, setTick] = useState(0) // 强制React刷新（面板实时数据）
+  const [_tick, setTick] = useState(0) // 强制React刷新（面板实时数据）
 
   const S = useRef({
     curHg: 760, tgtHg: 760, curAlt: 0, tgtAlt: 0,
@@ -322,7 +322,7 @@ function R({ label, v, c }) { return <div style={{ display: 'flex', justifyConte
 /* ==================== 托里拆利 ==================== */
 function drawTorr(ctx, W, H, s, p) {
   if (W < 10 || H < 10) return
-  const { h0_mm, h_mm, pGasPa, tubeTilt, airLeak, tubeFailed, tubeWidth } = p
+  const { h0_mm, h_mm, pGasPa, airLeak, tubeFailed, tubeWidth } = p
 
   const tankCX = W * 0.42, tankY = H * 0.72, tankW = 170, tankH = 50
   const maxPx = H * 0.48
@@ -462,7 +462,8 @@ function drawTorr(ctx, W, H, s, p) {
 
     // ③ 水银液面水平参考线（从管内延伸到右侧）
     ctx.strokeStyle = 'rgba(100, 150, 255, 0.25)'; ctx.lineWidth = 1; ctx.setLineDash([6, 4])
-    ctx.beginPath(); ctx.moveTo(leftX, hgSurfaceY); ctx.lineTo(W - 16, hgSurfaceY); ctx.stroke(); ctx.setLineDash([])
+    const refLeftX = tbX - Math.cos(angle) * tw / 2 - 2
+    ctx.beginPath(); ctx.moveTo(refLeftX, hgSurfaceY); ctx.lineTo(W - 16, hgSurfaceY); ctx.stroke(); ctx.setLineDash([])
     ctx.fillStyle = 'rgba(100, 150, 255, 0.5)'; ctx.font = '9px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'
     ctx.fillText(`液面水平`, W - 20, hgSurfaceY - 3)
   }
@@ -551,7 +552,7 @@ function drawAlt(ctx, W, H, s) {
 
 /* ---- 马德堡 ---- */
 function drawMag(ctx, W, H, s, p) {
-  const { sphereRadius, extPaM, deltaPa, reqF, isStd, isVac } = p
+  const { sphereRadius, deltaPa: _deltaPa, reqF, isStd, isVac } = p
   const cx = W / 2, cy = H * 0.42, r = Math.max(50, sphereRadius * 2.8), sep = s.sep
   ctx.fillStyle = '#333'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('马德堡半球实验', cx, H * 0.04)
   for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; for (const sd of [-1, 1]) { const hx = cx + sd * sep; const x1 = hx + Math.cos(a) * (r + 22), y1 = cy + Math.sin(a) * (r + 22), x2 = hx + Math.cos(a) * (r + 6), y2 = cy + Math.sin(a) * (r + 6); ctx.strokeStyle = 'rgba(74,144,217,0.4)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.fillStyle = 'rgba(74,144,217,0.4)'; ctx.beginPath(); ctx.arc(x2, y2, 3, 0, Math.PI * 2); ctx.fill() } }

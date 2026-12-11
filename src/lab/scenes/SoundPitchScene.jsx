@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import useAudio from '../audio/useAudio'
 import WaveVisualizer from '../audio/WaveVisualizer'
 
@@ -14,7 +14,7 @@ export default function SoundPitchScene() {
   const audio = useAudio()
   const [playing, setPlaying] = useState(false)
   const [freq, setFreq] = useState(440)
-  const [tick, setTick] = useState(0)
+  const [_tick, setTick] = useState(0)
 
   useEffect(() => {
     if (!playing) return
@@ -24,15 +24,15 @@ export default function SoundPitchScene() {
 
   useEffect(() => {
     if (playing) audio.setFrequency(0, freq)
-  }, [freq, playing])
+  }, [freq, playing, audio])
 
   const handlePlay = useCallback(() => {
     audio.play(freq, 'sine', 0.4); setPlaying(true)
-  }, [freq])
+  }, [freq, audio])
 
   const handleStop = useCallback(() => {
     audio.stop(); setPlaying(false)
-  }, [])
+  }, [audio])
 
   // 音阶预设
   const notes = [

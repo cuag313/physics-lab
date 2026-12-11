@@ -10,7 +10,7 @@ import { useRef, useEffect, useState, useCallback } from 'react'
  *   2. 轨道视图（俯视）：地球+同步轨道圆圈
  */
 
-const G0 = 9.80665
+
 const GM_EARTH = 3.986e14
 const R_EARTH = 6.371e6
 const GEO_ALT = 35786e3

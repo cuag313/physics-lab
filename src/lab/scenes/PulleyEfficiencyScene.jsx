@@ -137,7 +137,7 @@ export default function PulleyEfficiencyScene() {
 
   // 隐藏绳段：从中心到底部挂钩（被滑轮填充遮住）
   function drawRopeHidden(ctx, L) {
-    const { fpx, fpy, n, xL, xR, mpx, mpy } = L
+    const { fpx, fpy, n, xR, mpx, mpy } = L
     ctx.strokeStyle = '#8B4513'; ctx.lineWidth = 3; ctx.lineCap = 'round'
     if (n === 2) {
       // 定滑轮中心 → 底部挂钩（竖直向下，在圆内）
@@ -172,7 +172,7 @@ export default function PulleyEfficiencyScene() {
 
   // 定滑轮弧线 + 承重段 + 自由端（画在所有滑轮填充之上）
   function drawRopeOnFixed(ctx, L, calcs) {
-    const { fpx, fpy, mpx, mpy, xL, xR, freeEndY, n } = L
+    const { fpx, fpy, mpy, xL, xR, freeEndY, n } = L
     const C = '#8B4513'
     ctx.lineCap = 'round'
 
@@ -258,7 +258,7 @@ export default function PulleyEfficiencyScene() {
   }
 
   function drawAnnotations(ctx, L, calcs) {
-    const { mpx, mpy, weightY, weightW, weightH, fpy, xR, xL, n, hPx, freeEndY } = L
+    const { mpx, mpy, weightY, weightW, weightH, fpy, xL: _xL, n: _n, hPx: _hPx, freeEndY } = L
     const { h } = calcs
 
     // G物（红色箭头，重物左侧，只标符号）

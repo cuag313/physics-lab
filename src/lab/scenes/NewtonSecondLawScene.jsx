@@ -400,7 +400,7 @@ export default function NewtonSecondLawScene() {
     drawAxisLabels(ctx, s, ox, oy, pw, ph, minX, maxX, minY, maxY)
   }
 
-  function drawAxisLabels(ctx, s, ox, oy, pw, ph, minX, maxX, minY, maxY) {
+  function drawAxisLabels(ctx, s, ox, oy, pw, ph, _minX, _maxX, _minY, _maxY) {
     ctx.fillStyle = '#666'; ctx.font = '9px sans-serif'
     ctx.textAlign = 'center'; ctx.textBaseline = 'top'
     ctx.fillText(s.mode === 'force' ? 'F=Mg (砝码重力, N)' : '1/m (1/kg)', ox + pw / 2, oy + 14)

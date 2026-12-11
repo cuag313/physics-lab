@@ -75,8 +75,9 @@ export default function OhmsLawScene() {
     R.resize(); canvasRef.current._R = R
     const loop = () => { S.current.time += 1 / 60; render(R); animRef.current = requestAnimationFrame(loop) }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', R.resize.bind(R))
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    const onResize = () => R.resize()
+    window.addEventListener('resize', onResize)
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
   }, [])
 
   /**
@@ -170,7 +171,7 @@ export default function OhmsLawScene() {
     const x0 = left + (areaW - loopW) / 2
     const y0 = top + Math.max(chipUp + 2, (areaH - (loopH + chipUp + chipDn)) / 2 + chipUp)
     const x1 = x0 + loopW, y1 = y0 + loopH
-    const midX = x0 + loopW / 2, midY = y0 + loopH / 2
+    const _midX = x0 + loopW / 2, midY = y0 + loopH / 2
 
     // 上边：滑变（左）、电流表（右）；下边：电源、定值电阻、开关
     const rheoX = x0 + loopW * 0.28
@@ -469,7 +470,7 @@ export default function OhmsLawScene() {
   }
 
   /* ── 知识卡片内容（7 节，第 5 节是本次描点记录）── */
-  function buildSections(pts, mode, sol) {
+  function buildSections(pts, mode, _sol) {
     const rows = []
     if (mode === 1) {
       if (pts.length) {

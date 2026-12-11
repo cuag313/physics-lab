@@ -64,7 +64,7 @@ export default function FrictionForceScene() {
   const [records, setRecords] = useState([])
   const [showChart, setShowChart] = useState(false)
   const [autoIncrease, setAutoIncrease] = useState(false)
-  const [curveLen, setCurveLen] = useState(0) // 触发重绘曲线
+  const [_curveLen, setCurveLen] = useState(0) // 触发重绘曲线
   const [ui, setUi] = useState({
     pullForce: 0, frictionForce: 0, normalForce: 20,
     isMoving: false, speed: 0, accel: 0, state: '静止',
@@ -331,14 +331,14 @@ export default function FrictionForceScene() {
     const [bx, by] = R.w2s(s.blockX, 0)
     const [hx, hy] = R.w2s(s.handleX, 0)
     const sc = R.scale
-    const surf = SURFACES[s.surface]
+
 
     const blockRight = bx + (s.wideBlock ? 0.65 : 0.35) * sc
     const handleLeft = hx - 0.3 * sc
     const springLen = handleLeft - blockRight
 
     // 弹簧线（锯齿形，形变量正比于拉力）
-    const pullDist = Math.abs(s.pullForce) * 0.5
+    const _pullDist = Math.abs(s.pullForce) * 0.5
     const naturalLen = 1.5 * sc
     const currentLen = Math.max(0.3 * sc, springLen)
     const stretch = currentLen / naturalLen
@@ -868,7 +868,7 @@ export default function FrictionForceScene() {
             if (pts.length >= 2) {
               ctx.strokeStyle = '#4FC3F7'; ctx.lineWidth = 2; ctx.setLineDash([])
               ctx.beginPath()
-              ctx.moveTo(ox, oy - ((slope * 0 + intercept) / maxF) * pH)
+              ctx.moveTo(ox, oy - (intercept / maxF) * pH)
               ctx.lineTo(ox + (maxN / maxN) * pW, oy - ((slope * maxN + intercept) / maxF) * pH)
               ctx.stroke()
 

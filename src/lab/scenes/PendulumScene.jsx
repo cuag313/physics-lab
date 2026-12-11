@@ -204,7 +204,7 @@ export default function PendulumScene() {
   }
 
   // ========== T²-L 图像 ==========
-  function drawGraph(ctx, R) {
+  function drawGraph(ctx, _R) {
     const s = S.current
     const gw = 230, gh = 140, gx = 16, gy = 16
 

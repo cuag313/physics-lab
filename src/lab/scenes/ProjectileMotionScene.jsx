@@ -259,7 +259,7 @@ export default function ProjectileMotionScene() {
     ctx.restore()
   }
 
-  function drawPerson(ctx, x, groundY) {
+  function _drawPerson(ctx, x, groundY) {
     ctx.strokeStyle = '#333'; ctx.lineWidth = 2; ctx.fillStyle = '#FFD93D'
     ctx.beginPath(); ctx.arc(x, groundY - 48, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
     ctx.strokeStyle = '#4A90D9'; ctx.lineWidth = 3
@@ -270,7 +270,7 @@ export default function ProjectileMotionScene() {
     ctx.beginPath(); ctx.moveTo(x, groundY - 18); ctx.lineTo(x + 6, groundY - 3); ctx.stroke()
   }
 
-  function drawScale(ctx, w, h) {
+  function drawScale(ctx, w, _h) {
     const s = sim.current
     ctx.font = '10px sans-serif'
     ctx.textAlign = 'center'; ctx.textBaseline = 'top'

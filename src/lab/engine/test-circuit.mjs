@@ -136,7 +136,7 @@ function test(name, ok, detail = '') {
   const r = solveCircuit(comps, wires, 6, 15, 0)
   test('solveCircuit-验证通过', r.ok, r.reason)
   if (r.ok) {
-    const bulbR = r.results.get(3)
+    const _bulbR = r.results.get(3)
     test('solveCircuit-灯泡亮度>0', r.bulbBrightness > 0, `brightness=${r.bulbBrightness}`)
   }
 }

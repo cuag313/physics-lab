@@ -8,9 +8,9 @@
  *   ④ drawChart    三个探究各自的 F–x 图像（F 用天平读数 m/g 表示）
  * 其余（实验台、卡片、按钮）走 labArtKit。
  */
-import { rr, T, line, clamp, softCard, chip } from './labArtKit'
+import { rr, T, line, clamp, softCard } from './labArtKit'
 
-const COPPER = '#C0763C'
+const _COPPER = '#C0763C'
 const ACRYLIC = 'rgba(208,226,234,0.62)'
 const ACRYLIC_EDGE = '#A9C2CF'
 

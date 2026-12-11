@@ -1,4 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
+import LessonPanel from '../ui/LessonPanel'
+import { THERMAL_LESSONS } from './thermalLessons'
 
 /**
  * ThermodynamicsFirstScene — 热力学第一定律
@@ -12,9 +14,9 @@ export default function ThermodynamicsFirstScene() {
   const canvasRef = useRef(null)
   const [process, setProcess] = useState('isothermal') // isothermal | isobaric | isochoric | adiabatic
   const [heatQ, setHeatQ] = useState(0) // J (正=吸热，负=放热)
-  const [workW, setWorkW] = useState(0) // J (正=对外做功，负=外界对气体做功)
+  const [workW, setWorkW] = useState(0) // J (正=外界对气体做功，负=气体对外做功)
   const [pistonPos, setPistonPos] = useState(0.5) // 0~1 活塞位置
-  const S = useRef({ raf: null })
+  const _S = useRef({ raf: null })
 
   // 过程约束
   useEffect(() => {
@@ -99,7 +101,7 @@ export default function ThermodynamicsFirstScene() {
         ctx.strokeStyle = wColor
         ctx.fillStyle = wColor
         ctx.lineWidth = 3
-        const wDir = workW < 0 ? -1 : 1
+        const wDir = workW > 0 ? -1 : 1
         ctx.beginPath()
         ctx.moveTo(pistonX + 10, cylTop - 15)
         ctx.lineTo(pistonX + 10 + wDir * 40, cylTop - 15)
@@ -111,7 +113,7 @@ export default function ThermodynamicsFirstScene() {
         ctx.fill()
         ctx.font = 'bold 12px sans-serif'
         ctx.textAlign = 'center'
-        ctx.fillText(workW < 0 ? 'W<0(压缩)' : 'W>0(膨胀)', pistonX + 10 + wDir * 20, cylTop - 28)
+        ctx.fillText(workW > 0 ? 'W>0(压缩)' : 'W<0(膨胀)', pistonX + 10 + wDir * 20, cylTop - 28)
       }
 
       // 公式面板
@@ -134,7 +136,7 @@ export default function ThermodynamicsFirstScene() {
       ctx.fillStyle = '#333'
       ctx.font = '12px sans-serif'
       ctx.fillText(`Q (热量) = ${heatQ > 0 ? '+' : ''}${heatQ} J`, panelX + 12, panelY + 72)
-      ctx.fillText(`W (做功) = ${workW > 0 ? '+' : ''}${workW} J`, panelX + 12, panelY + 92)
+      ctx.fillText(`W (外界对气体做功) = ${workW > 0 ? '+' : ''}${workW} J`, panelX + 12, panelY + 92)
       ctx.fillText(`ΔU (内能变化) = ${deltaU > 0 ? '+' : ''}${deltaU} J`, panelX + 12, panelY + 112)
 
       ctx.fillStyle = deltaU > 0 ? '#F44336' : deltaU < 0 ? '#2196F3' : '#4CAF50'
@@ -155,7 +157,7 @@ export default function ThermodynamicsFirstScene() {
 
   // 活塞位置随做功变化
   useEffect(() => {
-    setPistonPos(workW < 0 ? Math.max(0.2, 0.5 + workW / 2000) : workW > 0 ? Math.min(0.9, 0.5 - workW / 2000) : 0.5)
+    setPistonPos(Math.max(0.2, Math.min(0.8, 0.5 - workW / 2000)))
   }, [workW])
 
   return (
@@ -177,7 +179,7 @@ export default function ThermodynamicsFirstScene() {
           <span style={styles.sliderVal}>{heatQ > 0 ? '+' : ''}{heatQ} J</span>
         </label>
         <label style={styles.controlLabel}>
-          <span style={styles.controlName}>W (做功)</span>
+          <span style={styles.controlName}>W (外界对气体做功)</span>
           <input type="range" min="-1000" max="1000" step="50" value={workW}
             onChange={e => setWorkW(+e.target.value)} style={styles.slider} />
           <span style={styles.sliderVal}>{workW > 0 ? '+' : ''}{workW} J</span>
@@ -186,6 +188,7 @@ export default function ThermodynamicsFirstScene() {
           ΔU = {deltaU > 0 ? '+' : ''}{deltaU} J
         </span>
       </div>
+      <LessonPanel {...THERMAL_LESSONS.thermodynamicsFirst} />
       <div className="scene-split" style={styles.main}>
         <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
       </div>

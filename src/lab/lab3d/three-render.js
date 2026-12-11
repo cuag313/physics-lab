@@ -416,7 +416,7 @@ export function createLabRenderer(container, opt = {}) {
   function attachHotspots(entry) {
     const t = TYPES[entry.type]
     if (!t || !t.terminals) return
-    const size = entry.build ? entry.build.size : { w: 1, h: 1 }
+    const _size = entry.build ? entry.build.size : { w: 1, h: 1 }
     const th = entry.build ? entry.build.thickness : 0.1
     const stand = !!(entry.build && entry.build.stand)
 

@@ -14,7 +14,7 @@
  *   ④ U形管压强计原理：容器液体压强与水银柱压强平衡
  */
 
-import { useRef, useEffect, useState, useCallback } from 'react'
+import { useRef, useEffect, useState } from 'react'
 
 const G = 9.8
 const RHO_HG = 13600  // 水银密度 kg/m³
@@ -108,7 +108,7 @@ export default function LiquidPressureScene() {
   // ============================================================
   //  物理
   // ============================================================
-  function updatePhysics(dt) {
+  function updatePhysics(_dt) {
     const s = sim.current
     s.phase += 0.03
 
@@ -657,7 +657,7 @@ export default function LiquidPressureScene() {
     ctx.fillText('p = ρgh', x, y)
   }
 
-  function drawInstructions(ctx, rect) {
+  function _drawInstructions(ctx, rect) {
     const L = getLayout(rect)
     const h = rect.height
     if (L.compact) return
@@ -672,7 +672,7 @@ export default function LiquidPressureScene() {
   //  渲染
   // ============================================================
   const s = sim.current
-  const liq = LIQUIDS[s.liquidType]
+
 
   return (
     <div className="lab-shell" style={S.container}>

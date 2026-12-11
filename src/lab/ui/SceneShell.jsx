@@ -3,9 +3,11 @@
  * 手机横屏分行：Tab 一行 · 控件一行 · 重置一行，演示区尽量大
  */
 import ConclusionCard from './ConclusionCard'
+import LessonPanel from './LessonPanel'
+import HandsOnGuide from './HandsOnGuide'
 
 export default function SceneShell({
-  title,
+  _title,
   tab = 1,
   onTabChange,
   tab1Label = '实验演示',
@@ -17,6 +19,8 @@ export default function SceneShell({
   toolbarExtra = null,
   desc = null,
   purpose = null,
+  lesson = null,
+  handsOn = null,
   footer = null,
   conclusion = null,
   conclusionOpen = false,
@@ -74,6 +78,8 @@ export default function SceneShell({
       )}
 
       {purpose && <div style={styles.purpose}>{purpose}</div>}
+      {lesson && <LessonPanel {...lesson} />}
+      {tab === 2 && handsOn && <HandsOnGuide {...handsOn} />}
 
       <div className="scene-main" style={styles.main}>
         {children}

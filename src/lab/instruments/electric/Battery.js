@@ -47,7 +47,7 @@ export class Battery extends InstrumentBase {
     // 电池符号（竖线）
     const cx = sx
     const cy = sy
-    const plateW = sw * 0.06
+
     const plateH1 = sh * 0.7  // 长板（正极）
     const plateH2 = sh * 0.45 // 短板（负极）
 
