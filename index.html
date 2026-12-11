@@ -25,13 +25,42 @@
           html.classList.toggle('mode-landscape', physLand || forced)
         }
 
+        /**
+         * 旋转舞台的精确尺寸。
+         * 不能用 100vh/100vw：手机浏览器的 vh 是「大视口」（含地址栏占位），
+         * 旋转 90° 后舞台会比可见区域大，右/下边缘被裁掉；视觉视口才是真正可见范围。
+         */
+        function stageSize() {
+          var vv = window.visualViewport
+          var w = Math.round(vv && vv.width ? vv.width : window.innerWidth)
+          var h = Math.round(vv && vv.height ? vv.height : window.innerHeight)
+          return { w: w || 0, h: h || 0 }
+        }
+
+        function applyStageSize() {
+          if (!html.classList.contains('force-landscape')) {
+            html.style.removeProperty('--stage-w')
+            html.style.removeProperty('--stage-h')
+            html.style.removeProperty('--stage-left')
+            return
+          }
+          var s = stageSize()
+          if (!s.w || !s.h) return
+          // 旋转 90° 之后：舞台宽 = 竖屏可视高，舞台高 = 竖屏可视宽，left = 竖屏可视宽
+          html.style.setProperty('--stage-w', s.h + 'px')
+          html.style.setProperty('--stage-h', s.w + 'px')
+          html.style.setProperty('--stage-left', s.w + 'px')
+        }
+
         function enableForceLandscape() {
           html.classList.add('force-landscape')
           html.classList.add('mode-landscape')
+          applyStageSize()
         }
 
         function disableForceLandscape() {
           html.classList.remove('force-landscape')
+          applyStageSize()
           syncMode()
         }
 
@@ -53,16 +82,21 @@
 
         /** 实验中保持横屏：息屏/转屏/回前台后自动恢复，避免变成「竖版横屏」 */
         function ensureExperimentLandscape() {
-          if (!inExperiment()) return
+          if (!inExperiment()) {
+            applyStageSize()
+            return
+          }
           if (window.innerWidth > 900) {
             // 桌面
             html.classList.remove('force-landscape')
+            applyStageSize()
             syncMode()
             return
           }
           if (isPhysLandscape()) {
             // 已物理横屏：去掉强制旋转，只保留横屏布局
             html.classList.remove('force-landscape')
+            applyStageSize()
             syncMode()
           } else {
             // 竖持手机：强制横屏铺满
@@ -77,6 +111,23 @@
         }
         window.addEventListener('orientationchange', onOrient)
         window.addEventListener('resize', onOrient)
+
+        // 地址栏收放/软键盘会让视觉视口高矮变化：重算舞台并重绘，保证始终铺满且不裁边
+        var vvTimer = 0
+        function onVisualViewportResize() {
+          clearTimeout(vvTimer)
+          vvTimer = setTimeout(function () {
+            applyStageSize()
+            if (inExperiment()) nudgeCanvases()
+          }, 60)
+        }
+        if (window.visualViewport) {
+          window.visualViewport.addEventListener('resize', onVisualViewportResize)
+        }
+        document.addEventListener('fullscreenchange', function () {
+          ensureExperimentLandscape()
+          if (inExperiment()) nudgeCanvases()
+        })
 
         // 息屏再打开 / 切后台回来：恢复横屏并重绘
         function onWake() {

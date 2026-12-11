@@ -24,11 +24,20 @@ export default function LabPage({ onBack }) {
     setShowCatalog(false)
     // 同步进横屏，不靠 effect 延时（延时会被 StrictMode/重渲染 cleanup 清掉）
     if (window.mimoEnterLandscape) window.mimoEnterLandscape()
-    // 尽量全屏，去掉浏览器上下栏
+    // 尽量全屏 + 尝试锁定横屏方向（Android Chrome 有效；iOS 不支持则静默失败）
     try {
       const el = document.documentElement
       if (el.requestFullscreen && !document.fullscreenElement) {
-        el.requestFullscreen().catch(() => {})
+        el.requestFullscreen()
+          .then(() => {
+            try {
+              if (screen.orientation && screen.orientation.lock) {
+                screen.orientation.lock('landscape').catch(() => {})
+              }
+            } catch (_) {}
+            if (window.mimoEnterLandscape) window.mimoEnterLandscape()
+          })
+          .catch(() => {})
       }
     } catch (_) {}
   }, [])

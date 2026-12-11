@@ -479,18 +479,29 @@ html.mode-landscape #root {
   overflow: hidden !important;
 }
 
+/* 旋转舞台尺寸由 index.html 用 visualViewport 实测后写入 CSS 变量：
+   --stage-w = 竖屏可视高、--stage-h = 竖屏可视宽、--stage-left = 竖屏可视宽。
+   变量缺失时（老浏览器/首帧）回落到 100vh/100vw，保证仍能显示。 */
 html.force-landscape #root {
   position: fixed !important;
   top: 0 !important;
-  left: 100% !important;
-  width: 100vh !important;
-  height: 100vw !important;
+  left: var(--stage-left, 100%) !important;
+  width: var(--stage-w, 100vh) !important;
+  height: var(--stage-h, 100vw) !important;
   min-height: 0 !important;
-  max-height: 100vw !important;
+  max-height: none !important;
   transform: rotate(90deg) !important;
   transform-origin: top left !important;
   overflow: hidden !important;
   margin: 0 !important;
+}
+
+/* 旋转舞台里的一切都按舞台尺寸铺满，避免 100dvh 把内容撑出可视区 */
+html.force-landscape,
+html.force-landscape body {
+  width: 100% !important;
+  height: 100% !important;
+  overflow: hidden !important;
 }
 
 /* 强制横屏时，把所有视口高度单位收敛到旋转容器，避免「返回目录」被裁 */

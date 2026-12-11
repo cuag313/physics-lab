@@ -13,7 +13,10 @@ import LabPage from './lab/LabPage'
  */
 function App() {
   return (
-    <div style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}>
+    // 必须用 100%/100% 而不是 100vw/100vh：
+    // 手机强制横屏时 #root 被旋转成 100vh×100vw（竖持时 = 844×390），
+    // 若这里写 100vw 就仍是竖屏宽度 390，右边半屏留黑。
+    <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
       <LabPage />
     </div>
   )
