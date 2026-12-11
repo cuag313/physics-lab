@@ -168,4 +168,11 @@ export function hasScene(key) {
   return !!LOADERS[key]
 }
 
+/** 预取某个实验的代码块：目录里手指按到卡片就先下载，点进去时不再干等 */
+const PRELOADED = new Map()
+export function preloadScene(key) {
+  if (!key || !LOADERS[key] || PRELOADED.has(key)) return
+  PRELOADED.set(key, Promise.resolve().then(LOADERS[key]).catch(() => {}))
+}
+
 export const SCENE_KEYS = Object.keys(LOADERS)

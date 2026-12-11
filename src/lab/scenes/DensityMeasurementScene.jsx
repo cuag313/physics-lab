@@ -90,14 +90,20 @@ export default function DensityMeasurementScene() {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
+    /* 设计稿高度 430：手机横屏画布只有 300 高，天平/量筒/砝码盒按原尺寸画会互相压住。
+       这里把整张图按「实际高 / 430」等比缩小，逻辑画布随之变宽变高，
+       桌面高度足够时 k=1，与原来完全一致。 */
+    const DESIGN_H = 430
     function resize() {
       const r = { width: canvas.clientWidth, height: canvas.clientHeight }
       const dpr = devicePixelRatio || 1
       canvas.width = r.width * dpr
       canvas.height = r.height * dpr
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      sim.current.screenW = r.width
-      sim.current.screenH = r.height
+      const k = Math.min(1, r.height / DESIGN_H) || 1
+      sim.current.k = k
+      sim.current.screenW = r.width / k
+      sim.current.screenH = r.height / k
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
     }
     resize()
     window.addEventListener('resize', resize)
@@ -506,7 +512,8 @@ export default function DensityMeasurementScene() {
   // ============ 交互 ============
   function getPos(e) {
     const p = eventToCanvas(canvasRef.current, e)
-    return [p.x, p.y]
+    const k = sim.current.k || 1
+    return [p.x / k, p.y / k]
   }
 
   useEffect(() => {
@@ -868,3 +875,4 @@ const st = {
   avgVal: { fontSize: 12, fontWeight: 700, color: '#2e7d32', fontFamily: 'monospace' },
   steps: { fontSize: 10, color: '#888', lineHeight: 1.8 },
 }
+

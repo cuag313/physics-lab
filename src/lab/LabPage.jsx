@@ -14,6 +14,7 @@ import { installMobilePanels } from './utils/mobilePanels'
 import { getScene } from './scenes/registry'
 import { PRESETS } from './scenes'
 import { EXPERIMENT_CATALOG, CATEGORIES, DIFFICULTY_LABELS } from './scenes/catalog'
+import { preloadScene } from './scenes/registry'
 
 export default function LabPage({ onBack }) {
   const [currentExperiment, setCurrentExperiment] = useState(null)
@@ -206,6 +207,9 @@ export default function LabPage({ onBack }) {
                 cursor: exp.comingSoon ? 'not-allowed' : 'pointer',
                 borderColor: exp.comingSoon ? '#21262d' : '#30363d',
               }}
+              onPointerEnter={() => preloadScene(exp.key)}
+              onTouchStart={() => preloadScene(exp.key)}
+              onFocus={() => preloadScene(exp.key)}
               onClick={() => handleSelectExperiment(exp)}
             >
               {/* 卡片头部 */}
@@ -331,10 +335,15 @@ export default function LabPage({ onBack }) {
 
 /** 懒加载占位：该实验的 chunk 下载期间显示 */
 function SceneFallback() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), 2500)
+    return () => clearTimeout(t)
+  }, [])
   return (
     <div className="scene-fallback" style={styles.sceneFallback}>
       <span className="scene-fallback-dot" />
-      <span>正在加载实验…</span>
+      <span>{slow ? '正在下载实验资源，网速慢时会久一点…' : '正在加载实验…'}</span>
     </div>
   )
 }
