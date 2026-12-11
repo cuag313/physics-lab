@@ -715,18 +715,35 @@ html.mode-landscape .formula-overlay {
   min-height: 0;
   overflow: hidden;
 }
-.mz-layer {
-  position: absolute;
-  inset: 0;
-  transform-origin: 0 0;
-  will-change: transform;
-}
+
 .mz-host.zoomed {
   touch-action: none;
 }
-.mz-host.zoomed .mz-layer {
-  pointer-events: none;
+.mz-target-zoomed {
+  pointer-events: none !important;
 }
+.mz-tools {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.mz-btn {
+  appearance: none;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mz-btn:active { transform: scale(0.97); }
 .mz-reset {
   position: absolute;
   right: 10px;
@@ -828,7 +845,7 @@ html.force-landscape .mp-chips {
   align-items: flex-end;
   justify-content: flex-end;
   gap: 6px;
-  padding: 10px;
+  padding: 10px 10px 92px;
   box-sizing: border-box;
   pointer-events: none;
   z-index: 60;
@@ -879,3 +896,6 @@ html.force-landscape .esvg-palette.is3d .esvg-pitem svg { width: 34px; height: 2
 html.force-landscape .esvg-palette.is3d .esvg-pitem > span:first-child img { width: 34px; height: 26px; }
 html.force-landscape .esvg-palette.is3d .esvg-pitem > span:last-child { font-size: 8.5px; }
 html.force-landscape .esvg-palette .esvg-ptip { font-size: 9px; }
+
+
+
