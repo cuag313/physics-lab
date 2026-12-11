@@ -573,6 +573,7 @@ export default function ElectricSvgLabScene() {
   const previewPathRef = useRef(null)
   const previewTipRef = useRef(null)    // 拉线时的鼠标点
   const canvasRef = useRef(null)
+  const paletteRef = useRef(null)   // 左侧元件库（手机旋转态自己接管滚动）
   const stageRef = useRef(null)
   const lab3dRef = useRef(null)          // 3D 实验台容器（view3d 时挂载）
   const labApiRef = useRef(null)         // createLabRenderer 实例
@@ -832,8 +833,25 @@ export default function ElectricSvgLabScene() {
   const canvasPoint = (e) => mapClientToCanvas(canvasRef.current, e.clientX, e.clientY)
 
   // 元件库拖出
+  /* 手机强制横屏时整页被 rotate(90deg)：元件库这一列在屏幕上变成一排，
+     手指"横向滑"才是顺着列表方向。原生滚动在旋转容器里不可靠，这里自己判轴：
+     先按住不动 → 横向滑 = 滚列表，纵向拖 = 把器材拖进画布。 */
+  const paletteRotated = () => compact && typeof document !== 'undefined'
+    && document.documentElement.classList.contains('force-landscape')
+
   const onPaletteDown = (e, type) => {
     e.preventDefault()
+    if (paletteRotated()) {
+      dragRef.current = {
+        kind: 'pending', type,
+        sx: e.clientX, sy: e.clientY,
+        top0: paletteRef.current?.scrollTop || 0,
+      }
+      setGhost(null)
+      window.addEventListener('pointermove', onMove)
+      window.addEventListener('pointerup', onUp)
+      return
+    }
     setGhost({ type, x: e.clientX, y: e.clientY })
     dragRef.current = { kind: 'new', type }
     window.addEventListener('pointermove', onMove)
@@ -901,6 +919,25 @@ export default function ElectricSvgLabScene() {
 
   const onMove = (e) => {
     const d = dragRef.current
+    if (d && d.kind === 'pending') {
+      const dx = e.clientX - d.sx
+      const dy = e.clientY - d.sy
+      if (Math.hypot(dx, dy) < 7) return
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        // 顺着元件库方向滑 → 滚列表（旋转后内容纵向 = 屏幕横向）
+        d.kind = 'scroll'
+        if (paletteRef.current) paletteRef.current.scrollTop = d.top0 - dx
+        return
+      }
+      // 朝画布方向拖 → 转成真正的拖出
+      d.kind = 'new'
+      setGhost({ type: d.type, x: e.clientX, y: e.clientY })
+      return
+    }
+    if (d && d.kind === 'scroll') {
+      if (paletteRef.current) paletteRef.current.scrollTop = d.top0 - (e.clientX - d.sx)
+      return
+    }
     if (d && d.kind === 'new') {
       setGhost((g) => (g ? { ...g, x: e.clientX, y: e.clientY } : g))
       return
@@ -1008,6 +1045,8 @@ export default function ElectricSvgLabScene() {
     const d = dragRef.current
     dragRef.current = null
 
+    if (d && d.kind === 'scroll') { setGhost(null); return }
+    if (d && d.kind === 'pending') { setGhost(null); return }
     if (d && d.kind === 'new') {
       const sr = stageRef.current.getBoundingClientRect()
       if (e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom) {
@@ -1425,7 +1464,8 @@ export default function ElectricSvgLabScene() {
       </div>
 
       <div className="esvg-body">
-        <aside className={`esvg-palette${view3d ? ' is3d' : ''}`}>
+        <aside className={`esvg-palette${view3d ? ' is3d' : ''}`} ref={paletteRef}
+          style={paletteRotated() ? { touchAction: 'none' } : undefined}>
           <div className="esvg-ptitle">元 件 库</div>
           {PALETTE_GROUPS.map((g) => (
             <div key={g.title}>
