@@ -967,8 +967,9 @@ export default function NbMeltingLab() {
 .nb-stand-renderer { filter: drop-shadow(0 0 2px rgba(255,255,255,.35)); }
 .nb-burner-target, .nb-beaker-target, .nb-measure-target { position: absolute; border: 2px dashed rgba(255,205,90,.82); background: rgba(255,205,90,.08); border-radius: 6px; display: flex; align-items: center; justify-content: center; color: #ffd87a; font-size: 12px; }
 .nb-lens { position: absolute; border-radius: 50%; background: #fff; border: 2px solid #85858c; box-shadow: inset 0 0 14px rgba(0,0,0,.08), 0 2px 10px rgba(0,0,0,.25); overflow: hidden; }
-.nb-temp-lens, .nb-digital-lens { width: 230px; height: 230px; left: 112px; top: -252px; }
-.nb-sample-lens { width: 205px; height: 205px; left: 118px; top: 78px; }
+/* 镜头往右让开试管/烧杯，整体缩到 8 成，避免大白圆盘糊住器材 */
+.nb-temp-lens, .nb-digital-lens { width: 230px; height: 230px; left: 148px; top: -256px; transform: scale(.8); transform-origin: 50% 50%; }
+.nb-sample-lens { width: 205px; height: 205px; left: 176px; top: 110px; transform: scale(.74); transform-origin: 50% 50%; }
 .nb-digital-lens { display: flex; align-items: baseline; justify-content: center; gap: 4px; color: #20242a; }
 .nb-digital-lens strong { font-size: 42px; }
 .nb-digital-lens span { font-size: 18px; }

@@ -1075,7 +1075,7 @@ export default function MeltingCurveScene() {
             </div>
 
           )}
-          <div style={styles.sideFooter}>
+          <div style={{ ...styles.sideFooter, ...(compact && !rotated ? styles.sideFooterCompact : null) }}>
             {stepIndex === 2 ? (
                 <div style={styles.hint}>对比视图：两条曲线已同时绘出，不需要加热。</div>
               ) : (
@@ -1198,6 +1198,10 @@ const styles = {
   footerRow: {
     display: 'flex',
     gap: 7,
+  },
+  // 手机横屏：右下角浮着「⤢ 全览」，按钮行往上抬 46px 让开，不能压窄（压窄会竖排折行）
+  sideFooterCompact: {
+    paddingBottom: 54,
   },
   panelHead: {
     display: 'flex',
