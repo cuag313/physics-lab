@@ -78,6 +78,16 @@ function ConservationTab() {
 
   const doUpdatePhysics = useCallback(() => {
     const s = stateRef.current
+    /* 碰撞判定后原本立刻冻结位置，弹性碰撞就停在接触点——看起来像"粘在一起"。
+       这里让两球按碰撞后的速度再继续运动 2 秒，弹性会明显分开，非弹性则一起滑走。 */
+    if (s.phase === 'done' && s.afterLeft > 0) {
+      const dt2 = 1 / 60
+      s.afterLeft = Math.max(0, s.afterLeft - dt2)
+      s.x1 += s.v1 * dt2
+      s.x2 += s.v2 * dt2
+      if (Math.abs(s.x1) > 7 || Math.abs(s.x2) > 7) s.afterLeft = 0
+      return
+    }
     if (s.phase !== 'moving') return
     const dt = 1 / 60
     s.time += dt
@@ -101,6 +111,7 @@ function ConservationTab() {
       s.p1_after = s.m1 * s.v1_after
       s.p2_after = s.m2 * s.v2_after
       s.p_total_after = s.p1_after + s.p2_after
+      s.afterLeft = 2
       s.phase = 'done'
       setPhase('done')
     }
@@ -113,7 +124,8 @@ function ConservationTab() {
     const ctx = renderer.ctx
     const w = renderer.screenW, h = renderer.screenH
     ctx.save()
-    const scale = renderer.scale
+    /* 手机横屏画布窄：导轨按可用宽度放大，别缩在中间一小段；桌面仍用原来的 60 px/m */
+    const scale = w < 900 ? Math.max(40, Math.min(96, w / 15)) : renderer.scale
     const wts = (wx, wy) => [w / 2 + wx * scale, h * 0.55 - wy * scale]
 
     ctx.fillStyle = '#f8f9fa'; ctx.fillRect(0, 0, w, h)
@@ -166,6 +178,32 @@ function ConservationTab() {
     } else if (s.phase === 'done') {
       drawV(s.x1, s.v1_after, '#FF6B6B')
       drawV(s.x2, s.v2_after, '#4ECDC4')
+    }
+
+    /* 手机横屏这块画布只有 200 出头高，240x230 的验证面板会盖掉整条导轨；
+       矮画布只画一行状态条，完整数据交给页面下方的「数据」面板。 */
+    if (h < 400) {
+      const stripW = Math.min(w - 20, 460)
+      const py2 = h - 26
+      ctx.fillStyle = 'rgba(255,255,255,0.92)'
+      ctx.beginPath(); ctx.roundRect(10, py2 - 16, stripW, 24, 6); ctx.fill()
+      ctx.strokeStyle = '#e2e8ee'; ctx.lineWidth = 1
+      ctx.beginPath(); ctx.roundRect(10, py2 - 16, stripW, 24, 6); ctx.stroke()
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = '12px sans-serif'
+      const pB = s.m1 * s.v1 + s.m2 * s.v2
+      ctx.fillStyle = '#E65100'
+      const line = s.phase === 'done'
+        ? 'p总(前)=' + s.p_total_before.toFixed(3) + '   p总(后)=' + s.p_total_after.toFixed(3) + ' kg·m/s'
+        : 'p总 = ' + pB.toFixed(3) + ' kg·m/s   m1v1+m2v2'
+      ctx.fillText(line, 20, py2 - 4)
+      if (s.phase === 'done') {
+        const pct2 = s.p_total_before !== 0 ? Math.abs(s.p_total_before - s.p_total_after) / Math.abs(s.p_total_before) * 100 : 0
+        ctx.fillStyle = pct2 < 1 ? '#4CAF50' : '#FF9800'
+        ctx.fillText('误差 ' + pct2.toFixed(2) + '%', 10 + stripW - 78, py2 - 4)
+      }
+      ctx.textBaseline = 'top'
+      ctx.restore()
+      return
     }
 
     // 动量面板
@@ -226,9 +264,10 @@ function ConservationTab() {
       canvas, ctx: canvas.getContext('2d'), screenW: 0, screenH: 0, scale: 60,
       resize() {
         const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.scale(devicePixelRatio, devicePixelRatio)
+        const dpr = Math.min(devicePixelRatio || 1, 2)
+        canvas.width = rect.width * dpr
+        canvas.height = rect.height * dpr
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
         this.screenW = rect.width; this.screenH = rect.height
       },
     }

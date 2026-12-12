@@ -43,10 +43,15 @@ export default function ComptonScene() {
       canvas, ctx: canvas.getContext('2d'), W: 0, H: 0,
       resize() {
         const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-        this.W = rect.width; this.H = rect.height
+        /* 设计稿高度 620：手机横屏画布只有 310 高，按原尺寸排版会互相压住；
+           整图按「实际高 / 620」等比缩小，桌面高度足够时 k=1，完全不变。 */
+        const k = Math.min(1, rect.height / 620) || 1
+        this.k = k
+        const dpr = Math.min(devicePixelRatio || 1, 2)
+        canvas.width = rect.width * dpr
+        canvas.height = rect.height * dpr
+        this.ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+        this.W = rect.width / k; this.H = rect.height / k
       },
     }
     R.resize(); canvasRef.current._R = R
@@ -471,7 +476,12 @@ export default function ComptonScene() {
     ctx.restore()
   }
 
-  function getPos(e) { return eventToCanvas(canvasRef.current, e) }
+  function getPos(e) {
+  const p = eventToCanvas(canvasRef.current, e)
+  const R = canvasRef.current && canvasRef.current._R
+  const k = (R && R.k) || 1
+  return { x: p.x / k, y: p.y / k }
+}
   function handleMouseDown(e) { if (e.button !== 0) return; const s = S.current; const { x, y } = getPos(e); if (s.tab === 1) { for (const a of canvasRef.current._clickAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(x, y); return } } return } for (const a of canvasRef.current._clickAreas || []) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(); return } } for (const a of canvasRef.current._palAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { if (a.type) { s.components.push({ id: s.nextId++, type: a.type, x, y, closed: true, props: {} }); s.dragId = s.nextId - 1; forceUpdate(n => n + 1); return } } } for (const c of s.components) { if (Math.abs(x - c.x) < 25 && Math.abs(y - c.y) < 25) { s.dragId = c.id; s.dragOffX = x - c.x; s.dragOffY = y - c.y; forceUpdate(n => n + 1); return } } }
   function handleMouseMove(e) { const s = S.current; const { x, y } = getPos(e); if (s.dragId == null) return; const c = s.components.find(c => c.id === s.dragId); if (c) { c.x = x - s.dragOffX; c.y = y - s.dragOffY; forceUpdate(n => n + 1) } }
   function handleMouseUp() { S.current.dragId = null }

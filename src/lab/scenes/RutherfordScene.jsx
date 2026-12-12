@@ -46,10 +46,15 @@ export default function RutherfordScene() {
       canvas, ctx: canvas.getContext('2d'), W: 0, H: 0,
       resize() {
         const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-        this.W = rect.width; this.H = rect.height
+        /* 设计稿高度 620：手机横屏画布只有 300 上下高，右侧说明卡放不下、按钮会压住文字；
+           整图按「实际高 / 620」等比缩小，桌面高度足够时 k=1，完全不变。 */
+        const k = Math.min(1, rect.height / 620) || 1
+        this.k = k
+        const dpr = Math.min(devicePixelRatio || 1, 2)
+        canvas.width = rect.width * dpr
+        canvas.height = rect.height * dpr
+        this.ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+        this.W = rect.width / k; this.H = rect.height / k
       },
     }
     R.resize(); canvasRef.current._R = R
@@ -276,26 +281,29 @@ export default function RutherfordScene() {
     ctx.fillText(`已发射 ${s.fired} 个α粒子`, x + 12, y + 50)
 
     let ky = y + 70
+    // 卡片底部还有按钮，文字不许画到按钮上（手机横屏时卡片更矮）
+    const limitY = y + h - 46
+    const put = (text, ty) => { if (ty < limitY) ctx.fillText(text, x + 12, ty) }
     const guideSteps = s.step === 1
       ? ['① 点"发射"放出α粒子', '② 观察散射角度分布', '③ 大多数直线穿过', '④ 少数大角度偏转/反弹']
       : s.step === 2
         ? ['① 切换枣糕/核式模型', '② 枣糕：全部直线穿过', '③ 核式：少数大角度散射', '④ 对比两种模型的预测']
         : ['① 大多数穿过→原子内部很空', '② 少数偏转→正电荷集中', '③ 极少数反弹→质量集中', '④ 结论：核式结构']
     ctx.fillStyle = '#5D4037'; ctx.font = 'bold 10px sans-serif'
-    ctx.fillText('📋 操作步骤', x + 12, ky); ky += 14
+    put('📋 操作步骤', ky); ky += 14
     ctx.font = '9px sans-serif'; ctx.fillStyle = '#5D4037'
-    for (let i = 0; i < guideSteps.length; i++) ctx.fillText(guideSteps[i], x + 12, ky + i * 12)
+    for (let i = 0; i < guideSteps.length; i++) put(guideSteps[i], ky + i * 12)
     ky += guideSteps.length * 12 + 6
 
     ctx.fillStyle = '#C62828'; ctx.font = 'bold 10px sans-serif'
-    ctx.fillText('⚠ 注意事项', x + 12, ky); ky += 14
+    put('⚠ 注意事项', ky); ky += 14
     ctx.font = '9px sans-serif'; ctx.fillStyle = '#B71C1C'
     const notes = s.step === 1
       ? ['• α粒子是氦原子核（带正电）', '• 金箔极薄（约1000层原子）', '• 散射角越大，越靠近原子核']
       : s.step === 2
         ? ['• 枣糕模型：正电荷均匀分布', '• 枣糕模型预测全部直线穿过', '• 实验结果否定枣糕模型']
         : ['• 原子核体积很小但质量集中', '• 原子内部大部分是空的', '• 库仑斥力使α粒子偏转']
-    for (let i = 0; i < notes.length; i++) ctx.fillText(notes[i], x + 12, ky + i * 12)
+    for (let i = 0; i < notes.length; i++) put(notes[i], ky + i * 12)
     ky += notes.length * 12 + 6
 
     if (s.records.length > 0) {
@@ -409,7 +417,12 @@ export default function RutherfordScene() {
     ctx.restore()
   }
 
-  function getPos(e) { return eventToCanvas(canvasRef.current, e) }
+  function getPos(e) {
+  const p = eventToCanvas(canvasRef.current, e)
+  const R = canvasRef.current && canvasRef.current._R
+  const k = (R && R.k) || 1
+  return { x: p.x / k, y: p.y / k }
+}
   function handleMouseDown(e) { if (e.button !== 0) return; const s = S.current; const { x, y } = getPos(e); if (s.tab === 1) { for (const a of canvasRef.current._clickAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(x, y); return } } return } for (const a of canvasRef.current._clickAreas || []) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(); return } } for (const a of canvasRef.current._palAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { if (a.type) { s.components.push({ id: s.nextId++, type: a.type, x, y, closed: true, props: {} }); s.dragId = s.nextId - 1; forceUpdate(n => n + 1); return } } } for (const c of s.components) { if (Math.abs(x - c.x) < 25 && Math.abs(y - c.y) < 25) { s.dragId = c.id; s.dragOffX = x - c.x; s.dragOffY = y - c.y; forceUpdate(n => n + 1); return } } }
   function handleMouseMove(e) { const s = S.current; const { x, y } = getPos(e); if (s.dragId == null) return; const c = s.components.find(c => c.id === s.dragId); if (c) { c.x = x - s.dragOffX; c.y = y - s.dragOffY; forceUpdate(n => n + 1) } }
   function handleMouseUp() { S.current.dragId = null }

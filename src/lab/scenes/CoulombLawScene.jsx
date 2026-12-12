@@ -176,10 +176,15 @@ export default function CoulombLawScene() {
       canvas, ctx: canvas.getContext('2d'), W: 0, H: 0,
       resize() {
         const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-        this.W = rect.width; this.H = rect.height
+        /* 设计稿高度 560：手机横屏画布只有 310 高，右侧 300 高的数据卡会被切掉、还压住底部控件；
+           这里整图按「实际高 / 560」等比缩小，桌面高度足够时 k=1，完全不变。 */
+        const k = Math.min(1, rect.height / 560) || 1
+        this.k = k
+        const dpr = Math.min(devicePixelRatio || 1, 2)
+        canvas.width = rect.width * dpr
+        canvas.height = rect.height * dpr
+        this.ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+        this.W = rect.width / k; this.H = rect.height / k
       },
     }
     R.resize(); canvasRef.current._R = R
@@ -1698,7 +1703,12 @@ export default function CoulombLawScene() {
   }
 
   // 交互
-  function getPos(e) { return eventToCanvas(canvasRef.current, e) }
+  function getPos(e) {
+  const p = eventToCanvas(canvasRef.current, e)
+  const R = canvasRef.current && canvasRef.current._R
+  const k = (R && R.k) || 1
+  return { x: p.x / k, y: p.y / k }
+}
 
   function handleMouseDown(e) {
     if (e.button !== 0) return

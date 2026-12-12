@@ -304,11 +304,16 @@ export default function HallEffectScene() {
     if (!cvs) return
     const R2 = { canvas: cvs, ctx: cvs.getContext('2d'), W: 0, H: 0 }
     const resize = () => {
-      cvs.width = cvs.clientWidth * devicePixelRatio
-      cvs.height = cvs.clientHeight * devicePixelRatio
-      R2.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-      R2.W = cvs.clientWidth
-      R2.H = cvs.clientHeight
+      /* 设计稿高度 560：手机横屏画布只有 300 上下高，按桌面尺寸排版会把器材推到屏幕外；
+         整图按「实际高 / 560」等比缩小，桌面高度足够时 k=1，完全不变。 */
+      const k = Math.min(1, cvs.clientHeight / 560) || 1
+      R2.k = k
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      cvs.width = cvs.clientWidth * dpr
+      cvs.height = cvs.clientHeight * dpr
+      R2.ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      R2.W = cvs.clientWidth / k
+      R2.H = cvs.clientHeight / k
     }
     resize()
     cvs._R = R2
@@ -341,7 +346,9 @@ export default function HallEffectScene() {
   function handleDown(e) {
     if (e.button !== 0) return
     const cvs = canvasRef.current
-    const { x, y } = eventToCanvas(cvs, e)
+    const raw = eventToCanvas(cvs, e)
+    const kk = (cvs._R && cvs._R.k) || 1
+    const x = raw.x / kk, y = raw.y / kk
     const box = cvs._cardBox
     if (box && box.maxScroll > 0 && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
       S.current.cardDrag = { y0: y, s0: S.current.cardScroll }
@@ -354,7 +361,9 @@ export default function HallEffectScene() {
     }
   }
   function handleMove(e) {
-    const { y } = eventToCanvas(canvasRef.current, e)
+    const rawY = eventToCanvas(canvasRef.current, e).y
+    const kk = (canvasRef.current._R && canvasRef.current._R.k) || 1
+    const y = rawY / kk
     const s = S.current
     if (s.cardDrag) s.cardScroll = Math.max(0, s.cardDrag.s0 - (y - s.cardDrag.y0))
   }
@@ -362,7 +371,9 @@ export default function HallEffectScene() {
   function handleWheel(e) {
     const box = canvasRef.current._cardBox
     if (!box || box.maxScroll <= 0) return
-    const { x } = eventToCanvas(canvasRef.current, e)
+    const kk0 = (canvasRef.current._R && canvasRef.current._R.k) || 1
+    const { x: x0 } = eventToCanvas(canvasRef.current, e)
+    const x = x0 / kk0
     if (x < box.x || x > box.x + box.w) return
     e.preventDefault()
     S.current.cardScroll = Math.max(0, Math.min(box.maxScroll, S.current.cardScroll + e.deltaY * 0.6))
