@@ -13,24 +13,32 @@ function ensureCtx() {
   return ctx
 }
 
-/** accent=true 时更响更亮：用于起表 / 停表；普通走针用默认值 */
-export function playStopwatchTick(accent = false) {
+/** 手机上必须在用户手势里把 AudioContext 唤醒，否则前几秒全是哑的 */
+export function primeStopwatchAudio() {
+  const ac = ensureCtx()
+  if (ac && ac.state === 'suspended') ac.resume()
+}
+
+/** accent=true 时更响更亮：用于起表 / 停表；tock=true 是"嗒—嗒"里的低一声 */
+export function playStopwatchTick(accent = false, tock = false) {
   try {
     const ac = ensureCtx()
     if (!ac) return
+    if (ac.state === 'suspended') ac.resume()
     const t = ac.currentTime
     const osc = ac.createOscillator()
     const gain = ac.createGain()
     osc.type = 'square'
-    osc.frequency.setValueAtTime(accent ? 2400 : 1750, t)
-    osc.frequency.exponentialRampToValueAtTime(accent ? 1150 : 820, t + 0.012)
+    const base = accent ? 2400 : (tock ? 1320 : 1860)
+    osc.frequency.setValueAtTime(base, t)
+    osc.frequency.exponentialRampToValueAtTime(base * 0.48, t + 0.012)
     gain.gain.setValueAtTime(0.0001, t)
-    gain.gain.exponentialRampToValueAtTime(accent ? 0.16 : 0.075, t + 0.003)
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.05)
+    gain.gain.exponentialRampToValueAtTime(accent ? 0.14 : 0.055, t + 0.003)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.045)
     osc.connect(gain)
     gain.connect(ac.destination)
     osc.start(t)
-    osc.stop(t + 0.065)
+    osc.stop(t + 0.06)
   } catch (_e) {
     /* 浏览器不支持或被策略拦截时静默失败，不影响实验本身 */
   }

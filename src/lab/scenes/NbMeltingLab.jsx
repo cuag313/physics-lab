@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import NbConfRenderer from './NbConfRenderer'
-import { playStopwatchTick } from '../audio/stopwatchTick'
+import { playStopwatchTick, primeStopwatchAudio } from '../audio/stopwatchTick'
 
 import standConf from '../../assets/nb/conf/Brandreth_table_B_conf.json'
 import burnerConf from '../../assets/nb/conf/Bunsena6f0c02e1c824dbaf0f2953e82bd02c2_conf.json'
@@ -325,7 +325,7 @@ export default function NbMeltingLab() {
       const phone = typeof window !== 'undefined' && window.matchMedia
         ? window.matchMedia('(max-height: 560px), (max-width: 700px)').matches
         : false
-      const kFit = Math.min(1, (sw - 14) / cw, (sh - 10) / ch)
+      const kFit = Math.min(1, (sw - 24) / cw, (sh - 18) / ch)
       /* 手机端兜底缩放：宁可让装置超出去、靠平移看，也不把器材缩到认不出 */
       const k = Math.max(kFit, phone ? 0.5 : 0)
       const prevV = viewRef.current
@@ -337,21 +337,34 @@ export default function NbMeltingLab() {
       applyView()
     }
     layout()
-    /* 器材位图是后加载的，加载完尺寸才准，补量两次 */
-    const t1 = setTimeout(layout, 260)
-    const t2 = setTimeout(layout, 900)
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(layout) : null
+    /* 器材位图是后加载的，加载完尺寸才准；手机上网络慢，位图可能一两秒后才到，
+       量早了会把包围盒算小 → 秒表/灯帽这类边上的器材被裁到舞台外面。 */
+    let settle = 0
+    const relayoutSoon = () => {
+      clearTimeout(settle)
+      settle = setTimeout(layout, 120)
+    }
+    const timers = [260, 900, 1800, 3000, 4500].map(t => setTimeout(layout, t))
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(relayoutSoon) : null
     if (ro) ro.observe(stage)
-    window.addEventListener('resize', layout)
-    window.addEventListener('orientationchange', layout)
-    window.addEventListener('load', layout)
+    /* 阶段内 <img> 加载完成事件不冒泡，只能靠捕获阶段接住 */
+    const onImgLoad = (e) => { if (e.target && e.target.tagName === 'IMG') relayoutSoon() }
+    stage.addEventListener('load', onImgLoad, true)
+    /* 器材被拖到新位置后包围盒也变了，拖完重新量一次 */
+    const onPointerUp = () => relayoutSoon()
+    stage.addEventListener('pointerup', onPointerUp)
+    window.addEventListener('resize', relayoutSoon)
+    window.addEventListener('orientationchange', relayoutSoon)
+    window.addEventListener('load', relayoutSoon)
     return () => {
-      clearTimeout(t1)
-      clearTimeout(t2)
+      timers.forEach(clearTimeout)
+      clearTimeout(settle)
       if (ro) ro.disconnect()
-      window.removeEventListener('resize', layout)
-      window.removeEventListener('orientationchange', layout)
-      window.removeEventListener('load', layout)
+      stage.removeEventListener('load', onImgLoad, true)
+      stage.removeEventListener('pointerup', onPointerUp)
+      window.removeEventListener('resize', relayoutSoon)
+      window.removeEventListener('orientationchange', relayoutSoon)
+      window.removeEventListener('load', relayoutSoon)
     }
   }, [installed, measure, cardboard, burningDish])
 
@@ -507,14 +520,25 @@ export default function NbMeltingLab() {
     const startedAt = performance.now() - swBaseRef.current * 1000
     const id = setInterval(() => {
       const t = +((performance.now() - startedAt) / 1000).toFixed(1)
-      const whole = Math.floor(t + 1e-6)
-      if (whole >= 1 && whole !== lastTickRef.current) {
-        lastTickRef.current = whole
-        playStopwatchTick(whole % 5 === 0) // 每满 1 秒"嗒"一声，整 5 秒加重
-      }
       setSw(prev => ({ ...prev, t }))
     }, 100)
-    return () => clearInterval(id)
+    /* 走针声单独按「整秒」对齐排程，不再跟着 100ms 的显示定时器抖；
+       奇偶秒高低相间，才像秒表的"嘀—嗒" */
+    let tickTimer = 0
+    const scheduleTick = () => {
+      const elapsed = (performance.now() - startedAt) / 1000
+      const next = Math.ceil(elapsed + 0.001)
+      const delay = Math.max(0, startedAt + next * 1000 - performance.now())
+      tickTimer = setTimeout(() => {
+        playStopwatchTick(next % 5 === 0, next % 2 === 0)
+        scheduleTick()
+      }, delay)
+    }
+    scheduleTick()
+    return () => {
+      clearInterval(id)
+      clearTimeout(tickTimer)
+    }
   }, [sw.running])
 
   useEffect(() => {
@@ -689,6 +713,7 @@ export default function NbMeltingLab() {
   // 秒表：点一下开始，再点一下停止（对应 NB 里按表冠计时）
   function toggleStopwatch() {
     if (Date.now() < suppressClickRef.current) return
+    primeStopwatchAudio() // 在用户手势里唤醒音频，手机才不会前几秒哑掉
     playStopwatchTick(true)
     if (!sw.running) {
       swBaseRef.current = sw.t
