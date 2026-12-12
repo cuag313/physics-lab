@@ -12,16 +12,12 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
+        advancedChunks: {
+          groups: [
+            { name: 'lab-core', test: /src[\\/]lab[\\/](renderers|instruments|ui|core|utils)[\\/]/ }
+          ]
+        },
         manualChunks(id) {
-          if (id.includes('node_modules/three/build/three.module.js') || id.includes('node_modules/three/src')) {
-            return 'three-core'
-          }
-          if (id.includes('node_modules/@react-three')) {
-            return 'three-r3f'
-          }
-          if (id.includes('node_modules/three/')) {
-            return 'three'
-          }
           if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/scheduler') || id.includes('node_modules/zustand') || id.includes('node_modules/framer-motion')) {
             return 'vendor'
           }
@@ -33,4 +29,6 @@ export default defineConfig({
     }
   }
 })
+
+
 
