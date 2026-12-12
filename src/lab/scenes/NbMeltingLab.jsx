@@ -1133,8 +1133,8 @@ export default function NbMeltingLab() {
 .nb-burner-visual { position: absolute; left: 0; top: 0; transform: scale(1.2); transform-origin: 0px 67px; z-index: 12; }
 .nb-lamp-hit:hover { background: radial-gradient(ellipse 45% 40% at 50% 45%, rgba(255,214,120,.14), rgba(255,214,120,0) 72%); }
 .nb-lamp-hit.is-lit { background: transparent; }
-.nb-flame { position: absolute; left: -16px; top: -120px; width: 32px; height: 52px; background: radial-gradient(ellipse 50% 38% at 50% 76%, #fffdf0 0 30%, rgba(255,230,132,.94) 56%, rgba(255,172,52,.42) 82%, rgba(255,150,30,0) 90%), linear-gradient(to top, #ffab26 0%, #ff9616 42%, #ffc45a 72%, rgba(255,214,120,.55) 100%); border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%; transform-origin: 50% 100%; filter: drop-shadow(0 0 6px rgba(255,160,45,.5)); z-index: 13; animation: nbFlicker .35s infinite alternate; }
-.nb-burner-gap { position: absolute; left: 0; top: 0; transition: transform .32s cubic-bezier(.34,1.3,.64,1); z-index: 12; }
+.nb-flame { position: absolute; left: -16px; top: -120px; width: 32px; height: 52px; background: radial-gradient(ellipse 50% 38% at 50% 76%, #fffdf0 0 30%, rgba(255,230,132,.94) 56%, rgba(255,172,52,.42) 82%, rgba(255,150,30,0) 90%), linear-gradient(to top, #ffab26 0%, #ff9616 42%, #ffc45a 72%, rgba(255,214,120,.55) 100%); border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%; transform-origin: 50% 100%; z-index: 13; animation: nbFlicker .35s infinite alternate; }
+.nb-burner-gap { position: absolute; left: 0; top: 0; transform: translate(0px, -34px); transition: transform .32s cubic-bezier(.34,1.3,.64,1); z-index: 12; }
 .nb-burner-gap.is-open { transform: translate(-116px, 26px); }
 @keyframes nbFlicker { from { transform: scale(.96) rotate(-2deg); } to { transform: scale(1.05) rotate(2deg); } }
 .nb-sensor-conf { position: absolute; left: 300px; top: -120px; transform: scale(.72); transform-origin: 0 0; }
