@@ -90,6 +90,29 @@ export default function LabPage({ onBack }) {
     return () => document.body.classList.remove('in-experiment')
   }, [currentExperiment, showCatalog])
 
+  // 目录页：空闲时先把当前分类的前几个实验悄悄下载好，手指点下去就不用干等。
+  // 省流量模式或 2G 网络下不预取，避免偷用户流量。
+  useEffect(() => {
+    if (!showCatalog) return undefined
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection
+    if (conn && (conn.saveData || /2g/i.test(conn.effectiveType || ''))) return undefined
+    const keys = EXPERIMENT_CATALOG
+      .filter(e => e.category === activeCategory && !e.comingSoon)
+      .slice(0, 3)
+      .map(e => e.key)
+    if (!keys.length) return undefined
+    let cancelled = false
+    const run = () => keys.forEach(key => { if (!cancelled) preloadScene(key) })
+    const idle = window.requestIdleCallback
+      ? window.requestIdleCallback(run, { timeout: 4000 })
+      : setTimeout(run, 2500)
+    return () => {
+      cancelled = true
+      if (window.cancelIdleCallback) window.cancelIdleCallback(idle)
+      else clearTimeout(idle)
+    }
+  }, [showCatalog, activeCategory])
+
   // 获取当前实验的预设
   const getPreset = useCallback(() => {
     if (!currentExperiment) return null

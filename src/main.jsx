@@ -52,6 +52,20 @@ import './index.css'
   document.addEventListener('touchcancel', touchToMouse, { passive: false })
 })()
 
+// ===== 离线缓存：站点在境外，国内手机首屏常卡在「正在下载实验资源」 =====
+// 哈希资源下载一次就缓存，第二次进同一个实验基本不走网络。
+// 只在生产构建注册；dev 下注册会把热更新缓存住，反而添乱。
+;(function registerOfflineCache() {
+  if (!import.meta.env.PROD) return
+  if (!('serviceWorker' in navigator)) return
+  window.addEventListener('load', function () {
+    var base = import.meta.env.BASE_URL || './'
+    navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch(function () {
+      /* 注册失败不影响实验本身，静默即可 */
+    })
+  })
+})()
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />
