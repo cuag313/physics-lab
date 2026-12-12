@@ -1077,10 +1077,10 @@ export default function NbMeltingLab() {
   .nb-tool-left { display: none; }
   .nb-tool-actions { width: 100%; justify-content: center; gap: 8px; }
   .nb-action { padding: 5px 12px; font-size: 12px; }
-  .nb-palette { top: 32px; width: 116px; padding: 6px 4px 56px; gap: 4px; }
-  .nb-card { min-height: 62px; padding: 3px 2px; }
-  .nb-card img { width: 28px; height: 28px; }
-  .nb-card span:last-child { font-size: 8.5px; }
+  .nb-palette { top: 32px; width: 116px; padding: 6px 4px 44px; gap: 3px; }
+  .nb-card { min-height: 50px; padding: 2px 1px; }
+  .nb-card img { width: 24px; height: 24px; }
+  .nb-card span:last-child { font-size: 8px; }
   .nb-toast { bottom: 50px; font-size: 12px; padding: 6px 12px; }
   .nb-table-modal { left: 8px; right: 8px; width: auto; top: 40px; }
   .nb-table-head { padding: 8px 12px; }
