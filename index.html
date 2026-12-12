@@ -155,13 +155,33 @@
     <script>
       /* 部署换包后，旧 index.html 仍可能被浏览器 / 微信内置浏览器缓存着，
          它引用的哈希包已经被新部署删掉 → 整页白屏（只看得见浏览器标题）。
-         这里兜底：脚本加载失败，或 6 秒后 #root 还是空的，就带新参数重载一次；
+         这里兜底：脚本加载失败，或 9 秒后 #root 还是空的，先清掉本站缓存
+         （CacheStorage + Service Worker）再带新参数重载一次；
          重载完还是空，就画一张"重新加载"卡片，并把真实报错抄在下面，方便定位。 */
       (function () {
         var KEY = 'lab-fresh-reload-at'
         var lastReload = 0
         try { lastReload = +sessionStorage.getItem(KEY) || 0 } catch (e) { lastReload = 0 }
         var errText = ''
+
+        /** 把本站的 CacheStorage + Service Worker 一起清掉：旧缓存白屏的根治手段 */
+        function purgeCaches() {
+          var jobs = []
+          try {
+            if (window.caches && caches.keys) {
+              jobs.push(caches.keys().then(function (keys) {
+                return Promise.all(keys.map(function (k) { return caches.delete(k) }))
+              }).catch(function () {}))
+            }
+            if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+              jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+                return Promise.all(rs.map(function (r) { return r.unregister() }))
+              }).catch(function () {}))
+            }
+          } catch (e) { /* 隐私模式 / 老内核 */ }
+          return Promise.all(jobs).catch(function () {})
+        }
+        window.labPurgeCaches = purgeCaches
 
         function esc(v) {
           return String(v || '').replace(/[<>&]/g, function (c) {
@@ -176,20 +196,32 @@
             + 'font:15px/1.7 -apple-system,BlinkMacSystemFont,\'PingFang SC\',\'Microsoft YaHei\',sans-serif;'
             + 'color:#334155;background:#f8fafc;text-align:center">'
             + '<div><p style="margin:0 0 8px;font-size:17px;font-weight:700;color:#0f172a">页面没有加载出来</p>'
-            + '<p style="margin:0 0 14px;color:#64748b">多半是旧版本被缓存了，点下面按钮重新加载</p>'
-            + '<button onclick="location.replace(location.pathname+\'?fresh=\'+Date.now())" '
+            + '<p style="margin:0 0 14px;color:#64748b">多半是旧版本被缓存了，点下面按钮清掉缓存重新加载</p>'
+            + '<button id="lab-hard-reload" '
             + 'style="border:none;border-radius:999px;padding:11px 26px;background:#2563eb;color:#fff;'
-            + 'font-size:15px;font-weight:700;font-family:inherit">重新加载</button>'
+            + 'font-size:15px;font-weight:700;font-family:inherit">清除缓存并重新加载</button>'
             + (errText ? '<pre style="margin:16px 0 0;padding:10px;border-radius:8px;background:#eef2f7;'
               + 'color:#b91c1c;font-size:11px;line-height:1.5;text-align:left;white-space:pre-wrap;'
               + 'word-break:break-all;max-width:92vw">' + esc(errText) + '</pre>' : '')
             + '</div></div>'
+          var btn = document.getElementById('lab-hard-reload')
+          if (btn) {
+            btn.addEventListener('click', function () {
+              btn.textContent = '正在清除…'
+              purgeCaches().then(function () {
+                location.replace(location.pathname + '?fresh=' + Date.now())
+              })
+            })
+          }
         }
 
         function freshReload() {
           if (Date.now() - lastReload < 20000) { fallbackCard(); return }  // 刚重载过还是空：不再循环
           try { sessionStorage.setItem(KEY, String(Date.now())) } catch (e) { /* 隐私模式 */ }
-          location.replace(location.pathname + '?fresh=' + Date.now())
+          // 先清缓存再跳：带 ?fresh= 让 SW 与 HTTP 缓存都绕过去
+          purgeCaches().then(function () {
+            location.replace(location.pathname + '?fresh=' + Date.now())
+          })
         }
 
         // 脚本 404 / 语法错误 / 运行时异常都记下来

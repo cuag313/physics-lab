@@ -60,9 +60,23 @@ import './index.css'
   if (!('serviceWorker' in navigator)) return
   window.addEventListener('load', function () {
     var base = import.meta.env.BASE_URL || './'
-    navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch(function () {
-      /* 注册失败不影响实验本身，静默即可 */
-    })
+    // updateViaCache:'none' 让 sw.js 本身也绕过 HTTP 缓存（GitHub Pages 给 html/js 10 分钟缓存）
+    navigator.serviceWorker.register(base + 'sw.js', { scope: base, updateViaCache: 'none' })
+      .then(function (reg) {
+        if (reg && reg.update) reg.update().catch(function () {})
+      })
+      .catch(function () {
+        /* 注册失败不影响实验本身，静默即可 */
+      })
+  })
+
+  // 新 SW 接管后自动刷新一次，把页面切到新版本（10 秒内只刷一次，避免来回抖）
+  var reloadedAt = 0
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (Date.now() - reloadedAt < 10000) return
+    reloadedAt = Date.now()
+    var root = document.getElementById('root')
+    if (root && root.childElementCount) location.reload()
   })
 })()
 
