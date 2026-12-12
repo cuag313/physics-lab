@@ -102,7 +102,7 @@ function ThermometerLens({ temp }) {
   const level = clamp100(temp)
   return (
     <div className="nb-lens nb-temp-lens">
-      <div className="nb-lens-read">{temp.toFixed(0)}<small>℃</small></div>
+      <div className="nb-lens-read">{temp.toFixed(1)}<small>℃</small></div>
       <div className="nb-lens-scale">
         {LENS_TICKS.map(value => (
           <span key={value} style={{ bottom: `${value}%` }}><i />{value}</span>
@@ -236,6 +236,66 @@ export default function NbMeltingLab() {
   const offsetsRef = useRef({})
   const suppressClickRef = useRef(0)
 
+  // ── 舞台自适应：手机横屏时舞台只有 200 多高，整套装置按原尺寸画会只剩局部，
+  //    这里量出装置实际占的框，等比缩进舞台并居中；桌面高度足够时 k=1 完全不变 ──
+  const stageRef = useRef(null)
+  const worldRef = useRef(null)
+  const fitRef = useRef(1)
+
+  useEffect(() => {
+    const stage = stageRef.current
+    const world = worldRef.current
+    if (!stage || !world) return undefined
+    const layout = () => {
+      const sr = stage.getBoundingClientRect()
+      if (!sr.width || !sr.height) return
+      const rot = document.documentElement.classList.contains('force-landscape')
+      const sw = rot ? sr.height : sr.width
+      const sh = rot ? sr.width : sr.height
+      const prev = world.style.transform
+      world.style.transform = 'none'
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      /* 世界层里的器材都是绝对定位，外层容器本身是 0×0，只能量它们的子节点 */
+      for (const el of world.querySelectorAll('*')) {
+        if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') continue
+        const r = el.getBoundingClientRect()
+        if (r.width < 6 || r.height < 6) continue
+        const b = rot
+          ? { x: r.top - sr.top, y: sr.right - r.right, w: r.height, h: r.width }
+          : { x: r.left - sr.left, y: r.top - sr.top, w: r.width, h: r.height }
+        x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y)
+        x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h)
+      }
+      world.style.transform = prev
+      if (!Number.isFinite(x0)) return
+      const cw = Math.max(1, x1 - x0)
+      const ch = Math.max(1, y1 - y0)
+      const k = Math.min(1, (sw - 14) / cw, (sh - 10) / ch)
+      const x = (sw - cw * k) / 2 - x0 * k
+      const y = (sh - ch * k) / 2 - y0 * k
+      fitRef.current = k
+      world.style.transformOrigin = '0 0'
+      world.style.transform = `translate3d(${x}px,${y}px,0) scale(${k})`
+    }
+    layout()
+    /* 器材位图是后加载的，加载完尺寸才准，补量两次 */
+    const t1 = setTimeout(layout, 260)
+    const t2 = setTimeout(layout, 900)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(layout) : null
+    if (ro) ro.observe(stage)
+    window.addEventListener('resize', layout)
+    window.addEventListener('orientationchange', layout)
+    window.addEventListener('load', layout)
+    return () => {
+      clearTimeout(t1)
+      clearTimeout(t2)
+      if (ro) ro.disconnect()
+      window.removeEventListener('resize', layout)
+      window.removeEventListener('orientationchange', layout)
+      window.removeEventListener('load', layout)
+    }
+  }, [installed, measure, cardboard, burningDish])
+
   function beginDrag(e, id, opts = {}) {
     if (e.button !== undefined && e.button !== 0) return
     e.stopPropagation()
@@ -250,8 +310,9 @@ export default function NbMeltingLab() {
     let moved = false
     setDraggingId(id)
     const move = ev => {
-      const dx = (ev.clientX - sx) / SCALE
-      const dy = (ev.clientY - sy) / SCALE
+      const unit = SCALE * (fitRef.current || 1)
+      const dx = (ev.clientX - sx) / unit
+      const dy = (ev.clientY - sy) / unit
       if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 4) moved = true
       const nx = vertical ? start.x : Math.max(minX, Math.min(maxX, start.x + dx))
       const ny = Math.max(minY, Math.min(maxY, start.y + dy))
@@ -292,6 +353,21 @@ export default function NbMeltingLab() {
     toastTimer.current = setTimeout(() => setToast(''), 2200)
   }
 
+  /* 停火：加热与秒表必须一起停，否则「温度不涨了但表还在跑」，数据表时间就和实验对不上 */
+  function stopHeating() {
+    setHeating(false)
+    setSw(prev => ({ ...prev, running: false }))
+  }
+
+  /* 清零：换水、重置都走这里，保证秒表读数、自动记录计数、表数据一起归零 */
+  function clearRun() {
+    swBaseRef.current = 0
+    lastTickRef.current = -1
+    lastRecordRef.current = 0
+    setSw({ t: 0, running: false })
+    setRecords([])
+  }
+
   function resetAll() {
     clearTimeout(strikeTimer.current)
     clearTimeout(matchBurnTimer.current)
@@ -308,10 +384,8 @@ export default function NbMeltingLab() {
     setBurningDish(false)
     setInstalled(emptyInstall())
     setSim(initialSim)
-    setSw({ t: 0, running: false })
-    setRecords([])
+    clearRun()
     setTableOpen(false)
-    lastRecordRef.current = 0
     offsetsRef.current = {}
     setOffsets({})
     setDraggingId(null)
@@ -328,8 +402,12 @@ export default function NbMeltingLab() {
 
   useEffect(() => {
     if (!heating) return undefined
+    let last = performance.now()
     const timer = setInterval(() => {
-      const dt = 0.1
+      /* 用真实经过时间算 dt：定时器被节流时不会再越走越慢 */
+      const now = performance.now()
+      const dt = Math.max(0, Math.min(0.5, (now - last) / 1000))
+      last = now
       const lid = cardboard ? 1.12 : 1
       // 器材被拖离工位就不传热（NB 的物理：烧杯不在石棉网上、或酒精灯不在烧杯下方）
       const placed = key => {
@@ -381,35 +459,39 @@ export default function NbMeltingLab() {
   }, [sw.running])
 
   useEffect(() => {
-    if (!heating) return
-    const due = Math.floor(sim.t / 5)
-    if (sim.t > 0 && due > lastRecordRef.current) {
+    if (!heating || !sw.running) return
+    /* 表里的时间一律取秒表读数（学生看到的那只表），每满 5 s 自动记一行 */
+    const due = Math.floor(sw.t / 5)
+    if (due >= 1 && due > lastRecordRef.current) {
       lastRecordRef.current = due
       setRecords(prev => [...prev, { t: due * 5, paraffin: sim.paraffin, wave: sim.wave }])
     }
-  }, [sim, heating])
+  }, [sw.t, sw.running, heating, sim.paraffin, sim.wave])
 
   function selectCard(id) {
     if (id === 'cold' || id === 'hot') {
       const waterTemp = id === 'hot' ? 80 : 20
       const waterLabel = id === 'hot' ? '热水' : '冷水'
       const beakerIndex = installed.beaker.findIndex(value => !value)
-      setHeating(false)
+      stopHeating()
+      /* 换水＝重新起一轮：秒表与数据表一起归零，单只换水和整套换水行为一致 */
+      clearRun()
       if (beakerIndex >= 0) {
         setInstalled(prev => ({
           ...prev,
           beaker: prev.beaker.map((value, index) => (index === beakerIndex ? true : value)),
         }))
         setBeakerTemp(prev => prev.map((value, index) => (index === beakerIndex ? waterTemp : value)))
-        setSim(prev => ({ ...prev, [beakerIndex === 0 ? 'bathP' : 'bathW']: waterTemp }))
-        showToast(`${beakerIndex + 1}号烧杯已放上石棉网，水温 ${waterTemp} ℃`)
+        setSim(prev => ({
+          ...prev,
+          [beakerIndex === 0 ? 'bathP' : 'bathW']: waterTemp,
+          [beakerIndex === 0 ? 'paraffin' : 'wave']: waterTemp,
+        }))
+        showToast(`${beakerIndex + 1}号烧杯已放上石棉网，水温 ${waterTemp} ℃，计时与数据表已清零`)
       } else {
         // 两只烧杯都在位：这次点击是"整套换水"，水温必须真的改变，数据从头记
         setBeakerTemp([waterTemp, waterTemp])
-        setSim({ ...initialSim, bathP: waterTemp, bathW: waterTemp })
-        setSw({ t: 0, running: false })
-        setRecords([])
-        lastRecordRef.current = 0
+        setSim({ ...initialSim, bathP: waterTemp, bathW: waterTemp, paraffin: waterTemp, wave: waterTemp })
         showToast(`两套烧杯已换成${waterLabel}（${waterTemp} ℃），计时与数据表已清零`)
       }
       return
@@ -501,7 +583,8 @@ export default function NbMeltingLab() {
       setLampState(next)
       litRef.current = next.map(v => v === 'lit')
       setLit(litRef.current)
-      if (!litRef.current.some(Boolean)) setHeating(false)
+      /* 一盏不剩就同时停表和停火，别让表空跑 */
+      if (!litRef.current.some(Boolean)) stopHeating()
       showToast(`用灯帽盖灭${index + 1}号酒精灯`)
       return
     }
@@ -557,7 +640,14 @@ export default function NbMeltingLab() {
   }
 
   function manualRecord() {
-    setRecords(prev => [...prev, { t: Math.round(sim.t), paraffin: sim.paraffin, wave: sim.wave }])
+    const t = +sw.t.toFixed(1)
+    setRecords(prev => {
+      const row = { t, paraffin: sim.paraffin, wave: sim.wave }
+      const last = prev[prev.length - 1]
+      /* 同一时刻连点两次不写重复行，只更新最后一行读数 */
+      if (last && Math.abs(last.t - t) < 0.2) return [...prev.slice(0, -1), row]
+      return [...prev, row]
+    })
     showToast('已记录当前温度')
   }
 
@@ -575,8 +665,8 @@ export default function NbMeltingLab() {
         <button className="nb-table-button" onClick={() => setTableOpen(v => !v)}>▦ Table</button>
       </div>
 
-      <div className="nb-stage">
-        <div className="nb-svg">
+      <div className="nb-stage" ref={stageRef}>
+        <div className="nb-svg" ref={worldRef}>
           <WorldItem
             x={-1344}
             y={-111}
@@ -719,10 +809,9 @@ export default function NbMeltingLab() {
               y={-84}
               zIndex={8}
               dataItem={`sample:${rig.key}`}
-              className="nb-rig nb-draggable"
+              className="nb-rig"
               dataTemp={rig.key === 'paraffin' ? sim.paraffin.toFixed(1) : sim.wave.toFixed(1)}
               off={rigOff(rig.key)}
-              onPointerDown={e => beginDrag(e, `rig:${rig.key}`, { minX: -430, maxX: 430, minY: -120, maxY: 260 })}
               title="试管夹在十字夹上，随铁架台一起移动"
             >
               <span className="nb-rig-label">{rig.label}</span>
@@ -842,7 +931,7 @@ export default function NbMeltingLab() {
               {records.length === 0 && <tr><td colSpan={3}>暂无记录，开始加热后每 5 秒自动记录</td></tr>}
               {records.map((r, i) => (
                 <tr key={`${r.t}-${i}`}>
-                  <td>{r.t}</td>
+                  <td>{Number(r.t).toFixed(1)}</td>
                   <td>{r.paraffin.toFixed(1)}</td>
                   <td>{r.wave.toFixed(1)}</td>
                 </tr>
@@ -853,7 +942,7 @@ export default function NbMeltingLab() {
       )}
 
       <style>{`
-.nb-lab { position: relative; width: 100%; height: 100%; min-height: 680px; overflow: hidden; background: #33373b; color: #e8e8e8; font-family: Arial, "Microsoft YaHei", sans-serif; }
+.nb-lab { position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: #33373b; color: #e8e8e8; font-family: Arial, "Microsoft YaHei", sans-serif; }
 .nb-topbar { position: absolute; left: 0; right: 0; top: 0; height: 42px; display: flex; align-items: center; justify-content: center; z-index: 20; }
 .nb-title { font-size: 18px; font-weight: 600; letter-spacing: .5px; }
 .nb-table-button { position: absolute; right: 18px; top: 8px; border: 1px solid #777; background: #4a4e52; color: #fff; border-radius: 3px; padding: 4px 10px; cursor: pointer; }
@@ -861,6 +950,8 @@ export default function NbMeltingLab() {
 .nb-stage img { -webkit-user-drag: none; user-select: none; pointer-events: none; }
 .nb-svg { position: absolute; inset: 0; }
 .nb-world-item { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* 试管/样品层只是展示：指针事件透下去，抓杯身不会再拖走整套铁架台 */
+.nb-rig, .nb-rig * { pointer-events: none; }
 .nb-match-box button { position: absolute; left: -86px; top: -74px; width: 172px; height: 148px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .nb-match-box button::after { content: ''; position: absolute; inset: 6px; border-radius: 8px; background: radial-gradient(ellipse 60% 58% at 50% 50%, rgba(255,225,150,.10), rgba(255,225,150,0) 70%); opacity: 0; transition: opacity .15s; }
 .nb-match-box button:hover::after { opacity: 1; }
@@ -973,6 +1064,27 @@ export default function NbMeltingLab() {
 .nb-table-modal th, .nb-table-modal td { border: 1px solid #555; padding: 8px; text-align: center; }
 @media (max-width: 1280px) { .nb-stage, .nb-toolbar { right: 160px; } .nb-palette { width: 160px; } .nb-card img { width: 44px; height: 44px; } }
 @media (max-width: 1024px) { .nb-stage, .nb-toolbar { right: 132px; } .nb-palette { width: 132px; padding: 8px 5px; grid-template-columns: 1fr 1fr; gap: 5px; } .nb-card { min-height: 78px; padding: 4px; } .nb-card img { width: 36px; height: 36px; } .nb-card span:last-child { font-size: 9px; } .nb-sensor-conf { left: 250px; transform: scale(.58); } .nb-burner-gap.is-open { transform: translate(-96px, 26px); } }
+/* 手机（真横屏 844×390 / 竖持强制横屏）：把整个实验压进可用高度，器材库与工具栏收窄，
+   舞台里的装置由 layout() 等比缩放居中 */
+@media (max-height: 560px), (max-width: 700px) {
+  .nb-lab { min-height: 0; height: 100%; }
+  .nb-topbar { height: 32px; }
+  .nb-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+  .nb-table-button { top: 3px; right: 8px; padding: 2px 8px; font-size: 11px; }
+  .nb-stage { top: 32px; bottom: 44px; right: 116px; }
+  .nb-toolbar { right: 116px; height: 44px; padding: 0 8px; }
+  .nb-tool-left { display: none; }
+  .nb-tool-actions { width: 100%; justify-content: center; gap: 8px; }
+  .nb-action { padding: 5px 12px; font-size: 12px; }
+  .nb-palette { top: 32px; width: 116px; padding: 6px 4px 56px; gap: 4px; }
+  .nb-card { min-height: 62px; padding: 3px 2px; }
+  .nb-card img { width: 28px; height: 28px; }
+  .nb-card span:last-child { font-size: 8.5px; }
+  .nb-toast { bottom: 50px; font-size: 12px; padding: 6px 12px; }
+  .nb-table-modal { left: 8px; right: 8px; width: auto; top: 40px; }
+  .nb-table-head { padding: 8px 12px; }
+  .nb-table-modal th, .nb-table-modal td { padding: 5px; font-size: 12px; }
+}
 `}</style>
     </div>
   )
