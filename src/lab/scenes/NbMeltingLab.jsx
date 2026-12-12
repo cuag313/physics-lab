@@ -241,11 +241,63 @@ export default function NbMeltingLab() {
   const stageRef = useRef(null)
   const worldRef = useRef(null)
   const fitRef = useRef(1)
+  const viewRef = useRef({ sw: 0, sh: 0, cw: 0, ch: 0, k: 1, x0: 0, y0: 0 })
+  const panRef = useRef({ x: 0, y: 0 })
+  const panDragRef = useRef(null)
+
+  /* 手机：按住舞台空白处拖动查看整个装置（缩放兜底到 0.5 后装置会比舞台大） */
+  function beginPan(e) {
+    const stage = stageRef.current
+    if (!stage || !viewRef.current.k) return
+    const t = e.target
+    const blank = t === stage || (t.classList && t.classList.contains('nb-svg'))
+    if (!blank) return
+    panDragRef.current = { id: e.pointerId, sx: e.clientX, sy: e.clientY, px: panRef.current.x, py: panRef.current.y }
+    if (stage.setPointerCapture) stage.setPointerCapture(e.pointerId)
+  }
+
+  function movePan(e) {
+    const d = panDragRef.current
+    if (!d || d.id !== e.pointerId) return
+    panRef.current = { x: d.px + (e.clientX - d.sx), y: d.py + (e.clientY - d.sy) }
+    viewRef.current.apply?.()
+  }
+
+  function endPan(e) {
+    const d = panDragRef.current
+    if (!d) return
+    panDragRef.current = null
+    const stage = stageRef.current
+    if (stage && stage.releasePointerCapture) {
+      try { stage.releasePointerCapture(e.pointerId) } catch { /* 已经释放过 */ }
+    }
+  }
 
   useEffect(() => {
     const stage = stageRef.current
     const world = worldRef.current
     if (!stage || !world) return undefined
+
+    /* 手机上舞台只有两百来像素高，整幅装置等比塞进去会把器材缩成蚂蚁（酒精灯只剩二十几像素）。
+       所以手机端保留一个最小缩放，装不下时按住空白处平移查看；桌面端仍然纯粹按 fit。 */
+    const applyView = () => {
+      const v = viewRef.current
+      if (!world || !v.sw) return
+      const k = v.k
+      const cwv = v.cw * k
+      const chv = v.ch * k
+      const baseX = (v.sw - cwv) / 2 - v.x0 * k
+      const baseY = (v.sh - chv) / 2 - v.y0 * k
+      const slackX = Math.max(0, (cwv - v.sw) / 2 + 8)
+      const slackY = Math.max(0, (chv - v.sh) / 2 + 8)
+      const p = panRef.current
+      p.x = Math.max(-slackX, Math.min(slackX, p.x))
+      p.y = Math.max(-slackY, Math.min(slackY, p.y))
+      world.style.transformOrigin = '0 0'
+      world.style.transform = `translate3d(${baseX + p.x}px,${baseY + p.y}px,0) scale(${k})`
+    }
+    viewRef.current.apply = applyView
+
     const layout = () => {
       const sr = stage.getBoundingClientRect()
       if (!sr.width || !sr.height) return
@@ -270,12 +322,19 @@ export default function NbMeltingLab() {
       if (!Number.isFinite(x0)) return
       const cw = Math.max(1, x1 - x0)
       const ch = Math.max(1, y1 - y0)
-      const k = Math.min(1, (sw - 14) / cw, (sh - 10) / ch)
-      const x = (sw - cw * k) / 2 - x0 * k
-      const y = (sh - ch * k) / 2 - y0 * k
+      const phone = typeof window !== 'undefined' && window.matchMedia
+        ? window.matchMedia('(max-height: 560px), (max-width: 700px)').matches
+        : false
+      const kFit = Math.min(1, (sw - 14) / cw, (sh - 10) / ch)
+      /* 手机端兜底缩放：宁可让装置超出去、靠平移看，也不把器材缩到认不出 */
+      const k = Math.max(kFit, phone ? 0.5 : 0)
+      const prevV = viewRef.current
+      if (Math.abs(prevV.cw - cw) > 1 || Math.abs(prevV.ch - ch) > 1 || Math.abs(prevV.sw - sw) > 1 || Math.abs(prevV.sh - sh) > 1) {
+        panRef.current = { x: 0, y: 0 }
+      }
+      viewRef.current = { sw, sh, cw, ch, k, x0, y0, apply: applyView }
       fitRef.current = k
-      world.style.transformOrigin = '0 0'
-      world.style.transform = `translate3d(${x}px,${y}px,0) scale(${k})`
+      applyView()
     }
     layout()
     /* 器材位图是后加载的，加载完尺寸才准，补量两次 */
@@ -665,7 +724,14 @@ export default function NbMeltingLab() {
         <button className="nb-table-button" onClick={() => setTableOpen(v => !v)}>▦ Table</button>
       </div>
 
-      <div className="nb-stage" ref={stageRef}>
+      <div
+        className="nb-stage"
+        ref={stageRef}
+        onPointerDown={beginPan}
+        onPointerMove={movePan}
+        onPointerUp={endPan}
+        onPointerCancel={endPan}
+      >
         <div className="nb-svg" ref={worldRef}>
           <WorldItem
             x={-1344}
@@ -756,7 +822,15 @@ export default function NbMeltingLab() {
               {!installed.burner[rigIndex] && <div className="nb-burner-target"><span>{rigIndex + 1}号酒精灯</span></div>}
               {installed.burner[rigIndex] && (
                 <>
-                  <NbConfRenderer conf={burnerConf} atlas="Bunsen" />
+                  {/* 素材里酒精灯只有 135px，按世界坐标缩完只剩三十几像素，手机上几乎看不见；
+                      这里以「灯底」为原点整体放大，和烧杯/铁架台的比例才对得上 */}
+                  <div className="nb-burner-visual">
+                    <NbConfRenderer conf={burnerConf} atlas="Bunsen" />
+                    <div className={`nb-burner-gap${lampState[rigIndex] !== 'capped' ? ' is-open' : ''}`}>
+                      <NbConfRenderer conf={burnerGapConf} atlas="BunsenGap" />
+                    </div>
+                    {lit[rigIndex] && <div className="nb-flame" />}
+                  </div>
                   <button
                     type="button"
                     className={`nb-lamp-hit${lit[rigIndex] ? ' is-lit' : ''}`}
@@ -764,10 +838,6 @@ export default function NbMeltingLab() {
                     aria-label={`${rigIndex + 1}号酒精灯`}
                     title={lit[rigIndex] ? '点击用灯帽盖灭' : '点击点燃灯芯'}
                   />
-                  <div className={`nb-burner-gap${lampState[rigIndex] !== 'capped' ? ' is-open' : ''}`}>
-                    <NbConfRenderer conf={burnerGapConf} atlas="BunsenGap" />
-                  </div>
-                  {lit[rigIndex] && <div className="nb-flame" />}
                 </>
               )}
             </WorldItem>
@@ -1034,6 +1104,8 @@ export default function NbMeltingLab() {
     linear-gradient(180deg, rgba(228,220,206,.20) 0%, rgba(206,196,180,.26) 48%, rgba(184,172,156,.30) 100%); }
 .nb-board-wrap { position: absolute; left: -70px; top: -118px; }
 .nb-lamp-hit { position: absolute; left: -84px; top: -105px; width: 168px; height: 182px; padding: 0; border: 0; border-radius: 12px; background: transparent; z-index: 15; cursor: pointer; }
+/* 酒精灯素材只有 135px，按世界坐标缩完只剩三十几像素；以灯底为原点放大 2.3 倍 */
+.nb-burner-visual { position: absolute; left: 0; top: 0; transform: scale(1.2); transform-origin: 0px 67px; z-index: 12; }
 .nb-lamp-hit:hover { background: radial-gradient(ellipse 45% 40% at 50% 45%, rgba(255,214,120,.14), rgba(255,214,120,0) 72%); }
 .nb-lamp-hit.is-lit { background: transparent; }
 .nb-flame { position: absolute; left: -16px; top: -120px; width: 32px; height: 52px; background: radial-gradient(ellipse 50% 38% at 50% 76%, #fffdf0 0 30%, rgba(255,230,132,.94) 56%, rgba(255,172,52,.42) 82%, rgba(255,150,30,0) 90%), linear-gradient(to top, #ffab26 0%, #ff9616 42%, #ffc45a 72%, rgba(255,214,120,.55) 100%); border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%; transform-origin: 50% 100%; filter: drop-shadow(0 0 6px rgba(255,160,45,.5)); z-index: 13; animation: nbFlicker .35s infinite alternate; }
@@ -1070,9 +1142,13 @@ export default function NbMeltingLab() {
 @media (max-height: 560px), (max-width: 700px) {
   .nb-lab { min-height: 0; height: 100%; }
   .nb-topbar { height: 32px; }
-  .nb-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+  .nb-title { display: none; }
   .nb-table-button { top: 3px; right: 8px; padding: 2px 8px; font-size: 11px; }
-  .nb-stage { top: 32px; bottom: 44px; right: 116px; }
+  /* 手机上舞台吃满整块区域（标题栏、工具栏浮在上层），把可用高度从 211px 提到 287px */
+  .nb-stage { top: 0; bottom: 0; right: 116px; touch-action: none; }
+  .nb-topbar { background: linear-gradient(rgba(51,55,59,.92), rgba(51,55,59,0)); pointer-events: none; }
+  .nb-topbar .nb-table-button { pointer-events: auto; }
+  .nb-toolbar { background: linear-gradient(rgba(43,46,49,0), rgba(43,46,49,.92)); border-top: 0; }
   .nb-toolbar { right: 116px; height: 44px; padding: 0 8px; }
   .nb-tool-left { display: none; }
   .nb-tool-actions { width: 100%; justify-content: center; gap: 8px; }
@@ -1090,3 +1166,6 @@ export default function NbMeltingLab() {
     </div>
   )
 }
+
+
+
