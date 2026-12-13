@@ -79,9 +79,9 @@ export default function SceneShell({
 
       {purpose && <div style={styles.purpose}>{purpose}</div>}
       {lesson && <LessonPanel {...lesson} />}
-      {tab === 2 && handsOn && <HandsOnGuide {...handsOn} />}
 
       <div className="scene-main" style={styles.main}>
+        {tab === 2 && handsOn && <HandsOnGuide {...handsOn} />}
         {children}
         {conclusion && (
           <ConclusionCard
