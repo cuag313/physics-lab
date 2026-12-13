@@ -424,16 +424,42 @@ export default function MeltingCurveScene() {
     ctx.stroke()
   }
 
-  // 十字夹：夹块 + 旋钮
-  function drawClampBlock(ctx, x, y, w = 24, h = 22) {
+  // 十字夹：夹块 + 旋钮。夹块必须「后画」、并且盖住横杆的根部，
+  // 这样横杆是从夹块里长出来的（十字形），不会在接缝处露出断口。
+  /* 十字形夹头轮廓：一个「十」字，四角为凸出的圆角耳、内凹处保持尖角，
+     轮廓一整条画完，没有内部接缝，横杆插进来就自然「长」在夹头里 */
+  function plusPath(ctx, cx, cy, a, b, r) {
+    const P = [
+      [-a, -b], [a, -b], [a, -a], [b, -a], [b, a], [a, a], [a, b], [-a, b], [-a, a], [-b, a], [-b, -a], [-a, -a],
+    ]
     ctx.beginPath()
-    ctx.roundRect(x, y, w, h, 4)
-    ctx.fillStyle = '#b9c0c6'
+    ctx.moveTo(cx + P[0][0], cy + P[0][1])
+    for (let i = 1; i < P.length; i++) {
+      const prev = P[i - 1]
+      const cur = P[i]
+      const next = P[(i + 1) % P.length]
+      const cross = (cur[0] - prev[0]) * (next[1] - cur[1]) - (cur[1] - prev[1]) * (next[0] - cur[0])
+      if (cross < 0) {
+        ctx.arcTo(cx + cur[0], cy + cur[1], cx + next[0], cy + next[1], r)
+      } else {
+        ctx.lineTo(cx + cur[0], cy + cur[1])
+      }
+    }
+    ctx.closePath()
+  }
+
+  function drawClampBlock(ctx, cx, cy, w = 25, h = 27) {
+    plusPath(ctx, cx, cy, 6.5, 11, 4.5)
+    const g = ctx.createLinearGradient(cx - 11, 0, cx + 11, 0)
+    g.addColorStop(0, '#c2c8ce')
+    g.addColorStop(0.45, '#e9eef2')
+    g.addColorStop(1, '#a6aeb5')
+    ctx.fillStyle = g
     ctx.fill()
-    inkStroke(ctx, 2.2)
+    inkStroke(ctx, 2.4)
     ctx.stroke()
     ctx.beginPath()
-    ctx.roundRect(x + 7, y + 7, 10, 9, 2)
+    ctx.roundRect(cx - 4.5, cy - 4.5, 9, 9, 2.5)
     ctx.fillStyle = '#7f868d'
     ctx.fill()
     inkStroke(ctx, 1.4)
@@ -488,9 +514,9 @@ export default function MeltingCurveScene() {
     inkStroke(ctx, 2.2)
     ctx.stroke()
 
-    // ① 顶部十字夹：横杆夹温度计
-    drawClampBlock(ctx, -146, -168)
-    drawBar(ctx, -122, -6, -156, 7)
+    // ① 顶部十字夹：横杆夹温度计（横杆先画、夹块后画盖住接缝）
+    drawBar(ctx, -132, -6, -156, 7)
+    drawClampBlock(ctx, -132, -152.5)
     ctx.beginPath()
     ctx.ellipse(0, -152, 12, 5.5, 0, 0, Math.PI * 2)
     ctx.fillStyle = 'rgba(214,220,226,0.5)'
@@ -499,12 +525,12 @@ export default function MeltingCurveScene() {
     ctx.stroke()
 
     // ② 中部十字夹：横杆托住石棉网（铁圈被网板挡住，只留横杆）
-    drawClampBlock(ctx, -146, 30)
-    drawBar(ctx, -122, -58, 36, 7)
+    drawBar(ctx, -132, -58, 36, 7)
+    drawClampBlock(ctx, -132, 39.5)
 
     // ③ 下部十字夹：横杆夹住试管（原来缺的这根横杆）
-    drawClampBlock(ctx, -146, -102, 22, 20)
-    drawBar(ctx, -124, -22, -96, 6.5)
+    drawBar(ctx, -132, -22, -96, 6.5)
+    drawClampBlock(ctx, -132, -92.75)
     ctx.beginPath()
     ctx.roundRect(-25, -102, 13, 20, 3)
     ctx.fillStyle = '#8d949b'
