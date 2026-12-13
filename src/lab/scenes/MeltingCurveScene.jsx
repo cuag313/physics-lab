@@ -330,8 +330,9 @@ export default function MeltingCurveScene() {
     const compare = s.tab === 1 && s.step === 2
 
     if (wide) {
-      /* 装置占宽约 30%、占高约 85%，两者取小，避免桌面把装置放大到出血 */
-      const sc = Math.max(0.8, Math.min(1.9, H / 320, (W * 0.34) / 220))
+      /* 装置占宽约 30%、占高约 85%，两者取小，避免桌面把装置放大到出血；
+         同时按「装置总高 307 个世界单位」限制竖直方向，手机上顶部十字夹不会被裁掉 */
+      const sc = Math.max(0.75, Math.min(1.9, (H - 30) / 330, (W * 0.34) / 220))
       const cx = Math.max(158 * sc + 14, W * 0.24)
       const cy = H * 0.5
       drawApparatus(ctx, cx, cy, s, info, compare, sc)
@@ -340,9 +341,10 @@ export default function MeltingCurveScene() {
       const gy = 22
       drawCurve(ctx, gx, gy, W - gx - 24, H - 44, s, info, compare)
     } else {
-      const sc = Math.max(0.62, Math.min(1.1, H / 380))
+      const avail = Math.max(150, H * 0.58)
+      const sc = Math.max(0.5, Math.min(1.1, (avail - 16) / 330))
       const cx = W * 0.5
-      const cy = H * 0.33
+      const cy = 10 + 168 * sc
       drawApparatus(ctx, cx, cy, s, info, compare, sc)
       drawReadouts(ctx, cx, cy, s, info, compare, true, sc)
       const gy = H * 0.6
@@ -376,178 +378,239 @@ export default function MeltingCurveScene() {
     return sc
   }
 
-  function metalGrad(ctx, x0, x1) {
-    const g = ctx.createLinearGradient(x0, 0, x1, 0)
-    g.addColorStop(0, '#5b6167')
-    g.addColorStop(0.35, '#eef2f5')
-    g.addColorStop(0.62, '#98a0a7')
-    g.addColorStop(1, '#4d5257')
-    return g
-  }
-
-  /* 参照抖音「熔化和凝固」实拍装置改的手绘插画风：
-     深墨描边 + 平涂色块，铁架台两个十字夹（上夹温度计、中托铁圈），铁圈上石棉网，
-     烧杯水浴里插试管，杯口压带孔硬纸板，下面酒精灯火焰舔着石棉网。 */
+  /* ── 演示装置：按抖音「熔化和凝固」实拍装置手绘重绘 ──
+     统一透视：视点略高于器材、略偏右，水平面一律画成「前立面 + 上表面平行四边形」或椭圆，
+     纵深方向统一 (10,-6.5)。铁架台三根横杆：上夹温度计、中夹试管、下托铁圈；
+     铁圈上石棉网，烧杯水浴里插试管，杯口压带孔硬纸板，下方酒精灯的火苗舔着石棉网。 */
   const INK = '#2f2a26'
+  const DEP = { x: 10, y: 6.5 }
   function inkStroke(ctx, w = 2.2) {
     ctx.strokeStyle = INK
     ctx.lineWidth = w
   }
 
-  function drawIronStand(ctx) {
-    // 底座：梯形铸铁座
+  // 水平横杆：上表面（平行四边形）+ 前立面 + 右端面，三面同深才有立体感
+  function drawBar(ctx, x0, x1, y, h, top = '#dfe4e8', front = '#b3bbc1') {
     ctx.beginPath()
-    ctx.moveTo(-158, 128)
-    ctx.lineTo(60, 128)
-    ctx.lineTo(60, 143)
-    ctx.lineTo(-158, 143)
+    ctx.moveTo(x0, y)
+    ctx.lineTo(x1, y)
+    ctx.lineTo(x1 + DEP.x, y - DEP.y)
+    ctx.lineTo(x0 + DEP.x, y - DEP.y)
     ctx.closePath()
-    ctx.fillStyle = '#5b534b'
+    ctx.fillStyle = top
+    ctx.fill()
+    inkStroke(ctx, 1.9)
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.rect(x0, y, x1 - x0, h)
+    ctx.fillStyle = front
+    ctx.fill()
+    inkStroke(ctx, 2.2)
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.moveTo(x1, y)
+    ctx.lineTo(x1 + DEP.x, y - DEP.y)
+    ctx.lineTo(x1 + DEP.x, y - DEP.y + h)
+    ctx.lineTo(x1, y + h)
+    ctx.closePath()
+    ctx.fillStyle = '#8d949b'
+    ctx.fill()
+    inkStroke(ctx, 1.6)
+    ctx.stroke()
+  }
+
+  // 十字夹：夹块 + 旋钮
+  function drawClampBlock(ctx, x, y, w = 24, h = 22) {
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, 4)
+    ctx.fillStyle = '#b9c0c6'
+    ctx.fill()
+    inkStroke(ctx, 2.2)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(x + 7, y + 7, 10, 9, 2)
+    ctx.fillStyle = '#7f868d'
+    ctx.fill()
+    inkStroke(ctx, 1.4)
+    ctx.stroke()
+  }
+
+  function drawIronStand(ctx) {
+    const bx0 = -152
+    const bx1 = 56
+    const by = 124
+    const bh = 15
+
+    // 底座：上表面（看得到一点顶面）+ 前立面 + 右侧面
+    ctx.beginPath()
+    ctx.moveTo(bx0, by)
+    ctx.lineTo(bx1, by)
+    ctx.lineTo(bx1 + DEP.x, by - DEP.y)
+    ctx.lineTo(bx0 + DEP.x, by - DEP.y)
+    ctx.closePath()
+    ctx.fillStyle = '#a39a8d'
+    ctx.fill()
+    inkStroke(ctx, 2.2)
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.rect(bx0, by, bx1 - bx0, bh)
+    ctx.fillStyle = '#5f574f'
     ctx.fill()
     inkStroke(ctx, 2.4)
     ctx.stroke()
-    // 底座上表面
+
     ctx.beginPath()
-    ctx.roundRect(-156, 123, 214, 8, 3)
-    ctx.fillStyle = '#948a7d'
+    ctx.moveTo(bx1, by)
+    ctx.lineTo(bx1 + DEP.x, by - DEP.y)
+    ctx.lineTo(bx1 + DEP.x, by - DEP.y + bh)
+    ctx.lineTo(bx1, by + bh)
+    ctx.closePath()
+    ctx.fillStyle = '#4a433c'
     ctx.fill()
     inkStroke(ctx, 2)
     ctx.stroke()
 
-    // 立杆
-    const rod = ctx.createLinearGradient(-146, 0, -130, 0)
-    rod.addColorStop(0, '#a9b0b6')
-    rod.addColorStop(0.42, '#f1f4f7')
+    // 立杆（圆柱：左侧暗、中间亮、右侧灰）
+    const rod = ctx.createLinearGradient(-140, 0, -124, 0)
+    rod.addColorStop(0, '#9ba2a9')
+    rod.addColorStop(0.35, '#f3f6f8')
     rod.addColorStop(1, '#868d94')
     ctx.beginPath()
-    ctx.roundRect(-146, -162, 16, 286, 3)
+    ctx.roundRect(-140, -158, 16, 279, 3)
     ctx.fillStyle = rod
     ctx.fill()
     inkStroke(ctx, 2.2)
     ctx.stroke()
 
-    // 顶部十字夹（夹住温度计）
+    // ① 顶部十字夹：横杆夹温度计
+    drawClampBlock(ctx, -146, -168)
+    drawBar(ctx, -122, -16, -156, 7)
     ctx.beginPath()
-    ctx.roundRect(-152, -170, 26, 26, 5)
-    ctx.fillStyle = '#b9c0c6'
-    ctx.fill()
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(-145, -162, 12, 10, 2)
-    ctx.fillStyle = '#828a91'
-    ctx.fill()
-    ctx.stroke()
-    // 横臂伸到温度计处
-    ctx.beginPath()
-    ctx.roundRect(-130, -161, 134, 8, 3)
-    ctx.fillStyle = '#ccd2d8'
-    ctx.fill()
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
-    // 夹住温度计的圆环
-    ctx.beginPath()
-    ctx.arc(0, -157, 11.5, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(206,212,218,0.55)'
+    ctx.ellipse(0, -152, 12, 5.5, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(214,220,226,0.5)'
     ctx.fill()
     inkStroke(ctx, 3.2)
     ctx.stroke()
 
-    // 中间十字夹（托铁圈）
+    // ② 中部十字夹：横杆托铁圈
+    drawClampBlock(ctx, -146, 30)
+    drawBar(ctx, -122, -78, 36, 7)
     ctx.beginPath()
-    ctx.roundRect(-152, 34, 26, 25, 5)
-    ctx.fillStyle = '#b9c0c6'
-    ctx.fill()
-    inkStroke(ctx, 2.2)
+    ctx.ellipse(0, 36, 72, 7, 0, 0, Math.PI * 2)
+    inkStroke(ctx, 3.2)
     ctx.stroke()
     ctx.beginPath()
-    ctx.roundRect(-145, 41, 12, 10, 2)
-    ctx.fillStyle = '#828a91'
-    ctx.fill()
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(-130, 40, 64, 8, 3)
-    ctx.fillStyle = '#ccd2d8'
-    ctx.fill()
-    inkStroke(ctx, 2.2)
+    ctx.ellipse(0, 35, 69, 5.6, 0, Math.PI * 1.03, Math.PI * 1.97)
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'
+    ctx.lineWidth = 1.2
     ctx.stroke()
 
-    // 铁圈
+    // ③ 下部十字夹：横杆夹住试管（原来缺的这根横杆）
+    drawClampBlock(ctx, -146, -102, 22, 20)
+    drawBar(ctx, -124, -22, -96, 6.5)
     ctx.beginPath()
-    ctx.ellipse(0, 44, 74, 11, 0, 0, Math.PI * 2)
-    inkStroke(ctx, 3)
+    ctx.roundRect(-25, -102, 13, 20, 3)
+    ctx.fillStyle = '#8d949b'
+    ctx.fill()
+    inkStroke(ctx, 1.8)
     ctx.stroke()
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)'
-    ctx.lineWidth = 1.2
     ctx.beginPath()
-    ctx.ellipse(0, 42.4, 71, 9, 0, Math.PI * 1.05, Math.PI * 1.95)
+    ctx.roundRect(-22, -94, 8, 5, 2)
+    ctx.fillStyle = '#cbd1d6'
+    ctx.fill()
+    inkStroke(ctx, 1.2)
     ctx.stroke()
   }
 
   function drawBurner(ctx) {
-    // 灯体：圆肩玻璃酒精灯
+    // 灯体：圆肩玻璃酒精灯，底部画椭圆弧、灯口画椭圆口，和整体透视一致
     const bodyPath = () => {
       ctx.beginPath()
-      ctx.moveTo(-38, 128)
-      ctx.lineTo(-38, 112)
-      ctx.quadraticCurveTo(-38, 95, -14, 91)
-      ctx.lineTo(-11, 87)
-      ctx.lineTo(11, 87)
-      ctx.lineTo(14, 91)
-      ctx.quadraticCurveTo(38, 95, 38, 112)
-      ctx.lineTo(38, 128)
+      ctx.moveTo(-36, 124)
+      ctx.lineTo(-36, 108)
+      ctx.quadraticCurveTo(-36, 96, -18, 92)
+      ctx.lineTo(-12, 90)
+      ctx.lineTo(-12, 87)
+      ctx.lineTo(12, 87)
+      ctx.lineTo(12, 90)
+      ctx.lineTo(18, 92)
+      ctx.quadraticCurveTo(36, 96, 36, 108)
+      ctx.lineTo(36, 124)
+      ctx.quadraticCurveTo(0, 132, -36, 124)
       ctx.closePath()
     }
-    const body = ctx.createLinearGradient(-38, 0, 38, 0)
-    body.addColorStop(0, 'rgba(210,224,230,0.9)')
-    body.addColorStop(0.4, 'rgba(255,255,255,0.92)')
-    body.addColorStop(1, 'rgba(186,204,212,0.9)')
+
+    const body = ctx.createLinearGradient(-36, 0, 36, 0)
+    body.addColorStop(0, 'rgba(196,214,222,0.95)')
+    body.addColorStop(0.38, 'rgba(255,255,255,0.95)')
+    body.addColorStop(1, 'rgba(176,196,206,0.95)')
     bodyPath()
     ctx.fillStyle = body
     ctx.fill()
-    inkStroke(ctx, 2.4)
-    ctx.stroke()
 
-    // 酒精（淡青色液面）
+    // 酒精液面（椭圆）
     ctx.save()
     bodyPath()
     ctx.clip()
     ctx.fillStyle = 'rgba(124,212,202,0.55)'
-    ctx.fillRect(-40, 109, 80, 22)
+    ctx.fillRect(-40, 106, 80, 28)
     ctx.restore()
     ctx.beginPath()
-    ctx.moveTo(-36, 109)
-    ctx.quadraticCurveTo(0, 105, 36, 109)
-    ctx.strokeStyle = 'rgba(52,116,110,0.6)'
+    ctx.ellipse(0, 106, 30, 6.5, 0, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(46,110,104,0.65)'
     ctx.lineWidth = 1.4
     ctx.stroke()
 
-    // 灯口金属圈 + 灯芯管 + 灯芯
+    bodyPath()
+    inkStroke(ctx, 2.4)
+    ctx.stroke()
+
+    // 灯口：金属圈（椭圆顶）+ 灯芯管 + 灯芯
     ctx.beginPath()
-    ctx.roundRect(-13, 88, 26, 6, 2)
-    ctx.fillStyle = '#b9a98d'
+    ctx.ellipse(0, 87, 13, 4.6, 0, 0, Math.PI * 2)
+    ctx.fillStyle = '#c9bda0'
     ctx.fill()
     inkStroke(ctx, 1.8)
     ctx.stroke()
     ctx.beginPath()
-    ctx.roundRect(-5, 80, 10, 9, 2)
-    ctx.fillStyle = '#c9c2b2'
-    ctx.fill()
-    inkStroke(ctx, 1.6)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(-3.2, 74, 6.4, 7, 2)
-    ctx.fillStyle = '#eae0c6'
+    ctx.roundRect(-13, 85, 26, 3.6, 1.6)
+    ctx.fillStyle = '#b0a284'
     ctx.fill()
     inkStroke(ctx, 1.4)
     ctx.stroke()
-
-    // 取下的灯帽放在底座右边
     ctx.beginPath()
-    ctx.roundRect(48, 110, 17, 18, [3, 3, 5, 5])
-    ctx.fillStyle = 'rgba(216,224,228,0.9)'
+    ctx.roundRect(-5, 79, 10, 7, 2)
+    ctx.fillStyle = '#cfc8b6'
+    ctx.fill()
+    inkStroke(ctx, 1.5)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(-3.4, 73, 6.8, 7, 2)
+    ctx.fillStyle = '#eae0c6'
+    ctx.fill()
+    inkStroke(ctx, 1.3)
+    ctx.stroke()
+
+    // 取下的灯帽：立在底座右边（同样画上口椭圆）
+    ctx.beginPath()
+    ctx.moveTo(45, 122)
+    ctx.lineTo(45, 112)
+    ctx.quadraticCurveTo(54, 118, 63, 112)
+    ctx.lineTo(63, 122)
+    ctx.quadraticCurveTo(54, 128, 45, 122)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(214,222,228,0.95)'
     ctx.fill()
     inkStroke(ctx, 1.8)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(54, 112, 9, 3.6, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(236,241,244,0.95)'
+    ctx.fill()
+    inkStroke(ctx, 1.6)
     ctx.stroke()
   }
 
@@ -555,7 +618,7 @@ export default function MeltingCurveScene() {
     if (!s.heating) return
     const flick = 1 + 0.05 * Math.sin(s.t * 11)
     ctx.save()
-    ctx.translate(0, 75)
+    ctx.translate(0, 74)
     ctx.scale(1, flick)
     const g = ctx.createLinearGradient(0, -33, 0, 4)
     g.addColorStop(0, '#ffd76a')
@@ -563,16 +626,16 @@ export default function MeltingCurveScene() {
     g.addColorStop(1, 'rgba(255,140,50,0.75)')
     ctx.beginPath()
     ctx.moveTo(-12, 1)
-    ctx.quadraticCurveTo(-12, -18, 0, -34)
-    ctx.quadraticCurveTo(12, -18, 12, 1)
+    ctx.quadraticCurveTo(-12, -20, 0, -33)
+    ctx.quadraticCurveTo(12, -20, 12, 1)
     ctx.quadraticCurveTo(0, 7, -12, 1)
     ctx.fillStyle = g
     ctx.fill()
-    inkStroke(ctx, 1.6)
+    inkStroke(ctx, 1.5)
     ctx.stroke()
     ctx.beginPath()
     ctx.moveTo(-5.4, 1)
-    ctx.quadraticCurveTo(-5.4, -12, 0, -20)
+    ctx.quadraticCurveTo(-5.4, -12, 0, -19)
     ctx.quadraticCurveTo(5.4, -12, 5.4, 1)
     ctx.quadraticCurveTo(0, 4, -5.4, 1)
     ctx.fillStyle = 'rgba(255,252,232,0.95)'
@@ -581,62 +644,106 @@ export default function MeltingCurveScene() {
   }
 
   function drawGauze(ctx) {
-    // 石棉网
+    // 石棉网：一块斜放在铁圈上的金属网板（上表面平行四边形 + 前沿厚度）
+    const w = 74
+    const y = 36
+    const h = 5
+    const dx = DEP.x
+    const dy = DEP.y
+
     ctx.beginPath()
-    ctx.roundRect(-72, 32, 144, 10, 2)
-    ctx.fillStyle = '#d0d5da'
+    ctx.moveTo(-w, y)
+    ctx.lineTo(w, y)
+    ctx.lineTo(w + dx, y - dy)
+    ctx.lineTo(-w + dx, y - dy)
+    ctx.closePath()
+    ctx.fillStyle = '#d3d8dd'
     ctx.fill()
-    inkStroke(ctx, 2)
-    ctx.stroke()
-    ctx.strokeStyle = 'rgba(56,50,44,0.45)'
-    ctx.lineWidth = 0.9
-    for (let x = -68; x <= 68; x += 8) {
+
+    // 网纹
+    ctx.save()
+    ctx.clip()
+    ctx.strokeStyle = 'rgba(56,50,44,0.4)'
+    ctx.lineWidth = 0.8
+    for (let x = -w; x <= w; x += 7) {
       ctx.beginPath()
-      ctx.moveTo(x, 32)
-      ctx.lineTo(x, 42)
+      ctx.moveTo(x, y + 1)
+      ctx.lineTo(x + dx, y - dy - 1)
       ctx.stroke()
     }
-    for (let y = 36; y <= 40; y += 4) {
+    for (let t = 0; t <= 1.001; t += 0.25) {
+      const yy = y - dy * t
       ctx.beginPath()
-      ctx.moveTo(-72, y)
-      ctx.lineTo(72, y)
+      ctx.moveTo(-w + dx * t, yy)
+      ctx.lineTo(w + dx * t, yy)
       ctx.stroke()
     }
-    // 中间石棉垫
-    ctx.beginPath()
-    ctx.roundRect(-26, 31, 52, 12, 2)
-    ctx.fillStyle = 'rgba(246,242,232,0.92)'
-    ctx.fill()
-    inkStroke(ctx, 1.2)
+    ctx.restore()
+
+    inkStroke(ctx, 2.2)
     ctx.stroke()
+
+    // 前沿厚度 + 右端
+    ctx.beginPath()
+    ctx.rect(-w, y, w * 2, h)
+    ctx.fillStyle = '#b4bbc1'
+    ctx.fill()
+    inkStroke(ctx, 1.9)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(w, y)
+    ctx.lineTo(w + dx, y - dy)
+    ctx.lineTo(w + dx, y - dy + h)
+    ctx.lineTo(w, y + h)
+    ctx.closePath()
+    ctx.fillStyle = '#9aa1a7'
+    ctx.fill()
+    inkStroke(ctx, 1.5)
+    ctx.stroke()
+  }
+
+  function sampleColors(material) {
+    if (material === 'wax') return { solid: '#f0dc9c', soft: '#f5dfa3', liquid: '#e8c96b' }
+    if (material === 'hypo') return { solid: '#dfeef7', soft: '#cfe3f0', liquid: 'rgba(178,214,236,0.95)' }
+    return { solid: '#ffffff', soft: '#e8f6ff', liquid: 'rgba(176,220,244,0.95)' }
   }
 
   function drawBeaker(ctx, s, compare) {
     const halfW = 52
-    const top = -48
-    const bottom = 32
+    const rimY = -48
+    const ryRim = 12.5
+    const bottomY = 26
+    const ryBot = 11
+    const waterY = -30
+    const ryWater = 11
 
-    // 水
-    const water = ctx.createLinearGradient(0, top, 0, bottom)
-    water.addColorStop(0, '#c3ecf9')
-    water.addColorStop(1, '#8fd2ea')
+    // 水（柱体：水面椭圆前弧 + 两侧 + 底部前弧）
     ctx.beginPath()
-    ctx.moveTo(-halfW + 2, top + 10)
-    ctx.lineTo(-halfW + 2, bottom - 8)
-    ctx.quadraticCurveTo(-halfW + 2, bottom, -halfW + 12, bottom)
-    ctx.lineTo(halfW - 12, bottom)
-    ctx.quadraticCurveTo(halfW - 2, bottom, halfW - 2, bottom - 8)
-    ctx.lineTo(halfW - 2, top + 10)
+    ctx.moveTo(-halfW, waterY)
+    ctx.lineTo(-halfW, bottomY)
+    ctx.quadraticCurveTo(0, bottomY + ryBot * 2, halfW, bottomY)
+    ctx.lineTo(halfW, waterY)
+    ctx.ellipse(0, waterY, halfW, ryWater, 0, 0, Math.PI, true)
     ctx.closePath()
+    const water = ctx.createLinearGradient(0, waterY, 0, bottomY + ryBot * 2)
+    water.addColorStop(0, '#c6edf9')
+    water.addColorStop(1, '#8ed2ea')
     ctx.fillStyle = water
     ctx.fill()
 
-    // 气泡（加热时上浮）
+    // 水面椭圆（前沿亮、后沿暗）
+    ctx.beginPath()
+    ctx.ellipse(0, waterY, halfW - 1, ryWater, 0, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(47,42,38,0.55)'
+    ctx.lineWidth = 1.6
+    ctx.stroke()
+
+    // 气泡
     if (s.heating) {
       for (let i = 0; i < 7; i++) {
         const ph = (s.t * 0.5 + i * 0.37) % 1
-        const bx = -34 + ((i * 29) % 66)
-        const by = bottom - 6 - ph * (bottom - top - 12)
+        const bx = -32 + ((i * 29) % 64)
+        const by = bottomY - 2 - ph * (bottomY - waterY - 6)
         ctx.fillStyle = `rgba(255,255,255,${0.6 * (1 - ph) + 0.2})`
         ctx.beginPath()
         ctx.arc(bx, by, 1.8 + (i % 3) * 0.8, 0, Math.PI * 2)
@@ -644,37 +751,33 @@ export default function MeltingCurveScene() {
       }
     }
 
-    // 水面
+    // 杯体玻璃
     ctx.beginPath()
-    ctx.moveTo(-halfW + 2, top + 10)
-    ctx.quadraticCurveTo(0, top + 14, halfW - 2, top + 10)
-    ctx.strokeStyle = '#2f2a26'
-    ctx.lineWidth = 1.8
-    ctx.stroke()
-
-    // 杯身（玻璃）
-    ctx.beginPath()
-    ctx.moveTo(-halfW, top)
-    ctx.lineTo(-halfW, bottom - 10)
-    ctx.quadraticCurveTo(-halfW, bottom + 2, -halfW + 12, bottom + 2)
-    ctx.lineTo(halfW - 12, bottom + 2)
-    ctx.quadraticCurveTo(halfW, bottom + 2, halfW, bottom - 10)
-    ctx.lineTo(halfW, top)
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'
+    ctx.moveTo(-halfW, rimY)
+    ctx.lineTo(-halfW, bottomY)
+    ctx.quadraticCurveTo(0, bottomY + ryBot * 2, halfW, bottomY)
+    ctx.lineTo(halfW, rimY)
+    ctx.ellipse(0, rimY, halfW, ryRim, 0, 0, Math.PI, true)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(255,255,255,0.16)'
     ctx.fill()
     inkStroke(ctx, 2.4)
     ctx.stroke()
 
-    // 杯口沿
+    // 杯口椭圆（能看进杯里，透视的关键）
     ctx.beginPath()
-    ctx.moveTo(-halfW, top)
-    ctx.lineTo(halfW, top)
+    ctx.ellipse(0, rimY, halfW, ryRim, 0, 0, Math.PI * 2)
     inkStroke(ctx, 2.4)
     ctx.stroke()
 
     // 高光
     ctx.fillStyle = 'rgba(255,255,255,0.8)'
-    ctx.fillRect(-halfW + 7, top + 8, 5, 58)
+    ctx.beginPath()
+    ctx.moveTo(-halfW + 7, rimY + 8)
+    ctx.quadraticCurveTo(-halfW + 4, 0, -halfW + 8, bottomY - 14)
+    ctx.lineWidth = 4.5
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+    ctx.stroke()
 
     // 水蒸气
     if (s.temp > 55 || s.bathTemp > 70) {
@@ -683,8 +786,8 @@ export default function MeltingCurveScene() {
       for (let i = -1; i <= 1; i++) {
         const base = s.t * 1.6 + i * 1.3
         ctx.beginPath()
-        ctx.moveTo(i * 26 - 4, -54)
-        ctx.quadraticCurveTo(i * 26 + 6 + Math.sin(base) * 4, -66, i * 26 - 2, -78)
+        ctx.moveTo(i * 26 - 4, -56)
+        ctx.quadraticCurveTo(i * 26 + 6 + Math.sin(base) * 4, -68, i * 26 - 2, -80)
         ctx.stroke()
       }
     }
@@ -694,67 +797,76 @@ export default function MeltingCurveScene() {
   }
 
   function drawCardboard(ctx, compare) {
-    const hw = compare ? 64 : 60
-    const hole = 17
-    const board = ctx.createLinearGradient(0, -60, 0, -46)
-    board.addColorStop(0, '#e7d8b4')
-    board.addColorStop(1, '#cdb98d')
-    ctx.beginPath()
-    ctx.rect(-hw, -60, hw * 2, 13)
-    if (!compare) ctx.rect(-hole, -62, hole * 2, 17)
-    ctx.fillStyle = board
-    ctx.fill('evenodd')
-    ctx.beginPath()
-    ctx.rect(-hw, -60, hw * 2, 13)
-    inkStroke(ctx, 2)
-    ctx.stroke()
-    if (!compare) {
-      ctx.beginPath()
-      ctx.moveTo(-hole, -60)
-      ctx.lineTo(-hole, -47)
-      ctx.moveTo(hole, -60)
-      ctx.lineTo(hole, -47)
-      inkStroke(ctx, 2)
-      ctx.stroke()
-    }
-  }
+    const rx = compare ? 62 : 56
+    const ry = compare ? 14 : 12.5
+    const cy = -51
+    const th = 6.5
 
-  function sampleColors(material) {
-    if (material === 'wax') return { solid: '#f0dc9c', soft: '#f5dfa3', liquid: '#e8c96b' }
-    if (material === 'hypo') return { solid: '#dfeef7', soft: '#cfe3f0', liquid: 'rgba(178,214,236,0.95)' }
-    return { solid: '#ffffff', soft: '#e8f6ff', liquid: 'rgba(176,220,244,0.95)' }
+    // 侧面（前半圈往下拉出厚度）
+    ctx.beginPath()
+    ctx.ellipse(0, cy, rx, ry, 0, 0, Math.PI)
+    ctx.lineTo(-rx, cy + th)
+    ctx.ellipse(0, cy + th, rx, ry, 0, Math.PI, 0, true)
+    ctx.closePath()
+    ctx.fillStyle = '#c8b187'
+    ctx.fill()
+    inkStroke(ctx, 1.8)
+    ctx.stroke()
+
+    // 上表面
+    const board = ctx.createLinearGradient(0, cy - ry, 0, cy + ry)
+    board.addColorStop(0, '#efe2c2')
+    board.addColorStop(1, '#dfcaa0')
+    ctx.beginPath()
+    ctx.ellipse(0, cy, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fillStyle = board
+    ctx.fill()
+    inkStroke(ctx, 2.1)
+    ctx.stroke()
+
+    // 孔（单管一个孔，对比模式两个孔），孔里的管子会盖上去
+    const holes = compare ? [-26, 26] : [0]
+    holes.forEach((hx) => {
+      ctx.beginPath()
+      ctx.ellipse(hx, cy, compare ? 16 : 16, 4.4, 0, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(96,124,140,0.35)'
+      ctx.fill()
+      inkStroke(ctx, 1.4)
+      ctx.stroke()
+    })
   }
 
   function drawTestTube(ctx, x, material, s, compare) {
     const w = 15
     const meltP = compare ? 0.35 : Math.max(0, Math.min(1, s.melted ? 1 : s.meltClock / 18))
     const c = sampleColors(material)
-    const level = 12 - meltP * 3
+    const top = -96
+    const bot = 18
+
     ctx.save()
     ctx.beginPath()
-    ctx.moveTo(x - w, 4)
-    ctx.lineTo(x - w, -96)
-    ctx.lineTo(x + w, -96)
-    ctx.lineTo(x + w, 4)
-    ctx.quadraticCurveTo(x + w, 18, x, 18)
-    ctx.quadraticCurveTo(x - w, 18, x - w, 4)
+    ctx.moveTo(x - w, bot - 14)
+    ctx.lineTo(x - w, top)
+    ctx.lineTo(x + w, top)
+    ctx.lineTo(x + w, bot - 14)
+    ctx.quadraticCurveTo(x + w, bot, x, bot)
+    ctx.quadraticCurveTo(x - w, bot, x - w, bot - 14)
     ctx.closePath()
     ctx.clip()
 
-    ctx.fillStyle = meltP >= 1 || (material === 'wax' && meltP > 0.35) ? c.liquid : meltP > 0.35 ? c.soft : c.solid
-    // 管内样品：装到水浴面以上，冰/蜡碎块泡在水里才有层次
+    // 管内样品：装到水浴面以上，碎块泡在水里才有层次
     const st = -34 + meltP * 6
     ctx.fillStyle = 'rgba(196,236,250,0.5)'
-    ctx.fillRect(x - w, st - 8, w * 2, 18 - st + 8)
+    ctx.fillRect(x - w, st - 8, w * 2, bot - st + 8)
     ctx.fillStyle = meltP >= 1 || (material === 'wax' && meltP > 0.35) ? c.liquid : meltP > 0.35 ? c.soft : c.solid
-    ctx.fillRect(x - w, st, w * 2, 18 - st)
+    ctx.fillRect(x - w, st, w * 2, bot - st)
     ctx.fillStyle = 'rgba(255,255,255,0.92)'
     ctx.fillRect(x - w, st, w * 2, 1.8)
     if (meltP < 1) {
       const n = material === 'ice' ? 9 : 7
       for (let i = 0; i < n; i++) {
         const px = x - w + 4.5 + ((i * 37) % Math.max(4, w * 2 - 9))
-        const py = st + 3 + ((i * 53) % Math.max(4, 18 - st - 5))
+        const py = st + 3 + ((i * 53) % Math.max(4, bot - st - 6))
         const r = 2.6 * (1 - meltP * 0.45)
         ctx.beginPath()
         ctx.arc(px, py, r, 0, Math.PI * 2)
@@ -767,39 +879,37 @@ export default function MeltingCurveScene() {
     }
     ctx.restore()
 
-    // 管身轮廓（墨线）
+    // 管身
     ctx.beginPath()
-    ctx.moveTo(x - w, -96)
-    ctx.lineTo(x - w, 4)
-    ctx.quadraticCurveTo(x - w, 18, x, 18)
-    ctx.quadraticCurveTo(x + w, 18, x + w, 4)
-    ctx.lineTo(x + w, -96)
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'
+    ctx.moveTo(x - w, top)
+    ctx.lineTo(x - w, bot - 14)
+    ctx.quadraticCurveTo(x - w, bot, x, bot)
+    ctx.quadraticCurveTo(x + w, bot, x + w, bot - 14)
+    ctx.lineTo(x + w, top)
+    ctx.fillStyle = 'rgba(255,255,255,0.16)'
     ctx.fill()
     inkStroke(ctx, 2.2)
     ctx.stroke()
-    // 管口
-    ctx.beginPath()
-    ctx.moveTo(x - w, -96)
-    ctx.lineTo(x + w, -96)
-    inkStroke(ctx, 2.4)
-    ctx.stroke()
-    // 高光
-    ctx.fillStyle = 'rgba(255,255,255,0.75)'
-    ctx.fillRect(x - w + 2, -92, 3, 92)
 
-    if (meltP >= 1) {
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)'
-      ctx.lineWidth = 1.2
-      ctx.beginPath()
-      ctx.moveTo(x - w + 1, 6)
-      ctx.lineTo(x + w - 1, 6)
-      ctx.stroke()
-    }
+    // 管口椭圆（圆柱口）
+    ctx.beginPath()
+    ctx.ellipse(x, top, w, 4.2, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'
+    ctx.fill()
+    inkStroke(ctx, 2.2)
+    ctx.stroke()
+
+    // 高光
+    ctx.beginPath()
+    ctx.moveTo(x - w + 3, top + 6)
+    ctx.lineTo(x - w + 3, bot - 18)
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)'
+    ctx.lineWidth = 2.6
+    ctx.stroke()
   }
 
   function drawThermometer(ctx, x, temp, tempForColumn) {
-    const yTop = -158
+    const yTop = -152
     const yBot = 2
     // 玻璃管
     ctx.beginPath()
@@ -807,6 +917,13 @@ export default function MeltingCurveScene() {
     ctx.fillStyle = 'rgba(255,255,255,0.96)'
     ctx.fill()
     inkStroke(ctx, 1.8)
+    ctx.stroke()
+    // 顶端小帽
+    ctx.beginPath()
+    ctx.ellipse(x, yTop, 4, 1.6, 0, 0, Math.PI * 2)
+    ctx.fillStyle = '#f2f5f7'
+    ctx.fill()
+    inkStroke(ctx, 1.4)
     ctx.stroke()
     // 玻璃球
     ctx.beginPath()
@@ -816,7 +933,7 @@ export default function MeltingCurveScene() {
     inkStroke(ctx, 1.6)
     ctx.stroke()
 
-    // 刻度（0 ℃ 在下方，100 ℃ 在上方）
+    // 刻度（0 ℃ 在下、100 ℃ 在上）
     const y0 = yBot - 6
     const span = y0 - (yTop + 14)
     ctx.strokeStyle = 'rgba(60,54,48,0.8)'
@@ -837,11 +954,8 @@ export default function MeltingCurveScene() {
     ctx.beginPath()
     ctx.roundRect(x - 1.8, y0 - h, 3.6, h + 8, 1.8)
     ctx.fill()
-
-    ctx.textBaseline = 'alphabetic'
   }
 
-  /* 装置周围的读数与标注：温度、状态、计时、材料名（与装置同一套局部坐标，随装置一起缩放） */
   function drawReadouts(ctx, cx, cy, s, info, compare, compact, sc) {
     ctx.save()
     ctx.translate(cx, cy)
@@ -878,7 +992,7 @@ export default function MeltingCurveScene() {
 
     // 秒表 + 计时 + 记录次数（挪到铁架台左侧、底座上方，避开铁圈和横臂）
     const tx = -104
-    const ty = 82
+    const ty = 72
     ctx.fillStyle = '#FFFDE7'
     ctx.strokeStyle = '#90A4AE'
     ctx.lineWidth = 1.6
@@ -1094,7 +1208,27 @@ export default function MeltingCurveScene() {
     >
       <div className="mp-melt" style={{ ...styles.workspace, flexDirection: (compact ? rotated : narrow) ? 'column' : 'row' }}>
         <div className="mp-demo" style={{ ...styles.demoPane, ...(compact ? styles.demoPaneCompact : narrow ? styles.demoPaneNarrow : null) }}>
-          <canvas ref={canvasRef} style={styles.canvas} />
+          <div style={styles.demoCol}>
+            {(compact || narrow) && stepIndex !== 2 && (
+              <div style={styles.matBar}>
+                <button
+                  type="button"
+                  style={s.material === 'ice' ? styles.matOn : styles.matBtn}
+                  onClick={() => chooseStep(0)}
+                >
+                  冰（晶体）
+                </button>
+                <button
+                  type="button"
+                  style={s.material === 'wax' ? styles.matOn : styles.matBtn}
+                  onClick={() => chooseStep(1)}
+                >
+                  石蜡（非晶体）
+                </button>
+              </div>
+            )}
+            <canvas ref={canvasRef} style={styles.canvasFlex} />
+          </div>
         </div>
 
         <aside className="scene-side" style={{ ...styles.side, ...(compact ? (rotated ? styles.sideDrawer : styles.sideCompactSide) : narrow ? styles.sideNarrow : null) }}>
@@ -1220,6 +1354,7 @@ const styles = {
     background: '#F7FAFD',
   },
   demoPane: {
+    position: 'relative',
     flex: '1 1 auto',
     minWidth: 0,
     minHeight: 0,
@@ -1244,6 +1379,53 @@ const styles = {
     borderRadius: 12,
     background: '#F7FAFD',
     touchAction: 'none',
+  },
+  matPick: {
+    position: 'absolute',
+    left: 12,
+    top: 8,
+    display: 'flex',
+    gap: 8,
+    zIndex: 3,
+  },
+  demoCol: {
+    display: 'flex',
+    flexDirection: 'column',
+    height: '100%',
+    minHeight: 0,
+  },
+  matBar: {
+    display: 'flex',
+    gap: 8,
+    padding: '0 0 6px',
+    flex: '0 0 auto',
+  },
+  canvasFlex: {
+    width: '100%',
+    flex: '1 1 auto',
+    minHeight: 0,
+    display: 'block',
+    borderRadius: 12,
+    background: '#F7FAFD',
+    touchAction: 'none',
+  },
+  matBtn: {
+    padding: '5px 11px',
+    fontSize: 12.5,
+    borderRadius: 999,
+    border: '1px solid rgba(47,42,38,0.22)',
+    background: 'rgba(255,255,255,0.92)',
+    color: '#37474F',
+    fontWeight: 600,
+  },
+  matOn: {
+    padding: '5px 11px',
+    fontSize: 12.5,
+    borderRadius: 999,
+    border: '1px solid #2f6feb',
+    background: '#e8f1ff',
+    color: '#1b4fb0',
+    fontWeight: 700,
   },
   side: {
     width: 350,
