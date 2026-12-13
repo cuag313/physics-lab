@@ -3,6 +3,10 @@ import SceneShell from '../ui/SceneShell'
 import { useCompactUI } from '../utils/compactUI'
 import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
 import NbThermoLab from './NbThermoLab'
+import {
+  drawIronStand as standShape,
+  drawThermoClamp as clampShape,
+} from './thermalRig'
 
 /**
  * ThermometerScene — 用常见温度计测量温度
@@ -286,205 +290,20 @@ export default function ThermometerScene() {
     ctx.lineCap = 'round'
   }
 
-  /* 横杆：上表面 + 前立面 + 右端面 */
-  function drawBar(ctx, x0, x1, y, h) {
-    ctx.beginPath()
-    ctx.moveTo(x0, y)
-    ctx.lineTo(x1, y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y)
-    ctx.lineTo(x0 + DEP.x, y - DEP.y)
-    ctx.closePath()
-    ctx.fillStyle = '#dfe4e8'
-    ctx.fill()
-    inkStroke(ctx, 1.9)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.rect(x0, y, x1 - x0, h)
-    ctx.fillStyle = '#b3bbc1'
-    ctx.fill()
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.moveTo(x1, y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y + h)
-    ctx.lineTo(x1, y + h)
-    ctx.closePath()
-    ctx.fillStyle = '#8d949b'
-    ctx.fill()
-    inkStroke(ctx, 1.6)
-    ctx.stroke()
+  /* ---- 铁架台、横杆、十字夹头全部来自共享模块 thermalRig.js ---- */
+  const RIG_T = {
+    base: { x0: -152, x1: 60, y: BASE_Y, h: 16 },
+    rod: { x: ROD_X, w: 16, top: TOP_BAR_Y - 10, end: BASE_Y + 2 },
+    topBar: { x0: ROD_X + 8, x1: 12, y: TOP_BAR_Y, h: BAR_H },
   }
 
-  /* 十字夹头：闭合轮廓，横杆从夹头里长出来，不留断口 */
-  function plusPath(ctx, cx, cy, a, b, r) {
-    const P = [
-      [-a, -b], [a, -b], [a, -a], [b, -a], [b, a], [a, a], [a, b], [-a, b], [-a, a], [-b, a], [-b, -a], [-a, -a],
-    ]
-    ctx.beginPath()
-    ctx.moveTo(cx + P[0][0], cy + P[0][1])
-    for (let i = 1; i < P.length; i++) {
-      const prev = P[i - 1]
-      const cur = P[i]
-      const next = P[(i + 1) % P.length]
-      const cross = (cur[0] - prev[0]) * (next[1] - cur[1]) - (cur[1] - prev[1]) * (next[0] - cur[0])
-      if (cross < 0) ctx.arcTo(cx + cur[0], cy + cur[1], cx + next[0], cy + next[1], r)
-      else ctx.lineTo(cx + cur[0], cy + cur[1])
-    }
-    ctx.closePath()
-  }
-
-  function drawClampBlock(ctx, cx, cy) {
-    plusPath(ctx, cx, cy, 6.5, 11, 4.5)
-    const g = ctx.createLinearGradient(cx - 11, 0, cx + 11, 0)
-    g.addColorStop(0, '#c2c8ce')
-    g.addColorStop(0.45, '#e9eef2')
-    g.addColorStop(1, '#a6aeb5')
-    ctx.fillStyle = g
-    ctx.fill()
-    inkStroke(ctx, 2.4)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(cx - 4.5, cy - 4.5, 9, 9, 2.5)
-    ctx.fillStyle = '#7f868d'
-    ctx.fill()
-    inkStroke(ctx, 1.4)
-    ctx.stroke()
-  }
-
-  /* 铁架台：铸铁底座三面 + 镀铬立杆 + 顶部横杆与十字夹 */
   function drawIronStand(ctx) {
-    const bx0 = -152
-    const bx1 = 60
-    const bh = 16
-
-    // 底座上表面
-    ctx.beginPath()
-    ctx.moveTo(bx0, BASE_Y)
-    ctx.lineTo(bx1, BASE_Y)
-    ctx.lineTo(bx1 + DEP.x, BASE_Y - DEP.y)
-    ctx.lineTo(bx0 + DEP.x, BASE_Y - DEP.y)
-    ctx.closePath()
-    ctx.fillStyle = '#a39a8d'
-    ctx.fill()
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
-
-    // 前立面
-    const front = ctx.createLinearGradient(0, BASE_Y, 0, BASE_Y + bh)
-    front.addColorStop(0, '#5f574f')
-    front.addColorStop(1, '#463f39')
-    ctx.beginPath()
-    ctx.rect(bx0, BASE_Y, bx1 - bx0, bh)
-    ctx.fillStyle = front
-    ctx.fill()
-    inkStroke(ctx, 2.4)
-    ctx.stroke()
-
-    // 右侧面
-    ctx.beginPath()
-    ctx.moveTo(bx1, BASE_Y)
-    ctx.lineTo(bx1 + DEP.x, BASE_Y - DEP.y)
-    ctx.lineTo(bx1 + DEP.x, BASE_Y - DEP.y + bh)
-    ctx.lineTo(bx1, BASE_Y + bh)
-    ctx.closePath()
-    ctx.fillStyle = '#4a433c'
-    ctx.fill()
-    inkStroke(ctx, 2)
-    ctx.stroke()
-
-    // 底座顶面的高光
-    ctx.beginPath()
-    ctx.moveTo(bx0 + 8, BASE_Y - 2.4)
-    ctx.lineTo(bx1 - 8, BASE_Y - 2.4)
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)'
-    ctx.lineWidth = 1.4
-    ctx.stroke()
-
-    // 立杆：左暗、中亮、右灰
-    const rod = ctx.createLinearGradient(ROD_X - 2, 0, ROD_X + 16, 0)
-    rod.addColorStop(0, '#9ba2a9')
-    rod.addColorStop(0.32, '#f6f9fb')
-    rod.addColorStop(0.7, '#c6ced4')
-    rod.addColorStop(1, '#868d94')
-    ctx.beginPath()
-    ctx.roundRect(ROD_X, TOP_BAR_Y - 10, 16, BASE_Y - (TOP_BAR_Y - 10) + 2, 3)
-    ctx.fillStyle = rod
-    ctx.fill()
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
-
-    // 杆顶盖
-    ctx.beginPath()
-    ctx.roundRect(ROD_X - 1, TOP_BAR_Y - 12, 18, 5, 2)
-    ctx.fillStyle = '#aab2b9'
-    ctx.fill()
-    inkStroke(ctx, 1.6)
-    ctx.stroke()
-
-    // 顶部横杆 + 十字夹（横杆先画，夹块后画盖住接缝）
-    drawBar(ctx, ROD_X + 8, 12, TOP_BAR_Y, BAR_H)
-    drawClampBlock(ctx, ROD_X + 8, TOP_BAR_Y + BAR_H / 2)
+    standShape(ctx, { rig: RIG_T, bars: 'top', rodCap: true, baseHighlight: true })
   }
 
-  /* 温度计被十字夹夹住：夹头穿过横杆、两片夹爪咬住管身（夹头先画，管身压在上面） */
   function drawThermoClamp(ctx) {
-    const x0 = -15
-    const x1 = 15
-    const h = BLOCK_Y1 - BLOCK_Y0
-
-    // 夹头主体
-    ctx.beginPath()
-    ctx.roundRect(x0, BLOCK_Y0, x1 - x0, h, 4)
-    const g = ctx.createLinearGradient(x0, 0, x1, 0)
-    g.addColorStop(0, '#b8bfc6')
-    g.addColorStop(0.4, '#eef3f6')
-    g.addColorStop(1, '#9fa7ae')
-    ctx.fillStyle = g
-    ctx.fill()
-    inkStroke(ctx, 2.3)
-    ctx.stroke()
-
-    // 通孔阴影（管身从这里穿过去）
-    ctx.beginPath()
-    ctx.roundRect(-6.6, BLOCK_Y0 + 3.2, 13.2, h - 6.4, 3)
-    ctx.fillStyle = 'rgba(70,78,86,0.28)'
-    ctx.fill()
-
-    // 夹爪咬口
-    ctx.strokeStyle = 'rgba(52,46,40,0.85)'
-    ctx.lineWidth = 1.5
-    ;[-1, 1].forEach(sgn => {
-      const bx = sgn * 6.6
-      ctx.beginPath()
-      ctx.moveTo(bx, BLOCK_Y0 + 2.4)
-      ctx.lineTo(bx, BLOCK_CY - 4)
-      ctx.moveTo(bx, BLOCK_CY + 4)
-      ctx.lineTo(bx, BLOCK_Y1 - 2.4)
-      ctx.stroke()
-    })
-
-    // 紧固旋钮
-    ctx.beginPath()
-    ctx.roundRect(15, BLOCK_CY - 5, 8, 10, 2.5)
-    const kg = ctx.createLinearGradient(15, 0, 23, 0)
-    kg.addColorStop(0, '#8e969d')
-    kg.addColorStop(0.5, '#cfd6dc')
-    kg.addColorStop(1, '#79818a')
-    ctx.fillStyle = kg
-    ctx.fill()
-    inkStroke(ctx, 1.6)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(16.6, BLOCK_CY)
-    ctx.lineTo(21.4, BLOCK_CY)
-    ctx.strokeStyle = 'rgba(47,42,38,0.7)'
-    ctx.lineWidth = 1.2
-    ctx.stroke()
+    clampShape(ctx, { x: 0, cy: BLOCK_CY, w: 30, h: BLOCK_Y1 - BLOCK_Y0 })
   }
-
   function drawBeaker(ctx, s) {
     const { halfW, rimY, ryRim, bottomY, ryBot, waterY, ryWater } = BK
 

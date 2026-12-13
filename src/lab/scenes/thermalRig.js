@@ -1,15 +1,15 @@
-/* 热学器材共享绘制模块（铁架台 / 十字夹 / 石棉网 / 烧杯 / 温度计 / 酒精灯 / 火焰）
+/* 热学器材共享绘制模块 —— 四个热学实验（熔化 / 沸腾 / 温度计 / 吸热能力）唯一的器材画法
  *
- * 这套几何与画法来自已经验收过的「观察水的沸腾」与「温度计的使用」两个实验：
- *   - 铁架台、石棉网、烧杯、酒精灯：与「沸腾」完全同一套坐标与笔触
- *   - 温度计夹持（十字夹头 + 通孔 + 夹爪咬口 + 紧固旋钮）：与「温度计」同一套做法
- * 以后热学实验只改这里，其它场景自动跟着变，不再各画一份。
+ * 所有函数都接受可选的几何参数（默认值 = RIG，即「沸腾」那一套坐标），
+ * 各实验只在几何确有差别时传自己的数字，画法代码只有这一份。
+ *
+ * 单位：局部坐标，烧杯中轴 x = 0，底座底边 y 向下为正。
  */
 
 export const INK = '#2f2a26'
 export const DEP = { x: 10, y: 6.5 }
 
-/* 标准几何：烧杯中轴为 x = 0，底座底边 y 向下为正 */
+/* 标准几何（沸腾 / 吸热能力 / 熔化 共用） */
 export const RIG = {
   base: { x0: -152, x1: 56, y: 124, h: 15 },
   rod: { x: -140, w: 16, top: -158 },
@@ -24,6 +24,10 @@ export const RIG = {
 export function inkStroke(ctx, w = 2.2) {
   ctx.strokeStyle = INK
   ctx.lineWidth = w
+}
+
+/* 需要圆角接头的地方（曲线、夹头）单独开一下 */
+function roundJoin(ctx) {
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
 }
@@ -96,9 +100,21 @@ export function drawClampBlock(ctx, cx, cy) {
   ctx.stroke()
 }
 
-/* 铁架台：铸铁底座三面 + 镀铬立杆 + 顶部横杆与十字夹 + 中部横杆与十字夹 */
-export function drawIronStand(ctx) {
-  const { base, rod, topBar, midBar } = RIG
+/* 十字夹咬住温度计的「环」：管身从环里穿过 */
+export function drawTubeJaw(ctx, { x = RIG.tube.x, y = -152, rx = 12, ry = 5.5 } = {}) {
+  ctx.beginPath()
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(214,220,226,0.5)'
+  ctx.fill()
+  inkStroke(ctx, 3.2)
+  ctx.stroke()
+}
+
+/* 铁架台：铸铁底座三面 + 镀铬立杆 + 横杆十字夹
+   bars: 'both'（顶杆+中杆，默认）| 'top'（只有顶杆，如温度计实验）
+   extraBars: [{ x0, x1, y, h }] 追加横杆（如熔化实验夹试管的那根） */
+export function drawIronStand(ctx, { rig = RIG, bars = 'both', extraBars = [], jaw = null, rodCap = false, baseHighlight = false } = {}) {
+  const { base, rod, topBar, midBar } = rig
 
   // 底座上表面
   ctx.beginPath()
@@ -113,9 +129,12 @@ export function drawIronStand(ctx) {
   ctx.stroke()
 
   // 前立面
+  const front = ctx.createLinearGradient(0, base.y, 0, base.y + base.h)
+  front.addColorStop(0, '#5f574f')
+  front.addColorStop(1, '#463f39')
   ctx.beginPath()
   ctx.rect(base.x0, base.y, base.x1 - base.x0, base.h)
-  ctx.fillStyle = '#5f574f'
+  ctx.fillStyle = baseHighlight ? front : '#5f574f'
   ctx.fill()
   inkStroke(ctx, 2.4)
   ctx.stroke()
@@ -132,25 +151,53 @@ export function drawIronStand(ctx) {
   inkStroke(ctx, 2)
   ctx.stroke()
 
+  if (baseHighlight) {
+    ctx.beginPath()
+    ctx.moveTo(base.x0 + 8, base.y - 2.4)
+    ctx.lineTo(base.x1 - 8, base.y - 2.4)
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+  }
+
   // 立杆：左暗、中亮、右灰
+  const rodEnd = rig.rod.end == null ? base.y - 3 : rig.rod.end
   const rg = ctx.createLinearGradient(rod.x, 0, rod.x + rod.w, 0)
   rg.addColorStop(0, '#9ba2a9')
   rg.addColorStop(0.35, '#f3f6f8')
   rg.addColorStop(1, '#868d94')
   ctx.beginPath()
-  ctx.roundRect(rod.x, rod.top, rod.w, base.y - rod.top + 2, 3)
+  ctx.roundRect(rod.x, rod.top, rod.w, rodEnd - rod.top, 3)
   ctx.fillStyle = rg
   ctx.fill()
   inkStroke(ctx, 2.2)
   ctx.stroke()
 
+  if (rodCap) {
+    ctx.beginPath()
+    ctx.roundRect(rod.x - 1, rod.top - 2, rod.w + 2, 5, 2)
+    ctx.fillStyle = '#aab2b9'
+    ctx.fill()
+    inkStroke(ctx, 1.6)
+    ctx.stroke()
+  }
+
   // ① 顶部横杆（夹温度计）：横杆先画，夹块后画盖住接缝
   drawBar(ctx, topBar.x0, topBar.x1, topBar.y, topBar.h)
   drawClampBlock(ctx, topBar.x0, topBar.y + topBar.h / 2)
+  if (jaw) drawTubeJaw(ctx, jaw)
 
   // ② 中部横杆（托石棉网）
-  drawBar(ctx, midBar.x0, midBar.x1, midBar.y, midBar.h)
-  drawClampBlock(ctx, midBar.x0, midBar.y + midBar.h / 2)
+  if (bars === 'both') {
+    drawBar(ctx, midBar.x0, midBar.x1, midBar.y, midBar.h)
+    drawClampBlock(ctx, midBar.x0, midBar.y + midBar.h / 2)
+  }
+
+  // ③ 追加横杆
+  extraBars.forEach(b => {
+    drawBar(ctx, b.x0, b.x1, b.y, b.h)
+    drawClampBlock(ctx, b.x0, b.y + b.h / 2)
+  })
 }
 
 /* 十字夹夹住温度计：夹头带通孔，两片夹爪咬住管身，右侧紧固旋钮。
@@ -212,8 +259,8 @@ export function drawThermoClamp(ctx, { x = RIG.tube.x, cy = RIG.topBar.y + RIG.t
 }
 
 /* 石棉网：与铁架台同一套透视的斜置网板，分两遍画（上表面 / 前沿厚度） */
-export function drawGauze(ctx, phase = 'back') {
-  const { w, front, back, dx, th } = RIG.gauze
+export function drawGauze(ctx, phase = 'back', rig = RIG) {
+  const { w, front, back, dx, th } = rig.gauze
   const depth = front - back
 
   if (phase === 'back') {
@@ -270,10 +317,11 @@ export function drawGauze(ctx, phase = 'back') {
 }
 
 /* 酒精灯；capOff = true 时灯帽取下来立在底座右边 */
-export function drawBurner(ctx, { capOff = true } = {}) {
+export function drawBurner(ctx, { capOff = true, rig = RIG } = {}) {
+  const { base } = rig.burner
   const bodyPath = () => {
     ctx.beginPath()
-    ctx.moveTo(-36, 124)
+    ctx.moveTo(-36, base)
     ctx.lineTo(-36, 108)
     ctx.quadraticCurveTo(-36, 96, -18, 92)
     ctx.lineTo(-12, 90)
@@ -282,8 +330,8 @@ export function drawBurner(ctx, { capOff = true } = {}) {
     ctx.lineTo(12, 90)
     ctx.lineTo(18, 92)
     ctx.quadraticCurveTo(36, 96, 36, 108)
-    ctx.lineTo(36, 124)
-    ctx.quadraticCurveTo(0, 132, -36, 124)
+    ctx.lineTo(36, base)
+    ctx.quadraticCurveTo(0, base + 8, -36, base)
     ctx.closePath()
   }
 
@@ -326,27 +374,33 @@ export function drawBurner(ctx, { capOff = true } = {}) {
   ctx.stroke()
 
   if (capOff) {
-    // 灯芯（露出灯口，等火焰画上去）
+    // 灯芯座 + 灯芯（露出灯口，等火焰画上去）
     ctx.beginPath()
-    ctx.roundRect(-3.4, 78, 6.8, 8, 2)
+    ctx.roundRect(-5, 79, 10, 7, 2)
+    ctx.fillStyle = '#cfc8b6'
+    ctx.fill()
+    inkStroke(ctx, 1.5)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(-3.4, 73, 6.8, 7, 2)
     ctx.fillStyle = '#eae0c6'
     ctx.fill()
     inkStroke(ctx, 1.3)
     ctx.stroke()
     // 取下的灯帽：立在底座右边
     ctx.beginPath()
-    ctx.moveTo(45, 122)
-    ctx.lineTo(45, 112)
-    ctx.quadraticCurveTo(54, 118, 63, 112)
-    ctx.lineTo(63, 122)
-    ctx.quadraticCurveTo(54, 128, 45, 122)
+    ctx.moveTo(45, base - 2)
+    ctx.lineTo(45, base - 12)
+    ctx.quadraticCurveTo(54, base - 6, 63, base - 12)
+    ctx.lineTo(63, base - 2)
+    ctx.quadraticCurveTo(54, base + 4, 45, base - 2)
     ctx.closePath()
     ctx.fillStyle = 'rgba(214,222,228,0.95)'
     ctx.fill()
     inkStroke(ctx, 1.8)
     ctx.stroke()
     ctx.beginPath()
-    ctx.ellipse(54, 112, 9, 3.6, 0, 0, Math.PI * 2)
+    ctx.ellipse(54, base - 12, 9, 3.6, 0, 0, Math.PI * 2)
     ctx.fillStyle = 'rgba(236,241,244,0.95)'
     ctx.fill()
     inkStroke(ctx, 1.6)
@@ -401,39 +455,52 @@ export function drawFlame(ctx, { on = true, t = 0, seed = 0 } = {}) {
   ctx.restore()
 }
 
-/* 烧杯：液体 → （裁在液体内画气泡）→ 液面 → 温度计 → 杯体玻璃 → 杯口 → 刻度 → 高光
-   liquid: { top, bot } 渐变色；levelY / ryLevel 液面；decorate(ctx) 画在液体里的东西（气泡等）；
-   tube() 温度计（先画管子再盖玻璃，管身才像插在杯里） */
-export function drawBeaker(ctx, { liquid = { top: '#cdeefb', bot: '#8bd0e9' }, levelY = RIG.beaker.waterY, ryLevel = RIG.beaker.ryWater, bottomY = RIG.beaker.bottomY, decorate = null, tube = null } = {}) {
-  const { halfW, rimY, ryRim, ryBot } = RIG.beaker
+/* 烧杯：液体 →（裁在液体内画气泡）→ 液面 →（水面破裂气泡）→ 温度计 → 杯体玻璃 → 杯口 → 刻度 → 高光
+   hasWater=false 时只画空杯；decorate/overlay 用于气泡等场景化内容；
+   tube() 在杯体玻璃之前调用，管身被玻璃压住 = 插在液体里 */
+export function drawBeaker(ctx, {
+  beaker = RIG.beaker,
+  hasWater = true,
+  liquid = { top: '#cdeefb', bot: '#8bd0e9' },
+  levelY = beaker.waterY,
+  ryLevel = beaker.ryWater,
+  bottomY = beaker.bottomY,
+  decorate = null,
+  overlay = null,
+  tube = null,
+} = {}) {
+  const { halfW, rimY, ryRim, ryBot } = beaker
 
-  // 液体
-  ctx.beginPath()
-  ctx.moveTo(-halfW, levelY)
-  ctx.lineTo(-halfW, bottomY)
-  ctx.quadraticCurveTo(0, bottomY + ryBot * 2, halfW, bottomY)
-  ctx.lineTo(halfW, levelY)
-  ctx.ellipse(0, levelY, halfW, ryLevel, 0, 0, Math.PI, true)
-  ctx.closePath()
-  const lg = ctx.createLinearGradient(0, levelY, 0, bottomY + ryBot * 2)
-  lg.addColorStop(0, liquid.top)
-  lg.addColorStop(1, liquid.bot)
-  ctx.fillStyle = lg
-  ctx.fill()
+  if (hasWater) {
+    ctx.beginPath()
+    ctx.moveTo(-halfW, levelY)
+    ctx.lineTo(-halfW, bottomY)
+    ctx.quadraticCurveTo(0, bottomY + ryBot * 2, halfW, bottomY)
+    ctx.lineTo(halfW, levelY)
+    ctx.ellipse(0, levelY, halfW, ryLevel, 0, 0, Math.PI, true)
+    ctx.closePath()
+    const lg = ctx.createLinearGradient(0, levelY, 0, bottomY + ryBot * 2)
+    lg.addColorStop(0, liquid.top)
+    lg.addColorStop(1, liquid.bot)
+    ctx.fillStyle = lg
+    ctx.fill()
 
-  if (decorate) {
-    ctx.save()
-    ctx.clip()
-    decorate(ctx)
-    ctx.restore()
+    if (decorate) {
+      ctx.save()
+      ctx.clip()
+      decorate(ctx)
+      ctx.restore()
+    }
+
+    // 液面
+    ctx.beginPath()
+    ctx.ellipse(0, levelY, halfW - 1, ryLevel, 0, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(47,42,38,0.5)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+
+    if (overlay) overlay(ctx)
   }
-
-  // 液面
-  ctx.beginPath()
-  ctx.ellipse(0, levelY, halfW - 1, ryLevel, 0, 0, Math.PI * 2)
-  ctx.strokeStyle = 'rgba(47,42,38,0.5)'
-  ctx.lineWidth = 1.5
-  ctx.stroke()
 
   // 温度计：先画管子，再把杯壁玻璃盖上去
   if (tube) tube()
@@ -476,10 +543,22 @@ export function drawBeaker(ctx, { liquid = { top: '#cdeefb', bot: '#8bd0e9' }, l
   ctx.stroke()
 }
 
-/* 温度计：管身 + 玻璃泡 + 液柱；labels = true 时左侧标 0/20/…/100
-   管顶穿过夹头再露出 head 一段，刻度从夹头下方开始 —— 与「温度计」实验同一读法 */
-export function drawThermometer(ctx, { x = RIG.tube.x, temp = 20, top = RIG.tube.top, scaleTop = RIG.tube.scaleTop, bulbY = RIG.tube.bulbY, labels = false } = {}) {
-  const y0 = bulbY - 7
+/* 温度计：管身 + 玻璃泡 + 液柱
+   ticks: 'coarse' 每 10 ℃ 一格（沸腾/熔化）| 'fine' 每 1 ℃ 一格 + 数字（温度计/吸热能力）
+   zeroY = 0 ℃ 的位置；colEnd = 液柱下端（插进玻璃泡里的长度） */
+export function drawThermometer(ctx, {
+  x = RIG.tube.x,
+  temp = 20,
+  top = RIG.tube.top,
+  scaleTop = RIG.tube.scaleTop,
+  zeroY = null,
+  bulbY = RIG.tube.bulbY,
+  colEnd = null,
+  labels = false,
+  ticks = 'fine',
+} = {}) {
+  const y0 = zeroY == null ? bulbY - 7 : zeroY
+  const stop = colEnd == null ? bulbY + 4 : colEnd
   const span = y0 - scaleTop
 
   ctx.beginPath()
@@ -498,37 +577,50 @@ export function drawThermometer(ctx, { x = RIG.tube.x, temp = 20, top = RIG.tube
 
   const yOf = v => y0 - (v / 100) * span
 
-  ctx.strokeStyle = 'rgba(52,46,40,0.75)'
-  const step = labels ? 1 : 10
-  for (let v = 0; v <= 100; v += step) {
-    const yy = yOf(v)
-    const len = v % 10 === 0 ? 7 : v % 5 === 0 ? 4.6 : 2.8
-    ctx.lineWidth = v % 10 === 0 ? 1.15 : 0.62
-    ctx.beginPath()
-    ctx.moveTo(x + 4, yy)
-    ctx.lineTo(x + 4 + len, yy)
-    ctx.stroke()
-  }
-  if (labels) {
-    ctx.fillStyle = 'rgba(47,42,38,0.9)'
-    ctx.font = '700 7px "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'right'
-    for (let v = 0; v <= 100; v += 20) ctx.fillText(String(v), x - 5.4, yOf(v) + 2.4)
-  }
-
-  // 红色液柱（从玻璃泡往上长）
-  const value = Math.max(0, Math.min(100, temp))
-  const colTop = yOf(value)
-  ctx.beginPath()
-  ctx.roundRect(x - 1.8, colTop, 3.6, bulbY - colTop + 4, 1.8)
-  ctx.fillStyle = '#e23b34'
-  ctx.fill()
-
+  // 玻璃泡（先画泡、再画刻度和液柱，液柱压住泡的上沿）
   ctx.beginPath()
   ctx.arc(x, bulbY, 6, 0, Math.PI * 2)
   ctx.fillStyle = '#e23b34'
   ctx.fill()
-  ctx.strokeStyle = '#b3241f'
-  ctx.lineWidth = 1.2
+  ctx.strokeStyle = ticks === 'coarse' ? INK : '#b3241f'
+  ctx.lineWidth = ticks === 'coarse' ? 1.6 : 1.2
   ctx.stroke()
+
+  if (ticks === 'coarse') {
+    ctx.strokeStyle = 'rgba(60,54,48,0.8)'
+    ctx.lineWidth = 0.8
+    for (let v = 0; v <= 100; v += 10) {
+      const y = yOf(v)
+      const long = v % 20 === 0
+      ctx.beginPath()
+      ctx.moveTo(x - 4, y)
+      ctx.lineTo(x - 4 - (long ? 7 : 3.6), y)
+      ctx.stroke()
+    }
+  } else {
+    ctx.strokeStyle = 'rgba(52,46,40,0.75)'
+    for (let v = 0; v <= 100; v += 1) {
+      const yy = yOf(v)
+      const len = v % 10 === 0 ? 7 : v % 5 === 0 ? 4.6 : 2.8
+      ctx.lineWidth = v % 10 === 0 ? 1.15 : 0.62
+      ctx.beginPath()
+      ctx.moveTo(x + 4, yy)
+      ctx.lineTo(x + 4 + len, yy)
+      ctx.stroke()
+    }
+    if (labels) {
+      ctx.fillStyle = 'rgba(47,42,38,0.9)'
+      ctx.font = '700 7px "Microsoft YaHei", sans-serif'
+      ctx.textAlign = 'right'
+      for (let v = 0; v <= 100; v += 20) ctx.fillText(String(v), x - 5.4, yOf(v) + 2.4)
+    }
+  }
+
+  // 红色液柱（从玻璃泡往上长）
+  const value = Math.max(0, Math.min(100, temp))
+  const h = Math.max(2, (value / 100) * span)
+  ctx.beginPath()
+  ctx.roundRect(x - 1.8, y0 - h, 3.6, Math.max(2, stop - (y0 - h)), 1.8)
+  ctx.fillStyle = '#e23b34'
+  ctx.fill()
 }

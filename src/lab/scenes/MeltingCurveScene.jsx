@@ -3,6 +3,14 @@ import SceneShell from '../ui/SceneShell'
 import NbMeltingLab from './NbMeltingLab'
 import { useCompactUI } from '../utils/compactUI'
 import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
+import {
+  RIG,
+  inkStroke,
+  drawIronStand as standShape,
+  drawBurner as burnerShape,
+  drawFlame as flameShape,
+  drawGauze as gauzeShape,
+} from './thermalRig'
 
 const LESSON = THERMAL_LESSONS.meltingCurve
 /* 画布设计高度：画布比它矮（手机横屏约 300）时整体等比缩小，逻辑坐标仍按 360 高排版 */
@@ -387,150 +395,21 @@ export default function MeltingCurveScene() {
      铁圈上石棉网，烧杯水浴里插试管，杯口压带孔硬纸板，下方酒精灯的火苗舔着石棉网。 */
   const INK = '#2f2a26'
   const DEP = { x: 10, y: 6.5 }
-  function inkStroke(ctx, w = 2.2) {
-    ctx.strokeStyle = INK
-    ctx.lineWidth = w
-  }
-
-  // 水平横杆：上表面（平行四边形）+ 前立面 + 右端面，三面同深才有立体感
-  function drawBar(ctx, x0, x1, y, h, top = '#dfe4e8', front = '#b3bbc1') {
-    ctx.beginPath()
-    ctx.moveTo(x0, y)
-    ctx.lineTo(x1, y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y)
-    ctx.lineTo(x0 + DEP.x, y - DEP.y)
-    ctx.closePath()
-    ctx.fillStyle = top
-    ctx.fill()
-    inkStroke(ctx, 1.9)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.rect(x0, y, x1 - x0, h)
-    ctx.fillStyle = front
-    ctx.fill()
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.moveTo(x1, y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y + h)
-    ctx.lineTo(x1, y + h)
-    ctx.closePath()
-    ctx.fillStyle = '#8d949b'
-    ctx.fill()
-    inkStroke(ctx, 1.6)
-    ctx.stroke()
-  }
-
-  // 十字夹：夹块 + 旋钮。夹块必须「后画」、并且盖住横杆的根部，
-  // 这样横杆是从夹块里长出来的（十字形），不会在接缝处露出断口。
-  /* 十字形夹头轮廓：一个「十」字，四角为凸出的圆角耳、内凹处保持尖角，
-     轮廓一整条画完，没有内部接缝，横杆插进来就自然「长」在夹头里 */
-  function plusPath(ctx, cx, cy, a, b, r) {
-    const P = [
-      [-a, -b], [a, -b], [a, -a], [b, -a], [b, a], [a, a], [a, b], [-a, b], [-a, a], [-b, a], [-b, -a], [-a, -a],
-    ]
-    ctx.beginPath()
-    ctx.moveTo(cx + P[0][0], cy + P[0][1])
-    for (let i = 1; i < P.length; i++) {
-      const prev = P[i - 1]
-      const cur = P[i]
-      const next = P[(i + 1) % P.length]
-      const cross = (cur[0] - prev[0]) * (next[1] - cur[1]) - (cur[1] - prev[1]) * (next[0] - cur[0])
-      if (cross < 0) {
-        ctx.arcTo(cx + cur[0], cy + cur[1], cx + next[0], cy + next[1], r)
-      } else {
-        ctx.lineTo(cx + cur[0], cy + cur[1])
-      }
-    }
-    ctx.closePath()
-  }
-
-  function drawClampBlock(ctx, cx, cy, w = 25, h = 27) {
-    plusPath(ctx, cx, cy, 6.5, 11, 4.5)
-    const g = ctx.createLinearGradient(cx - 11, 0, cx + 11, 0)
-    g.addColorStop(0, '#c2c8ce')
-    g.addColorStop(0.45, '#e9eef2')
-    g.addColorStop(1, '#a6aeb5')
-    ctx.fillStyle = g
-    ctx.fill()
-    inkStroke(ctx, 2.4)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(cx - 4.5, cy - 4.5, 9, 9, 2.5)
-    ctx.fillStyle = '#7f868d'
-    ctx.fill()
-    inkStroke(ctx, 1.4)
-    ctx.stroke()
+  /* ---- 器材画法全部来自共享模块 thermalRig.js，这里只传本实验的几何与状态 ---- */
+  const RIG_M = {
+    ...RIG,
+    topBar: { ...RIG.topBar, x1: -6 },
+    midBar: { ...RIG.midBar, x1: -58 },
   }
 
   function drawIronStand(ctx) {
-    const bx0 = -152
-    const bx1 = 56
-    const by = 124
-    const bh = 15
+    standShape(ctx, {
+      rig: RIG_M,
+      jaw: { x: 0, y: -152 },
+      extraBars: [{ x0: -132, x1: -22, y: -96, h: 6.5 }],
+    })
 
-    // 底座：上表面（看得到一点顶面）+ 前立面 + 右侧面
-    ctx.beginPath()
-    ctx.moveTo(bx0, by)
-    ctx.lineTo(bx1, by)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y)
-    ctx.lineTo(bx0 + DEP.x, by - DEP.y)
-    ctx.closePath()
-    ctx.fillStyle = '#a39a8d'
-    ctx.fill()
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.rect(bx0, by, bx1 - bx0, bh)
-    ctx.fillStyle = '#5f574f'
-    ctx.fill()
-    inkStroke(ctx, 2.4)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.moveTo(bx1, by)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y + bh)
-    ctx.lineTo(bx1, by + bh)
-    ctx.closePath()
-    ctx.fillStyle = '#4a433c'
-    ctx.fill()
-    inkStroke(ctx, 2)
-    ctx.stroke()
-
-    // 立杆（圆柱：左侧暗、中间亮、右侧灰）
-    const rod = ctx.createLinearGradient(-140, 0, -124, 0)
-    rod.addColorStop(0, '#9ba2a9')
-    rod.addColorStop(0.35, '#f3f6f8')
-    rod.addColorStop(1, '#868d94')
-    ctx.beginPath()
-    ctx.roundRect(-140, -158, 16, 279, 3)
-    ctx.fillStyle = rod
-    ctx.fill()
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
-
-    // ① 顶部十字夹：横杆夹温度计（横杆先画、夹块后画盖住接缝）
-    drawBar(ctx, -132, -6, -156, 7)
-    drawClampBlock(ctx, -132, -152.5)
-    ctx.beginPath()
-    ctx.ellipse(0, -152, 12, 5.5, 0, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(214,220,226,0.5)'
-    ctx.fill()
-    inkStroke(ctx, 3.2)
-    ctx.stroke()
-
-    // ② 中部十字夹：横杆托住石棉网（铁圈被网板挡住，只留横杆）
-    drawBar(ctx, -132, -58, 36, 7)
-    drawClampBlock(ctx, -132, 39.5)
-
-    // ③ 下部十字夹：横杆夹住试管（原来缺的这根横杆）
-    drawBar(ctx, -132, -22, -96, 6.5)
-    drawClampBlock(ctx, -132, -92.75)
+    // ③ 夹住试管的夹爪块（本实验特有，压在第三根横杆末端）
     ctx.beginPath()
     ctx.roundRect(-25, -102, 13, 20, 3)
     ctx.fillStyle = '#8d949b'
@@ -546,186 +425,15 @@ export default function MeltingCurveScene() {
   }
 
   function drawBurner(ctx) {
-    // 灯体：圆肩玻璃酒精灯，底部画椭圆弧、灯口画椭圆口，和整体透视一致
-    const bodyPath = () => {
-      ctx.beginPath()
-      ctx.moveTo(-36, 124)
-      ctx.lineTo(-36, 108)
-      ctx.quadraticCurveTo(-36, 96, -18, 92)
-      ctx.lineTo(-12, 90)
-      ctx.lineTo(-12, 87)
-      ctx.lineTo(12, 87)
-      ctx.lineTo(12, 90)
-      ctx.lineTo(18, 92)
-      ctx.quadraticCurveTo(36, 96, 36, 108)
-      ctx.lineTo(36, 124)
-      ctx.quadraticCurveTo(0, 132, -36, 124)
-      ctx.closePath()
-    }
-
-    const body = ctx.createLinearGradient(-36, 0, 36, 0)
-    body.addColorStop(0, 'rgba(196,214,222,0.95)')
-    body.addColorStop(0.38, 'rgba(255,255,255,0.95)')
-    body.addColorStop(1, 'rgba(176,196,206,0.95)')
-    bodyPath()
-    ctx.fillStyle = body
-    ctx.fill()
-
-    // 酒精液面（椭圆）
-    ctx.save()
-    bodyPath()
-    ctx.clip()
-    ctx.fillStyle = 'rgba(124,212,202,0.55)'
-    ctx.fillRect(-40, 106, 80, 28)
-    ctx.restore()
-    ctx.beginPath()
-    ctx.ellipse(0, 106, 30, 6.5, 0, 0, Math.PI * 2)
-    ctx.strokeStyle = 'rgba(46,110,104,0.65)'
-    ctx.lineWidth = 1.4
-    ctx.stroke()
-
-    bodyPath()
-    inkStroke(ctx, 2.4)
-    ctx.stroke()
-
-    // 灯口：金属圈（椭圆顶）+ 灯芯管 + 灯芯
-    ctx.beginPath()
-    ctx.ellipse(0, 87, 13, 4.6, 0, 0, Math.PI * 2)
-    ctx.fillStyle = '#c9bda0'
-    ctx.fill()
-    inkStroke(ctx, 1.8)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(-13, 85, 26, 3.6, 1.6)
-    ctx.fillStyle = '#b0a284'
-    ctx.fill()
-    inkStroke(ctx, 1.4)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(-5, 79, 10, 7, 2)
-    ctx.fillStyle = '#cfc8b6'
-    ctx.fill()
-    inkStroke(ctx, 1.5)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(-3.4, 73, 6.8, 7, 2)
-    ctx.fillStyle = '#eae0c6'
-    ctx.fill()
-    inkStroke(ctx, 1.3)
-    ctx.stroke()
-
-    // 取下的灯帽：立在底座右边（同样画上口椭圆）
-    ctx.beginPath()
-    ctx.moveTo(45, 122)
-    ctx.lineTo(45, 112)
-    ctx.quadraticCurveTo(54, 118, 63, 112)
-    ctx.lineTo(63, 122)
-    ctx.quadraticCurveTo(54, 128, 45, 122)
-    ctx.closePath()
-    ctx.fillStyle = 'rgba(214,222,228,0.95)'
-    ctx.fill()
-    inkStroke(ctx, 1.8)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.ellipse(54, 112, 9, 3.6, 0, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(236,241,244,0.95)'
-    ctx.fill()
-    inkStroke(ctx, 1.6)
-    ctx.stroke()
+    burnerShape(ctx)
   }
 
   function drawFlame(ctx, s) {
-    if (!s.heating) return
-    const flick = 1 + 0.05 * Math.sin(s.t * 11)
-    ctx.save()
-    ctx.translate(0, 74)
-    ctx.scale(1, flick)
-    const g = ctx.createLinearGradient(0, -33, 0, 4)
-    g.addColorStop(0, '#ffd76a')
-    g.addColorStop(0.55, '#ff9f3c')
-    g.addColorStop(1, 'rgba(255,140,50,0.75)')
-    ctx.beginPath()
-    ctx.moveTo(-12, 1)
-    ctx.quadraticCurveTo(-12, -20, 0, -33)
-    ctx.quadraticCurveTo(12, -20, 12, 1)
-    ctx.quadraticCurveTo(0, 7, -12, 1)
-    ctx.fillStyle = g
-    ctx.fill()
-    inkStroke(ctx, 1.5)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(-5.4, 1)
-    ctx.quadraticCurveTo(-5.4, -12, 0, -19)
-    ctx.quadraticCurveTo(5.4, -12, 5.4, 1)
-    ctx.quadraticCurveTo(0, 4, -5.4, 1)
-    ctx.fillStyle = 'rgba(255,252,232,0.95)'
-    ctx.fill()
-    ctx.restore()
+    flameShape(ctx, { on: s.heating, t: s.t })
   }
 
-  /* 石棉网：一块和铁架台同一套透视的斜置网板。
-     前沿在 y=40（靠近观察者）、后沿在 y=16 并向右收 32，纵深斜率和底座一致；
-     分两遍画：'back' 画上表面与网纹（会被烧杯正常遮挡），'front' 画前沿厚度与右端面。 */
-  const GAUZE = { w: 70, front: 40, back: 16, dx: 32, th: 6 }
-
   function drawGauze(ctx, phase = 'back') {
-    const { w, front, back, dx, th } = GAUZE
-    const depth = front - back
-
-    if (phase === 'back') {
-      ctx.beginPath()
-      ctx.moveTo(-w, front)
-      ctx.lineTo(w, front)
-      ctx.lineTo(w + dx, back)
-      ctx.lineTo(-w + dx, back)
-      ctx.closePath()
-      ctx.fillStyle = '#d3d8dd'
-      ctx.fill()
-
-      // 网纹：一组沿纵深、一组横向
-      ctx.save()
-      ctx.clip()
-      ctx.strokeStyle = 'rgba(56,50,44,0.36)'
-      ctx.lineWidth = 0.8
-      for (let x = -w; x <= w; x += 7) {
-        ctx.beginPath()
-        ctx.moveTo(x, front + 1)
-        ctx.lineTo(x + dx, back - 1)
-        ctx.stroke()
-      }
-      for (let t = 0; t <= 1.0001; t += 0.2) {
-        const yy = front - depth * t
-        ctx.beginPath()
-        ctx.moveTo(-w + dx * t, yy)
-        ctx.lineTo(w + dx * t, yy)
-        ctx.stroke()
-      }
-      ctx.restore()
-
-      inkStroke(ctx, 2.2)
-      ctx.stroke()
-      return
-    }
-
-    // 前沿厚度（一整条，压在烧杯前方，网板看起来是连续的一块）
-    ctx.beginPath()
-    ctx.rect(-w, front, w * 2, th)
-    ctx.fillStyle = '#b4bbc1'
-    ctx.fill()
-    inkStroke(ctx, 1.9)
-    ctx.stroke()
-
-    // 右端面：沿纵深的一条窄边
-    ctx.beginPath()
-    ctx.moveTo(w, front)
-    ctx.lineTo(w + dx, back)
-    ctx.lineTo(w + dx, back + th)
-    ctx.lineTo(w, front + th)
-    ctx.closePath()
-    ctx.fillStyle = '#9aa1a7'
-    ctx.fill()
-    inkStroke(ctx, 1.5)
-    ctx.stroke()
+    gauzeShape(ctx, phase)
   }
 
   function sampleColors(material) {
