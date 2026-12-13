@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import SceneShell from '../ui/SceneShell'
 import { useCompactUI } from '../utils/compactUI'
 import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
+import NbBoilingLab from './NbBoilingLab'
 
 /**
  * BoilingWaterScene — 探究水的沸腾
@@ -313,6 +314,8 @@ export default function BoilingWaterScene() {
       s.lit = false
       s.buildMsg = ''
       resetRun()
+      /* 自己动手用的是 NB 真实器材台，重置也交给它自己 */
+      document.dispatchEvent(new CustomEvent('nb-boiling-reset'))
       return
     }
     s.step = 0
@@ -679,7 +682,7 @@ export default function BoilingWaterScene() {
     ctx.stroke()
   }
 
-  function drawBeaker(ctx, s, info, hasWater = true) {
+  function drawBeaker(ctx, s, info, hasWater = true, tube = null) {
     const { halfW, rimY, ryRim, bottomY, ryBot, waterY, ryWater } = BK
 
     if (hasWater) {
@@ -771,6 +774,10 @@ export default function BoilingWaterScene() {
       }
     }
     }
+
+    /* 温度计在水里：先画管子、再把杯壁玻璃盖上去，
+       管身被玻璃和杯口描边压住，才看得出是「插在杯子里」而不是贴在杯外 */
+    if (tube) tube()
 
     // 杯体玻璃
     ctx.beginPath()
@@ -918,11 +925,10 @@ export default function BoilingWaterScene() {
     drawIronStand(ctx)
     drawBurner(ctx)
     drawGauze(ctx, 'back')
-    drawBeaker(ctx, s, info, true)
+    drawBeaker(ctx, s, info, true, () => drawThermometer(ctx, BK.holeX, s.temp))
     drawCardboard(ctx)
     drawGauze(ctx, 'front')
     drawFlame(ctx, s)
-    drawThermometer(ctx, BK.holeX, s.temp)
     drawSteam(ctx, s, info)
 
     ctx.restore()
@@ -1187,9 +1193,6 @@ export default function BoilingWaterScene() {
   const canvasProps = { ref: canvasRef }
 
   if (tab === 2) {
-    const pl = s.placed || {}
-    const miss = missingCore()
-    const ready = miss.length === 0 && s.lit
     return (
       <SceneShell
         title="探究水的沸腾"
@@ -1200,80 +1203,7 @@ export default function BoilingWaterScene() {
         tab2Label="🔧 自己动手"
         handsOn={THERMAL_HANDS_ON.boilingWater}
       >
-        <div style={{ ...styles.workspace, flexDirection: 'row' }}>
-          <div style={{ flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 6, boxSizing: 'border-box', position: 'relative' }}>
-            <canvas {...canvasProps} style={styles.canvasFlex} />
-            <div style={styles.buildBadge}>
-              {miss.length ? `还差 ${miss.length} 件核心器材` : s.lit ? '装置就绪，可以加热' : '装置就绪，点火柴点火'}
-            </div>
-          </div>
-
-          <div className="boil-bench" style={{ ...styles.bench, ...((compact || narrow) ? styles.benchCompact : null) }}>
-            <div style={styles.benchHead}>
-              <div style={styles.benchTitle}>🧰 器材台</div>
-              {!(compact || narrow) && <div style={styles.benchSub}>点卡片放入</div>}
-            </div>
-
-            <div style={styles.palGrid}>
-              {PALETTE.map(it => {
-                const on = it.key === 'matches' ? s.placed.matches : pl[it.key]
-                const small = compact || narrow
-                return (
-                  <button
-                    key={it.key}
-                    type="button"
-                    style={on
-                      ? (small ? styles.palCardOnSmall : styles.palCardOn)
-                      : (small ? styles.palCardSmall : styles.palCard)}
-                    onClick={() => placeItem(it.key)}
-                  >
-                    <span style={styles.palIcon}>{it.icon}</span>
-                    <span style={styles.palName}>{it.name}</span>
-                    {on && !small && <span style={styles.palTick}>✓</span>}
-                  </button>
-                )
-              })}
-            </div>
-
-            <div style={styles.buildStatus}>
-              <div style={{ color: '#37474F' }}>温度 <b style={{ color: '#E53935' }}>{s.temp.toFixed(1)} ℃</b></div>
-              <div style={{ color: '#78909C' }}>{info.phase} · {s.t.toFixed(1)} s · 记录 {s.records.length} 次</div>
-              {s.buildMsg && <div style={styles.buildMsg}>{s.buildMsg}</div>}
-            </div>
-
-            {s.records.length > 0 && !(compact || narrow) && (
-              <table style={styles.table}>
-                <thead>
-                  <tr>
-                    <th style={styles.th}>#</th>
-                    <th style={styles.th}>t/s</th>
-                    <th style={styles.th}>T/℃</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {s.records.slice(-3).map(r => (
-                    <tr key={r.id}>
-                      <td style={styles.td}>{r.id}</td>
-                      <td style={styles.td}>{r.t.toFixed(0)}</td>
-                      <td style={styles.td}>{r.temp.toFixed(1)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-
-            <div style={styles.benchBtns}>
-              <button
-                type="button"
-                style={s.heating ? styles.pauseBtn : (ready ? styles.primaryBtn : styles.lockedBtn)}
-                onClick={toggleHeat}
-              >
-                {s.heating ? '⏸ 暂停加热' : '🔥 开始加热'}
-              </button>
-              <button type="button" style={styles.ghostBtn} onClick={resetAll}>重装</button>
-            </div>
-          </div>
-        </div>
+        <NbBoilingLab />
       </SceneShell>
     )
   }
