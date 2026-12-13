@@ -59,6 +59,10 @@ const cards = [
 const LENS_TICKS = [0, 20, 40, 60, 80, 100]
 const clamp100 = v => Math.max(0, Math.min(100, v))
 
+/* 每种液体各留一套数据：换液体只换当前加热对象，温度和加热累计时间都不清零，
+   这样才能用“加热相同时间、比升高的温度”横向对比 */
+const bank0 = () => ({ water: { temp: 20, hT: 0, recs: [] }, oil: { temp: 20, hT: 0, recs: [] } })
+
 function ThermometerLens({ temp }) {
   const level = clamp100(temp)
   return (
@@ -145,6 +149,79 @@ function WorldItem({
   )
 }
 
+/* 水、油两条升温曲线并排画在一张小图上，横轴是各自的加热累计时间 */
+function HeatCurves({ bank, liquid, heating }) {
+  const W = 244
+  const H = 126
+  const PL = 30
+  const PR = 10
+  const PT = 12
+  const PB = 18
+  const COLOR = { water: '#4FC3F7', oil: '#F5A623' }
+  const series = ['water', 'oil'].map(k => {
+    const pts = bank[k].recs.length ? [[0, 20], ...bank[k].recs.map(r => [r.t, r.temp])] : []
+    if (k === liquid && heating) pts.push([bank[k].hT, bank[k].temp])
+    return { k, pts }
+  })
+  const all = series.flatMap(s => s.pts)
+  const maxX = all.reduce((m, p) => Math.max(m, p[0]), 0)
+  const maxV = all.reduce((m, p) => Math.max(m, p[1]), 20)
+  const xMax = Math.max(60, Math.ceil(maxX / 30) * 30)
+  const yMax = Math.min(160, Math.max(30, Math.ceil((maxV + 4) / 10) * 10))
+  const sx = t => PL + (Math.min(t, xMax) / xMax) * (W - PL - PR)
+  const sy = v => H - PB - ((Math.min(v, yMax) - 20) / (yMax - 20)) * (H - PT - PB)
+  const span = yMax - 20
+  const yStep = span <= 10 ? 5 : span <= 40 ? 10 : span <= 100 ? 20 : 40
+  const yTicks = []
+  for (let v = 20; v <= yMax; v += yStep) yTicks.push(v)
+  return (
+    <div className="nb-curve">
+      <div className="nb-curve-head">
+        <span>升温对比 · 横轴＝加热时间</span>
+        <span className="nb-curve-legend">
+          <i style={{ background: COLOR.water }} />水
+          <i style={{ background: COLOR.oil }} />油
+        </span>
+      </div>
+      <svg className="nb-curve-svg" viewBox={`0 0 ${W} ${H}`}>
+        {yTicks.map(v => (
+          <g key={`y${v}`}>
+            <line x1={PL} y1={sy(v)} x2={W - PR} y2={sy(v)} stroke="rgba(255,255,255,.12)" />
+            <text x={PL - 5} y={sy(v) + 3.5} textAnchor="end" fontSize="8" fill="#9aa6ae">{v}</text>
+          </g>
+        ))}
+        {[0, xMax / 2, xMax].map((t, i) => (
+          <g key={`x${i}`}>
+            <line x1={sx(t)} y1={PT} x2={sx(t)} y2={H - PB} stroke="rgba(255,255,255,.10)" />
+            <text x={sx(t)} y={H - 5} textAnchor="middle" fontSize="8" fill="#9aa6ae">{Math.round(t)}s</text>
+          </g>
+        ))}
+        {series.map(s => s.pts.length > 1 && (
+          <polyline
+            key={s.k}
+            fill="none"
+            stroke={COLOR[s.k]}
+            strokeWidth="2"
+            strokeLinejoin="round"
+            points={s.pts.map(([t, v]) => `${sx(t)},${sy(v)}`).join(' ')}
+          />
+        ))}
+        {series.map(s => s.pts.length > 0 && (
+          <circle
+            key={`d${s.k}`}
+            cx={sx(s.pts[s.pts.length - 1][0])}
+            cy={sy(s.pts[s.pts.length - 1][1])}
+            r="2.6"
+            fill={COLOR[s.k]}
+          />
+        ))}
+        {all.length === 0 && <text x={W / 2} y={H / 2} textAnchor="middle" fontSize="10" fill="#8d979e">开始加热后出曲线</text>}
+      </svg>
+      <div className="nb-curve-foot">同质量 100 g，油升温更快</div>
+    </div>
+  )
+}
+
 export default function NbHeatLab() {
   const [heating, setHeating] = useState(false)
   const [lit, setLit] = useState(false)
@@ -153,20 +230,28 @@ export default function NbHeatLab() {
   const litRef = useRef(false)
   const [matchLit, setMatchLit] = useState(false)
   const [striking, setStriking] = useState(false)
-  const [temp, setTemp] = useState(20)
+  const [bank, setBank] = useState(bank0)
   const [liquid, setLiquid] = useState('water')
   const [measure, setMeasure] = useState('thermometer')
   const [cardboard, setCardboard] = useState(false)
   const [installed, setInstalled] = useState({ burner: false, beaker: false, measure: false })
   const [sw, setSw] = useState({ t: 0, running: false })
-  const [records, setRecords] = useState([])
   const [tableOpen, setTableOpen] = useState(false)
+  const [curveOpen, setCurveOpen] = useState(!PHONE)
   const [toast, setToast] = useState('')
+
+  const temp = bank[liquid].temp
+  const hT = bank[liquid].hT
+  const records = useMemo(() => {
+    const list = []
+    for (const k of ['water', 'oil']) for (const r of bank[k].recs) list.push({ ...r, liq: k })
+    return list.sort((a, b) => a.t - b.t || (a.liq === 'water' ? -1 : 1))
+  }, [bank])
 
   const toastTimer = useRef(null)
   const strikeTimer = useRef(null)
   const matchBurnTimer = useRef(null)
-  const lastRecordRef = useRef(0)
+  const lastRecordRef = useRef({ water: 0, oil: 0 })
   const swBaseRef = useRef(0)
 
   const [offsets, setOffsets] = useState({})
@@ -356,9 +441,9 @@ export default function NbHeatLab() {
 
   function clearRun() {
     swBaseRef.current = 0
-    lastRecordRef.current = 0
+    lastRecordRef.current = { water: 0, oil: 0 }
     setSw({ t: 0, running: false })
-    setRecords([])
+    setBank(bank0())
   }
 
   function resetAll() {
@@ -371,7 +456,6 @@ export default function NbHeatLab() {
     setLampState('capped')
     setMatchLit(false)
     setStriking(false)
-    setTemp(20)
     setLiquid('water')
     setMeasure('thermometer')
     setCardboard(false)
@@ -408,7 +492,17 @@ export default function NbHeatLab() {
       if (!litRef.current || !placed) return
       const cap = liquid === 'water' ? 96 : 150
       const rate = 100 / ((liquid === 'water' ? 4200 : 2100) * 0.1)
-      setTemp(prev => Math.min(cap, prev + rate * lid * dt))
+      setBank(prev => {
+        const cur = prev[liquid]
+        return {
+          ...prev,
+          [liquid]: {
+            ...cur,
+            temp: Math.min(cap, cur.temp + rate * lid * dt),
+            hT: cur.hT + dt,
+          },
+        }
+      })
     }, 100)
     return () => clearInterval(id)
   }, [heating, cardboard, liquid])
@@ -438,26 +532,35 @@ export default function NbHeatLab() {
     }
   }, [sw.running])
 
-  /* 每满 5 s 自动记一行 */
+  /* 每种液体按各自的加热累计时间，每满 5 s 自动记一行 */
   useEffect(() => {
     if (!heating || !sw.running) return
-    const due = Math.floor(sw.t / 5)
-    if (due >= 1 && due > lastRecordRef.current) {
-      lastRecordRef.current = due
-      setRecords(prev => [...prev, { t: due * 5, temp, liq: liquid }])
+    const due = Math.floor(hT / 5)
+    if (due >= 1 && due > lastRecordRef.current[liquid]) {
+      lastRecordRef.current = { ...lastRecordRef.current, [liquid]: due }
+      setBank(prev => ({
+        ...prev,
+        [liquid]: {
+          ...prev[liquid],
+          recs: [...prev[liquid].recs, { t: due * 5, temp: prev[liquid].temp }],
+        },
+      }))
     }
-  }, [sw.t, sw.running, heating, temp])
+  }, [hT, sw.running, heating, liquid, temp])
 
   function selectCard(id) {
     if (id === 'water' || id === 'oil') {
       if (!installed.beaker) setInstalled(prev => ({ ...prev, beaker: true }))
       setHeating(false)
       setLiquid(id)
+      /* 只换加热对象：两种液体的温度和加热累计时间都留着，回来接着测 */
       swBaseRef.current = 0
-      lastRecordRef.current = 0
       setSw({ t: 0, running: false })
-      setTemp(20)
-      showToast(id === 'water' ? '倒入 100 g 水（20 ℃），计时清零，数据保留' : '换成 100 g 食用油（20 ℃），计时清零，数据保留')
+      const t0 = bank[id].temp
+      const seen = bank[id].recs.length > 0 || t0 > 20.01
+      showToast(id === 'water'
+        ? `倒入 100 g 水（${t0.toFixed(1)} ℃）${seen ? '，接着上次的数据' : ''}`
+        : `换成 100 g 食用油（${t0.toFixed(1)} ℃）${seen ? '，接着上次的数据' : ''}`)
       return
     }
     if (id === 'thermometer' || id === 'sensor') {
@@ -570,12 +673,15 @@ export default function NbHeatLab() {
   }
 
   function manualRecord() {
-    const t = +sw.t.toFixed(1)
-    setRecords(prev => {
-      const row = { t, temp, liq: liquid }
-      const last = prev[prev.length - 1]
-      if (last && Math.abs(last.t - t) < 0.2) return [...prev.slice(0, -1), row]
-      return [...prev, row]
+    const t = +hT.toFixed(1)
+    setBank(prev => {
+      const cur = prev[liquid]
+      const row = { t, temp: cur.temp }
+      const recs = [...cur.recs]
+      const last = recs[recs.length - 1]
+      if (last && Math.abs(last.t - t) < 0.2) recs[recs.length - 1] = row
+      else recs.push(row)
+      return { ...prev, [liquid]: { ...cur, recs } }
     })
     showToast('已记录当前温度')
   }
@@ -590,6 +696,8 @@ export default function NbHeatLab() {
         <div className="nb-title">探究不同物质吸热能力</div>
         <button className="nb-table-button" onClick={() => setTableOpen(v => !v)}>▦ Table</button>
       </div>
+
+      {curveOpen && <HeatCurves bank={bank} liquid={liquid} heating={heating} />}
 
       <div
         className="nb-stage"
@@ -796,11 +904,12 @@ export default function NbHeatLab() {
       <div className="nb-toolbar">
         <div className="nb-tool-left">
           <span className="nb-tool-name">热学</span>
-          <span className="nb-tool-hint">选液体 → 划火柴点灯 → 开始加热；加热同样时间比升高的温度</span>
+          <span className="nb-tool-hint">选液体 → 划火柴点灯 → 开始加热；两种液体各 100 g，加热同样时间比升高的温度</span>
         </div>
         <div className="nb-tool-actions">
           <button className="nb-action" onClick={toggleHeating}>{heating ? '暂停加热' : '开始加热'}</button>
           <button className="nb-action" onClick={manualRecord}>记录一次</button>
+          <button className="nb-action" onClick={() => setCurveOpen(v => !v)}>{curveOpen ? '收起曲线' : '看曲线'}</button>
         </div>
       </div>
 
@@ -823,7 +932,7 @@ export default function NbHeatLab() {
           </div>
           <table>
             <thead>
-              <tr><th>时间 / s</th><th>液体</th><th>温度 / ℃</th><th>升高 / ℃</th></tr>
+              <tr><th>加热时间 / s</th><th>液体</th><th>温度 / ℃</th><th>升高 / ℃</th></tr>
             </thead>
             <tbody>
               {records.length === 0 && <tr><td colSpan={4}>暂无记录，开始加热后每 5 秒自动记录</td></tr>}
@@ -951,6 +1060,12 @@ export default function NbHeatLab() {
 .nb-table-head button { background: transparent; border: 0; color: #ddd; font-size: 22px; cursor: pointer; }
 .nb-table-modal table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .nb-table-modal th, .nb-table-modal td { border: 1px solid #555; padding: 8px; text-align: center; }
+.nb-curve { position: absolute; left: 12px; bottom: 68px; width: 262px; padding: 8px 8px 6px; background: rgba(28,32,36,.94); border: 1px solid #5a6066; border-radius: 8px; box-shadow: 0 8px 22px rgba(0,0,0,.38); z-index: 21; }
+.nb-curve-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11px; color: #cfd6dc; margin-bottom: 4px; }
+.nb-curve-legend { display: flex; align-items: center; gap: 3px; font-size: 10px; color: #b7c0c7; white-space: nowrap; }
+.nb-curve-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.nb-curve-svg { display: block; width: 100%; height: auto; }
+.nb-curve-foot { margin-top: 2px; font-size: 10px; color: #8f9aa3; }
 @media (max-width: 1280px) { .nb-stage, .nb-toolbar { right: 160px; } .nb-palette { width: 160px; } .nb-card img { width: 44px; height: 44px; } }
 @media (max-width: 1024px) { .nb-stage, .nb-toolbar { right: 132px; } .nb-palette { width: 132px; padding: 8px 5px; grid-template-columns: 1fr 1fr; gap: 5px; } .nb-card { min-height: 78px; padding: 4px; } .nb-card img { width: 36px; height: 36px; } .nb-card span:last-child { font-size: 9px; } .nb-sensor-conf { left: 250px; transform: scale(.58); } .nb-burner-gap.is-open { transform: translate(-96px, 26px); } }
 @media (max-height: 560px), (max-width: 700px) {
@@ -974,6 +1089,14 @@ export default function NbHeatLab() {
   .nb-table-modal { left: 8px; right: 8px; width: auto; top: 40px; }
   .nb-table-head { padding: 8px 12px; }
   .nb-table-modal th, .nb-table-modal td { padding: 5px; font-size: 12px; }
+  .nb-curve { left: auto; right: 122px; top: auto; bottom: 46px; width: 152px; padding: 4px 6px 3px; }
+  .nb-curve-head { font-size: 9px; margin-bottom: 1px; justify-content: flex-end; }
+  .nb-curve-head > span:first-child { display: none; }
+  .nb-curve-svg text { display: none; }
+  .nb-curve-foot { display: none; }
+  .nb-curve-head { font-size: 9px; margin-bottom: 2px; }
+  .nb-curve-legend { font-size: 9px; gap: 2px; }
+  .nb-curve-foot { display: none; }
 }
 `}</style>
     </div>
