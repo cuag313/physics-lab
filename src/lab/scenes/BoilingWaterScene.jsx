@@ -852,22 +852,29 @@ export default function BoilingWaterScene() {
     inkStroke(ctx, 1.4)
     ctx.stroke()
 
-    /* 温度计从孔里穿过去：孔内补出管身，才读作「插进孔」而不是被纸板切断 */
+    /* 温度计是从这个孔插进去的：只补出孔前半截管身，剩下靠孔的近侧边缘遮住，
+       读起来就是「插进孔里」，而不是透过孔看到后面的白管 */
     ctx.save()
     ctx.beginPath()
-    ctx.ellipse(BK.holeX, cy, 7.4, 3, 0, 0, Math.PI * 2)
+    ctx.rect(BK.holeX - 7, cy - ry - 6, 14, ry + 6)
     ctx.clip()
     ctx.fillStyle = 'rgba(255,255,255,0.97)'
-    ctx.fillRect(BK.holeX - 4, cy - ry - 6, 8, ry * 2 + 12)
+    ctx.fillRect(BK.holeX - 4, cy - ry - 6, 8, ry + 6)
     ctx.strokeStyle = INK
     ctx.lineWidth = 1.8
     ctx.beginPath()
     ctx.moveTo(BK.holeX - 4, cy - ry - 6)
-    ctx.lineTo(BK.holeX - 4, cy + ry + 6)
+    ctx.lineTo(BK.holeX - 4, cy)
     ctx.moveTo(BK.holeX + 4, cy - ry - 6)
-    ctx.lineTo(BK.holeX + 4, cy + ry + 6)
+    ctx.lineTo(BK.holeX + 4, cy)
     ctx.stroke()
     ctx.restore()
+
+    // 孔靠观察者这一侧的边缘压在管子上
+    ctx.beginPath()
+    ctx.ellipse(BK.holeX, cy, 8, 3.4, 0, 0, Math.PI)
+    inkStroke(ctx, 1.5)
+    ctx.stroke()
   }
 
   function drawThermometer(ctx, x, temp) {
