@@ -24,7 +24,7 @@ const STEP_GUIDE = {
 }
 
 const STEP_NOTES = {
-  0: ['温度计上的“℃”是摄氏温度的单位。', '量程太小会胀破玻璃泡；量程太大读数不精确。'],
+  0: ['温度计上的“℃”是摄氏温度的单位。', '量程太小会胀破玻璃泡；量程太大读数不精确。', '冰盐混合物约 −10 ℃，正好用到量程下限。'],
   1: ['玻璃泡与被测液体充分接触，示数才等于液体温度。', '碰壁读到的是杯壁温度，碰底读到的是杯底温度。'],
   2: ['正确读数 = 液柱上表面所对刻度 + 一位估读。'],
 }
@@ -33,6 +33,15 @@ const STEP_CAPTION = {
   0: '放大镜里：相邻两小格 = 1 ℃，量程 −10 ℃ ~ 110 ℃',
   1: '玻璃泡全部浸入、不碰杯壁、不碰杯底，示数才等于水温',
   2: '视线与液柱上表面相平，读数才准',
+}
+
+/* 五种被测物：20/45/60 ℃ 的常温水、0 ℃ 冰水混合物、−10 ℃ 冰盐混合物 */
+const WATER = {
+  cold: { t: 20, label: '冷水 20 ℃', top: '#d3f1fd', bot: '#8bd2ec', ice: 0 },
+  warm: { t: 45, label: '温水 45 ℃', top: '#cdeefb', bot: '#84cce8', ice: 0 },
+  hot: { t: 60, label: '热水 60 ℃', top: '#e0f2f8', bot: '#7dc2e0', ice: 0 },
+  iceWater: { t: 0, label: '冰水 0 ℃', top: '#eaf8ff', bot: '#bfe4f6', ice: 3 },
+  saltIce: { t: -10, label: '冰盐 −10 ℃', top: '#edf3f6', bot: '#c3d9e3', ice: 3 },
 }
 
 const INK = '#2f2a26'
@@ -58,6 +67,7 @@ export default function ThermometerScene() {
     tab: 1,
     step: 0,
     waterTemp: 45,
+    waterKind: 'warm',
     placement: 'ok',
     sight: 'level',
     reading: 22,
@@ -174,6 +184,7 @@ export default function ThermometerScene() {
     }
     s.step = 0
     s.waterTemp = 45
+    s.waterKind = 'warm'
     s.placement = 'ok'
     s.sight = 'level'
     s.reading = 22
@@ -188,8 +199,10 @@ export default function ThermometerScene() {
     forceUpdate(v => v + 1)
   }
 
-  function setWater(t) {
-    S.current.waterTemp = t
+  function setWater(kind) {
+    const s = S.current
+    s.waterKind = kind
+    s.waterTemp = WATER[kind].t
     forceUpdate(v => v + 1)
   }
 
@@ -382,15 +395,17 @@ export default function ThermometerScene() {
     ctx.lineTo(halfW, waterY)
     ctx.ellipse(0, waterY, halfW, ryWater, 0, 0, Math.PI, true)
     ctx.closePath()
+    const wk = WATER[s.waterKind] || WATER.warm
     const water = ctx.createLinearGradient(0, waterY, 0, bottomY + ryBot * 2)
-    water.addColorStop(0, '#cdeefb')
-    water.addColorStop(1, '#84cce8')
+    water.addColorStop(0, wk.top)
+    water.addColorStop(1, wk.bot)
     ctx.fillStyle = water
     ctx.fill()
     ctx.strokeStyle = 'rgba(60,120,150,0.5)'
     ctx.lineWidth = 1.2
     ctx.stroke()
 
+    // 冰水 / 冰盐混合物：水面上浮着碎冰（画在水面之后，别被水面高光盖住）
     // 水面
     ctx.beginPath()
     ctx.ellipse(0, waterY, halfW, ryWater, 0, 0, Math.PI * 2)
@@ -399,6 +414,10 @@ export default function ThermometerScene() {
     ctx.strokeStyle = 'rgba(60,120,150,0.6)'
     ctx.lineWidth = 1.3
     ctx.stroke()
+
+    if (wk.ice) {
+      drawIce(ctx, wk.ice, s.waterKind === 'saltIce')
+    }
 
     // 温度计管身（在水之后、玻璃之前 → 读作“插在杯里”）
     drawThermometerBody(ctx, s)
@@ -441,6 +460,43 @@ export default function ThermometerScene() {
     ctx.strokeStyle = 'rgba(255,255,255,0.8)'
     ctx.lineWidth = 3.4
     ctx.stroke()
+  }
+
+  function drawIce(ctx, count, salty) {
+    const chips = [
+      { x: -30, y: -1, w: 17, h: 10, r: -0.25 },
+      { x: -6, y: -6, w: 14, h: 9, r: 0.32 },
+      { x: 20, y: 0, w: 19, h: 11, r: -0.12 },
+      { x: 34, y: -8, w: 12, h: 8, r: 0.2 },
+    ].slice(0, count)
+    chips.forEach((c, i) => {
+      ctx.save()
+      ctx.translate(c.x, c.y)
+      ctx.rotate(c.r)
+      ctx.beginPath()
+      ctx.roundRect(-c.w / 2, -c.h / 2, c.w, c.h, 3)
+      ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.95)' : 'rgba(238,250,255,0.95)'
+      ctx.fill()
+      ctx.strokeStyle = salty ? 'rgba(130,160,175,0.9)' : 'rgba(120,175,200,0.9)'
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(-c.w / 2 + 2.5, -c.h / 2 + 3)
+      ctx.lineTo(-c.w / 2 + c.w * 0.45, -c.h / 2 + 3)
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+      ctx.restore()
+    })
+    if (salty) {
+      // 盐粒
+      ctx.fillStyle = 'rgba(255,255,255,0.9)'
+      ;[[-14, 12], [8, 16], [28, 12], [-2, 24]].forEach(([x, y]) => {
+        ctx.beginPath()
+        ctx.arc(x, y, 1.2, 0, Math.PI * 2)
+        ctx.fill()
+      })
+    }
   }
 
   function drawThermometerBody(ctx, s) {
@@ -738,7 +794,7 @@ export default function ThermometerScene() {
               {info.value}<span style={styles.liveUnit}>℃</span>
             </div>
             <div style={styles.liveSub}>
-              {info.ok ? '玻璃泡位置正确' : '位置不对，读数不可信'} · {info.sight === 'level' ? '平视' : info.sight === 'down' ? '俯视' : '仰视'}
+              {WATER[s.waterKind].label} · {info.ok ? '玻璃泡位置正确' : '位置不对，读数不可信'} · {info.sight === 'level' ? '平视' : info.sight === 'down' ? '俯视' : '仰视'}
             </div>
           </div>
 
@@ -753,9 +809,16 @@ export default function ThermometerScene() {
           <div style={styles.footBtns}>
             {s.step === 0 && (
               <>
-                <button type="button" style={s.waterTemp === 20 ? styles.pickOn : styles.pick} onClick={() => setWater(20)}>冷水 20 ℃</button>
-                <button type="button" style={s.waterTemp === 45 ? styles.pickOn : styles.pick} onClick={() => setWater(45)}>温水 45 ℃</button>
-                <button type="button" style={s.waterTemp === 60 ? styles.pickOn : styles.pick} onClick={() => setWater(60)}>热水 60 ℃</button>
+                {['cold', 'warm', 'hot', 'iceWater', 'saltIce'].map(k => (
+                  <button
+                    key={k}
+                    type="button"
+                    style={s.waterKind === k ? styles.pickOn : styles.pick}
+                    onClick={() => setWater(k)}
+                  >
+                    {WATER[k].label}
+                  </button>
+                ))}
               </>
             )}
             {s.step === 1 && (

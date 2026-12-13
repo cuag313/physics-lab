@@ -91,6 +91,53 @@ function ThermoClamp() {
   )
 }
 
+/* 读数放大镜：像透过放大镜看液柱上表面，1 小格 = 1 ℃，只给刻度不给数字 */
+function ReadingLens({ level }) {
+  const SZ = 200
+  const cx = 86
+  const cy = SZ / 2
+  const px = 8.4
+  const v = clamp(level)
+  const lo = Math.max(-10, Math.ceil(v - 8))
+  const hi = Math.min(110, Math.floor(v + 8))
+  const ticks = []
+  for (let t = lo; t <= hi; t++) ticks.push(t)
+  return (
+    <svg viewBox={`0 0 ${SZ} ${SZ}`} width={SZ} height={SZ} role="img" aria-label="读数放大镜">
+      <defs>
+        <clipPath id="nb-lens-clip"><circle cx={SZ / 2} cy={SZ / 2} r={SZ / 2 - 4} /></clipPath>
+      </defs>
+      <circle cx={SZ / 2} cy={SZ / 2} r={SZ / 2 - 4} fill="#ffffff" />
+      <g clipPath="url(#nb-lens-clip)">
+        {ticks.map(t => {
+          const y = cy - (t - v) * px
+          const major = t % 5 === 0
+          return (
+            <g key={t}>
+              <line
+                x1={cx}
+                x2={cx + (major ? 19 : 10)}
+                y1={y}
+                y2={y}
+                stroke="#2f2a26"
+                strokeWidth={major ? 1.4 : 0.85}
+              />
+              {major && (
+                <text x={cx + 21} y={y + 3.2} fontSize="11" fontWeight="600" fill="#2f2a26">{t}</text>
+              )}
+            </g>
+          )
+        })}
+        <rect x={cx - 7} y={cy} width={5.2} height={SZ} fill="#e23b34" />
+        <line x1={cx - 20} y1={cy} x2={cx + 30} y2={cy} stroke="#c62828" strokeWidth="1.1" strokeDasharray="3.5 2.5" />
+        <text x={cx - 18} y={cy - 6} fontSize="8" fill="#c62828">液面</text>
+      </g>
+      <circle cx={SZ / 2} cy={SZ / 2} r={SZ / 2 - 4} fill="none" stroke="#7d8790" strokeWidth="4.5" />
+      <circle cx={SZ / 2} cy={SZ / 2} r={SZ / 2 - 9} fill="none" stroke="rgba(255,255,255,0.85)" strokeWidth="1.5" />
+    </svg>
+  )
+}
+
 function WorldItem({
   x, y, zIndex = 1, children, className = '', off = null, onPointerDown = null, title = '', dataItem = '',
 }) {
@@ -414,6 +461,7 @@ export default function NbThermoLab() {
 
   const placedOk = placement === 'ok'
   const shownTemp = measure === 'thermometer' ? reading : reading
+  const [lensOn, setLensOn] = useState(true)
 
   return (
     <div className="nb-lab">
@@ -442,6 +490,13 @@ export default function NbThermoLab() {
             <div className="nb-timer-hands">
               <div className="nb-timer-hand-sec" style={{ transform: `rotate(${((sw.t % 60) * 6).toFixed(2)}deg)` }} />
             </div>
+            <button
+              type="button"
+              className="nb-timer-hit"
+              onClick={toggleStopwatch}
+              aria-label="秒表"
+              title={sw.running ? '点击停止计时' : '点击开始计时'}
+            />
             <div className="nb-digital-time"><span>{sw.t.toFixed(1)}</span> s</div>
           </WorldItem>
 
@@ -462,7 +517,7 @@ export default function NbThermoLab() {
             )}
           </WorldItem>
 
-          {placed && (
+          {placed && measure === 'thermometer' && (
             <WorldItem
               x={RIG_X}
               y={THERMO_TOP}
@@ -477,6 +532,15 @@ export default function NbThermoLab() {
                 onPointerDown={e => beginDrag(e, 'probe')}
                 dim={!placedOk}
               />
+            </WorldItem>
+          )}
+
+          {placed && measure === 'thermometer' && lensOn && (
+            <WorldItem x={RIG_X} y={THERMO_TOP} zIndex={10} className="nb-rig">
+              <div className="nb-readlens">
+                <ReadingLens level={reading} />
+                <span className="nb-readlens-tag">读数放大镜 · 1 小格 1 ℃</span>
+              </div>
             </WorldItem>
           )}
 
@@ -528,6 +592,7 @@ export default function NbThermoLab() {
           <span className="nb-tool-hint">选一杯水 → 拖动温度计调整位置 → 示数稳定后读数</span>
         </div>
         <div className="nb-tool-actions">
+          <button className="nb-action" onClick={() => setLensOn(v => !v)}>{lensOn ? '🔍 关放大镜' : '🔍 开放大镜'}</button>
           <span className="nb-tool-stat">已记录 {records.length} 次{records.length ? ` · 正确 ${records.filter(r => r.ok).length} 次` : ''}</span>
         </div>
       </div>
@@ -580,8 +645,11 @@ export default function NbThermoLab() {
 .nb-hang-clampbody { position: absolute; left: -122px; top: -13px; width: 30px; height: 30px; border-radius: 5px; background: linear-gradient(160deg, #3b4045, #14171a 70%); box-shadow: 0 2px 4px rgba(0,0,0,.5); }
 .nb-hang-clampbar { position: absolute; left: -96px; top: 0; width: 96px; height: 5px; border-radius: 3px; background: linear-gradient(180deg, #eef2f5, #aeb6bc 45%, #6a7177); box-shadow: 0 1px 2px rgba(0,0,0,.5); }
 .nb-hang-clampring { position: absolute; left: -16px; top: -7px; width: 32px; height: 26px; border: 4.5px solid #1e2226; border-radius: 50%; transform: rotate(-8deg); box-shadow: 0 1px 3px rgba(0,0,0,.55); }
-.nb-timer-hands { position: absolute; left: 0; top: 20px; width: 0; height: 0; z-index: 4; pointer-events: none; }
-.nb-timer-hand-sec { position: absolute; left: -2px; top: -132px; width: 4px; height: 148px; transform-origin: 50% 132px; border-radius: 2px; background: linear-gradient(180deg, #ef4433 0 88%, #b81c10 100%); box-shadow: 0 0 2px rgba(0,0,0,.45); }
+.nb-timer-hit { position: absolute; left: -168px; top: -300px; width: 336px; height: 392px; border: 0; padding: 0; border-radius: 50%; background: transparent; cursor: pointer; z-index: 5; }
+.nb-timer-hit:hover { background: radial-gradient(ellipse 46% 42% at 50% 50%, rgba(255,236,190,.10), rgba(255,236,190,0) 72%); }
+.nb-readlens { position: absolute; left: 124px; top: -116px; width: 200px; height: 200px; border-radius: 50%; filter: drop-shadow(0 8px 20px rgba(0,0,0,.5)); }
+.nb-readlens-tag { position: absolute; left: 50%; top: 100%; transform: translate(-50%, -6px); white-space: nowrap; font-size: 11px; color: #e8eef2; background: rgba(24,27,30,.72); border: 1px solid rgba(140,150,158,.5); padding: 2px 9px; border-radius: 999px; }
+.nb-timer-hands { position: absolute; left: 0; top: 20px; width: 0; height: 0; z-index: 4; pointer-events: none; }.nb-timer-hand-sec { position: absolute; left: -2px; top: -132px; width: 4px; height: 148px; transform-origin: 50% 132px; border-radius: 2px; background: linear-gradient(180deg, #ef4433 0 88%, #b81c10 100%); box-shadow: 0 0 2px rgba(0,0,0,.45); }
 .nb-timer-hands::after { content: ''; position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #6e747a, #23272b); }
 .nb-digital-time { position: absolute; left: -212px; top: -206px; min-width: 84px; padding: 3px 9px; border: 1px solid #7f878e; border-radius: 3px; background: rgba(26,30,34,.94); color: #fdfdfd; font-size: 17px; font-weight: 700; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,.45); z-index: 6; }
 .nb-digital-time span { color: #fff; }
