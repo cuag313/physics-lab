@@ -362,9 +362,12 @@ export default function MeltingCurveScene() {
 
     drawIronStand(ctx)
     drawBurner(ctx)
-    drawGauze(ctx)
-    drawFlame(ctx, s)
+    /* 石棉网分两遍画：上表面/网纹在烧杯之前（被烧杯挡住中间一段是正常的遮挡），
+       前沿厚度在烧杯之后，这样网板是一条连续的板子，不会被烧杯“切断” */
+    drawGauze(ctx, 'back')
     drawBeaker(ctx, s, compare)
+    drawGauze(ctx, 'front')
+    drawFlame(ctx, s)
     if (compare) {
       drawTestTube(ctx, -26, 'ice', s, true)
       drawTestTube(ctx, 26, 'wax', s, true)
@@ -487,7 +490,7 @@ export default function MeltingCurveScene() {
 
     // ① 顶部十字夹：横杆夹温度计
     drawClampBlock(ctx, -146, -168)
-    drawBar(ctx, -122, -16, -156, 7)
+    drawBar(ctx, -122, -6, -156, 7)
     ctx.beginPath()
     ctx.ellipse(0, -152, 12, 5.5, 0, 0, Math.PI * 2)
     ctx.fillStyle = 'rgba(214,220,226,0.5)'
@@ -495,18 +498,9 @@ export default function MeltingCurveScene() {
     inkStroke(ctx, 3.2)
     ctx.stroke()
 
-    // ② 中部十字夹：横杆托铁圈
+    // ② 中部十字夹：横杆托住石棉网（铁圈被网板挡住，只留横杆）
     drawClampBlock(ctx, -146, 30)
-    drawBar(ctx, -122, -78, 36, 7)
-    ctx.beginPath()
-    ctx.ellipse(0, 36, 72, 7, 0, 0, Math.PI * 2)
-    inkStroke(ctx, 3.2)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.ellipse(0, 35, 69, 5.6, 0, Math.PI * 1.03, Math.PI * 1.97)
-    ctx.strokeStyle = 'rgba(255,255,255,0.6)'
-    ctx.lineWidth = 1.2
-    ctx.stroke()
+    drawBar(ctx, -122, -58, 36, 7)
 
     // ③ 下部十字夹：横杆夹住试管（原来缺的这根横杆）
     drawClampBlock(ctx, -146, -102, 22, 20)
@@ -643,58 +637,64 @@ export default function MeltingCurveScene() {
     ctx.restore()
   }
 
-  function drawGauze(ctx) {
-    // 石棉网：一块斜放在铁圈上的金属网板（上表面平行四边形 + 前沿厚度）
-    const w = 74
-    const y = 36
-    const h = 5
-    const dx = DEP.x
-    const dy = DEP.y
+  /* 石棉网：一块和铁架台同一套透视的斜置网板。
+     前沿在 y=40（靠近观察者）、后沿在 y=16 并向右收 32，纵深斜率和底座一致；
+     分两遍画：'back' 画上表面与网纹（会被烧杯正常遮挡），'front' 画前沿厚度与右端面。 */
+  const GAUZE = { w: 70, front: 40, back: 16, dx: 32, th: 6 }
 
-    ctx.beginPath()
-    ctx.moveTo(-w, y)
-    ctx.lineTo(w, y)
-    ctx.lineTo(w + dx, y - dy)
-    ctx.lineTo(-w + dx, y - dy)
-    ctx.closePath()
-    ctx.fillStyle = '#d3d8dd'
-    ctx.fill()
+  function drawGauze(ctx, phase = 'back') {
+    const { w, front, back, dx, th } = GAUZE
+    const depth = front - back
 
-    // 网纹
-    ctx.save()
-    ctx.clip()
-    ctx.strokeStyle = 'rgba(56,50,44,0.4)'
-    ctx.lineWidth = 0.8
-    for (let x = -w; x <= w; x += 7) {
+    if (phase === 'back') {
       ctx.beginPath()
-      ctx.moveTo(x, y + 1)
-      ctx.lineTo(x + dx, y - dy - 1)
-      ctx.stroke()
-    }
-    for (let t = 0; t <= 1.001; t += 0.25) {
-      const yy = y - dy * t
-      ctx.beginPath()
-      ctx.moveTo(-w + dx * t, yy)
-      ctx.lineTo(w + dx * t, yy)
-      ctx.stroke()
-    }
-    ctx.restore()
+      ctx.moveTo(-w, front)
+      ctx.lineTo(w, front)
+      ctx.lineTo(w + dx, back)
+      ctx.lineTo(-w + dx, back)
+      ctx.closePath()
+      ctx.fillStyle = '#d3d8dd'
+      ctx.fill()
 
-    inkStroke(ctx, 2.2)
-    ctx.stroke()
+      // 网纹：一组沿纵深、一组横向
+      ctx.save()
+      ctx.clip()
+      ctx.strokeStyle = 'rgba(56,50,44,0.36)'
+      ctx.lineWidth = 0.8
+      for (let x = -w; x <= w; x += 7) {
+        ctx.beginPath()
+        ctx.moveTo(x, front + 1)
+        ctx.lineTo(x + dx, back - 1)
+        ctx.stroke()
+      }
+      for (let t = 0; t <= 1.0001; t += 0.2) {
+        const yy = front - depth * t
+        ctx.beginPath()
+        ctx.moveTo(-w + dx * t, yy)
+        ctx.lineTo(w + dx * t, yy)
+        ctx.stroke()
+      }
+      ctx.restore()
 
-    // 前沿厚度 + 右端
+      inkStroke(ctx, 2.2)
+      ctx.stroke()
+      return
+    }
+
+    // 前沿厚度（一整条，压在烧杯前方，网板看起来是连续的一块）
     ctx.beginPath()
-    ctx.rect(-w, y, w * 2, h)
+    ctx.rect(-w, front, w * 2, th)
     ctx.fillStyle = '#b4bbc1'
     ctx.fill()
     inkStroke(ctx, 1.9)
     ctx.stroke()
+
+    // 右端面：沿纵深的一条窄边
     ctx.beginPath()
-    ctx.moveTo(w, y)
-    ctx.lineTo(w + dx, y - dy)
-    ctx.lineTo(w + dx, y - dy + h)
-    ctx.lineTo(w, y + h)
+    ctx.moveTo(w, front)
+    ctx.lineTo(w + dx, back)
+    ctx.lineTo(w + dx, back + th)
+    ctx.lineTo(w, front + th)
     ctx.closePath()
     ctx.fillStyle = '#9aa1a7'
     ctx.fill()
@@ -712,8 +712,8 @@ export default function MeltingCurveScene() {
     const halfW = 52
     const rimY = -48
     const ryRim = 12.5
-    const bottomY = 26
-    const ryBot = 11
+    const bottomY = 30
+    const ryBot = 7
     const waterY = -30
     const ryWater = 11
 
