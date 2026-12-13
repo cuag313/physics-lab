@@ -48,7 +48,7 @@ const WATER = {
 
 const INK = '#2f2a26'
 const DEP = { x: 10, y: 6.5 }
-const BK = { halfW: 46, rimY: -30, ryRim: 11, bottomY: 54, ryBot: 7, waterY: 2, ryWater: 9 }
+const BK = { halfW: 46, rimY: -30, ryRim: 11, bottomY: 51, ryBot: 4, waterY: 2, ryWater: 9 }
 const BASE_Y = 62
 const ROD_X = -140
 const TOP_BAR_Y = -150
@@ -57,9 +57,9 @@ const BLOCK_Y0 = -162
 const BLOCK_Y1 = -140
 const BLOCK_CY = (BLOCK_Y0 + BLOCK_Y1) / 2
 const PIVOT = BLOCK_CY
-const BULB_Y = 44
+const BULB_Y = 39
 const GLASS_TOP = -168
-const GLASS_BOT = 44
+const GLASS_BOT = 39
 
 const PLACE = {
   ok: { dy: 0, tilt: 0, ok: true, label: '玻璃泡全部浸入，不碰壁不碰底' },
@@ -258,7 +258,7 @@ export default function ThermometerScene() {
     const wide = W >= 620 && H >= 300
     let sc, cx, cy
     if (wide) {
-      sc = Math.min((H - 54) / 250, (W * 0.9) / 330, 2.0)
+      sc = Math.min((H - 40) / 252, (W * 0.94) / 330, 2.62)
       cx = W * 0.42
       cy = H / 2 + 42 * sc
     } else {
@@ -638,8 +638,8 @@ export default function ThermometerScene() {
       const yy = yOfVal(val)
       if (yy < GLASS_TOP + 8) break
       if (yy > yBot - 5.4) continue
-      const len = val % 10 === 0 ? 8.6 : val % 5 === 0 ? 5.6 : 3.2
-      ctx.lineWidth = val % 10 === 0 ? 1.05 : 0.7
+      const len = val % 10 === 0 ? 9.6 : val % 5 === 0 ? 6.4 : 3.8
+      ctx.lineWidth = val % 10 === 0 ? 1.5 : val % 5 === 0 ? 1.05 : 0.75
       ctx.beginPath()
       ctx.moveTo(5.4, yy)
       ctx.lineTo(5.4 + len, yy)
@@ -670,8 +670,8 @@ export default function ThermometerScene() {
 
   function drawZoomLens(ctx, s) {
     const g = geomOf(s)
-    const cxL = g.bulbX + 98
-    const cyL = -66
+    const cxL = g.bulbX + 104
+    const cyL = -74
     const r = 33
 
     ctx.save()
@@ -988,6 +988,9 @@ const styles = {
   pick: { flex: '1 1 44%', border: '1px solid #CFD8DC', background: '#fff', color: '#37474F', borderRadius: 7, padding: '8px 6px', fontSize: 11.5, cursor: 'pointer' },
   pickOn: { flex: '1 1 44%', border: '1px solid #2E7D32', background: '#E8F5E9', color: '#1B5E20', borderRadius: 7, padding: '8px 6px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' },
 }
+
+
+
 
 
 
