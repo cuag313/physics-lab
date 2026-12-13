@@ -89,12 +89,19 @@ export default function ThermometerScene() {
   const [tab, setTab] = useState(1)
   const compact = useCompactUI()
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-height: 560px), (max-width: 700px)').matches)
+  /* 竖持手机进实验会被整页 rotate(90deg) 成横屏：#root 实际是 852×393，
+     此时 window.innerWidth<innerHeight 仍成立，不能据此改成上下堆叠 */
+  const [rotated, setRotated] = useState(() => typeof document !== 'undefined'
+    && document.documentElement.classList.contains('force-landscape'))
   const [ui, setUi] = useState(0)
   const lastUi = useRef(0)
   const bump = () => setUi(v => v + 1)
 
   useEffect(() => {
-    const onResize = () => setNarrow(window.matchMedia('(max-height: 560px), (max-width: 700px)').matches)
+    const onResize = () => {
+      setNarrow(window.matchMedia('(max-height: 560px), (max-width: 700px)').matches)
+      setRotated(document.documentElement.classList.contains('force-landscape'))
+    }
     window.addEventListener('resize', onResize)
     window.addEventListener('orientationchange', onResize)
     return () => {
@@ -662,7 +669,8 @@ export default function ThermometerScene() {
   }
 
   // 手机一律走「左画布 + 240px 侧栏」的横排（index.css 的 .scene-side 紧凑规则），只有竖屏才上下堆叠
-  const stacked = narrow
+  // 只有「真竖屏」（没被整页旋转）才上下堆叠；强制横屏时保持左右横排，画布占满
+  const stacked = !rotated && narrow
     && typeof window !== 'undefined'
     && window.innerWidth < window.innerHeight
 

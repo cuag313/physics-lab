@@ -95,11 +95,19 @@ export default function SpecificHeatScene() {
   const [tab, setTab] = useState(1)
   const compact = useCompactUI()
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-height: 560px), (max-width: 700px)').matches)
+  /* 竖持手机进实验会被整页 rotate(90deg) 成横屏：#root 实际是 852×393，
+     此时 window.innerWidth<innerHeight 仍成立，不能据此改成上下堆叠 */
+  const [rotated, setRotated] = useState(() => typeof document !== 'undefined'
+    && document.documentElement.classList.contains('force-landscape'))
   const [ui, setUi] = useState(0)
+  const lastUiAt = useRef(0)
   const bump = () => setUi(v => v + 1)
 
   useEffect(() => {
-    const onResize = () => setNarrow(window.matchMedia('(max-height: 560px), (max-width: 700px)').matches)
+    const onResize = () => {
+      setNarrow(window.matchMedia('(max-height: 560px), (max-width: 700px)').matches)
+      setRotated(document.documentElement.classList.contains('force-landscape'))
+    }
     window.addEventListener('resize', onResize)
     window.addEventListener('orientationchange', onResize)
     return () => {
@@ -144,6 +152,11 @@ export default function SpecificHeatScene() {
         const { tw, to } = tempOf(s)
         s.tw = tw
         s.to = to
+        // 画布由 rAF 重画，但侧栏/手机读数的数字是 React 渲染的，得隔一会儿推一次
+        if (now - lastUiAt.current > 240) {
+          lastUiAt.current = now
+          setUi(v => v + 1)
+        }
       } else {
         // 停火后缓慢回落一点，保持“液体有热惯性”的观感
         const { tw, to } = tempOf(s)
@@ -207,6 +220,8 @@ export default function SpecificHeatScene() {
     const s = S.current
     s.step = i
     if (i !== 1) s.heating = false
+    // 手机上侧栏收成药丸，点火按钮在悬浮条上；点②就直接点火计时，省一步
+    if (i === 1 && compact) s.heating = true
     if (i === 2) {
       // 第③步是“升高相同温度”的静态对比：两杯都停在 30 ℃
       s.t = 0
@@ -426,7 +441,8 @@ export default function SpecificHeatScene() {
     )
   }
 
-  const stacked = (compact || narrow) && typeof window !== 'undefined' && window.innerWidth < window.innerHeight
+  // 只有「真竖屏」（没被整页旋转）才上下堆叠；强制横屏时保持左右横排，画布占满
+  const stacked = !rotated && (compact || narrow) && typeof window !== 'undefined' && window.innerWidth < window.innerHeight
 
   return (
     <SceneShell
@@ -440,6 +456,38 @@ export default function SpecificHeatScene() {
       <div className="mp-heat" style={{ ...styles.workspace, flexDirection: stacked ? 'column' : 'row' }}>
         <div className="mp-demo" style={{ ...styles.demoPane, ...(stacked ? styles.demoPaneNarrow : null) }}>
           <canvas ref={canvasRef} style={styles.canvasFlex} />
+          {/* 手机：侧栏收成药丸，三步切换悬浮在画布左侧空白处，不用开抽屉 */}
+          {(compact && rotated) && (
+            <div className="sh-step-rail" style={styles.stepRail}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  style={{ ...styles.railBtn, ...(i === s.step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              {s.step === 1 && (
+                <button
+                  type="button"
+                  style={{ ...styles.railBtn, ...styles.railFire, ...(s.heating ? styles.railFireOn : null) }}
+                  onClick={toggleHeat}
+                >
+                  {s.heating ? '⏸ 暂停加热' : '🔥 点燃两灯'}
+                </button>
+              )}
+            </div>
+          )}
+          {/* 手机：画布顶部放不下读数胶囊，改成右上角一张小卡（侧栏收起来也看得见） */}
+          {(compact && rotated) && (
+            <div className="sh-readout" style={styles.readout}>
+              <div style={styles.readoutRow}><span>加热</span><b>{Math.floor(s.t)} s</b></div>
+              <div style={styles.readoutRow}><span>水</span><b style={{ color: '#1565C0' }}>{s.tw.toFixed(1)} ℃</b></div>
+              <div style={styles.readoutRow}><span>油</span><b style={{ color: '#B26A00' }}>{s.to.toFixed(1)} ℃</b></div>
+            </div>
+          )}
         </div>
 
         <aside className="scene-side" style={{ ...styles.side, ...(stacked ? styles.sideNarrow : null) }}>
@@ -540,6 +588,35 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '0.8fr 1.1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 8 },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C' },
+  stepRail: {
+    position: 'absolute',
+    left: 8,
+    top: '50%',
+    transform: 'translateY(-50%)',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    zIndex: 4,
+  },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railFire: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  railFireOn: { border: '1px solid #C62828', background: 'rgba(253,236,234,0.96)', color: '#C62828' },
+  readout: {
+    position: 'absolute',
+    right: 8,
+    top: 8,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 1,
+    padding: '6px 9px',
+    background: 'rgba(255,255,255,0.93)',
+    border: '1px solid #E3EAF2',
+    borderRadius: 9,
+    boxShadow: '0 1px 6px rgba(38,50,56,0.08)',
+    zIndex: 4,
+  },
+  readoutRow: { display: 'flex', alignItems: 'baseline', gap: 6, fontSize: 10, color: '#90A4AE', whiteSpace: 'nowrap' },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
   primaryOn: { width: '100%', border: '1px solid #C62828', background: '#FDECEA', color: '#C62828', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
   staticNote: { width: '100%', border: '1px solid #CFD8DC', background: '#F4F7FA', color: '#455A64', borderRadius: 8, padding: '10px 10px', fontSize: 12, textAlign: 'center', lineHeight: 1.5 },

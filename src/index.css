@@ -658,6 +658,14 @@ html.mode-landscape .scene-side {
   font-size: 11px;
 }
 
+/* 竖持手机被整页 rotate(90deg) 成横屏时，vw 仍是竖屏宽（390），
+   32vw 只算出 126px，侧栏被压成一条缝、文字竖排。这时改用 vh（=旋转后的宽度）算，
+   侧栏就和真横屏一样是 240px */
+html.force-landscape .scene-side {
+  width: min(240px, 30vh) !important;
+  max-width: min(240px, 30vh) !important;
+}
+
 html.mode-landscape .lab-body canvas {
   max-width: 100% !important;
   max-height: 100% !important;
