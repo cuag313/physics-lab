@@ -3,6 +3,16 @@ import SceneShell from '../ui/SceneShell'
 import { useCompactUI } from '../utils/compactUI'
 import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
 import NbHeatLab from './NbHeatLab'
+import {
+  RIG,
+  drawIronStand,
+  drawThermoClamp,
+  drawGauze,
+  drawBurner,
+  drawFlame,
+  drawBeaker,
+  drawThermometer,
+} from './thermalRig'
 
 /**
  * SpecificHeatScene — 探究不同物质吸热能力
@@ -32,13 +42,12 @@ const STEP_CAPTION = {
 }
 const CONCLUSION = '质量相等的水和食用油，吸收相同热量时水升温慢；升高相同温度时水吸热多。水的比热容大，c水 = 4.2×10³ J/(kg·℃)。'
 
-const INK = '#2f2a26'
-const DEP = { x: 10, y: 6.5 }
 const C_WATER = 4200
 const C_OIL = 2100
 const MASS = 0.1 // kg
 const POWER = 100 // W
 const T0 = 20
+const ARM = 145 // 两台装置中心 x
 
 const LIQ = {
   water: {
@@ -59,32 +68,15 @@ const LIQ = {
   },
 }
 
-/* 单台装置的几何（局部坐标：铁架台中心为原点） */
+/* 器材几何一律取自共享模块 thermalRig（与「沸腾」「温度计」同一套坐标与笔触） */
 const G = {
-  baseX0: -118,
-  baseX1: 40,
-  baseY: 128,
-  baseH: 14,
-  rodX: -104,
-  rodW: 15,
-  rodTop: -168,
-  topBarY: -160,
-  topBarX1: 6,
-  gauzeY: 46,
-  gauzeHalf: 52,
-  gauzeDx: 9,
-  gauzeTh: 5,
-  bkHalf: 43,
-  bkRim: -40,
-  bkRy: 9,
-  bkBottom: 42,
-  bkRyBot: 3.5,
-  liqY: 8,
-  liqRy: 8,
-  tubeX: -6,
-  tubeTop: -176,
-  bulbY: 30,
-  burnerMouth: 96,
+  baseY: RIG.base.y,
+  baseBot: RIG.base.y + RIG.base.h,
+  liqY: RIG.beaker.waterY,
+  bkHalf: RIG.beaker.halfW,
+  tubeTop: RIG.tube.scaleTop,
+  bulbY: RIG.tube.bulbY,
+  barY: RIG.topBar.y,
 }
 
 export default function SpecificHeatScene() {
@@ -244,508 +236,90 @@ export default function SpecificHeatScene() {
     ctx.fillRect(0, 0, W, H)
 
     const s = S.current
-    // 两台装置并排：中心分别在 ±172
-    const wide = W >= 640 && H >= 300
+    // 两台装置并排；器材比原来大一圈（与沸腾一致），按内容包围盒居中
+    const wide = W >= 700 && H >= 380
     let sc, cx, cy
     if (wide) {
-      sc = Math.min((H - 56) / 330, (W * 0.94) / 620, 2.0)
-      cx = W / 2
-      cy = H / 2 + 6
+      sc = Math.min((H - 46) / 410, (W * 0.96) / 530, 1.9)
+      cx = W / 2 + 43 * sc
+      cy = H / 2 + 14 * sc
     } else {
-      sc = Math.max(0.5, Math.min((H - 40) / 330, (W * 0.9) / 620))
-      cx = W / 2
-      cy = H / 2
+      sc = Math.max(0.42, Math.min((H - 16) / 360, (W * 0.94) / 530))
+      cx = W / 2 + 43 * sc
+      cy = H / 2 + 4 * sc
     }
 
     ctx.save()
     ctx.translate(cx, cy)
     ctx.scale(sc, sc)
 
-    drawRig(ctx, -156, 'water', s.tw, s.heating)
-    drawRig(ctx, 156, 'oil', s.to, s.heating)
-    drawAnnotations(ctx, s)
+    drawRig(ctx, -ARM, 'water', s.tw, s.heating)
+    drawRig(ctx, ARM, 'oil', s.to, s.heating)
+    // 手机横屏画布太矮：只留液面等高虚线，其余图注交给右侧栏，避免压住器材与杯名
+    drawAnnotations(ctx, s, H < 430)
 
     ctx.restore()
 
     drawCaption(ctx, W, H, s)
   }
 
-  function ink(ctx, w = 2.2) {
-    ctx.strokeStyle = INK
-    ctx.lineWidth = w
-    ctx.lineJoin = 'round'
-    ctx.lineCap = 'round'
-  }
-
-  function drawBar(ctx, x0, x1, y, h) {
-    ctx.beginPath()
-    ctx.moveTo(x0, y)
-    ctx.lineTo(x1, y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y)
-    ctx.lineTo(x0 + DEP.x, y - DEP.y)
-    ctx.closePath()
-    ctx.fillStyle = '#dfe4e8'
-    ctx.fill()
-    ink(ctx, 1.8)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.rect(x0, y, x1 - x0, h)
-    ctx.fillStyle = '#b3bbc1'
-    ctx.fill()
-    ink(ctx, 2)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.moveTo(x1, y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y)
-    ctx.lineTo(x1 + DEP.x, y - DEP.y + h)
-    ctx.lineTo(x1, y + h)
-    ctx.closePath()
-    ctx.fillStyle = '#8d949b'
-    ctx.fill()
-    ink(ctx, 1.5)
-    ctx.stroke()
-  }
-
-  function clampBlock(ctx, cx, cy) {
-    const a = 6, b = 10, r = 4
-    const P = [
-      [-a, -b], [a, -b], [a, -a], [b, -a], [b, a], [a, a], [a, b], [-a, b], [-a, a], [-b, a], [-b, -a], [-a, -a],
-    ]
-    ctx.beginPath()
-    ctx.moveTo(cx + P[0][0], cy + P[0][1])
-    for (let i = 1; i < P.length; i++) {
-      const prev = P[i - 1]
-      const cur = P[i]
-      const next = P[(i + 1) % P.length]
-      const cross = (cur[0] - prev[0]) * (next[1] - cur[1]) - (cur[1] - prev[1]) * (next[0] - cur[0])
-      if (cross < 0) ctx.arcTo(cx + cur[0], cy + cur[1], cx + next[0], cy + next[1], r)
-      else ctx.lineTo(cx + cur[0], cy + cur[1])
-    }
-    ctx.closePath()
-    const g = ctx.createLinearGradient(cx - b, 0, cx + b, 0)
-    g.addColorStop(0, '#c2c8ce')
-    g.addColorStop(0.45, '#eaeff2')
-    g.addColorStop(1, '#a6aeb5')
-    ctx.fillStyle = g
-    ctx.fill()
-    ink(ctx, 2.2)
-    ctx.stroke()
-  }
-
+  /* 一套装置：全部调用共享器材模块（thermalRig），与「沸腾」「温度计」同一套画法 */
   function drawRig(ctx, x, kind, temp, lit) {
     const L = LIQ[kind]
     ctx.save()
-    ctx.translate(x, -16)
+    ctx.translate(x, 0)
 
-    /* 铁架台：底座三面 + 立杆 + 顶部横杆（夹温度计）+ 中部横杆（托石棉网） */
-    const bx0 = G.baseX0
-    const bx1 = G.baseX1
-    const by = G.baseY
-    const bh = G.baseH
+    drawIronStand(ctx) // 底座 + 立杆 + 顶部十字夹 + 中部十字夹
+    drawThermoClamp(ctx) // 顶杆末端的温度计夹头（通孔 + 夹爪咬口 + 紧固旋钮）
+    drawBurner(ctx, { capOff: lit })
+    drawGauze(ctx, 'back')
+    drawBeaker(ctx, {
+      liquid: { top: L.top, bot: L.bot },
+      bottomY: RIG.beaker.bottomY + 3, // 杯底弧线正好落在石棉网上
+      decorate: g => drawBubbles(g, temp),
+      // 温度计在杯体玻璃之前画，管身被玻璃压住 = 插在液体里
+      tube: () => drawThermometer(ctx, { x: RIG.tube.x, temp, top: RIG.tube.top, bulbY: RIG.tube.bulbY, labels: true }),
+    })
+    drawGauze(ctx, 'front')
+    drawFlame(ctx, { on: lit, t: performance.now() / 1000, seed: kind === 'oil' ? 1.7 : 0 })
 
-    ctx.beginPath()
-    ctx.moveTo(bx0, by)
-    ctx.lineTo(bx1, by)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y)
-    ctx.lineTo(bx0 + DEP.x, by - DEP.y)
-    ctx.closePath()
-    ctx.fillStyle = '#a39a8d'
-    ctx.fill()
-    ink(ctx, 2.1)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.rect(bx0, by, bx1 - bx0, bh)
-    const front = ctx.createLinearGradient(0, by, 0, by + bh)
-    front.addColorStop(0, '#5f574f')
-    front.addColorStop(1, '#463f39')
-    ctx.fillStyle = front
-    ctx.fill()
-    ink(ctx, 2.2)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.moveTo(bx1, by)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y + bh)
-    ctx.lineTo(bx1, by + bh)
-    ctx.closePath()
-    ctx.fillStyle = '#4a433c'
-    ctx.fill()
-    ink(ctx, 1.8)
-    ctx.stroke()
-
-    const rod = ctx.createLinearGradient(G.rodX, 0, G.rodX + G.rodW, 0)
-    rod.addColorStop(0, '#9ba2a9')
-    rod.addColorStop(0.34, '#f5f8fa')
-    rod.addColorStop(0.72, '#c4ccd2')
-    rod.addColorStop(1, '#868d94')
-    ctx.beginPath()
-    ctx.roundRect(G.rodX, G.rodTop, G.rodW, by - G.rodTop + 2, 3)
-    ctx.fillStyle = rod
-    ctx.fill()
-    ink(ctx, 2.1)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(G.rodX - 1, G.rodTop - 4, G.rodW + 2, 5, 2)
-    ctx.fillStyle = '#aab2b9'
-    ctx.fill()
-    ink(ctx, 1.5)
-    ctx.stroke()
-
-    /* 酒精灯（先画，石棉网压住火苗尖） */
-    drawBurner(ctx, lit)
-    drawFlame(ctx, lit, kind)
-
-    /* 石棉网 */
-    drawGauze(ctx)
-
-    /* 烧杯 + 液体 + 温度计 */
-    drawBeaker(ctx, L, temp)
-
-    drawBar(ctx, G.rodX + 10, -17, G.topBarY, 6)
-    clampBlock(ctx, G.rodX + 10, G.topBarY + 3)
-
-    // 中部十字夹：托住石棉网
-    drawBar(ctx, G.rodX + 10, -22, G.gauzeY + 8, 6)
-    clampBlock(ctx, G.rodX + 10, G.gauzeY + 11)
-
-    ctx.restore()
-  }
-
-  function drawBurner(ctx, lit) {
-    const bodyPath = () => {
-      ctx.beginPath()
-      ctx.moveTo(-33, 126)
-      ctx.lineTo(-33, 110)
-      ctx.quadraticCurveTo(-33, 99, -17, 95)
-      ctx.lineTo(-11, 93)
-      ctx.lineTo(-11, 90)
-      ctx.lineTo(11, 90)
-      ctx.lineTo(11, 93)
-      ctx.lineTo(17, 95)
-      ctx.quadraticCurveTo(33, 99, 33, 110)
-      ctx.lineTo(33, 126)
-      ctx.quadraticCurveTo(0, 133, -33, 126)
-      ctx.closePath()
-    }
-    bodyPath()
-    const body = ctx.createLinearGradient(-33, 0, 33, 0)
-    body.addColorStop(0, 'rgba(196,214,222,0.95)')
-    body.addColorStop(0.38, 'rgba(255,255,255,0.96)')
-    body.addColorStop(1, 'rgba(176,196,206,0.95)')
-    ctx.fillStyle = body
-    ctx.fill()
-
-    ctx.save()
-    bodyPath()
-    ctx.clip()
-    ctx.fillStyle = 'rgba(124,212,202,0.5)'
-    ctx.fillRect(-36, 108, 72, 26)
-    ctx.restore()
-    ctx.beginPath()
-    ctx.ellipse(0, 108, 27, 6, 0, 0, Math.PI * 2)
-    ctx.strokeStyle = 'rgba(46,110,104,0.6)'
-    ctx.lineWidth = 1.3
-    ctx.stroke()
-
-    bodyPath()
-    ink(ctx, 2.3)
-    ctx.stroke()
-
-    // 灯口与灯芯
-    ctx.beginPath()
-    ctx.ellipse(0, 90, 12, 4.2, 0, 0, Math.PI * 2)
-    ctx.fillStyle = '#c9bda0'
-    ctx.fill()
-    ink(ctx, 1.7)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(-11, 88, 22, 3.2, 1.4)
-    ctx.fillStyle = '#b0a284'
-    ctx.fill()
-    ink(ctx, 1.3)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(-3.2, 82, 6.4, 7, 2)
-    ctx.fillStyle = lit ? '#b9ad95' : '#eae0c6'
-    ctx.fill()
-    ink(ctx, 1.3)
-    ctx.stroke()
-
-    // 灯帽（未点燃时盖在灯口上，点燃后立在右边）
-    ctx.beginPath()
-    if (lit) {
-      ctx.moveTo(44, 126)
-      ctx.lineTo(44, 116)
-      ctx.quadraticCurveTo(52, 122, 60, 116)
-      ctx.lineTo(60, 126)
-      ctx.quadraticCurveTo(52, 132, 44, 126)
-    } else {
-      ctx.moveTo(-13, 90)
-      ctx.lineTo(-13, 78)
-      ctx.quadraticCurveTo(0, 72, 13, 78)
-      ctx.lineTo(13, 90)
-      ctx.quadraticCurveTo(0, 96, -13, 90)
-    }
-    ctx.closePath()
-    ctx.fillStyle = 'rgba(220,227,233,0.97)'
-    ctx.fill()
-    ink(ctx, 1.7)
-    ctx.stroke()
-  }
-
-  function drawFlame(ctx, lit, kind) {
-    if (!lit) return
-    const t = performance.now() / 1000
-    const flick = 1 + 0.06 * Math.sin(t * 9 + (kind === 'oil' ? 1.7 : 0))
-    ctx.save()
-    ctx.translate(0, 78)
-    ctx.scale(1, flick)
-    const g = ctx.createLinearGradient(0, -34, 0, 4)
-    g.addColorStop(0, '#ffd76a')
-    g.addColorStop(0.55, '#ff9f3c')
-    g.addColorStop(1, 'rgba(255,140,50,0.75)')
-    ctx.beginPath()
-    ctx.moveTo(-12, 2)
-    ctx.quadraticCurveTo(-12, -20, 0, -34)
-    ctx.quadraticCurveTo(12, -20, 12, 2)
-    ctx.quadraticCurveTo(0, 8, -12, 2)
-    ctx.fillStyle = g
-    ctx.fill()
-    ink(ctx, 1.4)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(-5.2, 2)
-    ctx.quadraticCurveTo(-5.2, -13, 0, -20)
-    ctx.quadraticCurveTo(5.2, -13, 5.2, 2)
-    ctx.quadraticCurveTo(0, 5, -5.2, 2)
-    ctx.fillStyle = 'rgba(255,252,232,0.95)'
-    ctx.fill()
-    ctx.restore()
-  }
-
-  function drawGauze(ctx) {
-    const w = G.gauzeHalf
-    const front = G.gauzeY
-    const back = G.gauzeY - 8
-
-    ctx.beginPath()
-    ctx.moveTo(-w, front)
-    ctx.lineTo(w, front)
-    ctx.lineTo(w + G.gauzeDx, back)
-    ctx.lineTo(-w + G.gauzeDx, back)
-    ctx.closePath()
-    ctx.fillStyle = '#d3d8dd'
-    ctx.fill()
-    ctx.save()
-    ctx.clip()
-    ctx.strokeStyle = 'rgba(56,50,44,0.32)'
-    ctx.lineWidth = 0.7
-    for (let gx = -w; gx <= w; gx += 6) {
-      ctx.beginPath()
-      ctx.moveTo(gx, front + 1)
-      ctx.lineTo(gx + G.gauzeDx, back - 1)
-      ctx.stroke()
-    }
-    ctx.restore()
-    ink(ctx, 2)
-    ctx.stroke()
-
-    // 前沿厚度
-    ctx.beginPath()
-    ctx.rect(-w, front, w * 2, G.gauzeTh)
-    ctx.fillStyle = '#b4bbc1'
-    ctx.fill()
-    ink(ctx, 1.8)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(w, front)
-    ctx.lineTo(w + G.gauzeDx, back)
-    ctx.lineTo(w + G.gauzeDx, back + G.gauzeTh)
-    ctx.lineTo(w, front + G.gauzeTh)
-    ctx.closePath()
-    ctx.fillStyle = '#9aa1a7'
-    ctx.fill()
-    ink(ctx, 1.4)
-    ctx.stroke()
-  }
-
-  function drawBeaker(ctx, L, temp) {
-    const half = G.bkHalf
-    const rim = G.bkRim
-    const ry = G.bkRy
-    const bottom = G.bkBottom
-    const ryBot = G.bkRyBot
-    const liqY = G.liqY
-    const liqRy = G.liqRy
-
-    // 液体
-    ctx.beginPath()
-    ctx.moveTo(-half, liqY)
-    ctx.lineTo(-half, bottom)
-    ctx.quadraticCurveTo(0, bottom + ryBot * 2, half, bottom)
-    ctx.lineTo(half, liqY)
-    ctx.ellipse(0, liqY, half, liqRy, 0, 0, Math.PI, true)
-    ctx.closePath()
-    const lg = ctx.createLinearGradient(0, liqY, 0, bottom + ryBot * 2)
-    lg.addColorStop(0, L.top)
-    lg.addColorStop(1, L.bot)
-    ctx.fillStyle = lg
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(60,90,110,0.4)'
-    ctx.lineWidth = 1.1
-    ctx.stroke()
-
-    // 液面
-    ctx.beginPath()
-    ctx.ellipse(0, liqY, half, liqRy, 0, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(60,90,110,0.5)'
-    ctx.lineWidth = 1.2
-    ctx.stroke()
-
-    // 热对流的小气泡（升温后才有）
-    const hot = Math.min(1, Math.max(0, (temp - T0) / 40))
-    if (hot > 0.05) {
-      const tnow = performance.now() / 1000
-      ctx.save()
-      ctx.beginPath()
-      ctx.moveTo(-half, liqY)
-      ctx.lineTo(-half, bottom)
-      ctx.quadraticCurveTo(0, bottom + ryBot * 2, half, bottom)
-      ctx.lineTo(half, liqY)
-      ctx.closePath()
-      ctx.clip()
-      for (let i = 0; i < 8; i++) {
-        const ph = ((tnow * 0.5 + i * 0.31) % 1)
-        const bx = -half + 10 + ((i * 37) % (half * 2 - 20))
-        const by = bottom - 4 - ph * (bottom - liqY - 6)
-        ctx.beginPath()
-        ctx.arc(bx, by, 1 + (i % 3) * 0.55, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(255,255,255,${0.34 * hot * (1 - ph * 0.5)})`
-        ctx.fill()
-        ctx.strokeStyle = `rgba(70,110,135,${0.3 * hot})`
-        ctx.lineWidth = 0.7
-        ctx.stroke()
-      }
-      ctx.restore()
-    }
-
-    // 杯体
-    ctx.beginPath()
-    ctx.moveTo(-half, rim)
-    ctx.lineTo(-half, bottom)
-    ctx.quadraticCurveTo(0, bottom + ryBot * 2, half, bottom)
-    ctx.lineTo(half, rim)
-    ctx.closePath()
-    ctx.fillStyle = 'rgba(255,255,255,0.13)'
-    ctx.fill()
-    ink(ctx, 2.2)
-    ctx.stroke()
-
-    // 杯口
-    ctx.beginPath()
-    ctx.ellipse(0, rim, half, ry, 0, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(255,255,255,0.3)'
-    ctx.fill()
-    ink(ctx, 2)
-    ctx.stroke()
-
-    // 杯壁高光
-    ctx.beginPath()
-    ctx.moveTo(-half + 8, rim + 10)
-    ctx.lineTo(-half + 4.5, bottom - 10)
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)'
-    ctx.lineWidth = 3
-    ctx.stroke()
-
-    // 温度计（穿进液面，玻璃泡全部浸入）
-    drawThermo(ctx, temp, L)
-  }
-
-  function drawThermo(ctx, temp, L) {
-    const x = G.tubeX
-    const top = G.tubeTop
-    const bulbY = G.bulbY
-    const scaleTop = top + 16
-    const scaleBot = bulbY - 12
-
-    ctx.beginPath()
-    ctx.roundRect(x - 4.6, top, 9.2, bulbY - top + 3, 4)
-    ctx.fillStyle = 'rgba(255,255,255,0.97)'
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(47,42,38,0.9)'
-    ctx.lineWidth = 1.5
-    ctx.stroke()
-
-    // 刻度 0~100 ℃，每 1 ℃ 一小格
-    const yOf = v => scaleBot - (v / 100) * (scaleBot - scaleTop)
-    ctx.strokeStyle = 'rgba(52,46,40,0.7)'
-    for (let v = 0; v <= 100; v += 1) {
-      const yy = yOf(v)
-      const len = v % 10 === 0 ? 7.4 : v % 5 === 0 ? 5 : 2.9
-      ctx.lineWidth = v % 10 === 0 ? 1.15 : 0.62
-      ctx.beginPath()
-      ctx.moveTo(x + 4.6, yy)
-      ctx.lineTo(x + 4.6 + len, yy)
-      ctx.stroke()
-    }
-    ctx.fillStyle = 'rgba(47,42,38,0.9)'
-    ctx.font = '700 6.4px "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'right'
-    for (let v = 0; v <= 100; v += 20) {
-      ctx.fillText(String(v), x - 6.4, yOf(v) + 2.2)
-    }
-
-    // 液柱
-    const colTop = yOf(Math.max(0, Math.min(100, temp)))
-    ctx.beginPath()
-    ctx.roundRect(x - 1.8, colTop, 3.6, bulbY - colTop + 2, 1.8)
-    ctx.fillStyle = '#e23b34'
-    ctx.fill()
-
-    ctx.beginPath()
-    ctx.arc(x, bulbY, 6, 0, Math.PI * 2)
-    ctx.fillStyle = '#e23b34'
-    ctx.fill()
-    ctx.strokeStyle = '#b3241f'
-    ctx.lineWidth = 1.1
-    ctx.stroke()
-
-    /* 铁夹夹住管身：横杆末端夹头 + 两片夹爪 */
-    const jawY = G.topBarY + 3
-    ctx.beginPath()
-    ctx.roundRect(x - 12.5, jawY - 8, 25, 16, 3.4)
-    const cg = ctx.createLinearGradient(x - 12.5, 0, x + 12.5, 0)
-    cg.addColorStop(0, '#b8bfc6')
-    cg.addColorStop(0.42, '#eef3f6')
-    cg.addColorStop(1, '#9fa7ae')
-    ctx.fillStyle = cg
-    ctx.fill()
-    ink(ctx, 2)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.roundRect(x - 5.6, jawY - 5, 11.2, 10, 2.6)
-    ctx.fillStyle = 'rgba(70,78,86,0.22)'
-    ctx.fill()
-
-    // 杯身标注
+    // 杯名 + 比热容
     ctx.fillStyle = L.color
     ctx.font = '700 9.4px "Microsoft YaHei", sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText(`${L.name} 100 g`, 0, G.baseY + 34)
+    ctx.fillText(`${L.name} 100 g`, 0, G.baseBot + 20)
     ctx.fillStyle = 'rgba(84,110,122,0.95)'
     ctx.font = '600 7.4px "Microsoft YaHei", sans-serif'
-    ctx.fillText(L.g, 0, G.baseY + 45)
+    ctx.fillText(L.g, 0, G.baseBot + 31)
+
+    ctx.restore()
   }
 
+  /* 液体里上升的小气泡（升温后才有）；裁在液体内部由共享模块负责 */
+  function drawBubbles(ctx, temp) {
+    const hot = Math.min(1, Math.max(0, (temp - T0) / 40))
+    if (hot <= 0.05) return
+    const half = RIG.beaker.halfW
+    const bottom = RIG.beaker.bottomY
+    const level = RIG.beaker.waterY
+    const tnow = performance.now() / 1000
+    for (let i = 0; i < 8; i++) {
+      const ph = (tnow * 0.5 + i * 0.31) % 1
+      const bx = -half + 10 + ((i * 37) % (half * 2 - 20))
+      const by = bottom - 4 - ph * (bottom - level - 6)
+      ctx.beginPath()
+      ctx.arc(bx, by, 1 + (i % 3) * 0.55, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(255,255,255,${0.34 * hot * (1 - ph * 0.5)})`
+      ctx.fill()
+      ctx.strokeStyle = `rgba(70,110,135,${0.3 * hot})`
+      ctx.lineWidth = 0.7
+      ctx.stroke()
+    }
+  }
   /* 三步的图注 */
-  function drawAnnotations(ctx, s) {
+  function drawAnnotations(ctx, s, tiny = false) {
     const chip = (x, y, w, h, text, fill, stroke, color, fs = 9) => {
+      if (tiny) return
       ctx.beginPath()
       ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2)
       ctx.fillStyle = fill
@@ -759,32 +333,37 @@ export default function SpecificHeatScene() {
       ctx.fillText(text, x, y + fs * 0.36)
     }
 
+    // 步骤①的液面等高虚线：说明两杯质量相等（手机上也要保留）
     if (s.step === 0) {
-      chip(0, -226, 200, 18, '两只相同的烧杯 · 两盏相同规格的酒精灯', 'rgba(255,255,255,0.96)', 'rgba(120,144,156,0.55)', '#37474F', 8.6)
-      // 液面等高的虚线：说明质量相等
       ctx.beginPath()
-      ctx.moveTo(-156 - G.bkHalf, G.liqY - 16)
-      ctx.lineTo(156 + G.bkHalf, G.liqY - 16)
+      ctx.moveTo(-ARM - G.bkHalf, G.liqY - 16)
+      ctx.lineTo(ARM + G.bkHalf, G.liqY - 16)
       ctx.strokeStyle = 'rgba(21,101,192,0.42)'
       ctx.lineWidth = 1
       ctx.setLineDash([5, 4])
       ctx.stroke()
       ctx.setLineDash([])
+    }
+
+    if (tiny) return
+
+    if (s.step === 0) {
+      chip(0, -196, 200, 18, '两只相同的烧杯 · 两盏相同规格的酒精灯', 'rgba(255,255,255,0.96)', 'rgba(120,144,156,0.55)', '#37474F', 8.6)
       chip(0, G.liqY - 32, 100, 16, '两杯液面等高 → 质量相等', 'rgba(232,242,252,0.98)', 'rgba(21,101,192,0.45)', '#1565C0', 8)
     } else if (s.step === 1) {
-      chip(0, -226, 140, 18, `已加热 ${Math.floor(s.t)} s（同时加热）`, 'rgba(255,255,255,0.96)', 'rgba(120,144,156,0.55)', '#37474F', 8.6)
-      chip(-156, 172, 124, 17, `水 20.0→${s.tw.toFixed(1)} ℃`, 'rgba(227,242,253,0.98)', 'rgba(21,101,192,0.5)', '#1565C0', 8.4)
-      chip(156, 172, 124, 17, `油 20.0→${s.to.toFixed(1)} ℃`, 'rgba(255,243,224,0.98)', 'rgba(230,145,0,0.55)', '#B26A00', 8.4)
+      chip(0, -196, 140, 18, `已加热 ${Math.floor(s.t)} s（同时加热）`, 'rgba(255,255,255,0.96)', 'rgba(120,144,156,0.55)', '#37474F', 8.6)
+      chip(-ARM, -196, 116, 17, `水 20.0→${s.tw.toFixed(1)} ℃`, 'rgba(227,242,253,0.98)', 'rgba(21,101,192,0.5)', '#1565C0', 8.2)
+      chip(ARM, -196, 116, 17, `油 20.0→${s.to.toFixed(1)} ℃`, 'rgba(255,243,224,0.98)', 'rgba(230,145,0,0.55)', '#B26A00', 8.2)
     } else {
-      chip(0, -226, 196, 18, '都从 20 ℃ 升到 30 ℃（Δt 相同）', 'rgba(255,255,255,0.96)', 'rgba(120,144,156,0.55)', '#37474F', 8.4)
+      chip(0, -196, 168, 18, '都从 20 ℃ 升到 30 ℃（Δt 相同）', 'rgba(255,255,255,0.96)', 'rgba(120,144,156,0.55)', '#37474F', 8.4)
 
-      // 每台装置旁画一支 Δt = 10 ℃ 的标注尺
-      const DY = -16
-      const span = (G.bulbY - 12) - (G.tubeTop + 16)
-      const yOfT = t => G.bulbY - 12 - (t / 100) * span + DY
+      // 每台装置旁画一支 Δt = 10 ℃ 的标注尺（刻度与共享温度计一致）
+      const y0 = G.bulbY - 7
+      const span = y0 - (G.tubeTop + 14)
+      const yOfT = t => y0 - (t / 100) * span
       const y20 = yOfT(T0)
       const y30 = yOfT(T0 + 10)
-      ;[[-156, '#1565C0'], [156, '#B26A00']].forEach(([rx, color]) => {
+      ;[[-ARM, '#1565C0'], [ARM, '#B26A00']].forEach(([rx, color]) => {
         const bx = rx + G.bkHalf + 14
         ctx.beginPath()
         ctx.moveTo(bx, y20)
@@ -805,12 +384,13 @@ export default function SpecificHeatScene() {
         ctx.fillText('10 ℃', bx + 4.6, (y20 + y30) / 2 + 7.6)
       })
 
-      chip(-156, 172, 132, 17, '水 约 42 s', 'rgba(227,242,253,0.98)', 'rgba(21,101,192,0.5)', '#1565C0', 8.4)
-      chip(156, 172, 132, 17, '油 约 21 s', 'rgba(255,243,224,0.98)', 'rgba(230,145,0,0.55)', '#B26A00', 8.4)
+      chip(-ARM, -196, 108, 17, '水 约 42 s', 'rgba(227,242,253,0.98)', 'rgba(21,101,192,0.5)', '#1565C0', 8.2)
+      chip(ARM, -196, 108, 17, '油 约 21 s', 'rgba(255,243,224,0.98)', 'rgba(230,145,0,0.55)', '#B26A00', 8.2)
     }
   }
 
   function drawCaption(ctx, W, H, s) {
+    if (H < 430) return // 手机横屏画布太矮，图注交给右侧栏
     const text = STEP_CAPTION[s.step]
     ctx.font = '700 11px "Microsoft YaHei", sans-serif'
     const w = ctx.measureText(text).width
