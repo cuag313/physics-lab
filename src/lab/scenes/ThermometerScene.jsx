@@ -7,18 +7,18 @@ import NbThermoLab from './NbThermoLab'
 /**
  * ThermometerScene — 用常见温度计测量温度
  *
- * ① 量程分度值 — 先认清量程（-10~110 ℃）和分度值（1 ℃）
+ * ① 量程分度值 — 量程 −10~110 ℃，分度值 1 ℃（每小格 1 ℃）
  * ② 放对位置  — 玻璃泡全部浸入液体，不碰杯壁、不碰杯底
  * ③ 平视读数  — 视线与液柱上表面相平（俯视偏大、仰视偏小）
  *
- * 装置沿用「熔化 / 沸腾」那套手绘墨线 + 略俯视偏右透视。
+ * 版式与「熔化 / 沸腾」一致：左边手绘装置，右边实验说明与操作面板。
  */
 const LESSON = THERMAL_LESSONS.thermometer
 const DESIGN_H = 360
 const STEPS = [{ short: '① 量程分度值' }, { short: '② 放对位置' }, { short: '③ 平视读数' }]
 
 const STEP_GUIDE = {
-  0: ['观察温度计的刻度和单位（℃）。', '量程：-10 ℃ ~ 110 ℃，被测温度不能超过量程。', '分度值：相邻两小格代表 1 ℃。', '读数前先确认 0 ℃ 的位置。'],
+  0: ['观察温度计的刻度和单位（℃）。', '量程：−10 ℃ ~ 110 ℃，被测温度不能超过量程。', '分度值：相邻两小格代表 1 ℃。', '读数前先确认 0 ℃ 的位置。'],
   1: ['玻璃泡要全部浸入水中，不能只泡一半。', '玻璃泡不能碰烧杯壁，也不能碰杯底。', '位置不对时示数偏高或偏低，甚至不随水温变化。', '调好位置后稍等一会儿，让示数稳定。'],
   2: ['读数时温度计不能离开液体（体温计除外）。', '视线要与液柱上表面相平。', '俯视读数偏大，仰视读数偏小。', '本温度计分度值 1 ℃，读数记到 1 ℃。'],
 }
@@ -31,11 +31,13 @@ const STEP_NOTES = {
 
 const STEP_CAPTION = {
   0: '放大镜里：相邻两小格 = 1 ℃，量程 −10 ℃ ~ 110 ℃',
-  1: '玻璃泡全部浸入、不碰杯壁、不碰杯底，示数才等于水温',
+  1: '玻璃泡全部浸入、不碰杯壁、不碰杯底，示数才等于液体温度',
   2: '视线与液柱上表面相平，读数才准',
 }
 
-/* 五种被测物：20/45/60 ℃ 的常温水、0 ℃ 冰水混合物、−10 ℃ 冰盐混合物 */
+const CONCLUSION = '看量程、认分度，玻璃泡全浸入、不碰壁不碰底，示数稳定后平视读数。'
+
+/* 五种被测物：常温水、0 ℃ 冰水混合物、−10 ℃ 冰盐混合物 */
 const WATER = {
   cold: { t: 20, label: '冷水 20 ℃', top: '#d3f1fd', bot: '#8bd2ec', ice: 0 },
   warm: { t: 45, label: '温水 45 ℃', top: '#cdeefb', bot: '#84cce8', ice: 0 },
@@ -46,17 +48,24 @@ const WATER = {
 
 const INK = '#2f2a26'
 const DEP = { x: 10, y: 6.5 }
-const BK = { halfW: 46, rimY: -30, ryRim: 11, bottomY: 60, ryBot: 7, waterY: 2, ryWater: 9 }
-const TOP_BAR_Y = -142
-const PIVOT = TOP_BAR_Y + 9
-const BULB_Y = 46
-const GLASS_TOP = -154
+const BK = { halfW: 46, rimY: -30, ryRim: 11, bottomY: 54, ryBot: 7, waterY: 2, ryWater: 9 }
+const BASE_Y = 62
+const ROD_X = -140
+const TOP_BAR_Y = -150
+const BAR_H = 7
+const BLOCK_Y0 = -162
+const BLOCK_Y1 = -140
+const BLOCK_CY = (BLOCK_Y0 + BLOCK_Y1) / 2
+const PIVOT = BLOCK_CY
+const BULB_Y = 44
+const GLASS_TOP = -168
+const GLASS_BOT = 44
 
 const PLACE = {
-  ok: { dx: 0, dy: 0, tilt: 0, ok: true, label: '玻璃泡全部浸入，不碰壁不碰底' },
-  wall: { dx: 0, dy: 0, tilt: 0.2, ok: false, label: '玻璃泡碰到杯壁了' },
-  bottom: { dx: 0, dy: 12, tilt: 0, ok: false, label: '玻璃泡碰到杯底了' },
-  air: { dx: 0, dy: -36, tilt: 0, ok: false, label: '玻璃泡露出水面了' },
+  ok: { dy: 0, tilt: 0, ok: true, label: '玻璃泡全部浸入，不碰壁不碰底' },
+  wall: { dy: 0, tilt: 0.2, ok: false, label: '玻璃泡碰到杯壁了' },
+  bottom: { dy: 12, tilt: 0, ok: false, label: '玻璃泡碰到杯底了' },
+  air: { dy: -36, tilt: 0, ok: false, label: '玻璃泡露出水面了' },
 }
 const SIGHT = { level: 0, down: 2, up: -2 }
 
@@ -76,9 +85,9 @@ export default function ThermometerScene() {
   const [tab, setTab] = useState(1)
   const compact = useCompactUI()
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-height: 560px), (max-width: 700px)').matches)
-  const [, forceUpdate] = useState(0)
-  const [, setUiTick] = useState(0)
+  const [ui, setUi] = useState(0)
   const lastUi = useRef(0)
+  const bump = () => setUi(v => v + 1)
 
   useEffect(() => {
     const onResize = () => setNarrow(window.matchMedia('(max-height: 560px), (max-width: 700px)').matches)
@@ -123,14 +132,14 @@ export default function ThermometerScene() {
       const s = S.current
       const target = targetOf(s)
       if (Math.abs(s.reading - target) > 0.05) {
-        s.reading += (target - s.reading) * Math.min(1, 0.85 * dt)
+        s.reading += (target - s.reading) * Math.min(1, 0.8 * dt)
       } else {
         s.reading = target
       }
       R.render()
       if (now - lastUi.current > 200) {
         lastUi.current = now
-        setUiTick(v => v + 1)
+        setUi(v => v + 1)
       }
       animRef.current = requestAnimationFrame(loop)
     }
@@ -173,7 +182,7 @@ export default function ThermometerScene() {
       s.reading = 22
     }
     setTab(next)
-    forceUpdate(v => v + 1)
+    bump()
   }
 
   function resetAll() {
@@ -188,7 +197,7 @@ export default function ThermometerScene() {
     s.placement = 'ok'
     s.sight = 'level'
     s.reading = 22
-    forceUpdate(v => v + 1)
+    bump()
   }
 
   function chooseStep(index) {
@@ -196,24 +205,24 @@ export default function ThermometerScene() {
     s.step = index
     s.placement = 'ok'
     s.sight = 'level'
-    forceUpdate(v => v + 1)
+    bump()
   }
 
   function setWater(kind) {
     const s = S.current
     s.waterKind = kind
     s.waterTemp = WATER[kind].t
-    forceUpdate(v => v + 1)
+    bump()
   }
 
   function setPlacement(p) {
     S.current.placement = p
-    forceUpdate(v => v + 1)
+    bump()
   }
 
   function setSight(v) {
     S.current.sight = v
-    forceUpdate(v => v + 1)
+    bump()
   }
 
   /* ---------- 几何 ---------- */
@@ -232,7 +241,7 @@ export default function ThermometerScene() {
 
   function columnTopY(s, g) {
     const v = Math.max(-10, Math.min(110, s.reading))
-    const colBottom = GLASS_BOT_R + g.dy
+    const colBottom = GLASS_BOT + g.dy - 4
     const span = colBottom - 8 - (GLASS_TOP + 12)
     return colBottom - 8 - ((v + 10) / 120) * span
   }
@@ -249,20 +258,19 @@ export default function ThermometerScene() {
     const wide = W >= 620 && H >= 300
     let sc, cx, cy
     if (wide) {
-      sc = Math.min((H - 40) / 250, 1.9)
-      cx = W * 0.38
-      cy = H / 2 + 28 * sc
+      sc = Math.min((H - 54) / 250, (W * 0.9) / 330, 2.0)
+      cx = W * 0.42
+      cy = H / 2 + 42 * sc
     } else {
-      sc = Math.max(0.6, Math.min((H - 26) / 250, (W * 0.9) / 300))
+      sc = Math.max(0.55, Math.min((H - 26) / 245, (W * 0.86) / 330))
       cx = W / 2
-      cy = H / 2 + 26 * sc
+      cy = H / 2 + 40 * sc
     }
 
     ctx.save()
     ctx.translate(cx, cy)
     ctx.scale(sc, sc)
-    drawTable(ctx)
-    drawStand(ctx)
+    drawIronStand(ctx)
     drawBeaker(ctx, s)
     drawThermometer(ctx, s)
     drawStepOverlay(ctx, s)
@@ -278,109 +286,202 @@ export default function ThermometerScene() {
     ctx.lineCap = 'round'
   }
 
-  function drawTable(ctx) {
-    // 台面（横向铺满画布）
-    const x0 = -700
-    const x1 = 700
+  /* 横杆：上表面 + 前立面 + 右端面 */
+  function drawBar(ctx, x0, x1, y, h) {
     ctx.beginPath()
-    ctx.rect(x0, 78, x1 - x0, 10)
-    ctx.fillStyle = '#efe8da'
+    ctx.moveTo(x0, y)
+    ctx.lineTo(x1, y)
+    ctx.lineTo(x1 + DEP.x, y - DEP.y)
+    ctx.lineTo(x0 + DEP.x, y - DEP.y)
+    ctx.closePath()
+    ctx.fillStyle = '#dfe4e8'
     ctx.fill()
-    inkStroke(ctx, 2)
+    inkStroke(ctx, 1.9)
     ctx.stroke()
+
     ctx.beginPath()
-    ctx.rect(x0, 88, x1 - x0, 11)
-    ctx.fillStyle = '#ddd2be'
+    ctx.rect(x0, y, x1 - x0, h)
+    ctx.fillStyle = '#b3bbc1'
+    ctx.fill()
+    inkStroke(ctx, 2.2)
+    ctx.stroke()
+
+    ctx.beginPath()
+    ctx.moveTo(x1, y)
+    ctx.lineTo(x1 + DEP.x, y - DEP.y)
+    ctx.lineTo(x1 + DEP.x, y - DEP.y + h)
+    ctx.lineTo(x1, y + h)
+    ctx.closePath()
+    ctx.fillStyle = '#8d949b'
     ctx.fill()
     inkStroke(ctx, 1.6)
     ctx.stroke()
   }
 
-  function drawStand(ctx) {
-    const bx0 = -150
-    const bx1 = 42
-    const by = 62
+  /* 十字夹头：闭合轮廓，横杆从夹头里长出来，不留断口 */
+  function plusPath(ctx, cx, cy, a, b, r) {
+    const P = [
+      [-a, -b], [a, -b], [a, -a], [b, -a], [b, a], [a, a], [a, b], [-a, b], [-a, a], [-b, a], [-b, -a], [-a, -a],
+    ]
+    ctx.beginPath()
+    ctx.moveTo(cx + P[0][0], cy + P[0][1])
+    for (let i = 1; i < P.length; i++) {
+      const prev = P[i - 1]
+      const cur = P[i]
+      const next = P[(i + 1) % P.length]
+      const cross = (cur[0] - prev[0]) * (next[1] - cur[1]) - (cur[1] - prev[1]) * (next[0] - cur[0])
+      if (cross < 0) ctx.arcTo(cx + cur[0], cy + cur[1], cx + next[0], cy + next[1], r)
+      else ctx.lineTo(cx + cur[0], cy + cur[1])
+    }
+    ctx.closePath()
+  }
+
+  function drawClampBlock(ctx, cx, cy) {
+    plusPath(ctx, cx, cy, 6.5, 11, 4.5)
+    const g = ctx.createLinearGradient(cx - 11, 0, cx + 11, 0)
+    g.addColorStop(0, '#c2c8ce')
+    g.addColorStop(0.45, '#e9eef2')
+    g.addColorStop(1, '#a6aeb5')
+    ctx.fillStyle = g
+    ctx.fill()
+    inkStroke(ctx, 2.4)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(cx - 4.5, cy - 4.5, 9, 9, 2.5)
+    ctx.fillStyle = '#7f868d'
+    ctx.fill()
+    inkStroke(ctx, 1.4)
+    ctx.stroke()
+  }
+
+  /* 铁架台：铸铁底座三面 + 镀铬立杆 + 顶部横杆与十字夹 */
+  function drawIronStand(ctx) {
+    const bx0 = -152
+    const bx1 = 60
     const bh = 16
 
+    // 底座上表面
     ctx.beginPath()
-    ctx.moveTo(bx0, by)
-    ctx.lineTo(bx1, by)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y)
-    ctx.lineTo(bx0 + DEP.x, by - DEP.y)
+    ctx.moveTo(bx0, BASE_Y)
+    ctx.lineTo(bx1, BASE_Y)
+    ctx.lineTo(bx1 + DEP.x, BASE_Y - DEP.y)
+    ctx.lineTo(bx0 + DEP.x, BASE_Y - DEP.y)
     ctx.closePath()
-    ctx.fillStyle = '#b2a89a'
+    ctx.fillStyle = '#a39a8d'
     ctx.fill()
-    inkStroke(ctx, 2.1)
+    inkStroke(ctx, 2.2)
     ctx.stroke()
 
+    // 前立面
+    const front = ctx.createLinearGradient(0, BASE_Y, 0, BASE_Y + bh)
+    front.addColorStop(0, '#5f574f')
+    front.addColorStop(1, '#463f39')
     ctx.beginPath()
-    ctx.rect(bx0, by, bx1 - bx0, bh)
-    ctx.fillStyle = '#5f574f'
+    ctx.rect(bx0, BASE_Y, bx1 - bx0, bh)
+    ctx.fillStyle = front
+    ctx.fill()
+    inkStroke(ctx, 2.4)
+    ctx.stroke()
+
+    // 右侧面
+    ctx.beginPath()
+    ctx.moveTo(bx1, BASE_Y)
+    ctx.lineTo(bx1 + DEP.x, BASE_Y - DEP.y)
+    ctx.lineTo(bx1 + DEP.x, BASE_Y - DEP.y + bh)
+    ctx.lineTo(bx1, BASE_Y + bh)
+    ctx.closePath()
+    ctx.fillStyle = '#4a433c'
+    ctx.fill()
+    inkStroke(ctx, 2)
+    ctx.stroke()
+
+    // 底座顶面的高光
+    ctx.beginPath()
+    ctx.moveTo(bx0 + 8, BASE_Y - 2.4)
+    ctx.lineTo(bx1 - 8, BASE_Y - 2.4)
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+
+    // 立杆：左暗、中亮、右灰
+    const rod = ctx.createLinearGradient(ROD_X - 2, 0, ROD_X + 16, 0)
+    rod.addColorStop(0, '#9ba2a9')
+    rod.addColorStop(0.32, '#f6f9fb')
+    rod.addColorStop(0.7, '#c6ced4')
+    rod.addColorStop(1, '#868d94')
+    ctx.beginPath()
+    ctx.roundRect(ROD_X, TOP_BAR_Y - 10, 16, BASE_Y - (TOP_BAR_Y - 10) + 2, 3)
+    ctx.fillStyle = rod
+    ctx.fill()
+    inkStroke(ctx, 2.2)
+    ctx.stroke()
+
+    // 杆顶盖
+    ctx.beginPath()
+    ctx.roundRect(ROD_X - 1, TOP_BAR_Y - 12, 18, 5, 2)
+    ctx.fillStyle = '#aab2b9'
+    ctx.fill()
+    inkStroke(ctx, 1.6)
+    ctx.stroke()
+
+    // 顶部横杆 + 十字夹（横杆先画，夹块后画盖住接缝）
+    drawBar(ctx, ROD_X + 8, 12, TOP_BAR_Y, BAR_H)
+    drawClampBlock(ctx, ROD_X + 8, TOP_BAR_Y + BAR_H / 2)
+  }
+
+  /* 温度计被十字夹夹住：夹头穿过横杆、两片夹爪咬住管身（夹头先画，管身压在上面） */
+  function drawThermoClamp(ctx) {
+    const x0 = -15
+    const x1 = 15
+    const h = BLOCK_Y1 - BLOCK_Y0
+
+    // 夹头主体
+    ctx.beginPath()
+    ctx.roundRect(x0, BLOCK_Y0, x1 - x0, h, 4)
+    const g = ctx.createLinearGradient(x0, 0, x1, 0)
+    g.addColorStop(0, '#b8bfc6')
+    g.addColorStop(0.4, '#eef3f6')
+    g.addColorStop(1, '#9fa7ae')
+    ctx.fillStyle = g
     ctx.fill()
     inkStroke(ctx, 2.3)
     ctx.stroke()
 
+    // 通孔阴影（管身从这里穿过去）
     ctx.beginPath()
-    ctx.moveTo(bx1, by)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y)
-    ctx.lineTo(bx1 + DEP.x, by - DEP.y + bh)
-    ctx.lineTo(bx1, by + bh)
-    ctx.closePath()
-    ctx.fillStyle = '#4a433c'
+    ctx.roundRect(-6.6, BLOCK_Y0 + 3.2, 13.2, h - 6.4, 3)
+    ctx.fillStyle = 'rgba(70,78,86,0.28)'
     ctx.fill()
-    inkStroke(ctx, 1.9)
-    ctx.stroke()
 
-    // 立杆
-    const rod = ctx.createLinearGradient(-146, 0, -128, 0)
-    rod.addColorStop(0, '#9ba2a9')
-    rod.addColorStop(0.35, '#f4f7f9')
-    rod.addColorStop(1, '#848b92')
-    ctx.beginPath()
-    ctx.roundRect(-146, TOP_BAR_Y + 6, 17, 62 - TOP_BAR_Y, 3)
-    ctx.fillStyle = rod
-    ctx.fill()
-    inkStroke(ctx, 2.1)
-    ctx.stroke()
+    // 夹爪咬口
+    ctx.strokeStyle = 'rgba(52,46,40,0.85)'
+    ctx.lineWidth = 1.5
+    ;[-1, 1].forEach(sgn => {
+      const bx = sgn * 6.6
+      ctx.beginPath()
+      ctx.moveTo(bx, BLOCK_Y0 + 2.4)
+      ctx.lineTo(bx, BLOCK_CY - 4)
+      ctx.moveTo(bx, BLOCK_CY + 4)
+      ctx.lineTo(bx, BLOCK_Y1 - 2.4)
+      ctx.stroke()
+    })
 
-    // 上横杆
+    // 紧固旋钮
     ctx.beginPath()
-    ctx.moveTo(-140, TOP_BAR_Y)
-    ctx.lineTo(16, TOP_BAR_Y)
-    ctx.lineTo(16 + DEP.x, TOP_BAR_Y - DEP.y)
-    ctx.lineTo(-140 + DEP.x, TOP_BAR_Y - DEP.y)
-    ctx.closePath()
-    ctx.fillStyle = '#e3e8ec'
+    ctx.roundRect(15, BLOCK_CY - 5, 8, 10, 2.5)
+    const kg = ctx.createLinearGradient(15, 0, 23, 0)
+    kg.addColorStop(0, '#8e969d')
+    kg.addColorStop(0.5, '#cfd6dc')
+    kg.addColorStop(1, '#79818a')
+    ctx.fillStyle = kg
     ctx.fill()
-    inkStroke(ctx, 1.9)
+    inkStroke(ctx, 1.6)
     ctx.stroke()
     ctx.beginPath()
-    ctx.rect(-140, TOP_BAR_Y, 156, 7)
-    ctx.fillStyle = '#b7bfc5'
-    ctx.fill()
-    inkStroke(ctx, 2.1)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(16, TOP_BAR_Y)
-    ctx.lineTo(16 + DEP.x, TOP_BAR_Y - DEP.y)
-    ctx.lineTo(16 + DEP.x, TOP_BAR_Y - DEP.y + 7)
-    ctx.lineTo(16, TOP_BAR_Y + 7)
-    ctx.closePath()
-    ctx.fillStyle = '#8d949b'
-    ctx.fill()
-    inkStroke(ctx, 1.5)
-    ctx.stroke()
-
-    // 夹头主体（温度计从中穿过，前爪在 drawThermometer 之后再补）
-    ctx.beginPath()
-    ctx.roundRect(-12, TOP_BAR_Y - 4, 24, 14, 4)
-    const g = ctx.createLinearGradient(-12, 0, 12, 0)
-    g.addColorStop(0, '#c2c8ce')
-    g.addColorStop(0.45, '#eef3f6')
-    g.addColorStop(1, '#a6aeb5')
-    ctx.fillStyle = g
-    ctx.fill()
-    inkStroke(ctx, 2.1)
+    ctx.moveTo(16.6, BLOCK_CY)
+    ctx.lineTo(21.4, BLOCK_CY)
+    ctx.strokeStyle = 'rgba(47,42,38,0.7)'
+    ctx.lineWidth = 1.2
     ctx.stroke()
   }
 
@@ -405,7 +506,6 @@ export default function ThermometerScene() {
     ctx.lineWidth = 1.2
     ctx.stroke()
 
-    // 冰水 / 冰盐混合物：水面上浮着碎冰（画在水面之后，别被水面高光盖住）
     // 水面
     ctx.beginPath()
     ctx.ellipse(0, waterY, halfW, ryWater, 0, 0, Math.PI * 2)
@@ -415,9 +515,8 @@ export default function ThermometerScene() {
     ctx.lineWidth = 1.3
     ctx.stroke()
 
-    if (wk.ice) {
-      drawIce(ctx, wk.ice, s.waterKind === 'saltIce')
-    }
+    // 碎冰（画在水面之上，别被高光盖住）
+    if (wk.ice) drawIce(ctx, wk.ice, s.waterKind === 'saltIce')
 
     // 温度计管身（在水之后、玻璃之前 → 读作“插在杯里”）
     drawThermometerBody(ctx, s)
@@ -489,7 +588,6 @@ export default function ThermometerScene() {
       ctx.restore()
     })
     if (salty) {
-      // 盐粒
       ctx.fillStyle = 'rgba(255,255,255,0.9)'
       ;[[-14, 12], [8, 16], [28, 12], [-2, 24]].forEach(([x, y]) => {
         ctx.beginPath()
@@ -501,7 +599,7 @@ export default function ThermometerScene() {
 
   function drawThermometerBody(ctx, s) {
     const g = geomOf(s)
-    const yBot = GLASS_BOT_R + g.dy
+    const yBot = GLASS_BOT + g.dy
     ctx.save()
     ctx.translate(0, PIVOT)
     ctx.rotate(g.ang)
@@ -528,47 +626,39 @@ export default function ThermometerScene() {
     // 液柱
     const colTop = columnTopY(s, g)
     ctx.beginPath()
-    ctx.roundRect(-2.2, colTop, 4.4, yBot - colTop + 2, 2.2)
+    ctx.roundRect(-2.1, colTop, 4.2, yBot - colTop + 2, 2.1)
     ctx.fillStyle = '#e23b34'
     ctx.fill()
 
-    // 刻度（右侧）
+    /* 刻度：每小格 1 ℃，5 ℃ 中刻度，10 ℃ 长刻度，每 20 ℃ 标数字 */
     const span = yBot - 8 - (GLASS_TOP + 12)
-    ctx.strokeStyle = 'rgba(47,42,38,0.7)'
-    ctx.lineWidth = 0.85
-    for (let val = 0; val <= 110; val += 2) {
-      const yy = yBot - 8 - ((val + 10) / 120) * span
-      if (yy < GLASS_TOP + 10) break
-      const major = val % 20 === 0
+    const yOfVal = val => yBot - 8 - ((val + 10) / 120) * span
+    ctx.strokeStyle = 'rgba(52,46,40,0.78)'
+    for (let val = -10; val <= 110; val += 1) {
+      const yy = yOfVal(val)
+      if (yy < GLASS_TOP + 8) break
+      if (yy > yBot - 5.4) continue
+      const len = val % 10 === 0 ? 8.6 : val % 5 === 0 ? 5.6 : 3.2
+      ctx.lineWidth = val % 10 === 0 ? 1.05 : 0.7
       ctx.beginPath()
       ctx.moveTo(5.4, yy)
-      ctx.lineTo(5.4 + (major ? 7.5 : 4.2), yy)
+      ctx.lineTo(5.4 + len, yy)
       ctx.stroke()
     }
-    ctx.fillStyle = 'rgba(47,42,38,0.88)'
-    ctx.font = '600 6.6px "Microsoft YaHei", sans-serif'
+    ctx.fillStyle = 'rgba(47,42,38,0.9)'
+    ctx.font = '600 6.4px "Microsoft YaHei", sans-serif'
     ctx.textAlign = 'left'
     for (let val = 0; val <= 100; val += 20) {
-      const yy = yBot - 8 - ((val + 10) / 120) * span
-      if (yy < GLASS_TOP + 10) break
-      ctx.fillText(String(val), 14, yy + 2.3)
+      const yy = yOfVal(val)
+      if (yy < GLASS_TOP + 8) break
+      ctx.fillText(String(val), 15.2, yy + 2.3)
     }
     ctx.restore()
   }
 
   function drawThermometer(ctx, s) {
+    drawThermoClamp(ctx)
     drawThermometerBody(ctx, s)
-    // 夹头前爪压住管身（只画近侧半边）
-    const g = geomOf(s)
-    ctx.save()
-    ctx.beginPath()
-    ctx.ellipse(0, PIVOT + 3, 11, 5.4, 0, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(226,232,237,0.55)'
-    ctx.fill()
-    inkStroke(ctx, 2.6)
-    ctx.stroke()
-    ctx.restore()
-    return g
   }
 
   /* ---------- 步骤图注 ---------- */
@@ -580,8 +670,8 @@ export default function ThermometerScene() {
 
   function drawZoomLens(ctx, s) {
     const g = geomOf(s)
-    const cxL = g.bulbX + 104
-    const cyL = -74
+    const cxL = g.bulbX + 98
+    const cyL = -66
     const r = 33
 
     ctx.save()
@@ -591,18 +681,19 @@ export default function ThermometerScene() {
     ctx.fill()
     ctx.save()
     ctx.clip()
+    // 放大后每小格 1 ℃：间距 4.6，5 格一条长线
     ctx.strokeStyle = 'rgba(47,42,38,0.85)'
-    ctx.lineWidth = 1.15
-    for (let i = 0; i <= 9; i++) {
-      const yy = cyL - 22 + i * 5.2
+    for (let i = -7; i <= 7; i++) {
+      const yy = cyL + i * 4.6
       const major = i % 5 === 0
+      ctx.lineWidth = major ? 1.2 : 0.8
       ctx.beginPath()
       ctx.moveTo(cxL - 9, yy)
-      ctx.lineTo(cxL + (major ? 9 : 4), yy)
+      ctx.lineTo(cxL + (major ? 11 : 5), yy)
       ctx.stroke()
     }
     ctx.fillStyle = '#e23b34'
-    ctx.fillRect(cxL - 13, cyL - 3, 4.6, 26)
+    ctx.fillRect(cxL - 14, cyL - 3, 4.6, 26)
     ctx.restore()
 
     ctx.beginPath()
@@ -616,21 +707,13 @@ export default function ThermometerScene() {
     ctx.stroke()
     ctx.beginPath()
     ctx.moveTo(16, cyL + 14)
-    ctx.lineTo(cxL - r * 0.9, cyL + 20)
+    ctx.lineTo(cxL - r * 0.9, cyL + 18)
     ctx.strokeStyle = 'rgba(47,42,38,0.45)'
     ctx.lineWidth = 1
     ctx.setLineDash([3, 3])
     ctx.stroke()
     ctx.setLineDash([])
     ctx.restore()
-
-    ctx.fillStyle = '#1b3b4a'
-    ctx.font = '700 10.5px "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'left'
-    ctx.fillText('1 小格 = 1 ℃', cxL + r + 12, cyL - 4)
-    ctx.fillStyle = '#546e7a'
-    ctx.font = '600 9px "Microsoft YaHei", sans-serif'
-    ctx.fillText('量程 -10 ℃ ~ 110 ℃', cxL + r + 12, cyL + 9)
   }
 
   function drawPlacementMark(ctx, s) {
@@ -646,8 +729,8 @@ export default function ThermometerScene() {
     ctx.stroke()
     ctx.setLineDash([])
 
-    const bx = g.bulbX - 27
-    const by = g.bulbY - 17
+    const bx = g.bulbX - 11
+    const by = g.bulbY - 12
     ctx.beginPath()
     ctx.arc(bx, by, 9, 0, Math.PI * 2)
     ctx.fillStyle = ok ? '#2e7d32' : '#c62828'
@@ -674,9 +757,9 @@ export default function ThermometerScene() {
     const tubeX = g.bulbX
 
     const eyeY = s.sight === 'level' ? lineY : s.sight === 'down' ? lineY - 46 : lineY + 46
-    const eyeX = tubeX + 88
+    const eyeX = tubeX + 86
 
-    // 液面延长线（与眼睛同高时这条线就是“视线与液面相平”）
+    // 视线
     ctx.beginPath()
     ctx.moveTo(eyeX - 14, eyeY)
     ctx.lineTo(tubeX + 6, lineY)
@@ -759,6 +842,11 @@ export default function ThermometerScene() {
     )
   }
 
+  // 手机一律走「左画布 + 240px 侧栏」的横排（index.css 的 .scene-side 紧凑规则），只有竖屏才上下堆叠
+  const stacked = narrow
+    && typeof window !== 'undefined'
+    && window.innerWidth < window.innerHeight
+
   return (
     <SceneShell
       title="用常见温度计测量温度"
@@ -767,48 +855,60 @@ export default function ThermometerScene() {
       onReset={resetAll}
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
-      lesson={LESSON}
     >
-      <div className="mp-thermo" style={{ ...styles.workspace, ...((compact || narrow) ? styles.workspaceStack : null), flexDirection: (compact || narrow) ? 'column' : 'row' }}>
-        <div style={{ ...styles.demoPane, ...((compact || narrow) ? styles.demoPaneCompact : null) }}>
+      <div className="mp-thermo" style={{ ...styles.workspace, flexDirection: stacked ? 'column' : 'row' }}>
+        <div className="mp-demo" style={{ ...styles.demoPane, ...(stacked ? styles.demoPaneNarrow : null) }}>
           <canvas ref={canvasRef} style={styles.canvasFlex} />
         </div>
 
-        <aside className="scene-side" style={{ ...styles.side, ...((compact || narrow) ? styles.sideCompact : null) }}>
-          <div style={styles.stepRow}>
-            {STEPS.map((item, i) => (
-              <button
-                key={item.short}
-                type="button"
-                style={i === s.step ? styles.stepOn : styles.step}
-                onClick={() => chooseStep(i)}
-              >
-                {item.short}
-              </button>
-            ))}
-          </div>
-
-          <div style={styles.liveCard}>
-            <div style={styles.liveLabel}>当 前 读 数</div>
-            <div style={styles.liveValue}>
-              {info.value}<span style={styles.liveUnit}>℃</span>
+        <aside className="scene-side" style={{ ...styles.side, ...(stacked ? styles.sideNarrow : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={styles.panelTitle}>🌡 用常见温度计测量温度</div>
+                <div style={styles.panelSub}>认量程 · 泡全浸 · 平视读</div>
+              </div>
+              <span style={styles.badge}>八年级</span>
             </div>
-            <div style={styles.liveSub}>
-              {WATER[s.waterKind].label} · {info.ok ? '玻璃泡位置正确' : '位置不对，读数不可信'} · {info.sight === 'level' ? '平视' : info.sight === 'down' ? '俯视' : '仰视'}
+
+            <div style={styles.stepRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  style={i === s.step ? styles.stepOn : styles.stepBtn}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+            </div>
+
+            <Section title="实验目的" color="#1565C0">{LESSON.purpose}</Section>
+            <Section title="实验原理" color="#6A1B9A">{LESSON.principle}</Section>
+            <Section title="实验器材" color="#0277BD">{LESSON.apparatus}</Section>
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[s.step].map((line, i) => <li key={i}>{line}</li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[s.step].map((line, i) => <li key={i}>{line}</li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div>{CONCLUSION}</div></Section>
+
+            <div style={styles.liveCard}>
+              <div style={styles.liveItem}><span>被测物</span><b style={{ color: '#0277BD' }}>{WATER[s.waterKind].label}</b></div>
+              <div style={styles.liveItem}><span>示数</span><b style={{ color: '#E53935' }}>{info.value} ℃</b></div>
+              <div style={styles.liveItem}><span>位置</span><b style={{ color: info.ok ? '#2E7D32' : '#E53935' }}>{info.ok ? '正确' : '不对'}</b></div>
             </div>
           </div>
 
-          <div style={styles.guideBox}>
-            <div style={styles.guideTitle}>操作要点</div>
-            <ol style={styles.ol}>
-              {STEP_GUIDE[s.step].map(t => <li key={t} style={styles.li}>{t}</li>)}
-            </ol>
-            <div style={styles.noteLine}>{STEP_NOTES[s.step].join(' ')}</div>
-          </div>
-
-          <div style={styles.footBtns}>
+          <div style={styles.sideFooter}>
             {s.step === 0 && (
-              <>
+              <div style={styles.btnGrid}>
                 {['cold', 'warm', 'hot', 'iceWater', 'saltIce'].map(k => (
                   <button
                     key={k}
@@ -819,22 +919,22 @@ export default function ThermometerScene() {
                     {WATER[k].label}
                   </button>
                 ))}
-              </>
+              </div>
             )}
             {s.step === 1 && (
-              <>
+              <div style={styles.btnGrid}>
                 <button type="button" style={s.placement === 'ok' ? styles.pickOn : styles.pick} onClick={() => setPlacement('ok')}>✅ 正确</button>
                 <button type="button" style={s.placement === 'wall' ? styles.pickOn : styles.pick} onClick={() => setPlacement('wall')}>碰杯壁</button>
                 <button type="button" style={s.placement === 'bottom' ? styles.pickOn : styles.pick} onClick={() => setPlacement('bottom')}>碰杯底</button>
                 <button type="button" style={s.placement === 'air' ? styles.pickOn : styles.pick} onClick={() => setPlacement('air')}>露出水面</button>
-              </>
+              </div>
             )}
             {s.step === 2 && (
-              <>
+              <div style={styles.btnGrid}>
                 <button type="button" style={s.sight === 'level' ? styles.pickOn : styles.pick} onClick={() => setSight('level')}>平视</button>
                 <button type="button" style={s.sight === 'down' ? styles.pickOn : styles.pick} onClick={() => setSight('down')}>俯视</button>
                 <button type="button" style={s.sight === 'up' ? styles.pickOn : styles.pick} onClick={() => setSight('up')}>仰视</button>
-              </>
+              </div>
             )}
           </div>
         </aside>
@@ -843,30 +943,51 @@ export default function ThermometerScene() {
   )
 }
 
-const GLASS_BOT_R = 54
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
 
 const styles = {
-  workspace: { display: 'flex', flex: 1, minHeight: 0, minWidth: 0, gap: 10, padding: 10, boxSizing: 'border-box', background: '#F7FAFD' },
-  workspaceStack: { overflowY: 'auto' },
-  demoPane: { flex: '1 1 auto', minWidth: 0, minHeight: 0, background: '#fff', border: '1px solid #E0E7EF', borderRadius: 12, overflow: 'hidden', position: 'relative' },
-  demoPaneCompact: { flex: '1 1 auto', height: 'auto', minHeight: 180 },
-  canvasFlex: { width: '100%', height: '100%', display: 'block' },
-  side: { flex: '0 0 300px', minWidth: 250, display: 'flex', flexDirection: 'column', gap: 8, overflow: 'auto' },
-  sideCompact: { flex: '0 0 auto', minWidth: 0 },
-  stepRow: { display: 'flex', gap: 6, flexWrap: 'wrap' },
-  step: { flex: '1 1 auto', border: '1px solid #CFD8DC', background: '#fff', color: '#546E7A', borderRadius: 999, padding: '6px 8px', fontSize: 12, cursor: 'pointer' },
-  stepOn: { flex: '1 1 auto', border: '1px solid #1E88E5', background: '#1E88E5', color: '#fff', borderRadius: 999, padding: '6px 8px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
-  liveCard: { background: 'linear-gradient(160deg, #ffffff, #f2f7fb)', border: '1px solid #E0E7EF', borderRadius: 10, padding: '8px 12px', textAlign: 'center' },
-  liveLabel: { fontSize: 10, letterSpacing: 2, color: '#90A4AE' },
-  liveValue: { fontSize: 30, fontWeight: 800, color: '#C62828', lineHeight: 1.1 },
-  liveUnit: { fontSize: 14, marginLeft: 2 },
-  liveSub: { fontSize: 11, color: '#78909C', marginTop: 2 },
-  guideBox: { background: '#fff', border: '1px solid #E0E7EF', borderRadius: 10, padding: '8px 12px' },
-  guideTitle: { fontSize: 12, fontWeight: 700, color: '#37474F', marginBottom: 4 },
-  ol: { margin: 0, paddingLeft: 16 },
-  li: { fontSize: 12, lineHeight: 1.65, color: '#455A64' },
-  noteLine: { marginTop: 6, fontSize: 11, color: '#7B8A93', lineHeight: 1.5, borderTop: '1px dashed #ECEFF1', paddingTop: 6 },
-  footBtns: { display: 'flex', gap: 6, flexWrap: 'wrap' },
-  pick: { flex: '1 1 auto', border: '1px solid #B0BEC5', background: '#fff', color: '#37474F', borderRadius: 8, padding: '7px 8px', fontSize: 12, cursor: 'pointer' },
-  pickOn: { flex: '1 1 auto', border: '1px solid #2E7D32', background: '#E8F5E9', color: '#1B5E20', borderRadius: 8, padding: '7px 8px', fontSize: 12, fontWeight: 700, cursor: 'pointer' },
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F7FAFD' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box' },
+  demoPaneNarrow: { flex: '0 0 48%', height: '48%', padding: 6 },
+  canvasFlex: { width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F7FAFD', touchAction: 'none' },
+  side: {
+    width: 350,
+    flex: '0 0 350px',
+    minHeight: 0,
+    background: '#fff',
+    borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  sideNarrow: { width: '100%', flex: '1 1 auto', borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.04)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 30%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 6px', fontSize: 11, cursor: 'pointer' },
+  stepOn: { flex: '1 1 30%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 6px', fontSize: 11, fontWeight: 700, cursor: 'pointer' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '1.2fr 1fr 0.8fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 8 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C' },
+  btnGrid: { display: 'flex', flexWrap: 'wrap', gap: 6 },
+  pick: { flex: '1 1 44%', border: '1px solid #CFD8DC', background: '#fff', color: '#37474F', borderRadius: 7, padding: '8px 6px', fontSize: 11.5, cursor: 'pointer' },
+  pickOn: { flex: '1 1 44%', border: '1px solid #2E7D32', background: '#E8F5E9', color: '#1B5E20', borderRadius: 7, padding: '8px 6px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' },
 }
+
+
+
