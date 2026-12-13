@@ -851,6 +851,23 @@ export default function BoilingWaterScene() {
     ctx.fill()
     inkStroke(ctx, 1.4)
     ctx.stroke()
+
+    /* 温度计从孔里穿过去：孔内补出管身，才读作「插进孔」而不是被纸板切断 */
+    ctx.save()
+    ctx.beginPath()
+    ctx.ellipse(BK.holeX, cy, 7.4, 3, 0, 0, Math.PI * 2)
+    ctx.clip()
+    ctx.fillStyle = 'rgba(255,255,255,0.97)'
+    ctx.fillRect(BK.holeX - 4, cy - ry - 6, 8, ry * 2 + 12)
+    ctx.strokeStyle = INK
+    ctx.lineWidth = 1.8
+    ctx.beginPath()
+    ctx.moveTo(BK.holeX - 4, cy - ry - 6)
+    ctx.lineTo(BK.holeX - 4, cy + ry + 6)
+    ctx.moveTo(BK.holeX + 4, cy - ry - 6)
+    ctx.lineTo(BK.holeX + 4, cy + ry + 6)
+    ctx.stroke()
+    ctx.restore()
   }
 
   function drawThermometer(ctx, x, temp) {

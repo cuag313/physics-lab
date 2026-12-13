@@ -922,7 +922,7 @@ export default function NbBoilingLab() {
 .nb-burner-visual { position: absolute; left: 0; top: 0; transform: scale(1.2); transform-origin: 0px 67px; z-index: 12; }
 .nb-lamp-hit:hover { background: radial-gradient(ellipse 45% 40% at 50% 45%, rgba(255,214,120,.14), rgba(255,214,120,0) 72%); }
 .nb-lamp-hit.is-lit { background: transparent; }
-.nb-flame { position: absolute; left: -16px; top: -120px; width: 32px; height: 52px; background: radial-gradient(ellipse 50% 38% at 50% 76%, #fffdf0 0 30%, rgba(255,230,132,.94) 56%, rgba(255,172,52,.42) 82%, rgba(255,150,30,0) 90%), linear-gradient(to top, #ffab26 0%, #ff9616 42%, #ffc45a 72%, rgba(255,214,120,.55) 100%); border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%; transform-origin: 50% 100%; z-index: 13; animation: nbFlicker .35s infinite alternate; }
+.nb-flame { position: absolute; left: -16px; top: -106px; width: 32px; height: 46px; background: radial-gradient(ellipse 50% 38% at 50% 76%, #fffdf0 0 30%, rgba(255,230,132,.94) 56%, rgba(255,172,52,.42) 82%, rgba(255,150,30,0) 90%), linear-gradient(to top, #ffab26 0%, #ff9616 42%, #ffc45a 72%, rgba(255,214,120,.55) 100%); border-radius: 50% 50% 44% 44% / 62% 62% 38% 38%; transform-origin: 50% 100%; z-index: 13; animation: nbFlicker .35s infinite alternate; }
 .nb-burner-gap { position: absolute; left: 0; top: 0; transform: translate(0px, -34px); transition: transform .32s cubic-bezier(.34,1.3,.64,1); z-index: 12; }
 .nb-burner-gap.is-open { transform: translate(-116px, 26px); }
 .nb-boil-tag { transform: translate(-236px, -4px); white-space: nowrap; background: rgba(255,152,0,.92); color: #fff; border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 700; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
