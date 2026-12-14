@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import NbConfRenderer from './NbConfRenderer'
 import { playStopwatchTick, primeStopwatchAudio } from '../audio/stopwatchTick'
 
@@ -7,26 +7,19 @@ import burnerConf from '../../assets/nb/conf/Bunsena6f0c02e1c824dbaf0f2953e82bd0
 import burnerGapConf from '../../assets/nb/conf/BunsenGap_conf.json'
 import gauzeConf from '../../assets/nb/conf/Gauze_with_asbestos_conf.json'
 import waterConf from '../../assets/nb/conf/Cold_water_conf.json'
-import boardConf from '../../assets/nb/conf/BoardWithHole_conf.json'
 import timerConf from '../../assets/nb/conf/ComTimerNew_conf.json'
 import matchConf from '../../assets/nb/conf/Match_conf.json'
-import sensorConf from '../../assets/nb/conf/SensorTemperature_conf.json'
 
-import iconCold from '../../assets/nb/icon256/4/Cold_water.png'
-import iconHot from '../../assets/nb/icon256/4/Hot_water.png'
 import iconThermometer from '../../assets/nb/icon256/4/Thermometer.png'
 import iconMatch from '../../assets/nb/icon256/4/Match.png'
-import sensorIcon from '../../assets/nb/frames/SensorTemperature/SensorTemperature_温度传感器a.png.png'
-import boardIcon from '../../assets/nb/frames/BoardWithHole/BoardWithHole_前.png.png'
 import burnerIcon from '../../assets/nb/frames/Bunsen/Bunsen_酒精灯.png.png'
 
 /**
- * NbBoilingLab — 「探究水的沸腾」自己动手
+ * NbHeatLab — 「探究不同物质吸热能力」自己动手（双烧杯同台同热源）
  *
- * 器材与画法和「探究固体熔化特点」那台完全一致（NB 原站素材 1:1）：
- * 铁架台 + 石棉网 + 烧杯（冷水/热水）+ 带孔硬纸板 + 玻璃温度计（顶部十字夹夹住、可上下拖）
- * + 酒精灯（取灯帽→点火→盖灭）+ 火柴 + 秒表。
- * 物理：水从 20 ℃ 一路升到 100 ℃，到沸点后温度不再上升（沸腾平台）。
+ * 两套完全相同的器材并排：铁架台 + 石棉网 + 烧杯（左水 100 g / 右油 100 g）
+ * + 玻璃温度计（顶部十字夹夹住、可上下拖）+ 两盏同规格酒精灯 + 火柴 + 秒表。
+ * 物理：同质量、同热源、同时加热，油比热小 → 升温快；水量到 100 ℃ 沸腾平台。
  */
 
 /* 手机上舞台本来就只有两百来像素高，装置按桌面尺寸塞进去会把酒精灯缩没，
@@ -40,19 +33,16 @@ const WORLD_Y = y => (y + 600) * SCALE
 
 const HIDDEN_STAND = ['3.0', '1.1', '1.2', 'shang', 'xia']
 const HIDDEN_WATER = ['sanMC']
-const HIDDEN_BOARD = []
 const HIDDEN_TIMER = ['0.0', 'tline', 'miao', 'fen']
 
 const RIG_X = -1080
 const BOIL_T = 100
 
 const cards = [
-  { id: 'water', name: '水 100 g', tone: '#3EA8DE' },
-  { id: 'oil', name: '食用油 100 g', tone: '#E8A317' },
-  { id: 'thermometer', name: '玻璃温度计', icon: iconThermometer },
-  { id: 'sensor', name: '温度传感器', icon: sensorIcon },
-
-  { id: 'burner', name: '酒精灯', icon: burnerIcon },
+  { id: 'water', name: '水 100 g（左）', tone: '#3EA8DE' },
+  { id: 'oil', name: '食用油 100 g（右）', tone: '#E8A317' },
+  { id: 'thermometer', name: '玻璃温度计 ×2', icon: iconThermometer },
+  { id: 'burner', name: '酒精灯 ×2', icon: burnerIcon },
   { id: 'match', name: '火柴', icon: iconMatch },
 ]
 
@@ -62,6 +52,14 @@ const clamp100 = v => Math.max(0, Math.min(100, v))
 /* 每种液体各留一套数据：换液体只换当前加热对象，温度和加热累计时间都不清零，
    这样才能用“加热相同时间、比升高的温度”横向对比 */
 const bank0 = () => ({ water: { temp: 20, hT: 0, recs: [] }, oil: { temp: 20, hT: 0, recs: [] } })
+
+/* 两套完全相同的器材并排：左边装水、右边装食用油，两盏同规格酒精灯同时加热 */
+const RIGS = [
+  { key: 'a', liquid: 'water', dx: 0, name: '左：水 100 g' },
+  { key: 'b', liquid: 'oil', dx: 640, name: '右：食用油 100 g' },
+]
+const RATE = { water: 100 / (4200 * 0.1), oil: 100 / (2100 * 0.1) }
+const CAP = { water: 96, oil: 150 }
 
 function ThermometerLens({ temp }) {
   const level = clamp100(temp)
@@ -150,7 +148,7 @@ function WorldItem({
 }
 
 /* 水、油两条升温曲线并排画在一张小图上，横轴是各自的加热累计时间 */
-function HeatCurves({ bank, liquid, heating }) {
+function HeatCurves({ bank, heating }) {
   const W = 244
   const H = 126
   const PL = 30
@@ -160,7 +158,7 @@ function HeatCurves({ bank, liquid, heating }) {
   const COLOR = { water: '#4FC3F7', oil: '#F5A623' }
   const series = ['water', 'oil'].map(k => {
     const pts = bank[k].recs.length ? [[0, 20], ...bank[k].recs.map(r => [r.t, r.temp])] : []
-    if (k === liquid && heating) pts.push([bank[k].hT, bank[k].temp])
+    if (heating) pts.push([bank[k].hT, bank[k].temp])
     return { k, pts }
   })
   const all = series.flatMap(s => s.pts)
@@ -224,24 +222,23 @@ function HeatCurves({ bank, liquid, heating }) {
 
 export default function NbHeatLab() {
   const [heating, setHeating] = useState(false)
-  const [lit, setLit] = useState(false)
-  const [lampState, setLampState] = useState('capped') // capped | open | lit
-  const lampStateRef = useRef('capped')
-  const litRef = useRef(false)
+  /* 两盏酒精灯各自的状态：capped 盖着 / open 取下灯帽 / lit 点燃 */
+  const [lamps, setLamps] = useState({ a: 'capped', b: 'capped' })
+  const lampsRef = useRef({ a: 'capped', b: 'capped' })
   const [matchLit, setMatchLit] = useState(false)
   const [striking, setStriking] = useState(false)
   const [bank, setBank] = useState(bank0)
-  const [liquid, setLiquid] = useState('water')
-  const [measure, setMeasure] = useState('thermometer')
-  const [cardboard, setCardboard] = useState(false)
-  const [installed, setInstalled] = useState({ burner: false, beaker: false, measure: false })
+  /* 两套器材各装各的（左：水；右：食用油），同时加热才叫“同台同热源” */
+  const [installed, setInstalled] = useState({
+    a: { burner: false, beaker: false, measure: false },
+    b: { burner: false, beaker: false, measure: false },
+  })
   const [sw, setSw] = useState({ t: 0, running: false })
   const [tableOpen, setTableOpen] = useState(false)
   const [curveOpen, setCurveOpen] = useState(!PHONE)
   const [toast, setToast] = useState('')
 
-  const temp = bank[liquid].temp
-  const hT = bank[liquid].hT
+  const tempOf = key => bank[key === 'a' ? 'water' : 'oil'].temp
   const records = useMemo(() => {
     const list = []
     for (const k of ['water', 'oil']) for (const r of bank[k].recs) list.push({ ...r, liq: k })
@@ -376,7 +373,7 @@ export default function NbHeatLab() {
       window.removeEventListener('resize', relayoutSoon)
       window.removeEventListener('orientationchange', relayoutSoon)
     }
-  }, [installed, measure, cardboard])
+  }, [installed])
 
   function beginDrag(e, id, opts = {}) {
     if (e.button !== undefined && e.button !== 0) return
@@ -406,20 +403,20 @@ export default function NbHeatLab() {
       window.removeEventListener('pointerup', up)
       if (moved) suppressClickRef.current = Date.now() + 260
       setDraggingId(null)
-      if (moved && id === 'beaker') {
-        const cur = offsetsRef.current.beaker || { x: 0, y: 0 }
+      if (moved && id.startsWith('beaker:')) {
+        const cur = offsetsRef.current[id] || { x: 0, y: 0 }
         if (Math.abs(cur.x) < 48 && Math.abs(cur.y) < 72) {
-          offsetsRef.current = { ...offsetsRef.current, beaker: { x: 0, y: 0 } }
+          offsetsRef.current = { ...offsetsRef.current, [id]: { x: 0, y: 0 } }
           setOffsets(offsetsRef.current)
           showToast('烧杯已吸附到石棉网上')
         } else {
           showToast('烧杯离开了石棉网，停止升温')
         }
       }
-      if (moved && id === 'lamp') {
-        const cur = offsetsRef.current.lamp || { x: 0, y: 0 }
+      if (moved && id.startsWith('lamp:')) {
+        const cur = offsetsRef.current[id] || { x: 0, y: 0 }
         if (Math.abs(cur.x) < 48 && Math.abs(cur.y) < 72) {
-          offsetsRef.current = { ...offsetsRef.current, lamp: { x: 0, y: 0 } }
+          offsetsRef.current = { ...offsetsRef.current, [id]: { x: 0, y: 0 } }
           setOffsets(offsetsRef.current)
           showToast('酒精灯已吸附到支架底座')
         } else {
@@ -431,7 +428,7 @@ export default function NbHeatLab() {
     window.addEventListener('pointerup', up)
   }
 
-  const offOf = id => offsets[id] || { x: 0, y: 0 }
+  const offOf = (id, key) => (key ? offsets[`${id}:${key}`] : offsets[id]) || { x: 0, y: 0 }
 
   function showToast(msg) {
     setToast(msg)
@@ -450,16 +447,14 @@ export default function NbHeatLab() {
     clearTimeout(strikeTimer.current)
     clearTimeout(matchBurnTimer.current)
     setHeating(false)
-    litRef.current = false
-    setLit(false)
-    lampStateRef.current = 'capped'
-    setLampState('capped')
+    lampsRef.current = { a: 'capped', b: 'capped' }
+    setLamps({ a: 'capped', b: 'capped' })
     setMatchLit(false)
     setStriking(false)
-    setLiquid('water')
-    setMeasure('thermometer')
-    setCardboard(false)
-    setInstalled({ burner: false, beaker: false, measure: false })
+    setInstalled({
+      a: { burner: false, beaker: false, measure: false },
+      b: { burner: false, beaker: false, measure: false },
+    })
     clearRun()
     setTableOpen(false)
     offsetsRef.current = {}
@@ -485,27 +480,29 @@ export default function NbHeatLab() {
       const now = performance.now()
       const dt = Math.max(0, Math.min(0.5, (now - last) / 1000))
       last = now
-      const lid = cardboard ? 1.12 : 1
-      const b = offsetsRef.current.beaker || { x: 0, y: 0 }
-      const l = offsetsRef.current.lamp || { x: 0, y: 0 }
-      const placed = Math.abs(b.x) < 52 && Math.abs(b.y) < 76 && Math.abs(l.x) < 52 && Math.abs(l.y) < 90
-      if (!litRef.current || !placed) return
-      const cap = liquid === 'water' ? 96 : 150
-      const rate = 100 / ((liquid === 'water' ? 4200 : 2100) * 0.1)
+      const placedOf = key => {
+        const b = offsetsRef.current[`beaker:${key}`] || { x: 0, y: 0 }
+        const l = offsetsRef.current[`lamp:${key}`] || { x: 0, y: 0 }
+        return Math.abs(b.x) < 52 && Math.abs(b.y) < 76 && Math.abs(l.x) < 52 && Math.abs(l.y) < 90
+      }
       setBank(prev => {
-        const cur = prev[liquid]
-        return {
-          ...prev,
-          [liquid]: {
+        const next = { ...prev }
+        let changed = false
+        for (const rig of RIGS) {
+          if (lampsRef.current[rig.key] !== 'lit' || !placedOf(rig.key)) continue
+          const cur = prev[rig.liquid]
+          next[rig.liquid] = {
             ...cur,
-            temp: Math.min(cap, cur.temp + rate * lid * dt),
+            temp: Math.min(CAP[rig.liquid], cur.temp + RATE[rig.liquid] * dt),
             hT: cur.hT + dt,
-          },
+          }
+          changed = true
         }
+        return changed ? next : prev
       })
     }, 100)
     return () => clearInterval(id)
-  }, [heating, cardboard, liquid])
+  }, [heating])
 
   /* 秒表：wall clock 读数 + 整秒走针声 */
   useEffect(() => {
@@ -532,55 +529,48 @@ export default function NbHeatLab() {
     }
   }, [sw.running])
 
-  /* 每种液体按各自的加热累计时间，每满 5 s 自动记一行 */
+  /* 两杯按各自的加热累计时间，每满 5 s 各记一行（同时间对照的原始数据） */
   useEffect(() => {
     if (!heating || !sw.running) return
-    const due = Math.floor(hT / 5)
-    if (due >= 1 && due > lastRecordRef.current[liquid]) {
-      lastRecordRef.current = { ...lastRecordRef.current, [liquid]: due }
-      setBank(prev => ({
-        ...prev,
-        [liquid]: {
-          ...prev[liquid],
-          recs: [...prev[liquid].recs, { t: due * 5, temp: prev[liquid].temp }],
-        },
-      }))
-    }
-  }, [hT, sw.running, heating, liquid, temp])
+    setBank(prev => {
+      let changed = false
+      const next = { ...prev }
+      for (const rig of RIGS) {
+        const cur = prev[rig.liquid]
+        const due = Math.floor(cur.hT / 5)
+        if (due >= 1 && due > (lastRecordRef.current[rig.key] || 0)) {
+          lastRecordRef.current = { ...lastRecordRef.current, [rig.key]: due }
+          next[rig.liquid] = { ...cur, recs: [...cur.recs, { t: due * 5, temp: cur.temp }] }
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [bank.water.hT, bank.oil.hT, sw.running, heating])
 
   function selectCard(id) {
     if (id === 'water' || id === 'oil') {
-      if (!installed.beaker) setInstalled(prev => ({ ...prev, beaker: true }))
-      setHeating(false)
-      setLiquid(id)
-      /* 只换加热对象：两种液体的温度和加热累计时间都留着，回来接着测 */
-      swBaseRef.current = 0
-      setSw({ t: 0, running: false })
-      const t0 = bank[id].temp
-      const seen = bank[id].recs.length > 0 || t0 > 20.01
+      const key = id === 'water' ? 'a' : 'b'
+      setInstalled(prev => ({ ...prev, [key]: { ...prev[key], beaker: true } }))
       showToast(id === 'water'
-        ? `倒入 100 g 水（${t0.toFixed(1)} ℃）${seen ? '，接着上次的数据' : ''}`
-        : `换成 100 g 食用油（${t0.toFixed(1)} ℃）${seen ? '，接着上次的数据' : ''}`)
+        ? '左边烧杯装 100 g 水（100 mL）'
+        : '右边烧杯装 100 g 食用油（125 mL，液面更高）')
       return
     }
-    if (id === 'thermometer' || id === 'sensor') {
-      setMeasure(id)
-      if (!installed.measure) setInstalled(prev => ({ ...prev, measure: true }))
-      showToast(id === 'thermometer' ? '玻璃温度计已插进烧杯' : '已换成温度传感器')
-      return
-    }
-    if (id === 'cardboard') {
-      setCardboard(v => !v)
-      showToast(cardboard ? '已取走带孔硬纸板' : '已盖上带孔硬纸板')
+    if (id === 'thermometer') {
+      setInstalled(prev => ({
+        a: { ...prev.a, measure: true },
+        b: { ...prev.b, measure: true },
+      }))
+      showToast('两杯都插好玻璃温度计')
       return
     }
     if (id === 'burner') {
-      if (!installed.burner) {
-        setInstalled(prev => ({ ...prev, burner: true }))
-        showToast('酒精灯已放到支架底座中央')
-        return
-      }
-      tapLamp()
+      setInstalled(prev => ({
+        a: { ...prev.a, burner: true },
+        b: { ...prev.b, burner: true },
+      }))
+      showToast('两盏同规格酒精灯已放到各自支架底座中央')
       return
     }
     if (id === 'match') {
@@ -590,8 +580,8 @@ export default function NbHeatLab() {
   }
 
   function strikeMatch() {
-    if (!installed.burner) {
-      showToast('请先把酒精灯安装到底座中央')
+    if (!installed.a.burner || !installed.b.burner) {
+      showToast('请先把两盏酒精灯都安装到底座中央')
       return
     }
     if (matchLit) {
@@ -607,54 +597,59 @@ export default function NbHeatLab() {
       clearTimeout(matchBurnTimer.current)
       matchBurnTimer.current = setTimeout(() => {
         setMatchLit(false)
-        if (!litRef.current) showToast('火柴已燃尽，请重新划一根火柴')
+        const st = lampsRef.current
+        if (st.a !== 'lit' || st.b !== 'lit') showToast('火柴已燃尽，请重新划一根火柴')
       }, 14000)
     }, 520)
   }
 
-  function tapLamp() {
+  /* 点灯：一位同学划火柴，两盏灯同时点上，保证“同规格热源、同时加热” */
+  function tapLamp(key = 'a', action = 'toggle') {
     if (Date.now() < suppressClickRef.current) return
-    if (!installed.burner) {
-      showToast('请先安装酒精灯')
+    if (!installed.a.burner || !installed.b.burner) {
+      showToast('请先安装两盏酒精灯')
       return
     }
-    const state = lampStateRef.current
-    if (state === 'capped') {
-      lampStateRef.current = 'open'
-      setLampState('open')
-      showToast('已取下灯帽，点击灯芯点燃')
+    const st = lampsRef.current
+    if (action === 'cap') {
+      lampsRef.current = { ...st, [key]: 'capped' }
+      setLamps(lampsRef.current)
       return
     }
-    if (state === 'lit') {
-      lampStateRef.current = 'capped'
-      setLampState('capped')
-      litRef.current = false
-      setLit(false)
+    if (st[key] === 'capped') {
+      lampsRef.current = { ...st, [key]: 'open' }
+      setLamps(lampsRef.current)
+      showToast(key === 'a' ? '已取下左边灯帽，点击灯芯点燃' : '已取下右边灯帽，点击灯芯点燃')
+      return
+    }
+    if (st[key] === 'lit') {
+      lampsRef.current = { ...st, [key]: 'capped' }
+      setLamps(lampsRef.current)
       setHeating(false)
       setSw(prev => ({ ...prev, running: false }))
-      showToast('用灯帽盖灭酒精灯')
+      showToast('用灯帽盖灭这盏酒精灯')
       return
     }
     if (!matchLit) {
       showToast('请先把火柴划燃，再点酒精灯')
       return
     }
-    lampStateRef.current = 'lit'
-    setLampState('lit')
-    litRef.current = true
-    setLit(true)
+    /* 一盏点着时，把另一盏也点上（同规格、同时加热） */
+    lampsRef.current = { a: 'lit', b: 'lit' }
+    setLamps({ a: 'lit', b: 'lit' })
     setMatchLit(false)
     clearTimeout(matchBurnTimer.current)
-    showToast('酒精灯已点燃，可以开始加热')
+    showToast('两盏酒精灯已同时点燃，点“开始加热”')
   }
 
   function toggleHeating() {
-    if (!installed.burner || !installed.beaker || !installed.measure) {
-      showToast('请先装好酒精灯、烧杯和温度计')
+    if (!installed.a.burner || !installed.b.burner || !installed.a.beaker || !installed.b.beaker
+      || !installed.a.measure || !installed.b.measure) {
+      showToast('请先把两杯、两盏灯、两支温度计都装好')
       return
     }
-    if (!lit) {
-      showToast('请先划燃火柴点燃酒精灯')
+    if (lamps.a !== 'lit' || lamps.b !== 'lit') {
+      showToast('请先划燃火柴，把两盏酒精灯都点燃')
       return
     }
     const next = !heating
@@ -673,22 +668,32 @@ export default function NbHeatLab() {
   }
 
   function manualRecord() {
-    const t = +hT.toFixed(1)
     setBank(prev => {
-      const cur = prev[liquid]
-      const row = { t, temp: cur.temp }
-      const recs = [...cur.recs]
-      const last = recs[recs.length - 1]
-      if (last && Math.abs(last.t - t) < 0.2) recs[recs.length - 1] = row
-      else recs.push(row)
-      return { ...prev, [liquid]: { ...cur, recs } }
+      const next = { ...prev }
+      for (const rig of RIGS) {
+        const cur = prev[rig.liquid]
+        const t = +cur.hT.toFixed(1)
+        const row = { t, temp: cur.temp }
+        const recs = [...cur.recs]
+        const last = recs[recs.length - 1]
+        if (last && Math.abs(last.t - t) < 0.2) recs[recs.length - 1] = row
+        else recs.push(row)
+        next[rig.liquid] = { ...cur, recs }
+      }
+      return next
     })
-    showToast('已记录当前温度')
+    showToast('已同时记下两杯的当前温度')
   }
 
-  const boiling = temp >= BOIL_T - 0.3
-  const warm = temp >= 55
-  const bubbleCount = liquid === 'oil' ? 0 : boiling ? 15 : warm ? 7 : 0
+  /* 液面气泡：水沸腾/温热才冒泡，油不冒泡 */
+  const bubbleOf = key => {
+    const t = tempOf(key)
+    if (key === 'b') return 0
+    if (t >= BOIL_T - 0.3) return 15
+    return t >= 55 ? 7 : 0
+  }
+  const warmOf = key => tempOf(key) >= 55
+  const boilingOf = key => tempOf(key) >= BOIL_T - 0.3
 
   return (
     <div className="nb-lab">
@@ -697,7 +702,7 @@ export default function NbHeatLab() {
         <button className="nb-table-button" onClick={() => setTableOpen(v => !v)}>▦ Table</button>
       </div>
 
-      {curveOpen && <HeatCurves bank={bank} liquid={liquid} heating={heating} />}
+      {curveOpen && <HeatCurves bank={bank} heating={heating} />}
 
       <div
         className="nb-stage"
@@ -738,7 +743,7 @@ export default function NbHeatLab() {
             dataItem="match"
             off={offOf('match')}
             onPointerDown={e => beginDrag(e, 'match', { minX: -700, maxX: 760, minY: -430, maxY: 300 })}
-            className={`nb-match-box nb-draggable${installed.burner ? ' is-ready' : ''} ${striking ? ' is-striking' : ''} ${matchLit ? ' is-lit' : ''}${draggingId === 'match' ? ' is-dragging' : ''}`}
+            className={`nb-match-box nb-draggable${installed.a.burner && installed.b.burner ? ' is-ready' : ''} ${striking ? ' is-striking' : ''} ${matchLit ? ' is-lit' : ''}${draggingId === 'match' ? ' is-dragging' : ''}`}
             title="拖动火柴盒"
           >
             <button type="button" onClick={() => selectCard('match')} aria-label="划火柴">
@@ -747,164 +752,161 @@ export default function NbHeatLab() {
             </button>
           </WorldItem>
 
-          {/* 铁架台（含立杆） */}
-          <WorldItem
-            x={RIG_X}
-            y={-111}
-            zIndex={3}
-            dataItem="stand"
-            off={offOf('rig')}
-            className={draggingId === 'rig' ? 'is-dragging' : ''}
-          >
-            <div className="nb-vertical-rod" />
-            <div className="nb-stand-renderer">
-              <NbConfRenderer conf={standConf} atlas="Brandreth_table_B" hiddenNodes={HIDDEN_STAND} />
-            </div>
-            <div
-              className="nb-stand-grab nb-grab-rod"
-              onPointerDown={e => beginDrag(e, 'rig', { minX: -430, maxX: 430, minY: -120, maxY: 260 })}
-              title="拖动铁架台（整套器材一起移动）"
-            />
-            <div
-              className="nb-stand-grab nb-grab-base"
-              onPointerDown={e => beginDrag(e, 'rig', { minX: -430, maxX: 430, minY: -120, maxY: 260 })}
-              title="拖动铁架台（整套器材一起移动）"
-            />
-          </WorldItem>
-
-          <WorldItem x={RIG_X} y={-6} zIndex={4} dataItem="gauze" off={offOf('rig')}>
-            <NbConfRenderer conf={gauzeConf} atlas="Gauze_with_asbestos" />
-          </WorldItem>
-
-          {/* 酒精灯 */}
-          <WorldItem
-            x={RIG_X}
-            y={129}
-            zIndex={5}
-            dataItem="burner"
-            off={{ x: offOf('rig').x + offOf('lamp').x, y: offOf('rig').y + offOf('lamp').y }}
-            onPointerDown={installed.burner
-              ? e => beginDrag(e, 'lamp', { minX: -320, maxX: 320, minY: -150, maxY: 230 })
-              : null}
-            className={`nb-draggable${draggingId === 'lamp' ? ' is-dragging' : ''}`}
-            title={installed.burner ? '拖动酒精灯（拖离烧杯下方即停止传热）' : ''}
-          >
-            {!installed.burner && <div className="nb-burner-target"><span>酒精灯</span></div>}
-            {installed.burner && (
-              <>
-                <div className="nb-burner-visual">
-                  <NbConfRenderer conf={burnerConf} atlas="Bunsen" />
-                  <div className={`nb-burner-gap${lampState !== 'capped' ? ' is-open' : ''}`}>
-                    <NbConfRenderer conf={burnerGapConf} atlas="BunsenGap" />
-                  </div>
-                  {lit && <div className="nb-flame" />}
+          {RIGS.map(rig => (
+            <Fragment key={rig.key}>
+              {/* 铁架台（含立杆） */}
+              <WorldItem
+                x={RIG_X + rig.dx}
+                y={-111}
+                zIndex={3}
+                dataItem="stand"
+                off={offOf('rig', rig.key)}
+                className={draggingId === `rig:${rig.key}` ? 'is-dragging' : ''}
+              >
+                <div className="nb-vertical-rod" />
+                <div className="nb-stand-renderer">
+                  <NbConfRenderer conf={standConf} atlas="Brandreth_table_B" hiddenNodes={HIDDEN_STAND} />
                 </div>
-                <button
-                  type="button"
-                  className={`nb-lamp-hit${lit ? ' is-lit' : ''}`}
-                  onClick={tapLamp}
-                  aria-label="酒精灯"
-                  title={lit ? '点击用灯帽盖灭' : '点击点燃灯芯'}
+                <div
+                  className="nb-stand-grab nb-grab-rod"
+                  onPointerDown={e => beginDrag(e, `rig:${rig.key}`, { minX: -430, maxX: 430, minY: -120, maxY: 260 })}
+                  title="拖动铁架台（整套器材一起移动）"
                 />
-              </>
-            )}
-          </WorldItem>
+                <div
+                  className="nb-stand-grab nb-grab-base"
+                  onPointerDown={e => beginDrag(e, `rig:${rig.key}`, { minX: -430, maxX: 430, minY: -120, maxY: 260 })}
+                  title="拖动铁架台（整套器材一起移动）"
+                />
+              </WorldItem>
 
-          {/* 烧杯（水） */}
-          <WorldItem
-            x={RIG_X}
-            y={-94}
-            zIndex={6}
-            dataItem="water"
-            off={{ x: offOf('rig').x + offOf('beaker').x, y: offOf('rig').y + offOf('beaker').y }}
-            onPointerDown={installed.beaker
-              ? e => beginDrag(e, 'beaker', { minX: -320, maxX: 320, minY: -150, maxY: 230 })
-              : null}
-            className={`nb-draggable${draggingId === 'beaker' ? ' is-dragging' : ''}`}
-            title={installed.beaker ? '拖动烧杯（拖离石棉网即停止升温）' : ''}
-          >
-            {!installed.beaker && <div className="nb-beaker-target"><span>烧杯</span></div>}
-            {installed.beaker && (
-              <>
-                <NbConfRenderer conf={waterConf} atlas="Cold_water" hiddenNodes={HIDDEN_WATER} />
-                <div className={`nb-water-fill${warm ? ' is-hot' : ''}${liquid === 'oil' ? ' is-oil' : ''}`}>
-                  {bubbleCount > 0 && (
-                    <span className={`nb-bubble-layer${boiling ? ' is-boil' : ''}`} aria-hidden="true">
-                      {Array.from({ length: bubbleCount }).map((_, i) => (
-                        <i
-                          key={i}
-                          style={{
-                            left: `${7 + ((i * 47) % 86)}%`,
-                            animationDelay: `${((i * 0.27) % 1.2).toFixed(2)}s`,
-                            animationDuration: `${(boiling ? 0.95 : 1.7) + (i % 3) * 0.18}s`,
-                            width: boiling ? 6 + (i % 4) * 3 : 3 + (i % 2) * 2,
-                            height: boiling ? 6 + (i % 4) * 3 : 3 + (i % 2) * 2,
-                          }}
-                        />
-                      ))}
-                    </span>
-                  )}
-                </div>
-                {cardboard && (
-                  <div className="nb-board-wrap">
-                    <NbConfRenderer conf={boardConf} atlas="BoardWithHole" hiddenNodes={HIDDEN_BOARD} />
-                  </div>
+              <WorldItem x={RIG_X + rig.dx} y={-6} zIndex={4} dataItem="gauze" off={offOf('rig', rig.key)}>
+                <NbConfRenderer conf={gauzeConf} atlas="Gauze_with_asbestos" />
+              </WorldItem>
+
+              {/* 酒精灯 */}
+              <WorldItem
+                x={RIG_X + rig.dx}
+                y={129}
+                zIndex={5}
+                dataItem="burner"
+                off={{
+                  x: offOf('rig', rig.key).x + offOf('lamp', rig.key).x,
+                  y: offOf('rig', rig.key).y + offOf('lamp', rig.key).y,
+                }}
+                onPointerDown={installed[rig.key].burner
+                  ? e => beginDrag(e, `lamp:${rig.key}`, { minX: -320, maxX: 320, minY: -150, maxY: 230 })
+                  : null}
+                className={`nb-draggable${draggingId === `lamp:${rig.key}` ? ' is-dragging' : ''}`}
+                title={installed[rig.key].burner ? '拖动酒精灯（拖离烧杯下方即停止传热）' : ''}
+              >
+                {!installed[rig.key].burner && <div className="nb-burner-target"><span>酒精灯</span></div>}
+                {installed[rig.key].burner && (
+                  <>
+                    <div className="nb-burner-visual">
+                      <NbConfRenderer conf={burnerConf} atlas="Bunsen" />
+                      <div className={`nb-burner-gap${lamps[rig.key] !== 'capped' ? ' is-open' : ''}`}>
+                        <NbConfRenderer conf={burnerGapConf} atlas="BunsenGap" />
+                      </div>
+                      {lamps[rig.key] === 'lit' && <div className="nb-flame" />}
+                    </div>
+                    <button
+                      type="button"
+                      className={`nb-lamp-hit${lamps[rig.key] === 'lit' ? ' is-lit' : ''}`}
+                      onClick={() => tapLamp(rig.key)}
+                      aria-label="酒精灯"
+                      title={lamps[rig.key] === 'lit' ? '点击用灯帽盖灭' : '点击点燃灯芯'}
+                    />
+                  </>
                 )}
-              </>
-            )}
-          </WorldItem>
+              </WorldItem>
 
-          {/* 读数镜头 / 温度传感器 */}
-          {installed.measure && measure === 'thermometer' && (
-            <WorldItem x={RIG_X} y={-94} zIndex={8} dataItem="lens" off={offOf('rig')} className="nb-rig">
-              <ThermometerLens temp={temp} />
-            </WorldItem>
-          )}
-          {installed.measure && measure === 'sensor' && (
-            <WorldItem x={RIG_X} y={-94} zIndex={8} dataItem="sensor" off={offOf('rig')} className="nb-rig">
-              <div className="nb-lens nb-digital-lens">
-                <strong>{temp.toFixed(1)}</strong><span>℃</span>
-              </div>
-              <div className="nb-sensor-conf">
-                <NbConfRenderer conf={sensorConf} atlas="SensorTemperature" />
-              </div>
-            </WorldItem>
-          )}
+              {/* 烧杯：左边水、右边食用油 */}
+              <WorldItem
+                x={RIG_X + rig.dx}
+                y={-94}
+                zIndex={6}
+                dataItem={rig.liquid}
+                off={{
+                  x: offOf('rig', rig.key).x + offOf('beaker', rig.key).x,
+                  y: offOf('rig', rig.key).y + offOf('beaker', rig.key).y,
+                }}
+                onPointerDown={installed[rig.key].beaker
+                  ? e => beginDrag(e, `beaker:${rig.key}`, { minX: -320, maxX: 320, minY: -150, maxY: 230 })
+                  : null}
+                className={`nb-draggable${draggingId === `beaker:${rig.key}` ? ' is-dragging' : ''}`}
+                title={installed[rig.key].beaker ? '拖动烧杯（拖离石棉网即停止升温）' : ''}
+              >
+                {!installed[rig.key].beaker && <div className="nb-beaker-target"><span>烧杯</span></div>}
+                {installed[rig.key].beaker && (
+                  <>
+                    <NbConfRenderer conf={waterConf} atlas="Cold_water" hiddenNodes={HIDDEN_WATER} />
+                    <div className={`nb-water-fill${warmOf(rig.key) ? ' is-hot' : ''}${rig.liquid === 'oil' ? ' is-oil' : ''}`}>
+                      {bubbleOf(rig.key) > 0 && (
+                        <span className={`nb-bubble-layer${boilingOf(rig.key) ? ' is-boil' : ''}`} aria-hidden="true">
+                          {Array.from({ length: bubbleOf(rig.key) }).map((_, i) => (
+                            <i
+                              key={i}
+                              style={{
+                                left: `${7 + ((i * 47) % 86)}%`,
+                                animationDelay: `${((i * 0.27) % 1.2).toFixed(2)}s`,
+                                animationDuration: `${(boilingOf(rig.key) ? 0.95 : 1.7) + (i % 3) * 0.18}s`,
+                                width: boilingOf(rig.key) ? 6 + (i % 4) * 3 : 3 + (i % 2) * 2,
+                                height: boilingOf(rig.key) ? 6 + (i % 4) * 3 : 3 + (i % 2) * 2,
+                              }}
+                            />
+                          ))}
+                        </span>
+                      )}
+                    </div>
+                  </>
+                )}
+              </WorldItem>
 
-          {/* 温度计：顶部十字夹夹住，管身垂进烧杯 */}
-          {installed.measure && measure === 'thermometer' && (
-            <WorldItem x={RIG_X} y={THERMO_TOP} zIndex={9} dataItem="clamp" off={offOf('rig')}>
-              <ThermoClamp />
-            </WorldItem>
-          )}
-          {installed.measure && measure === 'thermometer' && (
-            <WorldItem
-              x={RIG_X}
-              y={THERMO_TOP}
-              zIndex={10}
-              dataItem="thermo"
-              off={{ x: offOf('rig').x, y: offOf('rig').y + offOf('probe').y }}
-            >
-              <HangingThermometer
-                temp={temp}
-                dragging={draggingId === 'probe'}
-                onPointerDown={e => beginDrag(e, 'probe', { vertical: true, minY: -70, maxY: 96 })}
-              />
-            </WorldItem>
-          )}
+              {/* 读数镜头 */}
+              {installed[rig.key].measure && (
+                <WorldItem x={RIG_X + rig.dx} y={-94} zIndex={8} dataItem="lens" off={offOf('rig', rig.key)} className="nb-rig">
+                  <ThermometerLens temp={tempOf(rig.key)} />
+                </WorldItem>
+              )}
 
-          {installed.beaker && (
-            <WorldItem x={RIG_X} y={-330} zIndex={11} off={offOf('rig')} className="nb-rig">
-              <div className="nb-boil-tag">{liquid === 'water' ? '烧杯中：水 100 g' : '烧杯中：食用油 100 g'}</div>
-            </WorldItem>
-          )}
+              {/* 温度计：顶部十字夹夹住，管身垂进烧杯 */}
+              {installed[rig.key].measure && (
+                <WorldItem x={RIG_X + rig.dx} y={THERMO_TOP} zIndex={9} dataItem="clamp" off={offOf('rig', rig.key)}>
+                  <ThermoClamp />
+                </WorldItem>
+              )}
+              {installed[rig.key].measure && (
+                <WorldItem
+                  x={RIG_X + rig.dx}
+                  y={THERMO_TOP}
+                  zIndex={10}
+                  dataItem="thermo"
+                  off={{ x: offOf('rig', rig.key).x, y: offOf('rig', rig.key).y + offOf('probe', rig.key).y }}
+                >
+                  <HangingThermometer
+                    temp={tempOf(rig.key)}
+                    dragging={draggingId === `probe:${rig.key}`}
+                    onPointerDown={e => beginDrag(e, `probe:${rig.key}`, { vertical: true, minY: -70, maxY: 96 })}
+                  />
+                </WorldItem>
+              )}
+
+              {installed[rig.key].beaker && (
+                <WorldItem x={RIG_X + rig.dx} y={-330} zIndex={11} off={offOf('rig', rig.key)} className="nb-rig">
+                  <div className="nb-boil-tag">
+                    {rig.liquid === 'water' ? '左：水 100 g / 100 mL' : '右：食用油 100 g / 125 mL'}
+                  </div>
+                </WorldItem>
+              )}
+            </Fragment>
+          ))}
         </div>
       </div>
 
       <div className="nb-toolbar">
         <div className="nb-tool-left">
           <span className="nb-tool-name">热学</span>
-          <span className="nb-tool-hint">选液体 → 划火柴点灯 → 开始加热；两种液体各 100 g，加热同样时间比升高的温度</span>
+          <span className="nb-tool-hint">两杯同质量（各 100 g）→ 划火柴同时点着两盏灯 → 开始加热；加热相同时间，比谁升得多</span>
         </div>
         <div className="nb-tool-actions">
           <button className="nb-action" onClick={toggleHeating}>{heating ? '暂停加热' : '开始加热'}</button>
@@ -939,7 +941,7 @@ export default function NbHeatLab() {
               {records.map((r, i) => (
                 <tr key={`${r.t}-${i}`}>
                   <td>{Number(r.t).toFixed(1)}</td>
-                  <td>{r.liq === 'oil' ? '食用油' : '水'}</td>
+                  <td>{r.liq === 'oil' ? '右：食用油' : '左：水'}</td>
                   <td>{r.temp.toFixed(1)}</td>
                   <td>{(r.temp - 20).toFixed(1)}</td>
                 </tr>

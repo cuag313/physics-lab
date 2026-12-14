@@ -286,6 +286,12 @@ export default function BrownianLab() {
     ctx.fillStyle = '#F7FAFD'
     ctx.fillRect(0, 0, W, H)
 
+    const portrait = typeof window !== 'undefined' && window.innerWidth <= 700 && window.innerHeight > window.innerWidth
+    if (portrait) {
+      renderPortrait(ctx, W, H, st, s)
+      return
+    }
+
     const sc = Math.min((H - 12) / 360, W / 760)
     ctx.save()
     ctx.translate(W * 0.5, H * 0.52)
@@ -446,15 +452,134 @@ export default function BrownianLab() {
 
     ctx.restore()
 
-    /* 手机端：画布内显示计时 / 水温 / 记点（侧栏太窄放不下） */
+    /* 窄屏（侧栏收窄）：画布内补计时 / 水温 / 记点 */
     if (typeof window !== 'undefined' && window.innerWidth <= 900) {
-      chip(ctx, W - 106, 50, 196, 19, `计时 ${Math.floor(s.t)} s · 水温 ${tempRef.current} ℃ · 记点 ${s.p.marks.length}`, {
+      chip(ctx, W * 0.5, H - 20, 300, 18, `计时 ${Math.floor(s.t)} s · 水温 ${tempRef.current} ℃ · 记点 ${s.p.marks.length}`, {
         fs: 8.6,
         fill: 'rgba(255,255,255,0.95)',
         stroke: 'rgba(176,190,197,0.7)',
         color: '#546E7A',
       })
     }
+  }
+
+  /* 竖屏：器材排在下半部抽屉上方的可见区域里（世界坐标不缩放，图注字号保持可读） */
+  function renderPortrait(ctx, W, H, st, s) {
+    ctx.save()
+    ctx.translate(W * 0.5, 0)
+    const VH = H
+    const cy = VH * 0.38
+    const r = Math.min(W * 0.42, VH * 0.26)
+    const blur = st.cover ? (3 - Math.min(3, st.focus)) * 2.4 : 0
+    drawView(ctx, 0, cy, r, {
+      temp: tempRef.current,
+      particles: st.cover && st.focus >= 1 ? [s.p] : [],
+      tone: 'ink',
+      blur: st.focus >= 3 ? 0 : blur,
+      showPath: true,
+      label: st.cover ? '显微镜视野' : '显微镜视野（无标本）',
+    })
+
+    const sx = -66
+    const sy = VH * 0.86
+    const scSize = 0.38
+    ctx.save()
+    ctx.setLineDash([5, 4])
+    ctx.strokeStyle = 'rgba(120,144,156,0.5)'
+    ctx.lineWidth = 1.1
+    ctx.beginPath()
+    ctx.moveTo(sx, sy - 70 * scSize)
+    ctx.lineTo(r * 0.72, cy + r * 0.62)
+    ctx.stroke()
+    ctx.restore()
+    drawMicroscope(ctx, { x: sx, y: sy, scale: scSize, slide: st.slide })
+
+    const bx = -W * 0.5 + 50
+    const by = VH * 0.86
+    const bs = 0.5
+    if (st.beaker) {
+      const liquid = st.ink
+        ? { top: 'rgba(196,214,222,0.95)', bot: 'rgba(120,150,164,0.96)' }
+        : { top: '#cdeefb', bot: '#8bd0e9' }
+      ctx.save()
+      ctx.translate(bx, by)
+      ctx.scale(bs, bs)
+      drawBeaker(ctx, {
+        beaker: RIG.beaker,
+        liquid,
+        levelY: RIG.beaker.waterY,
+        bottomY: RIG.beaker.bottomY,
+        decorate: g => {
+          if (!st.ink) return
+          for (let i = 0; i < 26; i++) {
+            const px = -44 + ((i * 37) % 88)
+            const py = -6 + ((i * 53) % 30)
+            g.beginPath()
+            g.arc(px, py, 1.1 + (i % 2) * 0.6, 0, Math.PI * 2)
+            g.fillStyle = `rgba(32,36,40,${stirring ? 0.5 : 0.34})`
+            g.fill()
+          }
+        },
+      })
+      ctx.save()
+      ctx.rotate(0.02)
+      ctx.beginPath()
+      ctx.moveTo(-56, -84)
+      ctx.lineTo(14, 26)
+      ctx.strokeStyle = 'rgba(214,232,242,0.95)'
+      ctx.lineWidth = 5
+      ctx.lineCap = 'round'
+      ctx.stroke()
+      ctx.restore()
+      ctx.restore()
+      chip(ctx, bx, by - 48, 100, 16, st.ink ? '悬浊液（墨汁 + 水）' : '清水 40 mL', {
+        fill: st.ink ? 'rgba(236,239,241,0.97)' : 'rgba(227,242,253,0.97)',
+        stroke: st.ink ? 'rgba(84,110,122,0.4)' : 'rgba(21,101,192,0.35)',
+        color: st.ink ? '#37474F' : '#1565C0',
+        fs: 8.2,
+      })
+    } else {
+      ctx.save()
+      ctx.translate(bx, by)
+      ctx.scale(bs, bs)
+      ctx.beginPath()
+      ctx.moveTo(-46, -46)
+      ctx.lineTo(-46, 26)
+      ctx.quadraticCurveTo(-46, 30, -42, 30)
+      ctx.lineTo(42, 30)
+      ctx.quadraticCurveTo(46, 30, 46, 26)
+      ctx.lineTo(46, -46)
+      ctx.strokeStyle = 'rgba(176,190,197,0.8)'
+      ctx.lineWidth = 2
+      ctx.stroke()
+      ctx.restore()
+      chip(ctx, bx, by + 34, 44, 15, '烧杯', { fs: 8.2, fill: 'rgba(255,248,225,0.92)', stroke: 'rgba(255,182,60,0.8)', color: '#B26A00' })
+    }
+
+    ctx.beginPath()
+    ctx.roundRect(bx + 66, by - 30, 22, 34, 4)
+    ctx.fillStyle = '#24272a'
+    ctx.fill()
+    chip(ctx, bx + 77, by + 14, 32, 13, '墨汁', { fs: 7.2, fill: 'rgba(255,255,255,0.9)' })
+
+    if (st.piped && !st.slide) {
+      ctx.save()
+      ctx.translate(bx, by - 70)
+      ctx.beginPath()
+      ctx.roundRect(-6, 0, 12, 48, 4)
+      ctx.fillStyle = 'rgba(226,240,248,0.9)'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(47,42,38,0.55)'
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.ellipse(0, -6, 11, 8, 0, 0, Math.PI * 2)
+      ctx.fillStyle = '#9aa3aa'
+      ctx.fill()
+      ctx.restore()
+    }
+
+    ctx.restore()
   }
 
   const checklist = [
@@ -622,6 +747,24 @@ export default function BrownianLab() {
   .nbbr-note { display: none; }
   .nbbr-tablebtn { right: 6px; top: 6px; }
   .nbbr-modal { left: 8px; right: 8px; width: auto; top: 34px; }
+}
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 700px) {
+  .nb-brownian { flex-direction: column; height: auto; min-height: 0; }
+  .nbbr-stagewrap { flex: 0 0 auto; height: 58vh; min-height: 300px; max-height: 560px; }
+  .nbbr-side { position: static; width: 100% !important; height: auto; max-height: none; flex: 0 0 auto; min-height: 0; border-left: none; border-top: 1px solid #DDE5ED; }
+  .nbbr-check { display: none; }
+  .nbbr-title { font-size: 12px; }
+  .nbbr-sub { display: block; }
+  .nbbr-check { display: flex; }
+  .nbbr-live { display: grid; }
+  .nbbr-cards { grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .nbbr-card { padding: 5px 2px; border-radius: 8px; }
+  .nbbr-icon { height: 18px; }
+  .nbbr-svgico { width: 18px; height: 18px; }
+  .nbbr-cname { font-size: 9px; }
+  .nbbr-tbtn { font-size: 10px; padding: 5px 3px; }
+  .nbbr-btn { padding: 7px 8px; font-size: 11px; }
+  .nbbr-modal { left: 50%; top: 42%; transform: translate(-50%, -50%); width: min(340px, 92%); right: auto; }
 }
 `}</style>
     </div>

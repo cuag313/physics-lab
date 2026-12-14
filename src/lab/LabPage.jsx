@@ -34,8 +34,12 @@ export default function LabPage({ onBack }) {
     if (exp.comingSoon) return
     setCurrentExperiment(exp)
     setShowCatalog(false)
+    document.body.classList.add('in-experiment')
+    document.body.dataset.exp = exp.key || ''
     // 同步进横屏，不靠 effect 延时（延时会被 StrictMode/重渲染 cleanup 清掉）
     if (window.mimoEnterLandscape) window.mimoEnterLandscape()
+    // 自带竖屏布局的实验：只全屏，不锁横屏
+    const portraitFriendly = (window.mimoPortraitExperiments || []).indexOf(exp.key) >= 0
     // 尽量全屏 + 尝试锁定横屏方向（Android Chrome 有效；iOS 不支持则静默失败）
     try {
       const el = document.documentElement
@@ -43,7 +47,7 @@ export default function LabPage({ onBack }) {
         el.requestFullscreen()
           .then(() => {
             try {
-              if (screen.orientation && screen.orientation.lock) {
+              if (!portraitFriendly && screen.orientation && screen.orientation.lock) {
                 screen.orientation.lock('landscape').catch(() => {})
               }
             } catch (_) {}
@@ -60,6 +64,7 @@ export default function LabPage({ onBack }) {
     // 回目录必须退出横屏，恢复竖屏目录
     if (window.mimoExitLandscape) window.mimoExitLandscape()
     document.body.classList.remove('in-experiment')
+    delete document.body.dataset.exp
     try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}) } catch (_) {}
   }, [])
 
@@ -79,6 +84,7 @@ export default function LabPage({ onBack }) {
   useEffect(() => {
     if (currentExperiment && !showCatalog) {
       document.body.classList.add('in-experiment')
+      document.body.dataset.exp = currentExperiment.key || ''
       if (window.mimoEnterLandscape) window.mimoEnterLandscape()
       return () => {
         document.body.classList.remove('in-experiment')
@@ -86,6 +92,7 @@ export default function LabPage({ onBack }) {
     }
     // 目录态：退出横屏 + 清标记
     document.body.classList.remove('in-experiment')
+    delete document.body.dataset.exp
     if (window.mimoExitLandscape) window.mimoExitLandscape()
     return () => document.body.classList.remove('in-experiment')
   }, [currentExperiment, showCatalog])

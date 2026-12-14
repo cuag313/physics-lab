@@ -75,6 +75,7 @@ export default function BrownianMotionScene() {
     running: true,
     temp: 20,
     size: 0.6,      // μm
+    cmpMode: 'temp', // 第③步对照维度：temp 温度 / size 颗粒大小
     t: 0,
     mark: 0,
     a: null,
@@ -87,13 +88,18 @@ export default function BrownianMotionScene() {
   const compact = useCompactUI()
   const [rotated, setRotated] = useState(() => typeof document !== 'undefined'
     && document.documentElement.classList.contains('force-landscape'))
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined'
+    && window.matchMedia('(pointer: coarse)').matches && window.innerHeight > window.innerWidth)
   const [ui, setUi] = useState(0)
   void ui
   const lastUiAt = useRef(0)
   const bump = () => setUi(v => v + 1)
 
   useEffect(() => {
-    const onResize = () => setRotated(document.documentElement.classList.contains('force-landscape'))
+    const onResize = () => {
+      setRotated(document.documentElement.classList.contains('force-landscape'))
+      setPortrait(window.matchMedia('(pointer: coarse)').matches && window.innerHeight > window.innerWidth)
+    }
     window.addEventListener('resize', onResize)
     window.addEventListener('orientationchange', onResize)
     return () => {
@@ -144,18 +150,26 @@ export default function BrownianMotionScene() {
         st.t += dt
         const step = st.step
         const radiusPx = 4.2 + st.size * 5.4
-        if (st.a) {
-          st.a.r = radiusPx
-          stepWalk(st.a, dt, { tempC: st.temp, radiusUm: st.size, bound: step === 1 ? 142 : 106 })
-        }
-        stepMolecules(st.molA, dt, step === 1 ? 142 : 106, 0.9 + st.temp / 90)
-
-        if (step === 2) {
-          if (st.b) {
-            st.b.r = radiusPx
-            stepWalk(st.b, dt, { tempC: 85, radiusUm: st.size, bound: 92 })
+        if (step !== 2) {
+          if (st.a) {
+            st.a.r = radiusPx
+            stepWalk(st.a, dt, { tempC: st.temp, radiusUm: st.size, bound: step === 1 ? 142 : 106 })
           }
-          stepMolecules(st.molB, dt, 92, 1 + 85 / 90)
+          stepMolecules(st.molA, dt, step === 1 ? 142 : 106, 0.9 + st.temp / 90)
+        } else {
+          const sizeMode = st.cmpMode === 'size'
+          const tA = sizeMode ? st.temp : 20
+          const tB = sizeMode ? st.temp : 85
+          if (st.a) {
+            st.a.r = sizeMode ? 8.6 : 5.6
+            stepWalk(st.a, dt, { tempC: tA, radiusUm: sizeMode ? 1.1 : st.size, bound: 92 })
+          }
+          if (st.b) {
+            st.b.r = sizeMode ? 4.2 : 5.6
+            stepWalk(st.b, dt, { tempC: tB, radiusUm: sizeMode ? 0.22 : st.size, bound: 92 })
+          }
+          stepMolecules(st.molA, dt, 92, 0.9 + tA / 90)
+          stepMolecules(st.molB, dt, 92, 0.9 + tB / 90)
         }
 
         const due = Math.floor(st.t / MARK_INTERVAL)
@@ -227,6 +241,20 @@ export default function BrownianMotionScene() {
     bump()
   }
 
+  function setCmpMode(mode) {
+    const s = S.current
+    if (s.cmpMode === mode) return
+    s.cmpMode = mode
+    s.t = 0
+    s.mark = 0
+    s.a = makeParticle({ x: -14, y: 8, r: mode === 'size' ? 8.6 : 5.6, seed: 1.2 })
+    s.b = makeParticle({ x: 16, y: -6, r: mode === 'size' ? 4.2 : 5.6, seed: 3.4 })
+    s.molA = makeMolecules(26, 86, 2.1)
+    s.molB = makeMolecules(26, 86, 2.1)
+    s.running = true
+    bump()
+  }
+
   function toggleRun() {
     S.current.running = !S.current.running
     bump()
@@ -260,6 +288,7 @@ export default function BrownianMotionScene() {
 
   /* ① 发现 / ② 成因：显微镜 + 一个视野 */
   function drawObserve(ctx, W, H, s) {
+    if (portrait) { drawObservePortrait(ctx, W, H, s); return }
     const wide = W >= 700 && H >= 360
     const sc = wide
       ? Math.min((H - 34) / 360, W / 780, 1.5)
@@ -318,8 +347,54 @@ export default function BrownianMotionScene() {
     ctx.restore()
   }
 
-  /* ③ 影响因素：20 ℃ 与 85 ℃ 两个视野并排 */
+  /* 竖屏：显微镜在上、视野在下（不缩放世界坐标，保证图注字号可读） */
+  function drawObservePortrait(ctx, W, H, s) {
+    ctx.save()
+    ctx.translate(W * 0.5, 0)
+    /* 左：显微镜；右：圆形视野（避免显微镜遮挡视野与图注） */
+    const r = Math.min(W * 0.46, H * 0.3)
+    const cx = W * 0.5 - r - 10
+    const cy = H * 0.4
+    const msx = -W * 0.5 + 46
+    const msy = H * 0.62
+    if (s.step === 0) {
+      drawMicroscope(ctx, { x: msx, y: msy, scale: 0.46, slide: true })
+      ctx.save()
+      ctx.setLineDash([5, 4])
+      ctx.strokeStyle = 'rgba(120,144,156,0.55)'
+      ctx.lineWidth = 1.1
+      ctx.beginPath()
+      ctx.moveTo(msx + 18, msy - 92)
+      ctx.lineTo(cx - r * 0.78, cy - r * 0.45)
+      ctx.stroke()
+      ctx.restore()
+      drawView(ctx, cx, cy, r, {
+        temp: s.temp,
+        particles: s.a ? [s.a] : [],
+        label: '显微镜视野 · 花粉悬浊液',
+      })
+      chip(ctx, 0, cy + r + 34, Math.min(W - 16, 250), 20, '方向不定、快慢不定 → 无规则运动', {
+        fill: 'rgba(232,242,252,0.98)', stroke: 'rgba(21,101,192,0.4)', color: '#1565C0', fs: 9,
+      })
+    } else {
+      drawMicroscope(ctx, { x: msx, y: msy, scale: 0.42, dim: true, slide: true })
+      drawView(ctx, cx, cy, r, {
+        temp: s.temp,
+        particles: s.a ? [s.a] : [],
+        molecules: s.molA,
+        mode: 'impact',
+        label: '放大：水分子撞击颗粒',
+      })
+      chip(ctx, 0, cy + r + 34, Math.min(W - 16, 260), 20, '各方向撞击次数不等 → 合力不断改变', {
+        fill: 'rgba(253,236,234,0.98)', stroke: 'rgba(198,40,40,0.4)', color: '#C62828', fs: 9,
+      })
+    }
+    ctx.restore()
+  }
+
+  /* ③ 影响因素：两种对照并排（温度 / 颗粒大小） */
   function drawCompare(ctx, W, H, s) {
+    if (portrait) { drawComparePortrait(ctx, W, H, s); return }
     const wide = W >= 700 && H >= 360
     const sc = wide
       ? Math.min((H - 30) / 330, W / 700, 1.5)
@@ -329,40 +404,96 @@ export default function BrownianMotionScene() {
     ctx.scale(sc, sc)
 
     const r = 104
+    const sizeMode = s.cmpMode === 'size'
+    const tA = sizeMode ? s.temp : 20
+    const tB = sizeMode ? s.temp : 85
+
     drawView(ctx, -132, -22, r, {
-      temp: 20,
+      temp: tA,
       particles: s.a ? [s.a] : [],
       molecules: s.molA,
-      label: '冷水 · 20 ℃',
+      label: sizeMode ? '大颗粒 · 1.1 μm' : '冷水 · 20 ℃',
     })
     drawView(ctx, 132, -22, r, {
-      temp: 85,
+      temp: tB,
       particles: s.b ? [s.b] : [],
       molecules: s.molB,
-      label: '热水 · 85 ℃',
+      label: sizeMode ? '小颗粒 · 0.2 μm' : '热水 · 85 ℃',
     })
 
-    // 两条轨迹的落点范围（直观量化“谁更散”）
-    const spread = p => {
-      if (!p || p.marks.length < 2) return 0
-      const xs = p.marks.map(m => m.x)
-      const ys = p.marks.map(m => m.y)
-      return Math.round(Math.max(
-        Math.max(...xs) - Math.min(...xs),
-        Math.max(...ys) - Math.min(...ys),
-      ))
+    // 两条轨迹：3 s 平均位移 + 散布范围（直观量化“谁更剧烈”）
+    const stats = p => {
+      if (!p || p.marks.length < 2) return { step: 0, spread: 0 }
+      const ms = p.marks
+      let sum = 0
+      for (let i = 1; i < ms.length; i++) sum += Math.hypot(ms[i].x - ms[i - 1].x, ms[i].y - ms[i - 1].y)
+      const xs = ms.map(m => m.x)
+      const ys = ms.map(m => m.y)
+      return {
+        step: Math.round(sum / (ms.length - 1)),
+        spread: Math.round(Math.max(
+          Math.max(...xs) - Math.min(...xs),
+          Math.max(...ys) - Math.min(...ys),
+        )),
+      }
     }
-    chip(ctx, -132, -22 + r + 32, 118, 18, `轨迹散布 ${spread(s.a)}`, {
-      fill: 'rgba(255,255,255,0.95)', stroke: 'rgba(21,101,192,0.35)', color: '#1565C0', fs: 8.6,
+    const sa = stats(s.a)
+    const sb = stats(s.b)
+    chip(ctx, -132, -22 + r + 32, 150, 18, `3 s 走 ${sa.step} · 散布 ${sa.spread}`, {
+      fill: 'rgba(255,255,255,0.95)', stroke: 'rgba(21,101,192,0.35)', color: '#1565C0', fs: 8.4,
     })
-    chip(ctx, 132, -22 + r + 32, 118, 18, `轨迹散布 ${spread(s.b)}`, {
-      fill: 'rgba(255,255,255,0.95)', stroke: 'rgba(198,40,40,0.35)', color: '#C62828', fs: 8.6,
+    chip(ctx, 132, -22 + r + 32, 150, 18, `3 s 走 ${sb.step} · 散布 ${sb.spread}`, {
+      fill: 'rgba(255,255,255,0.95)', stroke: 'rgba(198,40,40,0.35)', color: '#C62828', fs: 8.4,
     })
-    chip(ctx, 0, -22 + r + 58, 300, 20, '温度越高，分子撞击越猛 → 布朗运动越剧烈', {
-      fill: 'rgba(255,243,224,0.98)', stroke: 'rgba(230,145,0,0.4)', color: '#B26A00', fs: 9.2,
+    chip(ctx, 0, -22 + r + 58, 330, 20, sizeMode
+      ? '同一温度：颗粒越小，撞击越不平衡 → 布朗运动越剧烈'
+      : '温度越高，分子撞击越猛 → 布朗运动越剧烈', {
+      fill: 'rgba(255,243,224,0.98)', stroke: 'rgba(230,145,0,0.4)', color: '#B26A00', fs: 9,
     })
     chip(ctx, 0, -22 + r + 82, 396, 18, 'A 起点 · B 现在；蓝色小点是水分子示意（真实显微镜看不到）', {
       fill: 'rgba(255,255,255,0.9)', stroke: 'rgba(176,190,197,0.7)', color: '#607D8B', fs: 8.2,
+    })
+    ctx.restore()
+  }
+
+  function drawComparePortrait(ctx, W, H, s) {
+    ctx.save()
+    ctx.translate(W * 0.5, 0)
+    const r = Math.min(W * 0.225, H * 0.2)
+    const cy = H * 0.4
+    const sizeMode = s.cmpMode === 'size'
+    const tA = sizeMode ? s.temp : 20
+    const tB = sizeMode ? s.temp : 85
+    drawView(ctx, -r - 8, cy, r, {
+      temp: tA,
+      particles: s.a ? [s.a] : [],
+      molecules: s.molA,
+      label: sizeMode ? '大颗粒 1.1 μm' : '冷水 20 ℃',
+    })
+    drawView(ctx, r + 8, cy, r, {
+      temp: tB,
+      particles: s.b ? [s.b] : [],
+      molecules: s.molB,
+      label: sizeMode ? '小颗粒 0.2 μm' : '热水 85 ℃',
+    })
+
+    const stat = p => {
+      if (!p || p.marks.length < 2) return '3 s 走 0'
+      const ms = p.marks
+      let sum = 0
+      for (let i = 1; i < ms.length; i++) sum += Math.hypot(ms[i].x - ms[i - 1].x, ms[i].y - ms[i - 1].y)
+      return `3 s 走 ${Math.round(sum / (ms.length - 1))}`
+    }
+    chip(ctx, -r - 8, cy + r + 30, Math.min(r * 2, 120), 17, stat(s.a), {
+      fill: 'rgba(255,255,255,0.95)', stroke: 'rgba(21,101,192,0.35)', color: '#1565C0', fs: 8.2,
+    })
+    chip(ctx, r + 8, cy + r + 30, Math.min(r * 2, 120), 17, stat(s.b), {
+      fill: 'rgba(255,255,255,0.95)', stroke: 'rgba(198,40,40,0.35)', color: '#C62828', fs: 8.2,
+    })
+    chip(ctx, 0, cy + r + 56, Math.min(W - 12, 320), 19, sizeMode
+      ? '同一温度：颗粒越小 → 布朗运动越剧烈'
+      : '温度越高，分子撞击越猛 → 布朗运动越剧烈', {
+      fill: 'rgba(255,243,224,0.98)', stroke: 'rgba(230,145,0,0.4)', color: '#B26A00', fs: 8.8,
     })
     ctx.restore()
   }
@@ -416,13 +547,13 @@ export default function BrownianMotionScene() {
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
     >
-      <div className="mp-heat" style={styles.workspace}>
-        <div className="mp-demo" style={styles.demoPane}>
+      <div className="mp-heat" style={{ ...styles.workspace, ...(portrait ? styles.workspacePortrait : null) }}>
+        <div className="mp-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPanePortrait : null) }}>
           <canvas ref={canvasRef} style={styles.canvasFlex} />
           {compact && (
             <div
               className="sh-step-rail"
-              style={{ ...styles.stepRail, ...(rotated ? null : styles.stepRailBottom) }}
+              style={{ ...styles.stepRail, ...(portrait ? styles.stepRailPortrait : rotated ? null : styles.stepRailBottom) }}
             >
               {STEPS.map((item, i) => (
                 <button
@@ -443,7 +574,7 @@ export default function BrownianMotionScene() {
               </button>
             </div>
           )}
-          {compact && (
+          {compact && !portrait && (
             <div className="sh-readout" style={styles.readout}>
               <div style={styles.readoutRow}><span>计时</span><b>{Math.floor(s.t)} s</b></div>
               <div style={styles.readoutRow}><span>温度</span><b style={{ color: s.temp >= 55 ? '#C62828' : '#1565C0' }}>{s.temp} ℃</b></div>
@@ -454,7 +585,10 @@ export default function BrownianMotionScene() {
 
         <aside
           className="scene-side"
-          style={{ ...styles.side, ...(compact ? (rotated ? styles.sideDrawer : styles.sideCompactSide) : null) }}
+          style={{
+            ...styles.side,
+            ...(compact ? (portrait ? styles.sidePortrait : rotated ? styles.sideDrawer : styles.sideCompactSide) : null),
+          }}
         >
           <div style={styles.sideScroll}>
             <div style={styles.panelHead}>
@@ -473,9 +607,20 @@ export default function BrownianMotionScene() {
               ))}
             </div>
 
+            {s.step === 2 && (
+              <div style={styles.cmpRow}>
+                <button type="button" style={s.cmpMode === 'temp' ? styles.cmpOn : styles.cmpBtn} onClick={() => setCmpMode('temp')}>
+                  温度对比
+                </button>
+                <button type="button" style={s.cmpMode === 'size' ? styles.cmpOn : styles.cmpBtn} onClick={() => setCmpMode('size')}>
+                  颗粒大小对比
+                </button>
+              </div>
+            )}
+
             <div style={styles.liveCard}>
               <div style={styles.liveItem}><span>观察时间</span><b style={{ color: '#37474F' }}>{Math.floor(s.t)} s</b></div>
-              <div style={styles.liveItem}><span>液体温度</span><b style={{ color: s.temp >= 55 ? '#C62828' : '#1565C0' }}>{s.step === 2 ? '20 / 85 ℃' : `${s.temp} ℃`}</b></div>
+              <div style={styles.liveItem}><span>液体温度</span><b style={{ color: s.temp >= 55 ? '#C62828' : '#1565C0' }}>{s.step === 2 ? (s.cmpMode === 'size' ? `${s.temp} ℃（相同）` : '20 / 85 ℃') : `${s.temp} ℃`}</b></div>
               <div style={styles.liveItem}><span>记录点</span><b style={{ color: '#C62828' }}>{marks} 个</b></div>
             </div>
 
@@ -486,11 +631,20 @@ export default function BrownianMotionScene() {
                 <span style={styles.ctrlVal}>{s.temp} ℃</span>
               </div>
             )}
-            <div style={styles.ctrlRow}>
-              <span style={styles.ctrlName}>颗粒直径</span>
-              <input type="range" min="0.2" max="1.2" step="0.1" value={s.size} onChange={e => setSize(+e.target.value)} style={styles.slider} />
-              <span style={styles.ctrlVal}>{s.size.toFixed(1)} μm</span>
-            </div>
+            {s.step === 2 && s.cmpMode === 'size' && (
+              <div style={styles.ctrlRow}>
+                <span style={styles.ctrlName}>温度</span>
+                <input type="range" min="10" max="90" step="5" value={s.temp} onChange={e => setTemp(+e.target.value)} style={styles.slider} />
+                <span style={styles.ctrlVal}>{s.temp} ℃</span>
+              </div>
+            )}
+            {!(s.step === 2 && s.cmpMode === 'size') && (
+              <div style={styles.ctrlRow}>
+                <span style={styles.ctrlName}>颗粒直径</span>
+                <input type="range" min="0.2" max="1.2" step="0.1" value={s.size} onChange={e => setSize(+e.target.value)} style={styles.slider} />
+                <span style={styles.ctrlVal}>{s.size.toFixed(1)} μm</span>
+              </div>
+            )}
 
             <Section title="实验目的" color="#1565C0">{LESSON.purpose}</Section>
             <Section title="实验原理" color="#6A1B9A">{LESSON.principle}</Section>
@@ -531,6 +685,9 @@ function Section({ title, color, children }) {
 
 const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F7FAFD' },
+  workspacePortrait: { flexDirection: 'column', height: 'auto', minHeight: 0 },
+  demoPanePortrait: { flex: '0 0 auto', height: '58vh', minHeight: 300, maxHeight: 560 },
+  sidePortrait: { width: '100%', flex: '0 0 auto', maxHeight: 'none', borderLeft: 'none', borderTop: '1px solid #DDE5ED' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box' },
   canvasFlex: { width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F7FAFD', touchAction: 'none' },
   side: {
@@ -570,6 +727,9 @@ const styles = {
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  cmpRow: { display: 'flex', gap: 6, marginBottom: 8 },
+  cmpBtn: { flex: '1 1 0', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '6px 4px', fontSize: 10.5, cursor: 'pointer' },
+  cmpOn: { flex: '1 1 0', border: '1px solid #6A1B9A', background: '#F3E5F5', color: '#6A1B9A', borderRadius: 7, padding: '6px 4px', fontSize: 10.5, fontWeight: 700, cursor: 'pointer' },
   stepBtn: { flex: '1 1 30%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 6px', fontSize: 11, cursor: 'pointer' },
   stepOn: { flex: '1 1 30%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 6px', fontSize: 11, fontWeight: 700, cursor: 'pointer' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
@@ -585,6 +745,7 @@ const styles = {
   ctrlVal: { fontSize: 10.5, color: '#37474F', width: 46, textAlign: 'right' },
   stepRail: { position: 'absolute', left: 8, top: '50%', transform: 'translateY(-50%)', display: 'flex', flexDirection: 'column', gap: 6, zIndex: 4 },
   stepRailBottom: { left: 8, top: 6, bottom: 'auto', transform: 'none', flexDirection: 'row', flexWrap: 'wrap', maxWidth: '78%', rowGap: 5 },
+  stepRailPortrait: { left: 8, top: 'auto', bottom: 8, transform: 'none', flexDirection: 'row', flexWrap: 'wrap', maxWidth: '92%', rowGap: 5 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railFire: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },

@@ -80,10 +80,21 @@
           return window.matchMedia('(orientation: landscape)').matches && window.innerWidth <= 900
         }
 
+        // 这些实验自带竖屏布局，竖持手机时不强制旋转
+        window.mimoPortraitExperiments = ['brownianMotion']
+
         /** 实验中保持横屏：息屏/转屏/回前台后自动恢复，避免变成「竖版横屏」 */
         function ensureExperimentLandscape() {
           if (!inExperiment()) {
             applyStageSize()
+            return
+          }
+          // 少数实验自带竖屏布局（如布朗运动）：竖持手机时不强制旋转
+          var expKey = document.body.getAttribute('data-exp') || ''
+          if (window.mimoPortraitExperiments && window.mimoPortraitExperiments.indexOf(expKey) >= 0) {
+            html.classList.remove('force-landscape')
+            applyStageSize()
+            syncMode()
             return
           }
           if (window.innerWidth > 900) {

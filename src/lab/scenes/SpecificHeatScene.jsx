@@ -26,7 +26,7 @@ const DESIGN_H = 360
 const STEPS = [{ short: '① 控制变量' }, { short: '② 同时间比升温' }, { short: '③ 同升温比时间' }]
 
 const STEP_GUIDE = {
-  0: ['取两只相同的烧杯，分别装入质量相等的水和食用油（各 100 g）。', '用两盏相同规格的酒精灯（或同一个加热器），保证供热快慢相同。', '两杯液体的初温相同，都从 20 ℃ 开始。', '控制变量：只让“物质的种类”不同，其余条件全部相同。'],
+  0: ['取两只相同的烧杯，分别装入质量相等的水和食用油（各 100 g：水 100 mL、油 125 mL，油的液面更高）。', '用两盏相同规格的酒精灯（或同一个加热器），保证供热快慢相同。', '两杯液体的初温相同，都从 20 ℃ 开始。', '控制变量：只让“物质的种类”不同，其余条件全部相同。'],
   1: ['同时点燃两盏酒精灯，开始计时。', '加热相同时间（如 2 min），比较两杯液体升高的温度。', '食用油升温快、水升温慢。', '相同质量、吸收相同热量时，升温慢的物质吸热能力强。'],
   2: ['让水和食用油都从 20 ℃ 升到 30 ℃。', '水用的时间约为食用油的 2 倍。', '升高相同的温度，水吸收的热量更多。', '用 c = Q/(mΔt) 算出比热容，c水 = 4.2×10³ J/(kg·℃)。'],
 }
@@ -36,7 +36,7 @@ const STEP_NOTES = {
   2: ['水和油都要升到同一末温，末温要读准。', '热量有散失，实测值会略大于理论值。'],
 }
 const STEP_CAPTION = {
-  0: '两只相同烧杯、两盏相同酒精灯，水和食用油质量相等',
+  0: '两只相同烧杯、两盏相同酒精灯；各装 100 g，油 125 mL 液面更高',
   1: '加热相同时间：油的温度升得快，说明水吸热能力强',
   2: '升高相同温度：水用的时间约为油的 2 倍',
 }
@@ -57,6 +57,8 @@ const LIQ = {
     bot: 'rgba(126,201,231,0.96)',
     c: C_WATER,
     g: 'c水 = 4.2×10³ J/(kg·℃)',
+    vol: '100 g / 100 mL',
+    levelY: RIG.beaker.waterY,
   },
   oil: {
     name: '食用油',
@@ -65,6 +67,9 @@ const LIQ = {
     bot: 'rgba(242,199,92,0.96)',
     c: C_OIL,
     g: 'c油 = 2.1×10³ J/(kg·℃)',
+    vol: '100 g / 125 mL',
+    // 同质量 100 g：油密度小、体积大（125 mL），液面比水高 13 px（液柱 52→65）
+    levelY: RIG.beaker.waterY - 13,
   },
 }
 
@@ -290,8 +295,9 @@ export default function SpecificHeatScene() {
     drawGauze(ctx, 'back')
     drawBeaker(ctx, {
       liquid: { top: L.top, bot: L.bot },
+      levelY: L.levelY,
       bottomY: RIG.beaker.bottomY + 3, // 杯底弧线正好落在石棉网上
-      decorate: g => drawBubbles(g, temp),
+      decorate: g => drawBubbles(g, temp, L.levelY),
       // 温度计在杯体玻璃之前画，管身被玻璃压住 = 插在液体里
       tube: () => drawThermometer(ctx, { x: RIG.tube.x, temp, top: RIG.tube.top, bulbY: RIG.tube.bulbY, labels: true }),
     })
@@ -302,7 +308,7 @@ export default function SpecificHeatScene() {
     ctx.fillStyle = L.color
     ctx.font = '700 9.4px "Microsoft YaHei", sans-serif'
     ctx.textAlign = 'center'
-    ctx.fillText(`${L.name} 100 g`, 0, G.baseBot + 20)
+    ctx.fillText(`${L.name} ${L.vol}`, 0, G.baseBot + 20)
     ctx.fillStyle = 'rgba(84,110,122,0.95)'
     ctx.font = '600 7.4px "Microsoft YaHei", sans-serif'
     ctx.fillText(L.g, 0, G.baseBot + 31)
@@ -311,17 +317,18 @@ export default function SpecificHeatScene() {
   }
 
   /* 液体里上升的小气泡（升温后才有）；裁在液体内部由共享模块负责 */
-  function drawBubbles(ctx, temp) {
+  function drawBubbles(ctx, temp, levelY = RIG.beaker.waterY) {
     const hot = Math.min(1, Math.max(0, (temp - T0) / 40))
     if (hot <= 0.05) return
     const half = RIG.beaker.halfW
     const bottom = RIG.beaker.bottomY
-    const level = RIG.beaker.waterY
+    const level = levelY
+    const span = Math.max(6, bottom - level - 6)
     const tnow = performance.now() / 1000
     for (let i = 0; i < 8; i++) {
       const ph = (tnow * 0.5 + i * 0.31) % 1
       const bx = -half + 10 + ((i * 37) % (half * 2 - 20))
-      const by = bottom - 4 - ph * (bottom - level - 6)
+      const by = bottom - 4 - ph * span
       ctx.beginPath()
       ctx.arc(bx, by, 1 + (i % 3) * 0.55, 0, Math.PI * 2)
       ctx.fillStyle = `rgba(255,255,255,${0.34 * hot * (1 - ph * 0.5)})`
@@ -348,23 +355,25 @@ export default function SpecificHeatScene() {
       ctx.fillText(text, x, y + fs * 0.36)
     }
 
-    // 步骤①的液面等高虚线：说明两杯质量相等（手机上也要保留）
+    // 步骤①：每条液面上画一小段虚线（只在本杯宽度内）
     if (s.step === 0) {
-      ctx.beginPath()
-      ctx.moveTo(-ARM - G.bkHalf, G.liqY - 16)
-      ctx.lineTo(ARM + G.bkHalf, G.liqY - 16)
-      ctx.strokeStyle = 'rgba(21,101,192,0.42)'
-      ctx.lineWidth = 1
-      ctx.setLineDash([5, 4])
-      ctx.stroke()
-      ctx.setLineDash([])
+      ;[[-ARM, LIQ.water.levelY, 'rgba(21,101,192,0.45)'], [ARM, LIQ.oil.levelY, 'rgba(198,40,40,0.42)']].forEach(([cx, ly, sc]) => {
+        ctx.beginPath()
+        ctx.moveTo(cx - G.bkHalf - 4, ly)
+        ctx.lineTo(cx + G.bkHalf + 4, ly)
+        ctx.strokeStyle = sc
+        ctx.lineWidth = 1
+        ctx.setLineDash([5, 4])
+        ctx.stroke()
+        ctx.setLineDash([])
+      })
     }
 
     if (tiny) return
 
     if (s.step === 0) {
       chip(0, -196, 200, 18, '两只相同的烧杯 · 两盏相同规格的酒精灯', 'rgba(255,255,255,0.96)', 'rgba(120,144,156,0.55)', '#37474F', 8.6)
-      chip(0, G.liqY - 32, 100, 16, '两杯液面等高 → 质量相等', 'rgba(232,242,252,0.98)', 'rgba(21,101,192,0.45)', '#1565C0', 8)
+      chip(0, G.liqY - 44, 216, 16, '同质量 100 g：油 125 mL，液面更高', 'rgba(232,242,252,0.98)', 'rgba(21,101,192,0.45)', '#1565C0', 8)
     } else if (s.step === 1) {
       chip(0, -196, 140, 18, `已加热 ${Math.floor(s.t)} s（同时加热）`, 'rgba(255,255,255,0.96)', 'rgba(120,144,156,0.55)', '#37474F', 8.6)
       chip(-ARM, -196, 116, 17, `水 20.0→${s.tw.toFixed(1)} ℃`, 'rgba(227,242,253,0.98)', 'rgba(21,101,192,0.5)', '#1565C0', 8.2)
