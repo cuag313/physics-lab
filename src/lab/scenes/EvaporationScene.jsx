@@ -1,436 +1,860 @@
-import { useState, useRef, useEffect } from 'react'
-import { eventToCanvas } from '../utils/pointerPos'
+import { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
-import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
+import { useCompactUI } from '../utils/compactUI'
+import { THERMAL_HANDS_ON } from './thermalLessons'
+import NbEvaporationLab from './NbEvaporationLab'
+import { chip } from './brownianRig'
+import { inkStroke } from './thermalRig'
 
 /**
  * EvaporationScene — 探究蒸发快慢的影响因素
  *
- * 控制变量法探究液体温度、表面积、空气流速、液体种类对蒸发快慢的影响
- *
- * Step1: 温度影响 — 温度越高，蒸发越快
- * Step2: 表面积影响 — 表面积越大，蒸发越快
- * Step3: 空气流速与种类 — 流速越大蒸发越快；酒精比水蒸发快
+ * Tab1 实验演示（手绘器材，三步，按抖音「影响蒸发快慢的因素」的顺序）：
+ *   ① 表面积：两块相同玻璃片各滴一滴等质量的水，一块摊开 —— 摊开的先干
+ *   ② 空气流速：一块用吹风机吹冷风 —— 被吹的先干
+ *   ③ 液体温度：一块放到加热板上 —— 温度高的先干
+ *   每一步只改变一个因素，其余两个保持相同（控制变量法）。
+ * Tab2 自己动手：两杯等质量的水，一杯加热到高温，并排静置 3 分钟，用电子秤比较质量减少。
  */
+
+const DESIGN_W = 620
+const DESIGN_H = 380
+
+const STEPS = [
+  { short: '① 表面积', tiny: '① 表面积', name: '摊开 与 不摊开' },
+  { short: '② 空气流速', tiny: '② 流速', name: '吹冷风 与 不吹' },
+  { short: '③ 液体温度', tiny: '③ 温度', name: '加热板 与 常温' },
+]
+
+const STEP_GUIDE = {
+  0: [
+    '两块相同的玻璃片，各滴一滴质量相同的水。',
+    '用玻璃棒把右边那滴摊开，摊成一片薄薄的水膜，表面积变大。',
+    '两块玻璃片放在同一张桌子上，周围空气流动、温度都相同。',
+    '摊开的那滴先干：表面积越大，水蒸发得越快。',
+  ],
+  1: [
+    '两块玻璃片上各滴一滴质量相同的水，都不摊开，表面积相同。',
+    '用吹风机对着右边那滴吹冷风，左边那滴不吹。',
+    '两块玻璃片温度相同，只有水面上方的空气流动速度不同。',
+    '被吹的那滴先干：水面空气流动越快，蒸发越快。',
+  ],
+  2: [
+    '两块玻璃片上各滴一滴质量相同的水，表面积、空气流动都相同。',
+    '把右边那块放到加热板上，让水保持较高温度；左边留在桌面上。',
+    '温度越高，液体分子的平均动能越大，越容易跑出液面。',
+    '加热的那滴先干：温度越高，蒸发越快。',
+  ],
+}
+
+const STEP_NOTES = {
+  0: [
+    '两滴水的质量必须相同，只有表面积不同，才能比较快慢。',
+    '摊开后水膜很薄，暴露在空气中的分子更多，蒸发自然更快。',
+  ],
+  1: [
+    '必须用冷风：热风会同时把温度也改变了，就不是单一变量。',
+    '风把液面上方已经“挤满”的水蒸气吹走，水分子更容易跑出来。',
+  ],
+  2: [
+    '水量、表面积、空气流动都要相同，只改变温度。',
+    '控制变量法是这类探究实验的关键：一次只动一个因素。',
+  ],
+}
+
+const STEP_TIP = {
+  0: '摊开的那滴先干 → 表面积越大，蒸发越快',
+  1: '被吹的那滴先干 → 空气流动越快，蒸发越快',
+  2: '加热的那滴先干 → 温度越高，蒸发越快',
+}
+
+const CONCLUSION =
+  '影响蒸发快慢的因素：液体的表面积、液面上方空气流动的速度、液体的温度。表面积越大、空气流动越快、温度越高，蒸发越快。探究其中一个因素时，另外两个必须保持相同——这就是控制变量法。'
+
+/* 玻璃片：略俯视 + 偏右的透视（与热学器材同一套透视方向） */
+const PLATE = { half: 100, dx: 40, dy: 58 }
+
+function platePath(ctx, cx, fy) {
+  const { half, dx, dy } = PLATE
+  ctx.beginPath()
+  ctx.moveTo(cx - half, fy)
+  ctx.lineTo(cx + half, fy)
+  ctx.lineTo(cx + half + dx, fy - dy)
+  ctx.lineTo(cx - half + dx, fy - dy)
+  ctx.closePath()
+}
+
 export default function EvaporationScene() {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
-
   const S = useRef({
     tab: 1,
-    step: 1,
-    switchClosed: false,
-    temperature: 20,    // °C
-    surfaceArea: 1.0,   // 相对表面积 0.5~2
-    windSpeed: 0,       // 0~5 m/s
-    liquid: 'water',    // 'water' | 'alcohol'
+    step: 0,
     t: 0,
-    remaining: 1.0,     // 剩余液体量 0~1
-    data: [],
-    records: [],
-    components: [],
-    wires: [],
-    dragId: null,
-    dragOffX: 0, dragOffY: 0,
-    connecting: null,
-    nextId: 1,
-    wireColor: '#F44336',
-    _guideOpen: true,
+    started: false,
+    paused: false,
+    heat: 60,
+    clock: 0,
   })
 
   const [tab, setTab] = useState(1)
-  const [, setStep] = useState(1)
-  const [, forceUpdate] = useState(0)
+  const compact = useCompactUI()
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined'
+    && window.matchMedia('(orientation: portrait)').matches)
+  const [, setUi] = useState(0)
+  const bump = () => setUi(v => v + 1)
+  const lastUiAt = useRef(0)
 
   useEffect(() => {
-    const canvas = canvasRef.current; if (!canvas) return
-    const R = {
-      canvas, ctx: canvas.getContext('2d'), W: 0, H: 0,
-      resize() {
-        const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-        this.W = rect.width; this.H = rect.height
-      },
+    const onResize = () => {
+      setPortrait(window.matchMedia('(orientation: portrait)').matches)
     }
-    R.resize(); canvasRef.current._R = R
+    window.addEventListener('resize', onResize)
+    window.addEventListener('orientationchange', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('orientationchange', onResize)
+    }
+  }, [])
+
+  /* 干完一滴水需要的时间（秒）：对照 30 s，实验组按各因素加快 */
+  function timeToDry(step, side, heat) {
+    const base = 30
+    if (step === 0) return side === 'L' ? base : base / 2.5
+    if (step === 1) return side === 'L' ? base : base / 2.8
+    return side === 'L' ? base : base / (1 + (heat - 20) * 0.035)
+  }
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const R = { canvas, ctx: canvas.getContext('2d'), W: 0, H: 0, k: 1 }
+    R.resize = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      canvas.width = width * dpr
+      canvas.height = height * dpr
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      R.k = k
+      canvas.getContext('2d').setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      R.W = width / k
+      R.H = height / k
+    }
+    R.resize()
 
     let last = performance.now()
     const loop = (now) => {
-      const dt = Math.min((now - last) / 1000, 0.05); last = now
-      const s = S.current
-      if (s.switchClosed && s.remaining > 0) {
-        s.t += dt
-        // 蒸发速率：温度↑→快，表面积↑→快，风速↑→快，酒精比水快
-        const tempFactor = 1 + (s.temperature - 20) * 0.03
-        const areaFactor = s.surfaceArea
-        const windFactor = 1 + s.windSpeed * 0.3
-        const liquidFactor = s.liquid === 'alcohol' ? 2.5 : 1
-        const rate = 0.003 * tempFactor * areaFactor * windFactor * liquidFactor
-        s.remaining = Math.max(0, s.remaining - rate * dt)
-        if (s.data.length < 600) s.data.push({ t: s.t, r: s.remaining })
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      const st = S.current
+      st.clock = now / 1000
+      if (st.started && !st.paused) {
+        st.t += dt
+        const tl = timeToDry(st.step, 'L', st.heat)
+        const tr = timeToDry(st.step, 'R', st.heat)
+        if (st.t >= Math.max(tl, tr)) {
+          st.t = Math.max(tl, tr)
+          st.paused = true
+        }
       }
+      if (now - lastUiAt.current > 500) { lastUiAt.current = now; bump() }
       render(R)
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
+
     const onResize = () => R.resize()
     window.addEventListener('resize', onResize)
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => R.resize()) : null
+    if (ro) ro.observe(canvas)
+    return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current)
+      window.removeEventListener('resize', onResize)
+      if (ro) ro.disconnect()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  function evapInfo(s) {
-    const tempFactor = 1 + (s.temperature - 20) * 0.03
-    const areaFactor = s.surfaceArea
-    const windFactor = 1 + s.windSpeed * 0.3
-    const liquidFactor = s.liquid === 'alcohol' ? 2.5 : 1
-    const rate = 0.003 * tempFactor * areaFactor * windFactor * liquidFactor
-    return { rate, tempFactor, areaFactor, windFactor, liquidFactor }
-  }
-
   function render(R) {
-    try {
-      const ctx = R.ctx, W = R.W, H = R.H
-      ctx.clearRect(0, 0, W, H)
-      ctx.fillStyle = '#f0f4f8'; ctx.fillRect(0, 0, W, H)
-      canvasRef.current._clickAreas = []
-      canvasRef.current._palAreas = []
-      if (S.current.tab === 1) renderDemo(ctx, W, H)
-      else renderBuilder(ctx, W, H)
-    } catch (e) { console.error('render error:', e) }
+    const ctx = R.ctx
+    const W = R.W
+    const H = R.H
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = '#F7FAFD'
+    ctx.fillRect(0, 0, W, H)
+    ctx.save()
+    ctx.translate(W * 0.5, H * 0.5)
+    drawScene(ctx, S.current)
+    ctx.restore()
   }
 
-  function renderDemo(ctx, W, H) {
-    const s = S.current
-    const info = evapInfo(s)
+  /* ---------------- 器材 ---------------- */
+  function drawSlide(ctx, cx, fy) {
+    const { half, dx, dy } = PLATE
 
-    const labels = ['① 温度影响', '② 表面积影响', '③ 流速与种类']
-    const bw = 115, bh = 28, gap = 8
-    const totalW = bw * 3 + gap * 2
-    const bx0 = (W - totalW) / 2
+    /* 右侧厚度 */
+    ctx.beginPath()
+    ctx.moveTo(cx + half, fy)
+    ctx.lineTo(cx + half + dx, fy - dy)
+    ctx.lineTo(cx + half + dx, fy - dy + 3.2)
+    ctx.lineTo(cx + half, fy + 3.2)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(176,204,218,0.95)'
+    ctx.fill()
+    inkStroke(ctx, 1.1)
+    ctx.stroke()
+
+    /* 前侧厚度 */
+    ctx.beginPath()
+    ctx.rect(cx - half, fy, half * 2, 4.2)
+    ctx.fillStyle = 'rgba(214,233,242,0.98)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(120,150,166,0.5)'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+
+    /* 台面 */
+    platePath(ctx, cx, fy)
+    const g = ctx.createLinearGradient(cx - half, fy, cx + half + dx, fy - dy)
+    g.addColorStop(0, 'rgba(236,248,253,0.98)')
+    g.addColorStop(0.45, 'rgba(255,255,255,0.97)')
+    g.addColorStop(1, 'rgba(210,233,244,0.98)')
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.98)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(120,150,166,0.42)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    /* 台面高光：从近边到远边的斜线 */
+    ctx.beginPath()
+    ctx.moveTo(cx - half + 9, fy - 3)
+    ctx.lineTo(cx - half + dx - 4, fy - dy + 6)
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+    ctx.lineWidth = 3
+    ctx.stroke()
+  }
+
+  /* 玻璃片落在桌面上的投影 */
+  function drawPlateShadow(ctx, cx, fy) {
+    const sx = cx + PLATE.dx * 0.5
+    const sy = fy - 4
+    const g = ctx.createRadialGradient(sx, sy, 4, sx, sy, PLATE.half * 1.05)
+    g.addColorStop(0, 'rgba(46,64,76,0.22)')
+    g.addColorStop(1, 'rgba(46,64,76,0)')
+    ctx.save()
+    ctx.beginPath()
+    ctx.ellipse(sx, sy, PLATE.half * 1.02, 8.5, 0, 0, Math.PI * 2)
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.restore()
+  }
+
+  /* 水膜/水滴：area 是相对表面积，remain 是剩余比例 */
+  function drawPuddle(ctx, cx, fy, remain, area) {
+    const pcx = cx + PLATE.dx * 0.5
+    const pcy = fy - PLATE.dy * 0.5 - 1
+    if (remain <= 0.002) {
+      /* 干后的水痕：只留一圈很淡的印子 */
+      ctx.beginPath()
+      ctx.ellipse(pcx, pcy, (area > 1.5 ? 22 : 15) * area, 6.2 * area, 0, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(176,206,220,0.16)'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(148,186,204,0.26)'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
+      return
+    }
+    const k = Math.sqrt(remain)
+    const rx = (area > 1.5 ? 24 : 17) * area * k
+    const ry = 6.8 * area * k
+    if (area > 1.5) {
+      /* 摊开的水膜：薄薄一层，边缘略深，表面反光只是一道弧 */
+      const fg = ctx.createLinearGradient(pcx, pcy - ry, pcx, pcy + ry)
+      fg.addColorStop(0, 'rgba(178,222,242,0.72)')
+      fg.addColorStop(0.5, 'rgba(150,209,238,0.60)')
+      fg.addColorStop(1, 'rgba(126,192,226,0.72)')
+      ctx.beginPath()
+      ctx.ellipse(pcx, pcy, rx, ry, 0, 0, Math.PI * 2)
+      ctx.fillStyle = fg
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(70,138,178,0.5)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.ellipse(pcx - rx * 0.1, pcy, rx * 0.82, ry * 0.72, 0, Math.PI * 1.08, Math.PI * 1.9)
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)'
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+      return
+    }
+    const g = ctx.createRadialGradient(pcx - rx * 0.32, pcy - ry * 0.42, 1, pcx, pcy, rx)
+    g.addColorStop(0, 'rgba(186,228,246,0.95)')
+    g.addColorStop(0.55, 'rgba(150,209,238,0.86)')
+    g.addColorStop(1, 'rgba(112,180,220,0.66)')
+    ctx.beginPath()
+    ctx.ellipse(pcx, pcy, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(70,138,178,0.45)'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+
+    /* 镜面高光 */
+    ctx.beginPath()
+    ctx.ellipse(pcx - rx * 0.3, pcy - ry * 0.34, rx * 0.2, ry * 0.24, -0.32, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'
+    ctx.fill()
+  }
+
+  /* 蒸发的水汽：细波浪线往上飘 */
+  function drawVapor(ctx, cx, fy, strength, clock, seed) {
+    for (let i = 0; i < 4; i++) {
+      const ph = (clock * 0.34 + i * 0.25 + seed) % 1
+      const x = cx - 22 + i * 15 + Math.sin(clock * 2 + i) * 2.5
+      const y = fy - 14 - ph * 44
+      const a = strength * 0.42 * Math.sin(Math.PI * ph)
+      if (a <= 0.01) continue
+      ctx.beginPath()
+      ctx.moveTo(x, y + 7)
+      ctx.quadraticCurveTo(x + 4.5, y, x, y - 7)
+      ctx.strokeStyle = `rgba(150,186,204,${a.toFixed(3)})`
+      ctx.lineWidth = 1.3
+      ctx.stroke()
+    }
+  }
+
+  /* 胶头滴管：滴一滴水 */
+  function drawDropper(ctx, x, y) {
+    ctx.save()
+    ctx.translate(x, y)
+    /* 胶头 */
+    ctx.beginPath()
+    ctx.ellipse(0, -26, 7.4, 9, 0, 0, Math.PI * 2)
+    const bg = ctx.createLinearGradient(-7, -32, 7, -18)
+    bg.addColorStop(0, '#8E9BA6')
+    bg.addColorStop(0.45, '#C7D2DA')
+    bg.addColorStop(1, '#7C8892')
+    ctx.fillStyle = bg
+    ctx.fill()
+    inkStroke(ctx, 1.3)
+    ctx.stroke()
+    /* 玻璃管 */
+    ctx.beginPath()
+    ctx.roundRect(-2.6, -18, 5.2, 26, 2.2)
+    ctx.fillStyle = 'rgba(232,246,252,0.95)'
+    ctx.fill()
+    inkStroke(ctx, 1.1)
+    ctx.stroke()
+    /* 管内液体 */
+    ctx.beginPath()
+    ctx.roundRect(-1.8, -4, 3.6, 12, 1.6)
+    ctx.fillStyle = 'rgba(122,190,226,0.9)'
+    ctx.fill()
+    ctx.restore()
+  }
+
+  /* 吹风机：出风口在 (tipX, tipY)，朝右吹 */
+  function drawDryer(ctx, tipX, tipY, clock) {
+    ctx.save()
+    /* 手柄 */
+    ctx.beginPath()
+    ctx.roundRect(tipX - 66, tipY + 6, 18, 38, 7)
+    const hg = ctx.createLinearGradient(tipX - 66, 0, tipX - 48, 0)
+    hg.addColorStop(0, '#5D6B77')
+    hg.addColorStop(0.5, '#8D9AA5')
+    hg.addColorStop(1, '#4E5A65')
+    ctx.fillStyle = hg
+    ctx.fill()
+    inkStroke(ctx, 1.4)
+    ctx.stroke()
+
+    /* 机身 */
+    ctx.beginPath()
+    ctx.roundRect(tipX - 88, tipY - 16, 64, 32, 10)
+    const bg = ctx.createLinearGradient(0, tipY - 16, 0, tipY + 16)
+    bg.addColorStop(0, '#96A3AE')
+    bg.addColorStop(0.42, '#E6EDF2')
+    bg.addColorStop(1, '#79868F')
+    ctx.fillStyle = bg
+    ctx.fill()
+    inkStroke(ctx, 1.6)
+    ctx.stroke()
+
+    /* 进风格栅 */
+    ctx.strokeStyle = 'rgba(70,84,94,0.45)'
+    ctx.lineWidth = 1
     for (let i = 0; i < 3; i++) {
-      const x = bx0 + i * (bw + gap), y = 10
-      ctx.fillStyle = s.step === i + 1 ? '#FF9800' : '#fff'
-      ctx.strokeStyle = s.step === i + 1 ? '#E65100' : '#999'
+      ctx.beginPath()
+      ctx.moveTo(tipX - 84, tipY - 8 + i * 8)
+      ctx.lineTo(tipX - 72, tipY - 8 + i * 8)
+      ctx.stroke()
+    }
+
+    /* 出风嘴 */
+    ctx.beginPath()
+    ctx.moveTo(tipX - 26, tipY - 14)
+    ctx.lineTo(tipX - 2, tipY - 9)
+    ctx.lineTo(tipX - 2, tipY + 9)
+    ctx.lineTo(tipX - 26, tipY + 14)
+    ctx.closePath()
+    const ng = ctx.createLinearGradient(0, tipY - 14, 0, tipY + 14)
+    ng.addColorStop(0, '#C9D4DB')
+    ng.addColorStop(1, '#8C99A3')
+    ctx.fillStyle = ng
+    ctx.fill()
+    inkStroke(ctx, 1.5)
+    ctx.stroke()
+
+    /* 出风：几条连续的流线斜着扫过水面 */
+    for (let i = 0; i < 3; i++) {
+      const y0 = tipY - 11 + i * 9
+      ctx.beginPath()
+      for (let x = 6; x <= 168; x += 6) {
+        const yy = y0 + x * 0.18 + Math.sin(x * 0.055 + clock * 4.2 + i * 0.8) * 2.4
+        if (x === 6) ctx.moveTo(x, yy)
+        else ctx.lineTo(x, yy)
+      }
+      ctx.strokeStyle = `rgba(96,158,200,${(0.34 + 0.1 * i).toFixed(3)})`
       ctx.lineWidth = 1.5
-      ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 6); ctx.fill(); ctx.stroke()
-      ctx.fillStyle = s.step === i + 1 ? '#fff' : '#555'
-      ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(labels[i], x + bw / 2, y + bh / 2)
-      canvasRef.current._clickAreas.push({ x: x - 3, y: y - 3, w: bw + 6, h: bh + 6, onClick: () => {
-        S.current.step = i + 1; S.current.t = 0; S.current.remaining = 1; S.current.data = []; S.current.records = []
-        if (i === 0) { S.current.temperature = 20; S.current.windSpeed = 0 }
-        if (i === 1) { S.current.temperature = 20; S.current.surfaceArea = 1 }
-        if (i === 2) { S.current.windSpeed = 0; S.current.liquid = 'water' }
-        setStep(i + 1); forceUpdate(n => n + 1)
-      } })
-    }
-    ctx.textBaseline = 'alphabetic'
-
-    const subs = {
-      1: '保持表面积和空气流速不变，调节温度，观察蒸发快慢',
-      2: '保持温度和空气流速不变，调节表面积，观察蒸发快慢',
-      3: '调节空气流速和液体种类，观察蒸发快慢',
-    }
-    ctx.fillStyle = '#666'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText(subs[s.step], W / 2, 52)
-    ctx.fillStyle = '#1565C0'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText('🎯 实验目的：用控制变量法探究影响蒸发快慢的因素', W / 2, 70)
-
-    // 蒸发可视化
-    drawEvaporation(ctx, W * 0.12, H * 0.45, s, info)
-
-    // 底部参数
-    const barY = H - 26
-    ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-
-    if (s.step === 1) {
-      ctx.fillStyle = '#E53935'; ctx.fillText(`温度=${s.temperature}°C`, 55, barY)
-      drawMiniSlider(ctx, 135, barY, 80, (s.temperature - 0) / 80, (r) => { S.current.temperature = Math.round(r * 80); forceUpdate(n => n + 1) })
-    } else if (s.step === 2) {
-      ctx.fillStyle = '#2E7D32'; ctx.fillText(`表面积=${s.surfaceArea.toFixed(1)}×`, 55, barY)
-      drawMiniSlider(ctx, 135, barY, 80, (s.surfaceArea - 0.5) / 1.5, (r) => { S.current.surfaceArea = Math.round((0.5 + r * 1.5) * 10) / 10; forceUpdate(n => n + 1) })
-    } else {
-      ctx.fillStyle = '#1565C0'; ctx.fillText(`风速=${s.windSpeed.toFixed(1)}m/s`, 55, barY)
-      drawMiniSlider(ctx, 135, barY, 60, s.windSpeed / 5, (r) => { S.current.windSpeed = Math.round(r * 5 * 10) / 10; forceUpdate(n => n + 1) })
-      ctx.fillStyle = '#FF6F00'
-      ctx.beginPath(); ctx.roundRect(210, barY - 13, 80, 26, 5); ctx.fill()
-      ctx.fillStyle = '#fff'; ctx.fillText(s.liquid === 'water' ? '💧 水' : '🍷 酒精', 235, barY)
-      canvasRef.current._clickAreas.push({ x: 210, y: barY - 13, w: 80, h: 26, onClick: () => {
-        S.current.liquid = S.current.liquid === 'water' ? 'alcohol' : 'water'; forceUpdate(n => n + 1)
-      } })
+      ctx.stroke()
     }
 
-    // 通用
-    ctx.fillStyle = s.switchClosed ? '#4CAF50' : '#9E9E9E'
-    ctx.beginPath(); ctx.roundRect(310, barY - 13, 60, 26, 5); ctx.fill()
-    ctx.fillStyle = '#fff'; ctx.fillText(s.switchClosed ? '⏸ 暂停' : '▶ 开始', 323, barY)
-    canvasRef.current._clickAreas.push({ x: 310, y: barY - 13, w: 60, h: 26, onClick: () => { S.current.switchClosed = !S.current.switchClosed; forceUpdate(n => n + 1) } })
-
-    ctx.fillStyle = '#FF6F00'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText(`剩余: ${(s.remaining * 100).toFixed(0)}%`, 385, barY)
-    ctx.textBaseline = 'alphabetic'
-
-    drawRightPanel(ctx, W * 0.56, 70, W - W * 0.56 - 25, H - 100, s, info)
+    /* 被吹走的小水珠 */
+    for (let i = 0; i < 6; i++) {
+      const ph = (clock * 0.85 + i * 0.16) % 1
+      const x = 8 + ph * 150
+      const y = tipY - 8 + x * 0.18 + Math.sin(clock * 6 + i) * 5
+      ctx.beginPath()
+      ctx.arc(x, y, 1.6, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(112,180,220,${(0.75 * Math.sin(Math.PI * ph)).toFixed(3)})`
+      ctx.fill()
+    }
+    ctx.restore()
   }
 
-  function drawEvaporation(ctx, cx, cy, s, info) {
-    const ew = 120, eh = 80
-    const on = s.switchClosed
+  /* 电加热板：机身坐在桌面上，台面（顶面）比桌面高出一个机身 */
+  function drawHotPlate(ctx, cx, baseY, clock) {
+    /* 顶面与玻璃片同一透视：dx/dy 与 PLATE 一致，玻璃片正好坐满顶面 */
+    const half = 118
+    const dx = PLATE.dx
+    const bodyH = 18
+    const topY = baseY - bodyH
+    const dy = PLATE.dy + 16
 
-    // 容器
-    ctx.fillStyle = 'rgba(200,230,255,0.3)'; ctx.strokeStyle = '#999'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.roundRect(cx - ew / 2, cy - eh / 2, ew, eh, [4, 4, 12, 12]); ctx.fill(); ctx.stroke()
+    /* 顶面 */
+    ctx.beginPath()
+    ctx.moveTo(cx - half, topY)
+    ctx.lineTo(cx + half, topY)
+    ctx.lineTo(cx + half + dx, topY - dy)
+    ctx.lineTo(cx - half + dx, topY - dy)
+    ctx.closePath()
+    const tg = ctx.createLinearGradient(cx, topY - dy, cx, topY)
+    tg.addColorStop(0, '#5A6169')
+    tg.addColorStop(1, '#3A4046')
+    ctx.fillStyle = tg
+    ctx.fill()
+    inkStroke(ctx, 1.3)
+    ctx.stroke()
 
-    // 液体
-    const liquidH = (eh - 10) * s.remaining
-    const liquidColor = s.liquid === 'water' ? 'rgba(66,165,245,0.4)' : 'rgba(255,152,0,0.3)'
-    ctx.fillStyle = liquidColor
-    ctx.fillRect(cx - ew / 2 + 3, cy + eh / 2 - 5 - liquidH, ew - 6, liquidH)
+    /* 发热圈：台面边缘一圈暖红（玻璃片盖住中间，只露四周） */
+    const pulse = 0.30 + 0.10 * Math.sin(clock * 3.4)
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(cx - half, topY)
+    ctx.lineTo(cx + half, topY)
+    ctx.lineTo(cx + half + dx, topY - dy)
+    ctx.lineTo(cx - half + dx, topY - dy)
+    ctx.closePath()
+    ctx.strokeStyle = `rgba(255,116,58,${(pulse + 0.22).toFixed(3)})`
+    ctx.lineWidth = 7
+    ctx.stroke()
+    ctx.restore()
 
-    // 表面积指示（当表面积变化时，液面宽度变化）
-    if (s.step === 2) {
-      const widthRatio = s.surfaceArea
-      ctx.strokeStyle = '#2E7D32'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3])
-      const halfW = Math.min(ew / 2 - 3, ew / 2 * widthRatio)
-      ctx.beginPath(); ctx.moveTo(cx - halfW, cy + eh / 2 - 5 - liquidH); ctx.lineTo(cx + halfW, cy + eh / 2 - 5 - liquidH); ctx.stroke()
+    /* 正面 */
+    ctx.beginPath()
+    ctx.roundRect(cx - half, topY, half * 2, bodyH, 3)
+    const fg = ctx.createLinearGradient(cx, topY, cx, baseY)
+    fg.addColorStop(0, '#6E767D')
+    fg.addColorStop(1, '#3C4248')
+    ctx.fillStyle = fg
+    ctx.fill()
+    inkStroke(ctx, 1.6)
+    ctx.stroke()
+
+    /* 指示灯 + 旋钮 */
+    ctx.beginPath()
+    ctx.arc(cx + half - 22, topY + bodyH / 2, 3.6, 0, Math.PI * 2)
+    ctx.fillStyle = '#FF6B4A'
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(cx - half + 22, topY + bodyH / 2, 5, 0, Math.PI * 2)
+    ctx.fillStyle = '#A7B0B7'
+    ctx.fill()
+    inkStroke(ctx, 1.1)
+    ctx.stroke()
+  }
+
+  /* ---------------- 场景 ---------------- */
+  function drawScene(ctx, s) {
+    const step = s.step
+    const tL = timeToDry(step, 'L', s.heat)
+    const tR = timeToDry(step, 'R', s.heat)
+    const remL = Math.max(0, 1 - s.t / tL)
+    const remR = Math.max(0, 1 - s.t / tR)
+
+    const geoL = { cx: -160, fy: 70 }
+    const geoR = step === 2 ? { cx: 160, fy: 51 } : { cx: 150, fy: 70 }
+
+    /* 背景墙 */
+    const wg = ctx.createLinearGradient(0, -210, 0, 74)
+    wg.addColorStop(0, 'rgba(230,241,250,0.95)')
+    wg.addColorStop(1, 'rgba(249,252,254,0.95)')
+    ctx.fillStyle = wg
+    ctx.fillRect(-330, -220, 660, 296)
+    const vg = ctx.createRadialGradient(-40, -60, 40, -40, -60, 420)
+    vg.addColorStop(0, 'rgba(255,255,255,0.85)')
+    vg.addColorStop(1, 'rgba(214,229,240,0.35)')
+    ctx.fillStyle = vg
+    ctx.fillRect(-330, -220, 660, 296)
+
+    /* 桌面 */
+    const tg = ctx.createLinearGradient(0, 74, 0, 210)
+    tg.addColorStop(0, 'rgba(213,228,237,0.96)')
+    tg.addColorStop(1, 'rgba(196,214,225,0.55)')
+    ctx.fillStyle = tg
+    ctx.fillRect(-330, 74, 660, 160)
+    ctx.beginPath()
+    ctx.moveTo(-330, 74)
+    ctx.lineTo(330, 74)
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+    ctx.lineWidth = 2.4
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(-330, 75.4)
+    ctx.lineTo(330, 75.4)
+    ctx.strokeStyle = 'rgba(120,148,162,0.3)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    if (step === 2) drawHotPlate(ctx, geoR.cx, 74, s.clock)
+
+    /* 两块玻璃片 */
+    drawPlateShadow(ctx, geoL.cx, geoL.fy)
+    if (step !== 2) drawPlateShadow(ctx, geoR.cx, geoR.fy)
+    drawSlide(ctx, geoL.cx, geoL.fy)
+    drawSlide(ctx, geoR.cx, geoR.fy)
+
+    /* 水 */
+    drawPuddle(ctx, geoL.cx, geoL.fy, remL, 1)
+    drawPuddle(ctx, geoR.cx, geoR.fy, remR, step === 0 ? 2.5 : 1)
+
+    /* 水汽：越接近干、越弱 */
+    if (s.started) {
+      drawVapor(ctx, geoL.cx, geoL.fy, Math.min(1, remL * 1.6) * 0.7, s.clock, 0)
+      drawVapor(ctx, geoR.cx, geoR.fy, Math.min(1, remR * 1.6) * (step === 1 ? 1.15 : 0.95), s.clock, 0.4)
+    }
+
+    /* 一开始的滴管 */
+    if (s.started && s.t < 1.1) {
+      const k = s.t / 1.1
+      const dy = -70 + k * 56
+      drawDropper(ctx, geoL.cx + 20, geoL.fy - 34 + dy)
+      drawDropper(ctx, geoR.cx + 20, geoR.fy - 34 + dy)
+    }
+
+    /* 第二步：吹风机 */
+    if (step === 1) drawDryer(ctx, 40, geoR.fy - 56, s.clock)
+
+    /* 计时 */
+    const bothDry = remL <= 0.002 && remR <= 0.002
+    chip(ctx, 0, -152, 218, 19, bothDry
+      ? '两滴都干了：看谁先干'
+      : (s.started ? `计时 ${s.t.toFixed(1)} s` : '点右侧按钮：各滴一滴水'), {
+      fs: 9, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(207,216,220,0.9)', color: '#455A64',
+    })
+
+    /* 每块玻璃片上方的标注（引线指向玻璃片） */
+    const labels = step === 0
+      ? ['不摊开（表面积小）', '摊开（表面积大）']
+      : step === 1
+        ? ['不吹风', '吹冷风']
+        : ['常温 20 ℃', `加热板 ${s.heat} ℃`]
+
+    const callout = (cx, fy, text, hot) => {
+      const cy = -46
+      chip(ctx, cx, cy, 186, 19, text, hot
+        ? { fs: 9, fill: 'rgba(255,248,225,0.97)', stroke: 'rgba(255,182,60,0.6)', color: '#B26A00' }
+        : { fs: 9, fill: 'rgba(255,255,255,0.97)', stroke: 'rgba(120,144,156,0.45)', color: '#455A64' })
+      const endY = fy - PLATE.dy + 4
+      ctx.beginPath()
+      ctx.moveTo(cx, cy + 10)
+      ctx.lineTo(cx, endY)
+      ctx.setLineDash([3, 3])
+      ctx.strokeStyle = hot ? 'rgba(214,150,40,0.55)' : 'rgba(120,144,156,0.5)'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
       ctx.setLineDash([])
     }
+    callout(geoL.cx + 20, geoL.fy, labels[0], false)
+    callout(geoR.cx + 20, geoR.fy, labels[1], true)
 
-    // 蒸发分子（从液面升起）
-    if (on && s.remaining > 0) {
-      const time = Date.now() / 1000
-      const nMolecules = Math.floor(info.rate * 2000)
-      for (let i = 0; i < Math.min(nMolecules, 12); i++) {
-        const phase = ((time * 1.5 + i * 0.4) % 1)
-        const mx = cx - ew / 2 + 15 + ((i * 29) % (ew - 30))
-        const my = cy + eh / 2 - 5 - liquidH - phase * 40
-        const alpha = 0.5 * (1 - phase)
-        ctx.fillStyle = s.liquid === 'water'
-          ? `rgba(66,165,245,${alpha})`
-          : `rgba(255,152,0,${alpha})`
-        ctx.beginPath(); ctx.arc(mx, my, 3, 0, Math.PI * 2); ctx.fill()
-      }
+    const stateChip = (rem) => {
+      if (!S.current.started) return '还没滴'
+      if (rem <= 0.002) return '已干 ✓'
+      return `剩 ${Math.round(rem * 100)}%`
     }
+    chip(ctx, geoL.cx + 20, 100, 124, 16, stateChip(remL), {
+      fs: 8.4, fill: 'rgba(248,250,252,0.96)', stroke: 'rgba(207,216,220,0.8)', color: '#546E7A',
+    })
+    chip(ctx, geoR.cx + 20, 100, 124, 16, stateChip(remR), {
+      fs: 8.4, fill: 'rgba(248,250,252,0.96)', stroke: 'rgba(207,216,220,0.8)', color: '#546E7A',
+    })
 
-    // 风速箭头
-    if (s.windSpeed > 0) {
-      const windY = cy - eh / 2 - 15
-      const nArrows = Math.ceil(s.windSpeed)
-      ctx.strokeStyle = '#1565C0'; ctx.lineWidth = 1.5
-      for (let i = 0; i < nArrows; i++) {
-        const ax = cx - ew / 2 + 20 + i * 25
-        ctx.beginPath(); ctx.moveTo(ax, windY); ctx.lineTo(ax + 18, windY); ctx.stroke()
-        ctx.beginPath(); ctx.moveTo(ax + 18, windY); ctx.lineTo(ax + 13, windY - 4); ctx.lineTo(ax + 13, windY + 4); ctx.closePath(); ctx.fill()
-      }
-      ctx.fillStyle = '#1565C0'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
-      ctx.fillText(`风 ${s.windSpeed.toFixed(1)}m/s`, cx, windY - 6)
-    }
-
-    // 温度计
-    const thx = cx + ew / 2 + 15
-    ctx.strokeStyle = '#555'; ctx.lineWidth = 1.5
-    ctx.beginPath(); ctx.moveTo(thx, cy - 30); ctx.lineTo(thx, cy + 25); ctx.stroke()
-    ctx.beginPath(); ctx.arc(thx, cy + 27, 4, 0, Math.PI * 2); ctx.stroke()
-    const riseH = Math.max(0, Math.min(1, s.temperature / 80)) * 50
-    ctx.fillStyle = '#E53935'
-    ctx.fillRect(thx - 1.5, cy + 25 - riseH, 3, riseH)
-
-    // 标注
-    ctx.fillStyle = '#5D4037'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('蒸发（表面汽化）', cx, cy + eh / 2 + 16)
-    ctx.fillStyle = '#333'; ctx.font = '10px monospace'
-    ctx.fillText(`T=${s.temperature}°C`, thx, cy - 42)
-    ctx.fillStyle = s.liquid === 'water' ? '#1565C0' : '#FF6F00'
-    ctx.fillText(s.liquid === 'water' ? '水' : '酒精', cx, cy + eh / 2 + 32)
-    ctx.textBaseline = 'alphabetic'
+    /* 底部结论 */
+    chip(ctx, 0, 168, 430, 20, STEP_TIP[step], {
+      fs: 9.2, fill: 'rgba(255,248,225,0.97)', stroke: 'rgba(255,182,60,0.6)', color: '#B26A00',
+    })
   }
 
-  function drawMiniSlider(ctx, x, y, w, ratio, onChange) {
-    ctx.strokeStyle = '#bbb'; ctx.lineWidth = 3
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.stroke()
-    const kx = x + Math.max(0, Math.min(1, ratio)) * w
-    ctx.fillStyle = '#FF9800'; ctx.beginPath(); ctx.arc(kx, y, 6, 0, Math.PI * 2); ctx.fill()
-    canvasRef.current._clickAreas.push({ x: x - 8, y: y - 14, w: w + 16, h: 28, onClick: (mx) => onChange(Math.max(0, Math.min(1, (mx - x) / w))) })
-  }
-
-  function drawRightPanel(ctx, x, y, w, h, s, info) {
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke()
-
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('🎯 影响蒸发快慢的因素', x + 12, y + 12)
-    ctx.fillStyle = '#FF6F00'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText('温度↑ → 蒸发快', x + 12, y + 32)
-    ctx.fillText('表面积↑ → 蒸发快', x + 12, y + 48)
-    ctx.fillText('空气流速↑ → 蒸发快', x + 12, y + 64)
-    ctx.font = '10px sans-serif'; ctx.fillStyle = '#444'
-    ctx.fillText(`当前蒸发速率: ${info.rate.toFixed(5)}/s`, x + 12, y + 82)
-    ctx.fillText(`剩余液体: ${(s.remaining * 100).toFixed(1)}%`, x + 12, y + 96)
-
-    let ky = y + 116
-    const guideSteps = s.step === 1
-      ? ['① 调节温度滑条', '② 点"开始"观察蒸发', '③ 温度越高蒸发越快', '④ 记录数据']
-      : s.step === 2
-        ? ['① 调节表面积滑条', '② 点"开始"观察蒸发', '③ 表面积越大蒸发越快', '④ 记录数据']
-        : ['① 调节风速滑条', '② 切换水/酒精', '③ 风速大→蒸发快', '④ 酒精比水蒸发快']
-    ctx.fillStyle = '#5D4037'; ctx.font = 'bold 10px sans-serif'
-    ctx.fillText('📋 操作步骤', x + 12, ky); ky += 14
-    ctx.font = '9px sans-serif'; ctx.fillStyle = '#5D4037'
-    for (let i = 0; i < guideSteps.length; i++) ctx.fillText(guideSteps[i], x + 12, ky + i * 12)
-    ky += guideSteps.length * 12 + 6
-
-    ctx.fillStyle = '#C62828'; ctx.font = 'bold 10px sans-serif'
-    ctx.fillText('⚠ 注意事项', x + 12, ky); ky += 14
-    ctx.font = '9px sans-serif'; ctx.fillStyle = '#B71C1C'
-    const notes = s.step === 1
-      ? ['• 控制变量法：只改变温度', '• 蒸发在任何温度下都能发生', '• 温度越高，分子运动越剧烈']
-      : s.step === 2
-        ? ['• 控制变量法：只改变表面积', '• 表面积越大，暴露的分子越多', '• 晾衣服摊开就是增大表面积']
-        : ['• 酒精比水蒸发快（沸点低）', '• 空气流速带走液面附近蒸气', '• 蒸发致冷（吸热）']
-    for (let i = 0; i < notes.length; i++) ctx.fillText(notes[i], x + 12, ky + i * 12)
-    ky += notes.length * 12 + 6
-
-    if (s.records.length > 0) {
-      ctx.fillStyle = '#333'; ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('📊 实验数据', x + 12, ky); ky += 14
-      ctx.fillStyle = '#FFB74D'; ctx.fillRect(x + 12, ky, w - 24, 16)
-      ctx.fillStyle = '#333'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'
-      const c1 = x + 22, c2 = x + 60, c3 = x + 110
-      ctx.fillText('#', c1, ky + 2); ctx.fillText('条件', c2, ky + 2); ctx.fillText('剩余%', c3, ky + 2)
-      ky += 14
-      for (let i = 0; i < s.records.length; i++) {
-        const r = s.records[i]
-        if (i % 2 === 0) { ctx.fillStyle = '#FFF8E1'; ctx.fillRect(x + 12, ky, w - 24, 13) }
-        ctx.fillStyle = '#333'; ctx.font = '9px monospace'; ctx.textAlign = 'center'
-        ctx.fillText(String(i + 1), c1, ky + 1); ctx.fillText(r.cond, c2, ky + 1); ctx.fillText(r.rem.toFixed(0), c3, ky + 1)
-        ky += 13
-      }
-      ctx.textAlign = 'left'
-    }
-
-    const btnY = y + h - 38, btnW = 62, btnH = 24, gap = 6, bx = x + 12
-    ctx.fillStyle = '#4CAF50'; ctx.strokeStyle = '#2E7D32'
-    ctx.beginPath(); ctx.roundRect(bx, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('📝 记录', bx + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx, y: btnY, w: btnW, h: btnH, onClick: () => {
-      const s2 = S.current
-      const cond = s2.step === 1 ? `${s2.temperature}°C` : s2.step === 2 ? `${s2.surfaceArea}×` : `${s2.windSpeed}m/s`
-      s2.records.push({ cond, rem: s2.remaining * 100 }); forceUpdate(n => n + 1)
-    } })
-    ctx.fillStyle = '#FF9800'; ctx.strokeStyle = '#E65100'
-    ctx.beginPath(); ctx.roundRect(bx + btnW + gap, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.fillText('🗑 清除', bx + btnW + gap + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx + btnW + gap, y: btnY, w: btnW, h: btnH, onClick: () => { S.current.records = []; forceUpdate(n => n + 1) } })
-    ctx.fillStyle = '#9E9E9E'; ctx.strokeStyle = '#616161'
-    ctx.beginPath(); ctx.roundRect(bx + (btnW + gap) * 2, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.fillText('↺ 重置', bx + (btnW + gap) * 2 + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx + (btnW + gap) * 2, y: btnY, w: btnW, h: btnH, onClick: () => {
-      S.current.t = 0; S.current.remaining = 1; S.current.temperature = 20; S.current.surfaceArea = 1
-      S.current.windSpeed = 0; S.current.liquid = 'water'; S.current.data = []; S.current.records = []; S.current.switchClosed = false
-      forceUpdate(n => n + 1)
-    } })
-    ctx.textBaseline = 'alphabetic'
-  }
-
-  // Tab2
-  function renderBuilder(ctx, W, H) {
+  /* ---------------- 交互 ---------------- */
+  function chooseStep(i) {
     const s = S.current
-    const palW = 150, palX = W - palW - 10
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#e0e0e0'
-    ctx.beginPath(); ctx.roundRect(10, 10, palX - 25, H - 20, 8); ctx.fill(); ctx.stroke()
-    if (s.components.length === 0) {
-      ctx.save(); ctx.fillStyle = '#90A4AE'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = 'bold 16px sans-serif'; ctx.fillText('把右侧器材拖到这里，组装实验装置', (palX - 5) / 2, H / 2 - 10)
-      ctx.font = '12px sans-serif'; ctx.fillText('拖动可移动位置 · 右键删除 · 点击底部操作说明', (palX - 5) / 2, H / 2 + 16)
-      ctx.restore()
-    }
-    for (const comp of s.components) drawComp(ctx, comp)
-
-    const bx = 22, by = H - 100, bw = palX - 50
-    ctx.fillStyle = 'rgba(255,252,240,0.95)'; ctx.strokeStyle = '#ddd'
-    ctx.beginPath(); ctx.roundRect(bx, by, bw, s._guideOpen ? 88 : 36, 6); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#5D4037'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillText('📋 操作说明', bx + 10, by + 18)
-    ctx.textAlign = 'right'; ctx.fillText(s._guideOpen ? '收起 ▲' : '展开 ▼', bx + bw - 10, by + 18)
-    canvasRef.current._clickAreas.push({ x: bx - 5, y: by - 3, w: bw + 10, h: 42, onClick: () => { s._guideOpen = !s._guideOpen; forceUpdate(n => n + 1) } })
-    if (s._guideOpen) { ctx.textAlign = 'left'; ctx.font = '10px sans-serif'; ['① 拖入器材到画布', '② 搭建蒸发实验', '③ 观察蒸发快慢', '④ 右键删除器材'].forEach((l, i) => ctx.fillText(l, bx + 10, by + 40 + i * 15)) }
-    ctx.textBaseline = 'alphabetic'
-    drawPalette(ctx, palX, 10, palW, H - 20)
+    s.step = i
+    s.t = 0
+    s.started = false
+    s.paused = false
+    bump()
   }
 
-  function drawPalette(ctx, x, y, w, h) {
-    ctx.fillStyle = '#fafafa'; ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('热学器材', x + w / 2, y + 10)
-    const items = [
-      { type: 'beaker', name: '容器' }, { type: 'water', name: '水' },
-      { type: 'alcohol', name: '酒精' }, { type: 'thermometer', name: '温度计' },
-      { type: 'fan', name: '电风扇' }, { type: 'burner', name: '酒精灯（干扰）' },
-    ]
-    const itemH = 30
-    for (let i = 0; i < items.length; i++) {
-      const iy = y + 32 + i * (itemH + 3)
-      if (iy + itemH > y + h - 40) break
-      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ccc'
-      ctx.beginPath(); ctx.roundRect(x + 6, iy, w - 12, itemH, 5); ctx.fill(); ctx.stroke()
-      drawPaletteIcon(ctx, x + 18, iy + itemH / 2, items[i].type)
-      ctx.fillStyle = '#333'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-      ctx.fillText(items[i].name, x + 34, iy + itemH / 2)
-      canvasRef.current._palAreas.push({ x: x + 6, y: iy, w: w - 12, h: itemH, type: items[i].type })
-    }
-    ctx.textBaseline = 'alphabetic'
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
   }
 
-  function drawPaletteIcon(ctx, x, y, type) {
-    ctx.save(); ctx.translate(x, y)
-    if (type === 'beaker') { ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(-8, -5, 16, 12, [1,1,3,3]); ctx.stroke() }
-    else if (type === 'water') { ctx.fillStyle = '#BBDEFB'; ctx.fillRect(-7, -4, 14, 8) }
-    else if (type === 'alcohol') { ctx.fillStyle = '#FFE082'; ctx.fillRect(-7, -4, 14, 8) }
-    else if (type === 'thermometer') { ctx.strokeStyle = '#555'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(0, 5); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 7, 3, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#E53935'; ctx.fillRect(-1.5, -4, 3, 10) }
-    else if (type === 'fan') { ctx.strokeStyle = '#1565C0'; ctx.lineWidth = 1.5; for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 8, Math.sin(a) * 8); ctx.stroke() } }
-    else if (type === 'burner') { ctx.fillStyle = '#FF9800'; ctx.beginPath(); ctx.moveTo(-6, 8); ctx.lineTo(0, -6); ctx.lineTo(6, 8); ctx.closePath(); ctx.fill() }
-    ctx.restore()
+  function primary() {
+    const s = S.current
+    if (!s.started) { s.started = true; s.paused = false; s.t = 0; bump(); return }
+    const tl = timeToDry(s.step, 'L', s.heat)
+    const tr = timeToDry(s.step, 'R', s.heat)
+    if (s.t >= Math.max(tl, tr)) { s.t = 0; s.paused = false; bump(); return }
+    s.paused = !s.paused
+    bump()
   }
 
-  function drawComp(ctx, comp) {
-    ctx.save(); ctx.translate(comp.x, comp.y)
-    const labels = { beaker: '容器', water: '水', alcohol: '酒精', thermometer: '温度计', fan: '电风扇', burner: '酒精灯' }
-    const colors = { beaker: '#BBDEFB', water: '#E3F2FD', alcohol: '#FFF9C4', thermometer: '#FFCDD2', fan: '#E3F2FD', burner: '#FFE0B2' }
-    ctx.fillStyle = colors[comp.type] || '#eee'
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5
-    ctx.beginPath(); ctx.roundRect(-16, -12, 32, 24, 4); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#333'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(labels[comp.type] || comp.type, 0, 0)
-    ctx.restore()
+  function resetAll() {
+    const s = S.current
+    s.heat = 60
+    chooseStep(0)
   }
 
-  function getPos(e) { return eventToCanvas(canvasRef.current, e) }
-  function handleMouseDown(e) { if (e.button !== 0) return; const s = S.current; const { x, y } = getPos(e); if (s.tab === 1) { for (const a of canvasRef.current._clickAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(x, y); return } } return } for (const a of canvasRef.current._clickAreas || []) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(); return } } for (const a of canvasRef.current._palAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { if (a.type) { s.components.push({ id: s.nextId++, type: a.type, x, y, closed: true, props: {} }); s.dragId = s.nextId - 1; forceUpdate(n => n + 1); return } } } for (const c of s.components) { if (Math.abs(x - c.x) < 25 && Math.abs(y - c.y) < 25) { s.dragId = c.id; s.dragOffX = x - c.x; s.dragOffY = y - c.y; forceUpdate(n => n + 1); return } } }
-  function handleMouseMove(e) { const s = S.current; const { x, y } = getPos(e); if (s.dragId == null) return; const c = s.components.find(c => c.id === s.dragId); if (c) { c.x = x - s.dragOffX; c.y = y - s.dragOffY; forceUpdate(n => n + 1) } }
-  function handleMouseUp() { S.current.dragId = null }
-  function handleDoubleClick() {}
-  function handleContextMenu(e) { e.preventDefault(); const s = S.current; const { x, y } = getPos(e); const idx = s.components.findIndex(c => Math.abs(x - c.x) < 25 && Math.abs(y - c.y) < 25); if (idx >= 0) { s.components.splice(idx, 1); forceUpdate(n => n + 1) } }
+  const s = S.current
+  const step = s.step
+  const tL = timeToDry(step, 'L', s.heat)
+  const tR = timeToDry(step, 'R', s.heat)
+  const remL = Math.max(0, 1 - s.t / tL)
+  const remR = Math.max(0, 1 - s.t / tR)
+  const bothDry = s.started && remL <= 0.002 && remR <= 0.002
+
+  const primaryLabel = !s.started
+    ? '💧 各滴一滴水'
+    : bothDry
+      ? '↺ 再来一次'
+      : s.paused ? '▶ 继续' : '⏸ 暂停'
+
+  const footNote = step === 0
+    ? '两滴水量相同，只有表面积不同：摊开的那滴约 12 s 先干，另一滴要 30 s'
+    : step === 1
+      ? '只有空气流动不同：被吹的那滴约 11 s 干，不吹的要 30 s'
+      : '只有温度不同：加热的那滴随温度升高而更快干，常温那滴要 30 s'
+
+  if (tab === 2) {
+    return (
+      <SceneShell
+        title="探究蒸发快慢的影响因素"
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={THERMAL_HANDS_ON.evaporation}
+      >
+        <NbEvaporationLab />
+      </SceneShell>
+    )
+  }
 
   return (
     <SceneShell
       title="探究蒸发快慢的影响因素"
       tab={tab}
-      onTabChange={(t) => { S.current.tab = t; setTab(t); forceUpdate(n => n + 1) }}
+      onTabChange={changeTab}
+      onReset={resetAll}
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
-      lesson={tab === 1 ? THERMAL_LESSONS.evaporation : null}
-      handsOn={THERMAL_HANDS_ON.evaporation}
     >
-      <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onDoubleClick={handleDoubleClick} onContextMenu={handleContextMenu} />
+      <div className="mp-evap" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="mp-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              <button type="button" style={{ ...styles.railBtn, ...styles.railGo }} onClick={primary}>
+                {primaryLabel}
+              </button>
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
+          </div>
+        </div>
+
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={styles.panelTitle}>💧 蒸发快慢</div>
+                <div style={styles.panelSub}>控制变量法 · 表面积 / 流速 / 温度</div>
+              </div>
+              <span style={styles.badge}>八年级</span>
+            </div>
+
+            <div style={styles.stepRow}>
+              {STEPS.map((item, i) => (
+                <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  {compact ? item.tiny : item.short}
+                </button>
+              ))}
+            </div>
+
+            <div style={styles.liveCard}>
+              <div style={styles.liveItem}><span>时间</span><b style={{ color: '#37474F' }}>{s.started ? `${s.t.toFixed(1)} s` : '—'}</b></div>
+              <div style={styles.liveItem}><span>左边</span><b style={{ color: '#546E7A' }}>{s.started ? (remL <= 0.002 ? '已干' : `${Math.round(remL * 100)}%`) : '—'}</b></div>
+              <div style={styles.liveItem}><span>右边</span><b style={{ color: '#B26A00' }}>{s.started ? (remR <= 0.002 ? '已干' : `${Math.round(remR * 100)}%`) : '—'}</b></div>
+            </div>
+
+            {step === 2 && (
+              <div style={styles.ctrlRow}>
+                <span style={styles.ctrlName}>加热板</span>
+                <input
+                  type="range" min="40" max="90" step="5" value={s.heat}
+                  onChange={e => { S.current.heat = +e.target.value; S.current.t = 0; S.current.paused = false; bump() }}
+                  style={styles.slider}
+                />
+                <span style={styles.ctrlVal}>{s.heat} ℃</span>
+              </div>
+            )}
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0">
+                  <div>用控制变量法，探究液体的<b>表面积</b>、<b>空气流动速度</b>、<b>温度</b>对蒸发快慢的影响。</div>
+                </Section>
+                <Section title="实验原理" color="#6A1B9A">
+                  <div>蒸发是只在液体表面发生的缓慢汽化现象。表面积越大、液面上方空气流动越快、温度越高，蒸发越快；不同液体蒸发快慢也不同，酒精比水快。</div>
+                </Section>
+                <Section title="实验器材" color="#0277BD">
+                  <div>两块相同的玻璃片、胶头滴管、玻璃棒、水、吹风机（冷风）、电加热板、秒表。</div>
+                </Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}>{line}</li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}>{line}</li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div>{CONCLUSION}</div></Section>
+          </div>
+
+          <div style={styles.sideFooter}>
+            <button type="button" style={styles.primary} onClick={primary}>{primaryLabel}</button>
+            <div style={styles.footNote}>{footNote}</div>
+          </div>
+        </aside>
+      </div>
     </SceneShell>
   )
 }
 
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
 
-
-
-
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F7FAFD' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F7FAFD', touchAction: 'none' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 350,
+    flex: '0 0 350px',
+    minHeight: 0,
+    background: '#fff',
+    borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: {
+    width: '100%',
+    flex: '1 1 auto',
+    maxHeight: 'none',
+    minHeight: 0,
+    borderLeft: 'none',
+    borderTop: '1px solid #DDE5ED',
+    boxShadow: '0 -6px 18px rgba(38,50,56,0.10)',
+  },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 30%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 6px', fontSize: 11, cursor: 'pointer' },
+  stepOn: { flex: '1 1 30%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 6px', fontSize: 11, fontWeight: 700, cursor: 'pointer' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '0.9fr 1fr 1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 8 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C' },
+  ctrlRow: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 7 },
+  ctrlName: { fontSize: 10.5, color: '#546E7A', whiteSpace: 'nowrap', fontWeight: 700 },
+  slider: { flex: '1 1 auto', minWidth: 0, accentColor: '#E64A19' },
+  ctrlVal: { fontSize: 10.5, color: '#37474F', width: 46, textAlign: 'right' },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
+}

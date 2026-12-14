@@ -374,7 +374,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'evaporation',
     name: '探究蒸发快慢的影响因素',
-    description: '控制变量法探究液体温度、表面积、空气流速、液体种类对蒸发快慢的影响',
+    description: '控制变量法探究表面积、空气流速、温度对蒸发快慢的影响，并用电子秤比较两杯水的质量减少',
     category: 'thermal',
     subCategory: '八年级基础',
     difficulty: 1,
