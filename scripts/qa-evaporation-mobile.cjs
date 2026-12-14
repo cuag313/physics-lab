@@ -2,7 +2,7 @@
 const puppeteer = require('puppeteer-core')
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const URL = 'http://localhost:5173/physics-lab/?exp=evaporation'
+const URL = process.env.QA_URL || 'http://localhost:5173/physics-lab/?exp=evaporation'
 
 const clickRail = async (pg, text) => {
   const ok = await pg.evaluate(t => {
