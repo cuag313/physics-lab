@@ -408,18 +408,50 @@ export default function BrownianLab() {
       ctx.restore()
     }
 
-    /* 墨汁瓶 */
+    /* 墨汁瓶：深色玻璃墨水瓶（渐变瓶身 + 瓶颈 + 瓶盖 + 玻璃高光 + 标签） */
+    ctx.save()
+    const inkGrad = ctx.createLinearGradient(-136, 0, -106, 0)
+    inkGrad.addColorStop(0, '#4a5057')
+    inkGrad.addColorStop(0.3, '#252a2e')
+    inkGrad.addColorStop(0.74, '#121518')
+    inkGrad.addColorStop(1, '#31373c')
+    /* 瓶身（瓶底略窄、肩部收口） */
     ctx.beginPath()
-    ctx.roundRect(-136, 52, 30, 48, 5)
-    ctx.fillStyle = '#24272a'
+    ctx.moveTo(-135, 100)
+    ctx.lineTo(-135, 66)
+    ctx.quadraticCurveTo(-135, 60, -129, 59)
+    ctx.lineTo(-113, 59)
+    ctx.quadraticCurveTo(-107, 60, -107, 66)
+    ctx.lineTo(-107, 100)
+    ctx.closePath()
+    ctx.fillStyle = inkGrad
     ctx.fill()
-    ctx.strokeStyle = 'rgba(20,20,20,0.7)'
-    ctx.lineWidth = 1.2
-    ctx.stroke()
+    /* 瓶颈 */
     ctx.beginPath()
-    ctx.roundRect(-129, 40, 16, 14, 3)
-    ctx.fillStyle = '#3c4145'
+    ctx.roundRect(-127, 47, 15, 13, 2)
+    ctx.fillStyle = '#2b3035'
     ctx.fill()
+    /* 瓶盖 */
+    ctx.beginPath()
+    ctx.roundRect(-130.5, 40, 22, 8, 2.5)
+    ctx.fillStyle = '#525961'
+    ctx.fill()
+    /* 玻璃高光 */
+    ctx.beginPath()
+    ctx.roundRect(-130.5, 68, 4.2, 26, 2)
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'
+    ctx.fill()
+    /* 瓶身标签纸 */
+    ctx.beginPath()
+    ctx.roundRect(-131, 80, 20, 13, 1.6)
+    ctx.fillStyle = 'rgba(236,239,241,0.86)'
+    ctx.fill()
+    /* 接触阴影 */
+    ctx.beginPath()
+    ctx.ellipse(-121, 100.5, 17, 2.6, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(40,48,54,0.2)'
+    ctx.fill()
+    ctx.restore()
     chip(ctx, -121, 108, 36, 14, '墨汁', { fs: 7.6, fill: 'rgba(255,255,255,0.9)' })
 
     /* 滴管（吸好液后悬在烧杯上方） */
@@ -480,8 +512,8 @@ export default function BrownianLab() {
       label: st.cover ? '显微镜视野' : '显微镜视野（无标本）',
     })
 
-    const sx = -66
-    const sy = VH * 0.86
+    const sx = -44
+    const sy = VH * 0.8
     const scSize = 0.38
     ctx.save()
     ctx.setLineDash([5, 4])
@@ -495,7 +527,7 @@ export default function BrownianLab() {
     drawMicroscope(ctx, { x: sx, y: sy, scale: scSize, slide: st.slide })
 
     const bx = -W * 0.5 + 50
-    const by = VH * 0.86
+    const by = VH * 0.82
     const bs = 0.5
     if (st.beaker) {
       const liquid = st.ink
@@ -556,11 +588,48 @@ export default function BrownianLab() {
       chip(ctx, bx, by + 34, 44, 15, '烧杯', { fs: 8.2, fill: 'rgba(255,248,225,0.92)', stroke: 'rgba(255,182,60,0.8)', color: '#B26A00' })
     }
 
+    /* 墨汁瓶：深色玻璃瓶（瓶身渐变 + 瓶颈 + 瓶盖 + 高光） */
+    ctx.save()
+    const ibx = bx + 47
+    const iby = by - 30
+    const bodyGrad = ctx.createLinearGradient(ibx, 0, ibx + 22, 0)
+    bodyGrad.addColorStop(0, '#454b52')
+    bodyGrad.addColorStop(0.32, '#23282c')
+    bodyGrad.addColorStop(0.74, '#121518')
+    bodyGrad.addColorStop(1, '#2d3338')
+    /* 瓶身（下宽上收） */
     ctx.beginPath()
-    ctx.roundRect(bx + 66, by - 30, 22, 34, 4)
-    ctx.fillStyle = '#24272a'
+    ctx.moveTo(ibx + 1, iby + 34)
+    ctx.lineTo(ibx + 1, iby + 13)
+    ctx.quadraticCurveTo(ibx + 1, iby + 10, ibx + 5, iby + 9)
+    ctx.lineTo(ibx + 17, iby + 9)
+    ctx.quadraticCurveTo(ibx + 21, iby + 10, ibx + 21, iby + 13)
+    ctx.lineTo(ibx + 21, iby + 34)
+    ctx.closePath()
+    ctx.fillStyle = bodyGrad
     ctx.fill()
-    chip(ctx, bx + 77, by + 14, 32, 13, '墨汁', { fs: 7.2, fill: 'rgba(255,255,255,0.9)' })
+    /* 瓶颈 */
+    ctx.beginPath()
+    ctx.roundRect(ibx + 7.5, iby + 2, 7, 8, 1.4)
+    ctx.fillStyle = '#2a2f34'
+    ctx.fill()
+    /* 瓶盖 */
+    ctx.beginPath()
+    ctx.roundRect(ibx + 5.5, iby - 2, 11, 5, 1.6)
+    ctx.fillStyle = '#4d545b'
+    ctx.fill()
+    /* 玻璃高光 */
+    ctx.beginPath()
+    ctx.roundRect(ibx + 4.4, iby + 14.5, 2.6, 15, 1.4)
+    ctx.fillStyle = 'rgba(255,255,255,0.2)'
+    ctx.fill()
+    /* 瓶身标签 */
+    ctx.beginPath()
+    ctx.roundRect(ibx + 4, iby + 20, 14, 8, 1.2)
+    ctx.fillStyle = 'rgba(236,239,241,0.82)'
+    ctx.fill()
+    ctx.restore()
+    chip(ctx, bx + 47, by + 14, 32, 13, '墨汁', { fs: 7.2, fill: 'rgba(255,255,255,0.9)' })
 
     if (st.piped && !st.slide) {
       ctx.save()

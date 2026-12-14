@@ -303,22 +303,22 @@ export default function BrownianMotionScene() {
       const cx = 146
       const cy = -36
       const r = 116
-      // 放大光路（虚线锥）
+      // 放大光路（虚线锥）：从载物台通光孔指向视野
       ctx.save()
       ctx.setLineDash([5, 4])
       ctx.strokeStyle = 'rgba(120,144,156,0.55)'
       ctx.lineWidth = 1.1
       ctx.beginPath()
-      ctx.moveTo(-212, -22)
+      ctx.moveTo(-219, 2)
       ctx.lineTo(cx - r, cy - 46)
-      ctx.moveTo(-212, -22)
+      ctx.moveTo(-219, 2)
       ctx.lineTo(cx - r, cy + 46)
       ctx.stroke()
       ctx.restore()
-      chip(ctx, -212 + 74, -150, 62, 17, '目镜', { fs: 8.6 })
-      chip(ctx, -212 + 6, -14, 54, 16, '物镜', { fs: 8.4, fill: 'rgba(255,255,255,0.9)' })
-      chip(ctx, -212 + 92, 6, 66, 16, '载物台', { fs: 8.4, fill: 'rgba(255,255,255,0.9)' })
-      chip(ctx, -212 + 4, 96, 58, 16, '反光镜', { fs: 8.4, fill: 'rgba(255,255,255,0.9)' })
+      chip(ctx, -292, -158, 62, 17, '目镜', { fs: 8.6 })
+      chip(ctx, -284, -46, 54, 16, '物镜', { fs: 8.4, fill: 'rgba(255,255,255,0.9)' })
+      chip(ctx, -300, 2, 66, 16, '载物台', { fs: 8.4, fill: 'rgba(255,255,255,0.9)' })
+      chip(ctx, -286, 92, 58, 16, '反光镜', { fs: 8.4, fill: 'rgba(255,255,255,0.9)' })
 
       drawView(ctx, cx, cy, r, {
         temp: s.temp,
@@ -329,7 +329,7 @@ export default function BrownianMotionScene() {
         fill: 'rgba(232,242,252,0.98)', stroke: 'rgba(21,101,192,0.4)', color: '#1565C0', fs: 9.2,
       })
     } else {
-      drawMicroscope(ctx, { x: -300, y: 66, scale: 0.58, dim: true, slide: true })
+      drawMicroscope(ctx, { x: -292, y: 62, scale: 0.68, dim: true, slide: true })
       const cx = 30
       const cy = -14
       const r = 150
@@ -355,16 +355,16 @@ export default function BrownianMotionScene() {
     const r = Math.min(W * 0.46, H * 0.3)
     const cx = W * 0.5 - r - 10
     const cy = H * 0.4
-    const msx = -W * 0.5 + 46
-    const msy = H * 0.62
+    const msx = -W * 0.5 + 52
+    const msy = H * 0.6
     if (s.step === 0) {
-      drawMicroscope(ctx, { x: msx, y: msy, scale: 0.46, slide: true })
+      drawMicroscope(ctx, { x: msx, y: msy, scale: 0.56, slide: true })
       ctx.save()
       ctx.setLineDash([5, 4])
       ctx.strokeStyle = 'rgba(120,144,156,0.55)'
       ctx.lineWidth = 1.1
       ctx.beginPath()
-      ctx.moveTo(msx + 18, msy - 92)
+      ctx.moveTo(msx - 24, msy - 104)
       ctx.lineTo(cx - r * 0.78, cy - r * 0.45)
       ctx.stroke()
       ctx.restore()
@@ -377,7 +377,7 @@ export default function BrownianMotionScene() {
         fill: 'rgba(232,242,252,0.98)', stroke: 'rgba(21,101,192,0.4)', color: '#1565C0', fs: 9,
       })
     } else {
-      drawMicroscope(ctx, { x: msx, y: msy, scale: 0.42, dim: true, slide: true })
+      drawMicroscope(ctx, { x: msx, y: msy, scale: 0.5, dim: true, slide: true })
       drawView(ctx, cx, cy, r, {
         temp: s.temp,
         particles: s.a ? [s.a] : [],

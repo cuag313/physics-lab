@@ -1,13 +1,23 @@
 /**
  * brownianRig — 布朗运动实验的器材与视野画法（Tab1 与 Tab2 共用）
  *
- * 器材：显微镜（单目、侧视略偏右的透视）。视野：圆形目镜窗，里面是悬浊液中的
- * 小颗粒 + 水分子 + 折线轨迹。风格沿用 thermalRig 的墨线 + 灰阶填充，
- * 与「熔化」「沸腾」「温度计」「比热容」同一套笔触。
+ * 器材：显微镜用真实 3D 渲染素材（透明底 PNG，单目斜筒、反光镜、粗准焦螺旋），
+ * 与 NB 器材库同一类写法；素材没加载好时退回手绘墨线版。
+ * 视野：圆形目镜窗，里面是悬浊液中的小颗粒 + 水分子 + 折线轨迹。
  */
 import { inkStroke } from './thermalRig'
+import microscopePng from '../../assets/rig/microscope.webp'
 
 export const FONT = '"Microsoft YaHei", sans-serif'
+
+/* 显微镜素材：987×1721（已裁掉透明边），按高度 300 本地单位摆放 */
+const microImg = typeof Image !== 'undefined' ? new Image() : null
+let microReady = false
+if (microImg) {
+  microImg.onload = () => { microReady = true }
+  microImg.src = microscopePng
+}
+const MICRO_AR = 987 / 1721
 
 /* ---------------- 通用小件 ---------------- */
 
@@ -49,8 +59,58 @@ function metalRect(ctx, x, y, w, h, { r = 4, top = '#f2f5f7', mid = '#cdd5da', b
 }
 
 /* ---------------- 显微镜 ---------------- */
-/* 本地坐标：底座中心在原点，y 向下为正。整体约 250×300 */
-export function drawMicroscope(ctx, { x = 0, y = 0, scale = 1, slide = false, dim = false } = {}) {
+/* 真实素材版：本地坐标底座中心在原点、y 向下，整体约 172×300（同手绘版占位一致） */
+export function drawMicroscope(ctx, opts = {}) {
+  const { x = 0, y = 0, scale = 1, slide = false, dim = false } = opts
+  if (!microReady) { drawMicroscopeVector(ctx, opts); return }
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.scale(scale, scale)
+  if (dim) ctx.globalAlpha = 0.9
+
+  const h = 300
+  const w = h * MICRO_AR
+  const top = -186
+
+  // 桌面接触阴影
+  ctx.save()
+  ctx.beginPath()
+  ctx.ellipse(2, 112, w * 0.5, 8, 0, 0, Math.PI * 2)
+  const sh = ctx.createRadialGradient(2, 112, 2, 2, 112, w * 0.5)
+  sh.addColorStop(0, 'rgba(38,52,64,0.20)')
+  sh.addColorStop(1, 'rgba(38,52,64,0)')
+  ctx.fillStyle = sh
+  ctx.fill()
+  ctx.restore()
+
+  ctx.drawImage(microImg, -w * 0.5, top, w, h)
+
+  /* 载玻片放到载物台上时，在通光孔上点一小片玻片高光，提示“标本在位” */
+  if (slide) {
+    ctx.save()
+    ctx.translate(-8, -16)
+    ctx.transform(1, -0.07, 0.34, 1, 0, 0)
+    ctx.beginPath()
+    ctx.roundRect(-32, -7, 64, 14, 2)
+    ctx.fillStyle = 'rgba(216,240,250,0.34)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(-15, -5, 30, 10, 1.5)
+    ctx.fillStyle = 'rgba(238,251,255,0.45)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  ctx.restore()
+}
+
+/* 手绘墨线版（素材未就绪时的兜底）：本地坐标：底座中心在原点，y 向下为正。整体约 250×300 */
+function drawMicroscopeVector(ctx, { x = 0, y = 0, scale = 1, slide = false, dim = false } = {}) {
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(scale, scale)
