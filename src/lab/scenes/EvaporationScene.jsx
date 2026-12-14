@@ -71,7 +71,7 @@ const STEP_TIP = {
 const CONCLUSION =
   '影响蒸发快慢的因素：液体的表面积、液面上方空气流动的速度、液体的温度。表面积越大、空气流动越快、温度越高，蒸发越快。探究其中一个因素时，另外两个必须保持相同——这就是控制变量法。'
 
-/* 玻璃片：略俯视 + 偏右的透视（与热学器材同一套透视方向） */
+/* 玻璃片：略俯视 + 偏右的透视（远边往右上方错开，看到的是前侧和右侧面） */
 const PLATE = { half: 100, dx: 40, dy: 58 }
 
 function platePath(ctx, cx, fy) {
@@ -82,6 +82,14 @@ function platePath(ctx, cx, fy) {
   ctx.lineTo(cx + half + dx, fy - dy)
   ctx.lineTo(cx - half + dx, fy - dy)
   ctx.closePath()
+}
+
+/* 把画布切到玻璃片台面坐标：u 沿近边方向、v 沿纵深方向，都归一化到 0~1。
+   这样画圆 = 台面上的圆按透视压扁，水滴、水膜、水痕自然贴合玻璃面 */
+function platePlane(ctx, cx, fy) {
+  const { half, dx, dy } = PLATE
+  ctx.translate(cx - half, fy)
+  ctx.transform(2 * half, 0, dx, -dy, 0, 0)
 }
 
 export default function EvaporationScene() {
@@ -193,122 +201,141 @@ export default function EvaporationScene() {
   /* ---------------- 器材 ---------------- */
   function drawSlide(ctx, cx, fy) {
     const { half, dx, dy } = PLATE
+    const T = 2.6   // 玻璃片厚度（很薄，只是让边缘立起来）
 
-    /* 右侧厚度 */
+    /* 右侧厚度（远边右上错开 → 看到的是右侧面） */
     ctx.beginPath()
     ctx.moveTo(cx + half, fy)
     ctx.lineTo(cx + half + dx, fy - dy)
-    ctx.lineTo(cx + half + dx, fy - dy + 3.2)
-    ctx.lineTo(cx + half, fy + 3.2)
+    ctx.lineTo(cx + half + dx, fy - dy + T)
+    ctx.lineTo(cx + half, fy + T)
     ctx.closePath()
-    ctx.fillStyle = 'rgba(176,204,218,0.95)'
+    const sg = ctx.createLinearGradient(cx + half, fy - dy, cx + half + dx, fy)
+    sg.addColorStop(0, 'rgba(206,230,242,0.95)')
+    sg.addColorStop(1, 'rgba(168,203,220,0.95)')
+    ctx.fillStyle = sg
     ctx.fill()
-    inkStroke(ctx, 1.1)
+    ctx.strokeStyle = 'rgba(108,140,158,0.55)'
+    ctx.lineWidth = 0.9
     ctx.stroke()
 
     /* 前侧厚度 */
     ctx.beginPath()
-    ctx.rect(cx - half, fy, half * 2, 4.2)
+    ctx.rect(cx - half, fy, half * 2, T)
     ctx.fillStyle = 'rgba(214,233,242,0.98)'
     ctx.fill()
-    ctx.strokeStyle = 'rgba(120,150,166,0.5)'
+    ctx.strokeStyle = 'rgba(120,150,166,0.55)'
     ctx.lineWidth = 0.9
     ctx.stroke()
 
     /* 台面 */
     platePath(ctx, cx, fy)
-    const g = ctx.createLinearGradient(cx - half, fy, cx + half + dx, fy - dy)
-    g.addColorStop(0, 'rgba(236,248,253,0.98)')
-    g.addColorStop(0.45, 'rgba(255,255,255,0.97)')
-    g.addColorStop(1, 'rgba(210,233,244,0.98)')
+    const g = ctx.createLinearGradient(cx + dx * 0.5, fy - dy, cx, fy)
+    g.addColorStop(0, 'rgba(222,240,249,0.98)')
+    g.addColorStop(0.55, 'rgba(247,252,255,0.98)')
+    g.addColorStop(1, 'rgba(236,248,253,0.98)')
     ctx.fillStyle = g
     ctx.fill()
-    ctx.strokeStyle = 'rgba(255,255,255,0.98)'
-    ctx.lineWidth = 1.5
-    ctx.stroke()
-    ctx.strokeStyle = 'rgba(120,150,166,0.42)'
+    ctx.strokeStyle = 'rgba(120,150,166,0.45)'
     ctx.lineWidth = 1
     ctx.stroke()
 
-    /* 台面高光：从近边到远边的斜线 */
+    /* 台面高光：沿左边缘的一道反光 */
+    ctx.save()
+    platePlane(ctx, cx, fy)
     ctx.beginPath()
-    ctx.moveTo(cx - half + 9, fy - 3)
-    ctx.lineTo(cx - half + dx - 4, fy - dy + 6)
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
-    ctx.lineWidth = 3
+    ctx.moveTo(0.045, 0.86)
+    ctx.lineTo(0.045, 0.1)
+    ctx.lineTo(0.12, 0.06)
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+    ctx.lineWidth = 0.028
+    ctx.lineJoin = 'round'
     ctx.stroke()
+    ctx.restore()
   }
 
-  /* 玻璃片落在桌面上的投影 */
+  /* 玻璃片落在桌面上的接触阴影（贴着整块玻璃片的投影） */
   function drawPlateShadow(ctx, cx, fy) {
-    const sx = cx + PLATE.dx * 0.5
-    const sy = fy - 4
-    const g = ctx.createRadialGradient(sx, sy, 4, sx, sy, PLATE.half * 1.05)
-    g.addColorStop(0, 'rgba(46,64,76,0.22)')
-    g.addColorStop(1, 'rgba(46,64,76,0)')
+    const { half, dx, dy } = PLATE
     ctx.save()
+    platePlane(ctx, cx, fy)
     ctx.beginPath()
-    ctx.ellipse(sx, sy, PLATE.half * 1.02, 8.5, 0, 0, Math.PI * 2)
+    ctx.ellipse(0.5, 0.44, 0.54, 0.72, 0, 0, Math.PI * 2)
+    const g = ctx.createRadialGradient(0.5, 0.44, 0.04, 0.5, 0.44, 0.6)
+    g.addColorStop(0, 'rgba(52,72,86,0.22)')
+    g.addColorStop(0.7, 'rgba(52,72,86,0.11)')
+    g.addColorStop(1, 'rgba(52,72,86,0)')
     ctx.fillStyle = g
     ctx.fill()
     ctx.restore()
   }
 
-  /* 水膜/水滴：area 是相对表面积，remain 是剩余比例 */
+  /* 水膜/水滴：都在玻璃片台面坐标里画，自然跟着透视走 */
   function drawPuddle(ctx, cx, fy, remain, area) {
-    const pcx = cx + PLATE.dx * 0.5
-    const pcy = fy - PLATE.dy * 0.5 - 1
+    const big = area > 1.5
+    const k = Math.sqrt(remain)
+    const u0 = 0.5
+    const v0 = 0.5
+
+    ctx.save()
+    platePlane(ctx, cx, fy)
+
     if (remain <= 0.002) {
       /* 干后的水痕：只留一圈很淡的印子 */
       ctx.beginPath()
-      ctx.ellipse(pcx, pcy, (area > 1.5 ? 22 : 15) * area, 6.2 * area, 0, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(176,206,220,0.16)'
+      ctx.ellipse(u0, v0, (big ? 0.17 : 0.1) * area, (big ? 0.15 : 0.12) * area, 0, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(176,206,220,0.18)'
       ctx.fill()
-      ctx.strokeStyle = 'rgba(148,186,204,0.26)'
-      ctx.lineWidth = 0.8
+      ctx.strokeStyle = 'rgba(148,186,204,0.3)'
+      ctx.lineWidth = 0.006
       ctx.stroke()
+      ctx.restore()
       return
     }
-    const k = Math.sqrt(remain)
-    const rx = (area > 1.5 ? 24 : 17) * area * k
-    const ry = 6.8 * area * k
-    if (area > 1.5) {
+
+    const ru = (big ? 0.16 : 0.088) * area * k
+    const rv = (big ? 0.145 : 0.112) * area * k
+
+    if (big) {
       /* 摊开的水膜：薄薄一层，边缘略深，表面反光只是一道弧 */
-      const fg = ctx.createLinearGradient(pcx, pcy - ry, pcx, pcy + ry)
-      fg.addColorStop(0, 'rgba(178,222,242,0.72)')
-      fg.addColorStop(0.5, 'rgba(150,209,238,0.60)')
-      fg.addColorStop(1, 'rgba(126,192,226,0.72)')
+      const fg = ctx.createLinearGradient(u0, v0 - rv, u0, v0 + rv)
+      fg.addColorStop(0, 'rgba(178,222,242,0.60)')
+      fg.addColorStop(0.5, 'rgba(150,209,238,0.48)')
+      fg.addColorStop(1, 'rgba(126,192,226,0.60)')
       ctx.beginPath()
-      ctx.ellipse(pcx, pcy, rx, ry, 0, 0, Math.PI * 2)
+      ctx.ellipse(u0, v0, ru, rv, 0, 0, Math.PI * 2)
       ctx.fillStyle = fg
       ctx.fill()
-      ctx.strokeStyle = 'rgba(70,138,178,0.5)'
-      ctx.lineWidth = 1
+      ctx.strokeStyle = 'rgba(70,138,178,0.45)'
+      ctx.lineWidth = 0.006
       ctx.stroke()
       ctx.beginPath()
-      ctx.ellipse(pcx - rx * 0.1, pcy, rx * 0.82, ry * 0.72, 0, Math.PI * 1.08, Math.PI * 1.9)
-      ctx.strokeStyle = 'rgba(255,255,255,0.75)'
-      ctx.lineWidth = 1.6
+      ctx.ellipse(u0 - ru * 0.08, v0, ru * 0.8, rv * 0.66, 0, Math.PI * 1.12, Math.PI * 1.86)
+      ctx.strokeStyle = 'rgba(255,255,255,0.5)'
+      ctx.lineWidth = 0.009
       ctx.stroke()
+      ctx.restore()
       return
     }
-    const g = ctx.createRadialGradient(pcx - rx * 0.32, pcy - ry * 0.42, 1, pcx, pcy, rx)
+
+    const g = ctx.createRadialGradient(u0 - ru * 0.32, v0 - rv * 0.42, 0.004, u0, v0, ru)
     g.addColorStop(0, 'rgba(186,228,246,0.95)')
     g.addColorStop(0.55, 'rgba(150,209,238,0.86)')
     g.addColorStop(1, 'rgba(112,180,220,0.66)')
     ctx.beginPath()
-    ctx.ellipse(pcx, pcy, rx, ry, 0, 0, Math.PI * 2)
+    ctx.ellipse(u0, v0, ru, rv, 0, 0, Math.PI * 2)
     ctx.fillStyle = g
     ctx.fill()
     ctx.strokeStyle = 'rgba(70,138,178,0.45)'
-    ctx.lineWidth = 0.9
+    ctx.lineWidth = 0.006
     ctx.stroke()
 
     /* 镜面高光 */
     ctx.beginPath()
-    ctx.ellipse(pcx - rx * 0.3, pcy - ry * 0.34, rx * 0.2, ry * 0.24, -0.32, 0, Math.PI * 2)
+    ctx.ellipse(u0 - ru * 0.3, v0 - rv * 0.34, ru * 0.2, rv * 0.24, -0.32, 0, Math.PI * 2)
     ctx.fillStyle = 'rgba(255,255,255,0.7)'
     ctx.fill()
+    ctx.restore()
   }
 
   /* 蒸发的水汽：细波浪线往上飘 */
@@ -444,7 +471,7 @@ export default function EvaporationScene() {
     const dx = PLATE.dx
     const bodyH = 18
     const topY = baseY - bodyH
-    const dy = PLATE.dy + 16
+    const dy = PLATE.dy
 
     /* 顶面 */
     ctx.beginPath()
@@ -508,7 +535,7 @@ export default function EvaporationScene() {
     const remR = Math.max(0, 1 - s.t / tR)
 
     const geoL = { cx: -160, fy: 70 }
-    const geoR = step === 2 ? { cx: 160, fy: 51 } : { cx: 150, fy: 70 }
+    const geoR = step === 2 ? { cx: 160, fy: 54 } : { cx: 150, fy: 70 }
 
     /* 背景墙 */
     const wg = ctx.createLinearGradient(0, -210, 0, 74)
@@ -555,8 +582,8 @@ export default function EvaporationScene() {
 
     /* 水汽：越接近干、越弱 */
     if (s.started) {
-      drawVapor(ctx, geoL.cx, geoL.fy, Math.min(1, remL * 1.6) * 0.7, s.clock, 0)
-      drawVapor(ctx, geoR.cx, geoR.fy, Math.min(1, remR * 1.6) * (step === 1 ? 1.15 : 0.95), s.clock, 0.4)
+      drawVapor(ctx, geoL.cx + 20, geoL.fy - 26, Math.min(1, remL * 1.6) * 0.7, s.clock, 0)
+      drawVapor(ctx, geoR.cx + 20, geoR.fy - 26, Math.min(1, remR * 1.6) * (step === 1 ? 1.15 : 0.95), s.clock, 0.4)
     }
 
     /* 一开始的滴管 */

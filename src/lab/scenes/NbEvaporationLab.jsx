@@ -423,83 +423,84 @@ export default function NbEvaporationLab() {
       ctx.drawImage(img.cup, cx - CUP_H / 2, topY, CUP_H, CUP_H)
     }
 
-    /* 管顶读数牌 */
-    chip(ctx, tubeX + 4, tubeTop - 9, 58, 15, `${temp.toFixed(1)} ℃`, {
+    /* 管顶读数牌（悬在管口上方，不压住刻度） */
+    chip(ctx, tubeX + 3, tubeTop - 18, 58, 15, `${temp.toFixed(1)} ℃`, {
       fs: 8.2, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(120,144,156,0.5)', color: temp > 40 ? '#C62828' : '#37474F',
     })
   }
 
-  /* 玻璃温度计：白玻璃管 + 细刻度 + 红液柱（照器材库那支的画法） */
+  /* 玻璃温度计：照器材库那支的画法——白玻璃管、刻度在管右内侧、数字在管左内侧、红液柱居中 */
   function drawThermometer(ctx, { x, rimY, bulbY, topY, temp }) {
-    const w = 18
+    const w = 20
     const hw = w / 2
     const y0 = bulbY          // 0 ℃
-    const y1 = topY + 5       // 100 ℃
+    const y1 = topY + 6       // 100 ℃
     const yOf = v => y0 - (Math.max(0, Math.min(100, v)) / 100) * (y0 - y1)
 
     ctx.save()
 
     /* 液泡 */
     ctx.beginPath()
-    ctx.ellipse(x, bulbY + 6, 7.4, 9, 0, 0, Math.PI * 2)
+    ctx.ellipse(x, bulbY + 7, 6.2, 7.2, 0, 0, Math.PI * 2)
     ctx.fillStyle = '#FCFCF9'
     ctx.fill()
-    ctx.strokeStyle = 'rgba(148,166,178,0.8)'
+    ctx.strokeStyle = 'rgba(150,170,185,0.82)'
     ctx.lineWidth = 1
     ctx.stroke()
 
-    /* 管身 */
+    /* 管身（玻璃：左浅右深的竖向渐变） */
     const tubeTop = topY
-    const tubeH = bulbY + 10 - tubeTop
+    const tubeH = bulbY + 11 - tubeTop
     ctx.beginPath()
-    ctx.roundRect(x - hw, tubeTop, w, tubeH, hw, hw)
+    ctx.roundRect(x - hw, tubeTop, w, tubeH, 5, 5)
     const tg = ctx.createLinearGradient(x - hw, 0, x + hw, 0)
-    tg.addColorStop(0, 'rgba(232,238,242,0.98)')
-    tg.addColorStop(0.32, 'rgba(255,255,255,0.99)')
-    tg.addColorStop(0.7, 'rgba(246,249,251,0.99)')
-    tg.addColorStop(1, 'rgba(214,224,230,0.98)')
+    tg.addColorStop(0, 'rgba(228,238,245,0.96)')
+    tg.addColorStop(0.26, 'rgba(255,255,255,0.99)')
+    tg.addColorStop(0.74, 'rgba(243,248,251,0.99)')
+    tg.addColorStop(1, 'rgba(206,222,232,0.96)')
     ctx.fillStyle = tg
     ctx.fill()
-    ctx.strokeStyle = 'rgba(138,158,172,0.85)'
+    ctx.strokeStyle = 'rgba(150,170,185,0.85)'
     ctx.lineWidth = 1
     ctx.stroke()
 
-    /* 红液柱 */
+    /* 红液柱（居中，从液泡往上） */
     const colTop = yOf(temp)
     ctx.beginPath()
-    ctx.roundRect(x - 2.8, colTop, 5.6, bulbY + 8 - colTop, 2.8, 2.8)
-    const rg = ctx.createLinearGradient(x - 2.8, 0, x + 2.8, 0)
-    rg.addColorStop(0, '#ff6a58')
-    rg.addColorStop(0.55, '#e01f1f')
+    ctx.roundRect(x - 2.1, colTop, 4.2, bulbY + 9 - colTop, 2.1, 2.1)
+    const rg = ctx.createLinearGradient(x - 2.1, 0, x + 2.1, 0)
+    rg.addColorStop(0, '#ff5c4c')
+    rg.addColorStop(0.55, '#dc1c1c')
     rg.addColorStop(1, '#b71515')
     ctx.fillStyle = rg
     ctx.fill()
 
-    /* 刻度：每 5 ℃ 一短线，每 20 ℃ 一长线 + 数字（只画露在杯口以上的部分） */
-    ctx.font = '600 8px "PingFang SC","Microsoft YaHei",system-ui'
+    /* 刻度：管右内侧，每 5 ℃ 一短线、每 10 ℃ 略长；数字在管左内侧（只画杯口以上） */
     ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     for (let v = 0; v <= 100; v += 5) {
       const y = yOf(v)
-      if (y > rimY - 3) continue
+      if (y > rimY - 2) continue
       const major = v % 20 === 0
+      const mid = v % 10 === 0
       ctx.beginPath()
-      ctx.moveTo(x + hw - 0.5, y)
-      ctx.lineTo(x + hw + (major ? 8 : 4.5), y)
-      ctx.strokeStyle = major ? 'rgba(38,50,56,0.9)' : 'rgba(96,112,120,0.62)'
+      ctx.moveTo(x + hw - 1.5, y)
+      ctx.lineTo(x + hw - 1.5 - (major ? 6.2 : mid ? 4.4 : 2.8), y)
+      ctx.strokeStyle = major ? 'rgba(28,33,38,0.92)' : mid ? 'rgba(52,62,70,0.78)' : 'rgba(96,112,120,0.6)'
       ctx.lineWidth = major ? 1.1 : 0.8
       ctx.stroke()
       if (major) {
-        ctx.fillStyle = '#2E3A40'
-        ctx.fillText(String(v), x + hw + 10, y + 0.4)
+        ctx.font = '600 6.2px "PingFang SC","Microsoft YaHei",system-ui'
+        ctx.fillStyle = '#23282d'
+        ctx.fillText(String(v), x - hw + 1.4, y - 0.6)
       }
     }
 
-    /* 顶帽线 */
+    /* 管顶帽 */
     ctx.beginPath()
-    ctx.moveTo(x - hw + 2, tubeTop + 2)
-    ctx.lineTo(x + hw - 2, tubeTop + 2)
-    ctx.strokeStyle = 'rgba(120,140,152,0.55)'
+    ctx.moveTo(x - hw + 2.5, tubeTop + 2)
+    ctx.lineTo(x + hw - 2.5, tubeTop + 2)
+    ctx.strokeStyle = 'rgba(150,170,185,0.6)'
     ctx.lineWidth = 1
     ctx.stroke()
 
