@@ -146,22 +146,25 @@ export default function BrownianLab() {
       last = now
       const s = S.current
       const st = stageRef.current
-      if (runningRef.current && st.focus >= 3 && st.cover) {
-        s.t += dt
-        stepWalk(s.p, dt, { tempC: tempRef.current, radiusUm: 0.55, bound: 96 })
+      if (st.focus >= 3 && st.cover) {
+        /* 调焦清楚后颗粒就开始无规则运动（还没点“开始观察”时只是观察，不计时不记点） */
+        stepWalk(s.p, dt, { tempC: tempRef.current, radiusUm: 0.32, bound: 96 })
         stepMolecules(s.mol, dt, 96, 1 + tempRef.current / 80)
-        const due = Math.floor(s.t / MARK_INTERVAL)
-        if (due > s.mark) {
-          s.mark = due
-          const m0 = s.p.marks[0]
-          s.p.marks.push({ x: s.p.x, y: s.p.y })
-          setRecords(prev => [...prev, {
-            n: prev.length + 1,
-            t: due * MARK_INTERVAL,
-            x: +((s.p.x - m0.x) * UM_PER_PX).toFixed(1),
-            y: +((s.p.y - m0.y) * UM_PER_PX).toFixed(1),
-          }])
-          setUi(v => v + 1)
+        if (runningRef.current) {
+          s.t += dt
+          const due = Math.floor(s.t / MARK_INTERVAL)
+          if (due > s.mark) {
+            s.mark = due
+            const m0 = s.p.marks[0]
+            s.p.marks.push({ x: s.p.x, y: s.p.y })
+            setRecords(prev => [...prev, {
+              n: prev.length + 1,
+              t: due * MARK_INTERVAL,
+              x: +((s.p.x - m0.x) * UM_PER_PX).toFixed(1),
+              y: +((s.p.y - m0.y) * UM_PER_PX).toFixed(1),
+            }])
+            setUi(v => v + 1)
+          }
         }
       }
       render(R)
@@ -235,10 +238,10 @@ export default function BrownianLab() {
 
   function adjustFocus() {
     if (!stage.cover) { showToast('先把盖玻片盖好，再调焦'); return }
-    if (stage.focus >= 3) { showToast('已经调清楚了，可以开始观察'); return }
+    if (stage.focus >= 3) { showToast('已经调清楚了，看它自己乱动；要数据就点“开始计时记点”'); return }
     const next = stage.focus + 1
     setStage(v => ({ ...v, focus: next }))
-    showToast(next >= 3 ? '视野清楚了！小颗粒看得很真切' : '转动粗准焦螺旋，视野一点点变清楚…')
+    showToast(next >= 3 ? '视野清楚了！看，小碳粒在不停歇地无规则运动' : '转动粗准焦螺旋，视野一点点变清楚…')
   }
 
   function switchTemp(next) {
@@ -737,7 +740,7 @@ export default function BrownianLab() {
 
         <div className="nbbr-actions">
           <button type="button" className={running ? 'nbbr-btn is-run' : 'nbbr-btn'} onClick={toggleRun}>
-            {running ? '⏸ 暂停观察' : '▶ 开始观察'}
+            {running ? '⏸ 暂停计时' : '▶ 开始计时记点'}
           </button>
           <button type="button" className="nbbr-btn" onClick={manualRecord}>记录一次</button>
           <button type="button" className="nbbr-btn" onClick={() => { clearRun(); showToast('轨迹已清空，重新观察') }}>清空轨迹</button>
@@ -758,7 +761,7 @@ export default function BrownianLab() {
               <tr><th>序号</th><th>t / s</th><th>x / μm</th><th>y / μm</th></tr>
             </thead>
             <tbody>
-              {records.length === 0 && <tr><td colSpan={4}>还没有记录，点“开始观察”后每 3 s 自动记一次</td></tr>}
+              {records.length === 0 && <tr><td colSpan={4}>还没有记录，点“开始计时记点”后每 3 s 自动记一次</td></tr>}
               {records.map(r => (
                 <tr key={r.n}>
                   <td>{r.n}</td>
