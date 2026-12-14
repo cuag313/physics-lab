@@ -468,8 +468,14 @@ export function drawBeaker(ctx, {
   decorate = null,
   overlay = null,
   tube = null,
+  glass = 'ink',
 } = {}) {
   const { halfW, rimY, ryRim, ryBot } = beaker
+
+  if (glass === 'photo') {
+    drawBeakerGlass(ctx, { beaker, hasWater, liquid, levelY, ryLevel, bottomY, decorate, overlay, tube })
+    return
+  }
 
   if (hasWater) {
     ctx.beginPath()
@@ -540,6 +546,139 @@ export function drawBeaker(ctx, {
   ctx.quadraticCurveTo(-halfW + 4, 0, -halfW + 8, bottomY - 14)
   ctx.lineWidth = 4.5
   ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+  ctx.stroke()
+}
+
+/* 同几何、写实玻璃风格的烧杯：不描墨线，用透明玻璃的亮边/暗边 + 高光 + 接触阴影
+   给已经换成写实器材的实验（布朗运动）用，与照片版显微镜、玻璃棒、滴管同一套质感 */
+function drawBeakerGlass(ctx, { beaker, hasWater, liquid, levelY, ryLevel, bottomY, decorate, overlay, tube }) {
+  const { halfW, rimY, ryRim, ryBot } = beaker
+
+  /* 桌面接触阴影 */
+  ctx.beginPath()
+  ctx.ellipse(0, bottomY + ryBot * 2 + 3, halfW * 0.98, ryBot * 1.9, 0, 0, Math.PI * 2)
+  const shg = ctx.createRadialGradient(0, bottomY + ryBot * 2 + 3, 2, 0, bottomY + ryBot * 2 + 3, halfW)
+  shg.addColorStop(0, 'rgba(44,58,70,0.20)')
+  shg.addColorStop(1, 'rgba(44,58,70,0)')
+  ctx.fillStyle = shg
+  ctx.fill()
+
+  /* 液体 */
+  if (hasWater) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(-halfW + 2, levelY)
+    ctx.lineTo(-halfW + 2, bottomY - 2)
+    ctx.quadraticCurveTo(0, bottomY + ryBot * 1.6, halfW - 2, bottomY - 2)
+    ctx.lineTo(halfW - 2, levelY)
+    ctx.ellipse(0, levelY, halfW - 2, ryLevel, 0, 0, Math.PI, true)
+    ctx.closePath()
+    const lg = ctx.createLinearGradient(0, levelY, 0, bottomY + ryBot * 2)
+    lg.addColorStop(0, liquid.top)
+    lg.addColorStop(1, liquid.bot)
+    ctx.fillStyle = lg
+    ctx.fill()
+
+    if (decorate) {
+      ctx.save()
+      ctx.clip()
+      decorate(ctx)
+      ctx.restore()
+    }
+    ctx.restore()
+
+    /* 液面：亮椭圆 + 内圈暗线 */
+    ctx.beginPath()
+    ctx.ellipse(0, levelY, halfW - 3, ryLevel, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(255,255,255,0.22)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(214,232,242,0.95)'
+    ctx.lineWidth = 1.3
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(0, levelY, halfW - 5, ryLevel - 1.6, 0, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(120,144,156,0.35)'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+
+    if (overlay) overlay(ctx)
+  }
+
+  if (tube) tube()
+
+  /* 杯体玻璃：上淡下浓的竖向渐变 */
+  ctx.save()
+  ctx.beginPath()
+  ctx.moveTo(-halfW, rimY)
+  ctx.lineTo(-halfW, bottomY)
+  ctx.quadraticCurveTo(0, bottomY + ryBot * 2, halfW, bottomY)
+  ctx.lineTo(halfW, rimY)
+  ctx.ellipse(0, rimY, halfW, ryRim, 0, 0, Math.PI, true)
+  ctx.closePath()
+  const gg = ctx.createLinearGradient(-halfW, 0, halfW, 0)
+  gg.addColorStop(0, 'rgba(226,240,248,0.42)')
+  gg.addColorStop(0.18, 'rgba(255,255,255,0.20)')
+  gg.addColorStop(0.72, 'rgba(255,255,255,0.12)')
+  gg.addColorStop(1, 'rgba(206,226,236,0.44)')
+  ctx.fillStyle = gg
+  ctx.fill()
+  /* 外轮廓：暖白亮边 + 外侧灰边 */
+  ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+  ctx.lineWidth = 1.8
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(150,170,182,0.45)'
+  ctx.lineWidth = 3.2
+  ctx.stroke()
+  ctx.restore()
+
+  /* 杯口：内外两道椭圆（玻璃口沿） */
+  ctx.beginPath()
+  ctx.ellipse(0, rimY, halfW + 1, ryRim + 0.8, 0, 0, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.ellipse(0, rimY, halfW - 2.4, ryRim - 1.4, 0, 0, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.ellipse(0, rimY, halfW - 3.4, ryRim - 2.2, 0, Math.PI, Math.PI * 2, true)
+  ctx.strokeStyle = 'rgba(120,144,156,0.35)'
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+
+  /* 杯底厚玻璃 */
+  ctx.beginPath()
+  ctx.ellipse(0, bottomY - 1, halfW - 6, ryBot * 0.9, 0, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(226,240,248,0.32)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+
+  /* 刻度线（浅灰，细） */
+  ctx.strokeStyle = 'rgba(110,134,148,0.42)'
+  ctx.lineWidth = 0.9
+  ;[18, 6, -6].forEach((yy, i) => {
+    ctx.beginPath()
+    ctx.moveTo(-halfW + 4, yy)
+    ctx.lineTo(-halfW + 4 + (i === 1 ? 10 : 7), yy)
+    ctx.stroke()
+  })
+
+  /* 竖向高光：左强右弱 */
+  ctx.beginPath()
+  ctx.moveTo(-halfW + 9, rimY + 10)
+  ctx.quadraticCurveTo(-halfW + 5, (rimY + bottomY) / 2, -halfW + 10, bottomY - 12)
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)'
+  ctx.lineWidth = 5
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(halfW - 8, rimY + 14)
+  ctx.lineTo(halfW - 6, bottomY - 16)
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)'
+  ctx.lineWidth = 2.4
   ctx.stroke()
 }
 

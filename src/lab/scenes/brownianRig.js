@@ -7,8 +7,45 @@
  */
 import { inkStroke } from './thermalRig'
 import microscopePng from '../../assets/rig/microscope.webp'
+import rodPng from '../../assets/rig/rod.webp'
+import dropPng from '../../assets/rig/drop.webp'
 
 export const FONT = '"Microsoft YaHei", sans-serif'
+
+/* ---------------- 大小件写实素材（透明底，未加载好时各自退回手绘） ---------------- */
+const PHOTO_SRC = { rod: rodPng, drop: dropPng }
+const photoBank = {}
+function photoEntry(key) {
+  let e = photoBank[key]
+  if (!e) {
+    const img = typeof Image !== 'undefined' ? new Image() : null
+    e = photoBank[key] = { img, ready: false }
+    if (img) {
+      img.onload = () => { e.ready = true }
+      img.src = PHOTO_SRC[key]
+    }
+  }
+  return e
+}
+
+/**
+ * 画一件写实器材：key = rod | drop
+ * 以 (x, y) 为中心、按给定宽度等比缩放；rot 为弧度（顺时针），flip 水平镜像。
+ * 返回是否已用素材（false 表示还没加载好，调用方自行画手绘版）。
+ */
+export function drawRigPhoto(ctx, key, { x = 0, y = 0, w = 100, rot = 0, flip = false, alpha = 1 } = {}) {
+  const e = photoEntry(key)
+  if (!e.ready) return false
+  const h = w * e.img.naturalHeight / e.img.naturalWidth
+  ctx.save()
+  if (alpha !== 1) ctx.globalAlpha *= alpha
+  ctx.translate(x, y)
+  if (rot) ctx.rotate(rot)
+  if (flip) ctx.scale(-1, 1)
+  ctx.drawImage(e.img, -w / 2, -h / 2, w, h)
+  ctx.restore()
+  return true
+}
 
 /* 显微镜素材：987×1721（已裁掉透明边），按高度 300 本地单位摆放 */
 const microImg = typeof Image !== 'undefined' ? new Image() : null
@@ -61,7 +98,7 @@ function metalRect(ctx, x, y, w, h, { r = 4, top = '#f2f5f7', mid = '#cdd5da', b
 /* ---------------- 显微镜 ---------------- */
 /* 真实素材版：本地坐标底座中心在原点、y 向下，整体约 172×300（同手绘版占位一致） */
 export function drawMicroscope(ctx, opts = {}) {
-  const { x = 0, y = 0, scale = 1, slide = false, dim = false } = opts
+  const { x = 0, y = 0, scale = 1, slide = false, wet = false, dim = false } = opts
   if (!microReady) { drawMicroscopeVector(ctx, opts); return }
   ctx.save()
   ctx.translate(x, y)
@@ -85,7 +122,7 @@ export function drawMicroscope(ctx, opts = {}) {
 
   ctx.drawImage(microImg, -w * 0.5, top, w, h)
 
-  /* 载玻片放到载物台上时，在通光孔上点一小片玻片高光，提示“标本在位” */
+  /* 载玻片放到载物台上时，把玻片画在通光孔位置（有盖玻片就换成“标本玻片”素材） */
   if (slide) {
     ctx.save()
     ctx.translate(-8, -16)
@@ -103,6 +140,20 @@ export function drawMicroscope(ctx, opts = {}) {
     ctx.fill()
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'
     ctx.stroke()
+    if (wet) {
+      /* 盖上盖玻片：中间再叠更小的一片 + 液滴 */
+      ctx.beginPath()
+      ctx.roundRect(-10, -4, 14, 8, 1.2)
+      ctx.fillStyle = 'rgba(246,253,255,0.55)'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)'
+      ctx.lineWidth = 0.9
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(-3, -0.2, 2, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(150,176,190,0.72)'
+      ctx.fill()
+    }
     ctx.restore()
   }
 
@@ -110,7 +161,7 @@ export function drawMicroscope(ctx, opts = {}) {
 }
 
 /* 手绘墨线版（素材未就绪时的兜底）：本地坐标：底座中心在原点，y 向下为正。整体约 250×300 */
-function drawMicroscopeVector(ctx, { x = 0, y = 0, scale = 1, slide = false, dim = false } = {}) {
+function drawMicroscopeVector(ctx, { x = 0, y = 0, scale = 1, slide = false, wet = false, dim = false } = {}) {
   ctx.save()
   ctx.translate(x, y)
   ctx.scale(scale, scale)

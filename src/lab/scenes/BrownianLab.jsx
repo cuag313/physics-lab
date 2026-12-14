@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { RIG, drawBeaker } from './thermalRig'
 import {
-  FONT, chip, drawMicroscope, drawView,
+  FONT, chip, drawMicroscope, drawView, drawRigPhoto,
   makeParticle, makeMolecules, stepMolecules, stepWalk,
 } from './brownianRig'
 
@@ -325,7 +325,7 @@ export default function BrownianLab() {
     ctx.restore()
 
     /* 显微镜 */
-    drawMicroscope(ctx, { x: 150, y: 34, scale: 0.86, slide: st.slide })
+    drawMicroscope(ctx, { x: 150, y: 34, scale: 0.86, slide: st.slide, wet: st.cover })
 
     /* 烧杯 + 悬浊液 */
     if (st.beaker) {
@@ -336,6 +336,7 @@ export default function BrownianLab() {
       ctx.translate(-248, 62)
       drawBeaker(ctx, {
         beaker: RIG.beaker,
+        glass: 'photo',
         liquid,
         levelY: RIG.beaker.waterY,
         bottomY: RIG.beaker.bottomY,
@@ -352,29 +353,24 @@ export default function BrownianLab() {
           }
         },
       })
-      /* 玻璃棒：斜插在杯里，搅拌时轻轻晃动 */
+      /* 玻璃棒：斜插在杯里，搅拌时轻轻晃动（写实素材版） */
       const wig = stirring ? Math.sin(performance.now() / 120) * 0.05 : 0
       ctx.save()
       ctx.rotate(0.02 + wig)
-      ctx.beginPath()
-      ctx.moveTo(-56, -84)
-      ctx.lineTo(14, 26)
-      ctx.strokeStyle = 'rgba(214,232,242,0.95)'
-      ctx.lineWidth = 5
-      ctx.lineCap = 'round'
-      ctx.stroke()
-      ctx.strokeStyle = 'rgba(47,42,38,0.45)'
-      ctx.lineWidth = 1
-      ctx.stroke()
+      if (!drawRigPhoto(ctx, 'rod', { x: -16, y: -19, w: 104, rot: 1.29 })) {
+        ctx.beginPath()
+        ctx.moveTo(-56, -84)
+        ctx.lineTo(14, 26)
+        ctx.strokeStyle = 'rgba(214,232,242,0.95)'
+        ctx.lineWidth = 5
+        ctx.lineCap = 'round'
+        ctx.stroke()
+        ctx.strokeStyle = 'rgba(47,42,38,0.45)'
+        ctx.lineWidth = 1
+        ctx.stroke()
+      }
       ctx.restore()
       ctx.restore()
-
-      chip(ctx, -248, -6, 108, 18, st.ink ? '悬浊液（墨汁 + 水）' : '清水 40 mL', {
-        fill: st.ink ? 'rgba(236,239,241,0.97)' : 'rgba(227,242,253,0.97)',
-        stroke: st.ink ? 'rgba(84,110,122,0.4)' : 'rgba(21,101,192,0.35)',
-        color: st.ink ? '#37474F' : '#1565C0',
-        fs: 8.6,
-      })
     } else {
       // 空位虚线框
       ctx.save()
@@ -454,32 +450,44 @@ export default function BrownianLab() {
     ctx.restore()
     chip(ctx, -121, 108, 36, 14, '墨汁', { fs: 7.6, fill: 'rgba(255,255,255,0.9)' })
 
-    /* 滴管（吸好液后悬在烧杯上方） */
+    /* 滴管（吸好液后悬在烧杯上方，写实素材版） */
     if (st.piped && !st.slide) {
-      ctx.save()
-      ctx.translate(-248, -30)
-      ctx.beginPath()
-      ctx.roundRect(-7, 0, 14, 58, 4)
-      ctx.fillStyle = 'rgba(226,240,248,0.9)'
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(47,42,38,0.55)'
-      ctx.lineWidth = 1.1
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.ellipse(0, -6, 13, 9, 0, 0, Math.PI * 2)
-      ctx.fillStyle = '#9aa3aa'
-      ctx.fill()
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.roundRect(-3, 58, 6, 10, 2)
-      ctx.fillStyle = 'rgba(60,70,80,0.8)'
-      ctx.fill()
-      // 液柱
-      ctx.beginPath()
-      ctx.roundRect(-4, 10, 8, 34, 3)
-      ctx.fillStyle = 'rgba(90,110,120,0.55)'
-      ctx.fill()
-      ctx.restore()
+      if (!drawRigPhoto(ctx, 'drop', { x: -248, y: -6, w: 44 })) {
+        ctx.save()
+        ctx.translate(-248, -30)
+        ctx.beginPath()
+        ctx.roundRect(-7, 0, 14, 58, 4)
+        ctx.fillStyle = 'rgba(226,240,248,0.9)'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(47,42,38,0.55)'
+        ctx.lineWidth = 1.1
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.ellipse(0, -6, 13, 9, 0, 0, Math.PI * 2)
+        ctx.fillStyle = '#9aa3aa'
+        ctx.fill()
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.roundRect(-3, 58, 6, 10, 2)
+        ctx.fillStyle = 'rgba(60,70,80,0.8)'
+        ctx.fill()
+        // 液柱
+        ctx.beginPath()
+        ctx.roundRect(-4, 10, 8, 34, 3)
+        ctx.fillStyle = 'rgba(90,110,120,0.55)'
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+
+    /* 烧杯图注放在器材之后，避免玻璃棒/滴管压住文字 */
+    if (st.beaker) {
+      chip(ctx, -248, -70, 108, 18, st.ink ? '悬浊液（墨汁 + 水）' : '清水 40 mL', {
+        fill: st.ink ? 'rgba(236,239,241,0.97)' : 'rgba(227,242,253,0.97)',
+        stroke: st.ink ? 'rgba(84,110,122,0.4)' : 'rgba(21,101,192,0.35)',
+        color: st.ink ? '#37474F' : '#1565C0',
+        fs: 8.6,
+      })
     }
 
     ctx.restore()
@@ -524,7 +532,7 @@ export default function BrownianLab() {
     ctx.lineTo(r * 0.72, cy + r * 0.62)
     ctx.stroke()
     ctx.restore()
-    drawMicroscope(ctx, { x: sx, y: sy, scale: scSize, slide: st.slide })
+    drawMicroscope(ctx, { x: sx, y: sy, scale: scSize, slide: st.slide, wet: st.cover })
 
     const bx = -W * 0.5 + 50
     const by = VH * 0.82
@@ -538,6 +546,7 @@ export default function BrownianLab() {
       ctx.scale(bs, bs)
       drawBeaker(ctx, {
         beaker: RIG.beaker,
+        glass: 'photo',
         liquid,
         levelY: RIG.beaker.waterY,
         bottomY: RIG.beaker.bottomY,
@@ -555,21 +564,17 @@ export default function BrownianLab() {
       })
       ctx.save()
       ctx.rotate(0.02)
-      ctx.beginPath()
-      ctx.moveTo(-56, -84)
-      ctx.lineTo(14, 26)
-      ctx.strokeStyle = 'rgba(214,232,242,0.95)'
-      ctx.lineWidth = 5
-      ctx.lineCap = 'round'
-      ctx.stroke()
+      if (!drawRigPhoto(ctx, 'rod', { x: -16, y: -19, w: 104, rot: 1.29 })) {
+        ctx.beginPath()
+        ctx.moveTo(-56, -84)
+        ctx.lineTo(14, 26)
+        ctx.strokeStyle = 'rgba(214,232,242,0.95)'
+        ctx.lineWidth = 5
+        ctx.lineCap = 'round'
+        ctx.stroke()
+      }
       ctx.restore()
       ctx.restore()
-      chip(ctx, bx, by - 48, 100, 16, st.ink ? '悬浊液（墨汁 + 水）' : '清水 40 mL', {
-        fill: st.ink ? 'rgba(236,239,241,0.97)' : 'rgba(227,242,253,0.97)',
-        stroke: st.ink ? 'rgba(84,110,122,0.4)' : 'rgba(21,101,192,0.35)',
-        color: st.ink ? '#37474F' : '#1565C0',
-        fs: 8.2,
-      })
     } else {
       ctx.save()
       ctx.translate(bx, by)
@@ -632,20 +637,32 @@ export default function BrownianLab() {
     chip(ctx, bx + 47, by + 14, 32, 13, '墨汁', { fs: 7.2, fill: 'rgba(255,255,255,0.9)' })
 
     if (st.piped && !st.slide) {
-      ctx.save()
-      ctx.translate(bx, by - 70)
-      ctx.beginPath()
-      ctx.roundRect(-6, 0, 12, 48, 4)
-      ctx.fillStyle = 'rgba(226,240,248,0.9)'
-      ctx.fill()
-      ctx.strokeStyle = 'rgba(47,42,38,0.55)'
-      ctx.lineWidth = 1.1
-      ctx.stroke()
-      ctx.beginPath()
-      ctx.ellipse(0, -6, 11, 8, 0, 0, Math.PI * 2)
-      ctx.fillStyle = '#9aa3aa'
-      ctx.fill()
-      ctx.restore()
+      if (!drawRigPhoto(ctx, 'drop', { x: bx, y: by - 46, w: 30 })) {
+        ctx.save()
+        ctx.translate(bx, by - 70)
+        ctx.beginPath()
+        ctx.roundRect(-6, 0, 12, 48, 4)
+        ctx.fillStyle = 'rgba(226,240,248,0.9)'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(47,42,38,0.55)'
+        ctx.lineWidth = 1.1
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.ellipse(0, -6, 11, 8, 0, 0, Math.PI * 2)
+        ctx.fillStyle = '#9aa3aa'
+        ctx.fill()
+        ctx.restore()
+      }
+    }
+
+    /* 烧杯图注放最后，避免玻璃棒/滴管压住文字 */
+    if (st.beaker) {
+      chip(ctx, bx, by - 48, 100, 16, st.ink ? '悬浊液（墨汁 + 水）' : '清水 40 mL', {
+        fill: st.ink ? 'rgba(236,239,241,0.97)' : 'rgba(227,242,253,0.97)',
+        stroke: st.ink ? 'rgba(84,110,122,0.4)' : 'rgba(21,101,192,0.35)',
+        color: st.ink ? '#37474F' : '#1565C0',
+        fs: 8.2,
+      })
     }
 
     ctx.restore()
