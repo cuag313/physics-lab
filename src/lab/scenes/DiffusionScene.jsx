@@ -360,8 +360,12 @@ export default function DiffusionScene() {
 
   /* ---------- ① 气体扩散 ---------- */
   function renderGas(ctx, W, H, s) {
-    const bot = 0.66 - 0.33 * s.mix
-    const top = 0.05 + 0.30 * s.mix
+    /* 两个瓶子容积相同：二氧化氮全部在下瓶（100%），
+       扩散完成后两瓶各分到一半，所以上下瓶浓度都趋向 50% */
+    const cBot = 1 - 0.5 * s.mix
+    const cTop = 0.5 * s.mix
+    const bot = 0.62 * cBot + 0.02
+    const top = 0.62 * cTop + 0.05
     drawGasCloud(ctx, bot, top)
     /* 玻璃片（画在瓶后面，像夹在两瓶中间） */
     drawPlate(ctx, s.open ? 170 : 0)
@@ -397,15 +401,15 @@ export default function DiffusionScene() {
     })
 
     if (s.open && s.mix > 0.12) {
-      chip(ctx, 0, -176, 268, 18, s.mix > 0.8 ? '两瓶颜色一样了：扩散完成' : '密度大也照样往上跑 → 扩散', {
+      chip(ctx, 0, -176, 268, 18, s.mix > 0.93 ? '两瓶浓度都是 50%：扩散完成' : '密度大也照样往上跑 → 扩散', {
         fs: 8.6, fill: 'rgba(255,248,225,0.97)', stroke: 'rgba(255,182,60,0.6)', color: '#B26A00',
       })
     }
 
-    /* 浓度读数 */
+    /* 浓度读数：下瓶 100% → 50%，上瓶 0% → 50% */
     const pct = v => `${Math.round(v * 100)}%`
-    chip(ctx, -178, 112, 132, 16, `下瓶浓度 ${pct(bot / 0.66)}`, { fs: 8, fill: 'rgba(255,255,255,0.94)' })
-    chip(ctx, 206, -86, 132, 16, `上瓶浓度 ${pct(top / 0.66)}`, { fs: 8, fill: 'rgba(255,255,255,0.94)' })
+    chip(ctx, -178, 112, 132, 16, `下瓶浓度 ${pct(cBot)}`, { fs: 8, fill: 'rgba(255,255,255,0.94)' })
+    chip(ctx, 206, -86, 132, 16, `上瓶浓度 ${pct(cTop)}`, { fs: 8, fill: 'rgba(255,255,255,0.94)' })
   }
 
   /* ---------- ② 液体扩散 ---------- */
@@ -728,8 +732,8 @@ export default function DiffusionScene() {
               {step === 0 && (
                 <>
                   <div style={styles.liveItem}><span>时间</span><b style={{ color: '#37474F' }}>{s.open ? `${Math.floor(s.t)} s` : '—'}</b></div>
-                  <div style={styles.liveItem}><span>上瓶浓度</span><b style={{ color: '#8D3A12' }}>{Math.round((0.05 + 0.30 * s.mix) / 0.66 * 100)}%</b></div>
-                  <div style={styles.liveItem}><span>状态</span><b style={{ color: '#1565C0' }}>{s.open ? '扩散中' : '隔开'}</b></div>
+                  <div style={styles.liveItem}><span>上瓶</span><b style={{ color: '#8D3A12' }}>{Math.round(0.5 * s.mix * 100)}%</b></div>
+                  <div style={styles.liveItem}><span>下瓶</span><b style={{ color: '#8D3A12' }}>{Math.round((1 - 0.5 * s.mix) * 100)}%</b></div>
                 </>
               )}
               {step === 1 && (
