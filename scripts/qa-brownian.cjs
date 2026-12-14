@@ -47,7 +47,7 @@ const clickText = async (pg, sel, text) => {
   await sleep(600)
   await pg.screenshot({ path: '_bm-t2-focus.png' })
 
-  console.log('run', await clickText(pg, '.nbbr-btn', '开始观察'))
+  console.log('run', await clickText(pg, '.nbbr-btn', '开始计时记点'))
   await sleep(16000)
   await pg.screenshot({ path: '_bm-t2-run.png' })
   console.log('table', await clickText(pg, '.nbbr-tablebtn button', '数据表'))

@@ -72,7 +72,7 @@ async function run(w, h, tag, mobile) {
   await clickCard(pg, '调焦螺旋')
   await pg.screenshot({ path: `_bm-${tag}-t2focus.png` })
   await pg.evaluate(() => {
-    const el = [...document.querySelectorAll('.nbbr-btn')].find(b => b.innerText.includes('开始观察'))
+    const el = [...document.querySelectorAll('.nbbr-btn')].find(b => b.innerText.includes('开始计时记点'))
     if (el) el.click()
   })
   await sleep(13000)
