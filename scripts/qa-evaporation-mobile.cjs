@@ -74,7 +74,9 @@ async function run(w, h, tag, mobile) {
   console.log(tag, 'tab2', await clickTab(pg, 1))
   await pg.screenshot({ path: `_ev-${tag}-t2init.png` })
   console.log(tag, 'run', await clickAny(pg, '加热 A 杯'))
-  await sleep(8000)
+  await sleep(1400)
+  await pg.screenshot({ path: `_ev-${tag}-t2heat.png` })
+  await sleep(6600)
   await pg.screenshot({ path: `_ev-${tag}-t2run.png` })
 
   const box = await pg.evaluate(() => {

@@ -763,3 +763,678 @@ export function drawThermometer(ctx, {
   ctx.fillStyle = '#e23b34'
   ctx.fill()
 }
+
+/* ===================== 写实器材（照实物照片画，不描墨线） =====================
+ * 1:1 照着实验室实物画：透明玻璃烧杯（倾倒嘴 + 白刻度 + 厚底）、红液玻璃温度计、
+ * 白色台式电子天平。都只依赖上面的 RIG 几何，不改变任何实验的布局。
+ */
+
+/* 写实烧杯：同 RIG.beaker 几何，透明玻璃 + 水的折射 + 白刻度和倾倒嘴 */
+export function drawBeakerReal(ctx, {
+  beaker = RIG.beaker,
+  hasWater = true,
+  liquid = { top: 'rgba(228,244,251,0.82)', bot: 'rgba(150,206,229,0.90)' },
+  levelY = beaker.waterY,
+  ryLevel = beaker.ryWater,
+  bottomY = beaker.bottomY,
+  tube = null,
+  marks = null,
+  warm = 0,
+} = {}) {
+  const { halfW, rimY, ryRim, ryBot } = beaker
+  const botY = bottomY + ryBot * 2
+  const innerW = halfW - 2.5
+
+  /* 桌面接触阴影（左右各一片，靠杯底） */
+  const shY = botY + 2
+  ctx.beginPath()
+  ctx.ellipse(2, shY, halfW * 1.02, ryBot * 1.75, 0, 0, Math.PI * 2)
+  const shg = ctx.createRadialGradient(2, shY, 1, 2, shY, halfW * 1.02)
+  shg.addColorStop(0, 'rgba(38,52,64,0.26)')
+  shg.addColorStop(0.62, 'rgba(38,52,64,0.12)')
+  shg.addColorStop(1, 'rgba(38,52,64,0)')
+  ctx.fillStyle = shg
+  ctx.fill()
+
+  /* 后壁（透过玻璃能看到的背面）：极淡，制造圆柱感 */
+  ctx.beginPath()
+  ctx.ellipse(0, rimY, halfW - 1.5, ryRim, 0, Math.PI, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(196,214,226,0.55)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+
+  /* 水 */
+  if (hasWater) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(-innerW, levelY)
+    ctx.lineTo(-innerW, bottomY - 1)
+    ctx.quadraticCurveTo(0, bottomY + ryBot * 1.45, innerW, bottomY - 1)
+    ctx.lineTo(innerW, levelY)
+    ctx.ellipse(0, levelY, innerW, ryLevel, 0, 0, Math.PI, true)
+    ctx.closePath()
+    const lg = ctx.createLinearGradient(0, levelY, 0, botY)
+    lg.addColorStop(0, liquid.top)
+    lg.addColorStop(0.55, liquid.bot)
+    lg.addColorStop(1, warm > 0.02 ? 'rgba(206,232,244,0.88)' : 'rgba(163,214,234,0.94)')
+    ctx.fillStyle = lg
+    ctx.fill()
+
+    /* 水里的暗部：左右贴壁一圈深一点，中间透亮 */
+    const rg = ctx.createLinearGradient(-innerW, 0, innerW, 0)
+    rg.addColorStop(0, 'rgba(96,150,178,0.34)')
+    rg.addColorStop(0.14, 'rgba(96,150,178,0.05)')
+    rg.addColorStop(0.52, 'rgba(255,255,255,0.05)')
+    rg.addColorStop(0.88, 'rgba(96,150,178,0.10)')
+    rg.addColorStop(1, 'rgba(96,150,178,0.38)')
+    ctx.fillStyle = rg
+    ctx.fill()
+
+    /* 热水：底部一点暖光 */
+    if (warm > 0.02) {
+      const wg = ctx.createRadialGradient(0, bottomY - 4, 2, 0, bottomY - 4, halfW)
+      wg.addColorStop(0, `rgba(255,196,150,${(0.24 * warm).toFixed(3)})`)
+      wg.addColorStop(1, 'rgba(255,196,150,0)')
+      ctx.fillStyle = wg
+      ctx.fill()
+    }
+
+    /* 水面下沿的一条亮带（折射） */
+    ctx.beginPath()
+    ctx.ellipse(0, levelY + 2.4, innerW - 1.4, ryLevel - 1.6, 0, Math.PI * 1.02, Math.PI * 1.95)
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'
+    ctx.lineWidth = 2.1
+    ctx.stroke()
+    ctx.restore()
+
+    /* 液面：亮椭圆 + 细边 + 弯月面 */
+    ctx.beginPath()
+    ctx.ellipse(0, levelY, innerW, ryLevel, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(246,252,255,0.20)'
+    ctx.fill()
+    ctx.beginPath()
+    ctx.ellipse(0, levelY, innerW, ryLevel, 0, 0, Math.PI * 2)
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)'
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    /* 后半圈更亮（水面反光），前半圈偏灰（水面下沿） */
+    ctx.beginPath()
+    ctx.ellipse(0, levelY, innerW - 0.6, ryLevel - 0.4, 0, Math.PI * 1.04, Math.PI * 1.96)
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(0, levelY + 0.6, innerW - 2.2, ryLevel - 1.8, 0, 0, Math.PI)
+    ctx.strokeStyle = 'rgba(126,158,176,0.30)'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+  }
+
+  /* 温度计（玻璃压上来之前先画） */
+  if (tube) tube()
+
+  /* 杯身玻璃：中段几乎全透，左右两侧玻璃加厚变暗 */
+  ctx.beginPath()
+  ctx.moveTo(-halfW, rimY)
+  ctx.lineTo(-halfW, bottomY)
+  ctx.quadraticCurveTo(0, botY, halfW, bottomY)
+  ctx.lineTo(halfW, rimY)
+  ctx.ellipse(0, rimY, halfW, ryRim, 0, 0, Math.PI, true)
+  ctx.closePath()
+  const gg = ctx.createLinearGradient(-halfW, 0, halfW, 0)
+  gg.addColorStop(0, 'rgba(190,216,230,0.50)')
+  gg.addColorStop(0.06, 'rgba(255,255,255,0.16)')
+  gg.addColorStop(0.30, 'rgba(255,255,255,0.05)')
+  gg.addColorStop(0.70, 'rgba(255,255,255,0.04)')
+  gg.addColorStop(0.94, 'rgba(255,255,255,0.14)')
+  gg.addColorStop(1, 'rgba(178,206,222,0.52)')
+  ctx.fillStyle = gg
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(238,248,252,0.95)'
+  ctx.lineWidth = 1.4
+  ctx.stroke()
+  /* 玻璃边缘：外侧一道浅灰，内侧一道亮白，玻璃壁的厚度就出来了 */
+  ctx.strokeStyle = 'rgba(116,146,164,0.62)'
+  ctx.lineWidth = 2.1
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(-halfW + 1.6, rimY)
+  ctx.lineTo(-halfW + 1.6, bottomY)
+  ctx.moveTo(halfW - 1.6, rimY)
+  ctx.lineTo(halfW - 1.6, bottomY)
+  ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+
+  /* 厚底玻璃 */
+  ctx.beginPath()
+  ctx.moveTo(-halfW + 1, bottomY - 0.5)
+  ctx.quadraticCurveTo(0, bottomY + ryBot * 1.9, halfW - 1, bottomY - 0.5)
+  ctx.lineTo(halfW - 1, bottomY + ryBot * 0.5)
+  ctx.quadraticCurveTo(0, botY + 0.6, -halfW + 1, bottomY + ryBot * 0.5)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(224,240,248,0.55)'
+  ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(-halfW + 3, bottomY + 1.2)
+  ctx.quadraticCurveTo(0, bottomY + ryBot * 1.8, halfW - 3, bottomY + 1.2)
+  ctx.strokeStyle = 'rgba(255,255,255,0.72)'
+  ctx.lineWidth = 1.3
+  ctx.stroke()
+
+  /* 白刻度（印在玻璃上，从左侧内壁伸出来） */
+  const ys = marks || [bottomY - 4, bottomY - 19, bottomY - 34, bottomY - 48]
+  const names = ['400', '300', '200', '100']
+  for (let i = 0; i < ys.length; i++) {
+    const yy = ys[i]
+    const long = i % 2 === 1
+    ctx.strokeStyle = 'rgba(255,255,255,0.94)'
+    ctx.lineWidth = long ? 1.5 : 1.1
+    ctx.beginPath()
+    ctx.moveTo(-innerW + 1.5, yy)
+    ctx.lineTo(-innerW + 1.5 + (long ? 15 : 9), yy)
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(120,146,162,0.30)'
+    ctx.lineWidth = 0.6
+    ctx.beginPath()
+    ctx.moveTo(-innerW + 1.5, yy + 0.9)
+    ctx.lineTo(-innerW + 1.5 + (long ? 15 : 9), yy + 0.9)
+    ctx.stroke()
+    if (long && halfW >= 46) {
+      ctx.save()
+      ctx.font = '600 5.6px "Helvetica Neue",Arial,sans-serif'
+      ctx.fillStyle = 'rgba(255,255,255,0.95)'
+      ctx.textAlign = 'right'
+      ctx.textBaseline = 'middle'
+      ctx.fillText(names[i] || '', -innerW + 0.6, yy + 0.2)
+      ctx.restore()
+    }
+  }
+
+  /* 竖向高光：左强右弱 */
+  ctx.beginPath()
+  ctx.moveTo(-halfW + 9, rimY + 11)
+  ctx.quadraticCurveTo(-halfW + 5.5, (rimY + bottomY) / 2, -halfW + 10, bottomY - 11)
+  ctx.strokeStyle = 'rgba(255,255,255,0.72)'
+  ctx.lineWidth = 5.2
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(halfW - 8.5, rimY + 15)
+  ctx.lineTo(halfW - 6.5, bottomY - 14)
+  ctx.strokeStyle = 'rgba(255,255,255,0.30)'
+  ctx.lineWidth = 2.6
+  ctx.stroke()
+
+  /* 杯口外翻唇边 */
+  ctx.beginPath()
+  ctx.ellipse(0, rimY - 0.6, halfW + 1.6, ryRim + 1.1, 0, 0, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+  ctx.lineWidth = 2.2
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.ellipse(0, rimY + 1.2, halfW - 1.2, ryRim - 0.6, 0, 0, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(150,176,190,0.55)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  /* 唇边内侧的厚度（后半圈略暗） */
+  ctx.beginPath()
+  ctx.ellipse(0, rimY, halfW - 2.6, ryRim - 2, 0, Math.PI * 1.02, Math.PI * 1.98)
+  ctx.strokeStyle = 'rgba(168,192,204,0.42)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+
+  /* 倾倒嘴（右侧杯口外翻一个小尖） */
+  ctx.beginPath()
+  ctx.moveTo(halfW - 6, rimY - ryRim * 0.62)
+  ctx.quadraticCurveTo(halfW + 9, rimY - ryRim * 0.42, halfW + 7.5, rimY + 1.2)
+  ctx.quadraticCurveTo(halfW + 3, rimY + 3.4, halfW - 2, rimY + 2.2)
+  ctx.fillStyle = 'rgba(247,252,255,0.88)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(150,176,190,0.62)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+}
+
+/* 写实玻璃温度计：白刻度管 + 红液柱（photo 版，给写实器材的实验用） */
+export function drawThermometerReal(ctx, {
+  x = 0,
+  temp = 20,
+  top = -104,
+  scaleTop = -92,
+  zeroY = 12,
+  bulbY = 22,
+  stop = null,
+  labels = true,
+} = {}) {
+  const colBot = stop == null ? bulbY + 3 : stop
+  const span = zeroY - scaleTop
+  const yOf = v => zeroY - (v / 100) * span
+  const w = 4.6 // 半宽
+
+  /* 玻璃泡 */
+  ctx.beginPath()
+  ctx.ellipse(x, bulbY, w + 1.6, w + 2, 0, 0, Math.PI * 2)
+  const bg = ctx.createRadialGradient(x - 1.6, bulbY - 1.6, 0.6, x, bulbY, w + 2.4)
+  bg.addColorStop(0, '#f0716a')
+  bg.addColorStop(0.55, '#d8322b')
+  bg.addColorStop(1, '#a8201c')
+  ctx.fillStyle = bg
+  ctx.fill()
+
+  /* 管身：外玻璃 + 里面白刻度条 */
+  ctx.beginPath()
+  ctx.roundRect(x - w, top, w * 2, bulbY - top + 1, w)
+  const tg = ctx.createLinearGradient(x - w, 0, x + w, 0)
+  tg.addColorStop(0, 'rgba(226,238,246,0.95)')
+  tg.addColorStop(0.28, 'rgba(255,255,255,0.98)')
+  tg.addColorStop(0.78, 'rgba(246,251,254,0.96)')
+  tg.addColorStop(1, 'rgba(206,222,232,0.95)')
+  ctx.fillStyle = tg
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(150,172,186,0.72)'
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+
+  /* 顶端圆帽 */
+  ctx.beginPath()
+  ctx.ellipse(x, top + 1.2, w, 1.9, 0, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(252,254,255,0.98)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(158,178,192,0.6)'
+  ctx.lineWidth = 0.7
+  ctx.stroke()
+
+  /* 刻度：每 10 ℃ 一条，数字标在左侧 */
+  ctx.save()
+  for (let v = 0; v <= 100; v += 5) {
+    const yy = yOf(v)
+    if (yy < scaleTop - 0.5 || yy > zeroY + 0.5) continue
+    const major = v % 10 === 0
+    ctx.strokeStyle = major ? 'rgba(96,112,124,0.9)' : 'rgba(120,138,150,0.6)'
+    ctx.lineWidth = major ? 0.85 : 0.55
+    ctx.beginPath()
+    ctx.moveTo(x + w - 0.6, yy)
+    ctx.lineTo(x + w - 0.6 - (major ? 2.9 : 1.5), yy)
+    ctx.stroke()
+  }
+  if (labels) {
+    ctx.font = '600 3.9px "Helvetica Neue",Arial,sans-serif'
+    ctx.fillStyle = 'rgba(84,100,112,0.92)'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    for (let v = 0; v <= 100; v += 20) {
+      const yy = yOf(v)
+      if (yy < scaleTop - 0.5 || yy > zeroY + 0.5) continue
+      ctx.fillText(String(v), x - w + 0.5, yy + 0.2)
+    }
+  }
+  ctx.restore()
+
+  /* 红液柱 */
+  const v = Math.max(0, Math.min(100, temp))
+  const hTop = yOf(v)
+  ctx.beginPath()
+  ctx.roundRect(x - 1.25, hTop, 2.5, Math.max(2, colBot - hTop), 1.2)
+  const cg = ctx.createLinearGradient(x - 1.25, 0, x + 1.25, 0)
+  cg.addColorStop(0, '#d3302a')
+  cg.addColorStop(0.4, '#f26a60')
+  cg.addColorStop(1, '#b5241f')
+  ctx.fillStyle = cg
+  ctx.fill()
+
+  /* 玻璃竖向高光 */
+  ctx.beginPath()
+  ctx.moveTo(x - w + 1.1, top + 4)
+  ctx.lineTo(x - w + 1.1, bulbY - 4)
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+}
+
+/* 写实电子天平：白色台式，浅灰称盘 + 绿背光液晶（照视频里的那台） */
+export function drawPlatformScale(ctx, {
+  x = 0,
+  y = 0,          // 称盘上表面（前沿）所在的 y
+  w = 148,
+  depth = 15,     // 称盘纵深（俯视厚度）
+  h = 34,         // 机身高度
+  mass = 0,
+  unit = 'g',
+  decimals = 1,
+  hot = false,
+  tone = '#f7f7f4',
+} = {}) {
+  const half = w / 2
+  const dTop = y - depth
+  const dx = depth * 0.42
+
+  /* 机身投影 */
+  ctx.beginPath()
+  ctx.ellipse(x + 3, y + h + 2, half * 0.94, 6, 0, 0, Math.PI * 2)
+  const sg = ctx.createRadialGradient(x + 3, y + h + 2, 1, x + 3, y + h + 2, half * 0.94)
+  sg.addColorStop(0, 'rgba(40,54,66,0.22)')
+  sg.addColorStop(1, 'rgba(40,54,66,0)')
+  ctx.fillStyle = sg
+  ctx.fill()
+
+  /* 称盘：上表面平行四边形 */
+  ctx.beginPath()
+  ctx.moveTo(x - half, y)
+  ctx.lineTo(x + half, y)
+  ctx.lineTo(x + half - dx, dTop)
+  ctx.lineTo(x - half - dx, dTop)
+  ctx.closePath()
+  const pg = ctx.createLinearGradient(0, dTop, 0, y)
+  pg.addColorStop(0, '#ffffff')
+  pg.addColorStop(0.55, '#f3f5f5')
+  pg.addColorStop(1, '#dfe4e5')
+  ctx.fillStyle = pg
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(146,162,172,0.55)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+
+  /* 称盘边缘不锈钢亮线 */
+  ctx.beginPath()
+  ctx.moveTo(x - half, y)
+  ctx.lineTo(x + half, y)
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+  ctx.lineWidth = 1.6
+  ctx.stroke()
+
+  /* 机身正面 */
+  ctx.beginPath()
+  ctx.roundRect(x - half, y, w, h, 4)
+  const bg = ctx.createLinearGradient(0, y, 0, y + h)
+  bg.addColorStop(0, tone)
+  bg.addColorStop(0.42, '#fbfbf8')
+  bg.addColorStop(1, '#e2e4e1')
+  ctx.fillStyle = bg
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(150,164,172,0.6)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+
+  /* 面板分区：左边留白，右边液晶 */
+  ctx.beginPath()
+  ctx.roundRect(x - half + 10, y + h * 0.30, w * 0.40, h * 0.42, 3)
+  ctx.fillStyle = 'rgba(232,236,236,0.9)'
+  ctx.fill()
+
+  /* 液晶屏 */
+  const lw = w * 0.40
+  const lh = h * 0.46
+  const lx = x + half - 12 - lw
+  const ly = y + h * 0.26
+  ctx.beginPath()
+  ctx.roundRect(lx, ly, lw, lh, 2.4)
+  const lg = ctx.createLinearGradient(lx, ly, lx, ly + lh)
+  lg.addColorStop(0, '#22322b')
+  lg.addColorStop(1, '#16241f')
+  ctx.fillStyle = lg
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(120,136,146,0.5)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+
+  ctx.save()
+  ctx.font = `700 ${Math.round(lh * 0.74)}px "Consolas","Courier New",monospace`
+  ctx.fillStyle = '#79f0a6'
+  ctx.textAlign = 'right'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(mass.toFixed(decimals), lx + lw - 7, ly + lh / 2 + 0.4)
+  ctx.font = `700 ${Math.round(lh * 0.5)}px "PingFang SC","Microsoft YaHei",system-ui`
+  ctx.fillStyle = 'rgba(121,240,166,0.78)'
+  ctx.textAlign = 'left'
+  ctx.fillText(unit, lx + lw - 6.2, ly + lh / 2 + 0.6)
+  ctx.restore()
+
+  /* 两支小脚 */
+  ctx.fillStyle = 'rgba(120,132,140,0.75)'
+  ctx.beginPath()
+  ctx.roundRect(x - half + 12, y + h - 2.4, 10, 3, 1.4)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.roundRect(x + half - 22, y + h - 2.4, 10, 3, 1.4)
+  ctx.fill()
+
+  /* 加热指示灯 */
+  if (hot) {
+    ctx.beginPath()
+    ctx.arc(x - half + 24, y + h * 0.52, 2.4, 0, Math.PI * 2)
+    ctx.fillStyle = '#ff7a4d'
+    ctx.fill()
+  }
+}
+
+/* 石棉网（写实）：方形铁丝网 + 中间石棉圆片，带一点厚度 */
+export function drawGauzeReal(ctx, { x = 0, y = 0, w = 92, depth = 11, th = 4.5, alpha = 1 } = {}) {
+  if (alpha <= 0.02) return
+  ctx.save()
+  ctx.globalAlpha = alpha
+  const half = w / 2
+  const dx = depth * 0.5
+
+  /* 正面厚度 */
+  ctx.beginPath()
+  ctx.moveTo(x - half, y)
+  ctx.lineTo(x + half, y)
+  ctx.lineTo(x + half, y + th)
+  ctx.lineTo(x - half, y + th)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(150,150,146,0.95)'
+  ctx.fill()
+
+  /* 顶面 */
+  ctx.beginPath()
+  ctx.moveTo(x - half, y)
+  ctx.lineTo(x + half, y)
+  ctx.lineTo(x + half - dx, y - depth)
+  ctx.lineTo(x - half - dx, y - depth)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(226,222,212,0.98)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(126,124,116,0.85)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+
+  /* 铁丝网纹 */
+  ctx.save()
+  ctx.clip()
+  ctx.strokeStyle = 'rgba(118,116,108,0.45)'
+  ctx.lineWidth = 0.7
+  for (let i = -half; i <= half; i += 6) {
+    ctx.beginPath()
+    ctx.moveTo(x + i, y)
+    ctx.lineTo(x + i - dx, y - depth)
+    ctx.stroke()
+  }
+  for (let j = 0; j <= depth; j += 4) {
+    ctx.beginPath()
+    ctx.moveTo(x - half, y - j)
+    ctx.lineTo(x + half, y - j)
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  /* 中间石棉圆片 */
+  ctx.beginPath()
+  ctx.ellipse(x - dx * 0.4, y - depth * 0.5, half * 0.62, depth * 0.42, 0, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(238,234,224,0.98)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(158,154,142,0.7)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  ctx.restore()
+}
+
+/* 三脚架（写实）：三条细钢腿，前腿略外撇，下脚有小垫 */
+export function drawTripodReal(ctx, { x = 0, y = 0, baseY = 74, half = 44, alpha = 1 } = {}) {
+  if (alpha <= 0.02) return
+  ctx.save()
+  ctx.globalAlpha = alpha
+
+  /* 桌面上的一圈影子 */
+  ctx.beginPath()
+  ctx.ellipse(x - 4, baseY + 1, half * 1.08, 5.4, 0, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(40,54,66,0.14)'
+  ctx.fill()
+
+  const leg = (x0, y0, x1, y1, wdt) => {
+    const g = ctx.createLinearGradient(x0, 0, x0 + wdt, 0)
+    g.addColorStop(0, '#8f9aa2')
+    g.addColorStop(0.35, '#e9eef1')
+    g.addColorStop(1, '#6d7880')
+    ctx.beginPath()
+    ctx.moveTo(x0, y0)
+    ctx.lineTo(x1, y1)
+    ctx.strokeStyle = '#6e7a83'
+    ctx.lineWidth = 4.4
+    ctx.lineCap = 'round'
+    ctx.stroke()
+    ctx.strokeStyle = '#c7d2d9'
+    ctx.lineWidth = 1.8
+    ctx.stroke()
+  }
+
+  /* 后腿 */
+  leg(x + 6, y + 2, x + half * 0.42, baseY - 1, 2)
+  /* 前两腿 */
+  leg(x - half * 0.86, y + 2, x - half * 0.98, baseY - 1, 2)
+  leg(x + half * 0.5, y + 2, x + half * 0.72, baseY - 1, 2)
+
+  /* 腿脚小垫 */
+  ctx.fillStyle = 'rgba(96,104,110,0.9)'
+  ;[[x - half * 0.98, baseY - 1], [x + half * 0.72, baseY - 1], [x + half * 0.42, baseY - 1]].forEach(([px, py]) => {
+    ctx.beginPath()
+    ctx.ellipse(px, py, 3.4, 1.8, 0, 0, Math.PI * 2)
+    ctx.fill()
+  })
+  ctx.restore()
+}
+
+/* 酒精灯（写实）：玻璃灯体 + 灯酒 + 金属灯口 + 灯芯 + 火焰 */
+export function drawAlcoholLampReal(ctx, {
+  x = 0,
+  baseY = 74,
+  w = 34,
+  h = 30,
+  lit = false,
+  clock = 0,
+  alpha = 1,
+} = {}) {
+  if (alpha <= 0.02) return
+  ctx.save()
+  ctx.globalAlpha = alpha
+  const half = w / 2
+  const bodyTop = baseY - h
+
+  /* 桌面影子 */
+  ctx.beginPath()
+  ctx.ellipse(x + 2, baseY + 1.5, half * 1.1, 3.6, 0, 0, Math.PI * 2)
+  const sg = ctx.createRadialGradient(x + 2, baseY + 1.5, 1, x + 2, baseY + 1.5, half * 1.1)
+  sg.addColorStop(0, 'rgba(40,54,66,0.25)')
+  sg.addColorStop(1, 'rgba(40,54,66,0)')
+  ctx.fillStyle = sg
+  ctx.fill()
+
+  /* 火焰（画在灯体后面） */
+  if (lit) {
+    const fl = 1 + Math.sin(clock * 9) * 0.06 + Math.sin(clock * 15.3) * 0.04
+    const fy = bodyTop - 3
+    const fh = 30 * fl
+    const fg = ctx.createLinearGradient(x, fy - fh, x, fy + 6)
+    fg.addColorStop(0, 'rgba(255,196,92,0.15)')
+    fg.addColorStop(0.35, 'rgba(255,186,72,0.85)')
+    fg.addColorStop(0.75, 'rgba(255,146,44,0.95)')
+    fg.addColorStop(1, 'rgba(120,180,255,0.85)')
+    ctx.beginPath()
+    ctx.moveTo(x, fy - fh)
+    ctx.bezierCurveTo(x + 8.5 * fl, fy - fh * 0.45, x + 7, fy - 2, x, fy + 4)
+    ctx.bezierCurveTo(x - 7, fy - 2, x - 8.5 * fl, fy - fh * 0.45, x, fy - fh)
+    ctx.closePath()
+    ctx.fillStyle = fg
+    ctx.fill()
+    /* 内焰 */
+    ctx.beginPath()
+    ctx.moveTo(x, fy - fh * 0.52)
+    ctx.bezierCurveTo(x + 3.4, fy - fh * 0.24, x + 2.6, fy - 1, x, fy + 1.5)
+    ctx.bezierCurveTo(x - 2.6, fy - 1, x - 3.4, fy - fh * 0.24, x, fy - fh * 0.52)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(255,246,206,0.92)'
+    ctx.fill()
+  }
+
+  /* 灯体：玻璃罐 */
+  ctx.beginPath()
+  ctx.moveTo(x - half, bodyTop + 4)
+  ctx.lineTo(x - half + 1.5, baseY - 3)
+  ctx.quadraticCurveTo(x, baseY + 3.4, x + half - 1.5, baseY - 3)
+  ctx.lineTo(x + half, bodyTop + 4)
+  ctx.closePath()
+  const bg = ctx.createLinearGradient(x - half, 0, x + half, 0)
+  bg.addColorStop(0, 'rgba(206,226,236,0.92)')
+  bg.addColorStop(0.3, 'rgba(255,255,255,0.72)')
+  bg.addColorStop(0.75, 'rgba(238,247,251,0.66)')
+  bg.addColorStop(1, 'rgba(196,218,230,0.92)')
+  ctx.fillStyle = bg
+  ctx.fill()
+
+  /* 灯酒（淡黄） */
+  ctx.beginPath()
+  ctx.moveTo(x - half + 2, bodyTop + 10)
+  ctx.lineTo(x - half + 3, baseY - 4)
+  ctx.quadraticCurveTo(x, baseY + 2, x + half - 3, baseY - 4)
+  ctx.lineTo(x + half - 2, bodyTop + 10)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(246,238,206,0.72)'
+  ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(x - half + 2, bodyTop + 10)
+  ctx.lineTo(x + half - 2, bodyTop + 10)
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+
+  /* 灯体轮廓与高光 */
+  ctx.beginPath()
+  ctx.moveTo(x - half, bodyTop + 4)
+  ctx.lineTo(x - half + 1.5, baseY - 3)
+  ctx.quadraticCurveTo(x, baseY + 3.4, x + half - 1.5, baseY - 3)
+  ctx.lineTo(x + half, bodyTop + 4)
+  ctx.strokeStyle = 'rgba(126,152,168,0.66)'
+  ctx.lineWidth = 1.4
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(x - half + 5.5, bodyTop + 9)
+  ctx.lineTo(x - half + 6.5, baseY - 6)
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+  ctx.lineWidth = 2.6
+  ctx.stroke()
+
+  /* 金属灯口 + 灯芯 */
+  ctx.beginPath()
+  ctx.roundRect(x - 8.5, bodyTop - 2, 17, 7, 2)
+  const mg = ctx.createLinearGradient(x - 8.5, 0, x + 8.5, 0)
+  mg.addColorStop(0, '#9aa4ab')
+  mg.addColorStop(0.35, '#eceff1')
+  mg.addColorStop(1, '#8b959c')
+  ctx.fillStyle = mg
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(120,130,138,0.7)'
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.roundRect(x - 3.2, bodyTop - 7.5, 6.4, 6, 1.6)
+  ctx.fillStyle = lit ? '#8d7a5c' : '#c9c2b2'
+  ctx.fill()
+  /* 灯芯顶端（点着时发红） */
+  if (lit) {
+    ctx.beginPath()
+    ctx.ellipse(x, bodyTop - 7.4, 3.2, 1.3, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(255,138,80,0.9)'
+    ctx.fill()
+  }
+  ctx.restore()
+}

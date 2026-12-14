@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCompactUI } from '../utils/compactUI'
 import { chip } from './brownianRig'
-import { drawBeaker, drawThermometer, inkStroke } from './thermalRig'
+import { drawBeakerReal, drawThermometerReal, drawPlatformScale, drawGauzeReal, drawTripodReal, drawAlcoholLampReal } from './thermalRig'
 
 /**
  * NbEvaporationLab — 蒸发「自己动手」（教科版「探究水蒸发快慢与温度的关系」）
@@ -21,6 +21,14 @@ const TS = 12           // 时间加速：3 min → 15 s
 const C = 0.00147       // 蒸发系数 g/(s·kPa)，标定到 80 ℃ 静置 3 min 约减少 8 g
 const COOL = 0.0021     // 牛顿冷却系数 1/s，80 ℃ 静置 3 min 降到约 60 ℃
 
+/* 实物几何：400 mL 烧杯（高约为宽的 1.3 倍，带倾倒嘴），杯底外沿 y = 34 落在秤盘中间 */
+const CUP = { halfW: 48, rimY: -88, ryRim: 12, bottomY: 20, ryBot: 7, waterY: -52, ryWater: 11 }
+const CUP_FOOT = CUP.bottomY + CUP.ryBot * 2   // 34
+const TABLE_Y = 74
+const SCALE_H = 34
+const SCALE_TOP = TABLE_Y - SCALE_H            // 40 = 秤盘前沿
+const LIFT = 22                                // 加热时把 A 杯抬上石棉网的高度
+
 /* 饱和水蒸气压（kPa，Magnus 公式，0~100 ℃） */
 function pSat(T) {
   return 0.61094 * Math.exp((17.625 * T) / (T + 243.04))
@@ -38,6 +46,7 @@ export default function NbEvaporationLab() {
   const S = useRef({
     phase: 'idle',      // idle | heating | stand | done
     heatT: 0,
+    liftA: 0,           // A 杯被抬上石棉网的程度 0..1
     target: 80,
     t: 0,
     paused: false,
@@ -114,10 +123,14 @@ export default function NbEvaporationLab() {
   function step(dt) {
     const s = S.current
 
+    /* A 杯是否在加热架上（抬起 / 落回天平） */
+    const wantLift = s.phase === 'heating' ? 1 : 0
+    s.liftA += (wantLift - s.liftA) * Math.min(1, dt * 7)
+
     if (s.phase === 'heating') {
       s.heatT += dt
-      s.A.T = AMB + (s.target - AMB) * Math.min(1, s.heatT / 1.2)
-      if (s.heatT >= 1.2) {
+      s.A.T = AMB + (s.target - AMB) * Math.min(1, s.heatT / 3)
+      if (s.heatT >= 3) {
         s.A.T = s.target
         s.phase = 'stand'
         s.t = 0
@@ -152,26 +165,41 @@ export default function NbEvaporationLab() {
     ctx.save()
     ctx.translate(W * 0.5, H * 0.5)
 
-    /* 实验台 */
+    /* 背景墙 + 浅蓝实验台（照视频里的蓝布台面） */
+    const wg = ctx.createLinearGradient(0, -215, 0, TABLE_Y)
+    wg.addColorStop(0, 'rgba(246,249,251,0.98)')
+    wg.addColorStop(1, 'rgba(233,240,244,0.98)')
+    ctx.fillStyle = wg
+    ctx.fillRect(-330, -220, 660, TABLE_Y + 220)
+
     ctx.beginPath()
-    ctx.moveTo(-330, 72)
-    ctx.lineTo(330, 72)
-    ctx.strokeStyle = 'rgba(120,148,162,0.42)'
+    ctx.rect(-330, TABLE_Y, 660, 220 - TABLE_Y)
+    const dg = ctx.createLinearGradient(0, TABLE_Y, 0, 220)
+    dg.addColorStop(0, 'rgba(191,220,231,0.98)')
+    dg.addColorStop(0.35, 'rgba(203,228,237,0.92)')
+    dg.addColorStop(1, 'rgba(214,234,241,0.55)')
+    ctx.fillStyle = dg
+    ctx.fill()
+
+    /* 台面前沿的亮线 + 墙脚阴影 */
+    ctx.beginPath()
+    ctx.moveTo(-330, TABLE_Y)
+    ctx.lineTo(330, TABLE_Y)
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'
     ctx.lineWidth = 2
     ctx.stroke()
     ctx.beginPath()
-    ctx.rect(-330, 72, 660, 30)
-    const dg = ctx.createLinearGradient(0, 72, 0, 102)
-    dg.addColorStop(0, 'rgba(214,226,234,0.5)')
-    dg.addColorStop(1, 'rgba(214,226,234,0)')
-    ctx.fillStyle = dg
-    ctx.fill()
+    ctx.moveTo(-330, TABLE_Y + 3)
+    ctx.lineTo(330, TABLE_Y + 3)
+    ctx.strokeStyle = 'rgba(120,150,164,0.35)'
+    ctx.lineWidth = 1
+    ctx.stroke()
 
     const cupA = -160
     const cupB = 40
 
-    drawCup(ctx, cupA, s.A, s.phase === 'heating' || s.phase === 'stand')
-    drawCup(ctx, cupB, s.B, false)
+    drawCup(ctx, cupA, s.A, s.phase === 'heating' || s.phase === 'stand', s.liftA)
+    drawCup(ctx, cupB, s.B, false, 0)
 
     /* 顶部标注 */
     chip(ctx, cupA, -170, 156, 20, 'A 杯：加热到高温', {
@@ -217,85 +245,72 @@ export default function NbEvaporationLab() {
     ctx.restore()
   }
 
-  function drawCup(ctx, cx, cup, hot) {
-    ctx.save()
-    ctx.translate(cx, 10)
+  function drawCup(ctx, cx, cup, hot, lift = 0) {
+    const rise = lift * LIFT
+    const foot = CUP_FOOT - rise      // 杯底外沿
 
-    /* 水汽：水越热，蒸发越明显 */
+    /* 水汽：水越热，蒸发越明显（从杯口往上飘） */
     const over = Math.max(0, (cup.T - AMB) / 62)
     if (over > 0.02) {
-      for (let i = 0; i < 4; i++) {
-        const ph = (S.current.clock * (0.32 + over * 0.28) + i * 0.25) % 1
-        const x = -30 + i * 20 + Math.sin(S.current.clock * 2 + i) * 3
-        const y = -58 - ph * 46
+      for (let i = 0; i < 5; i++) {
+        const ph = (S.current.clock * (0.34 + over * 0.3) + i * 0.2) % 1
+        const x = cx - 30 + i * 15 + Math.sin(S.current.clock * 2 + i) * 3
+        const y = CUP.rimY - rise - 6 - ph * 44
         const a = over * 0.5 * Math.sin(Math.PI * ph)
         if (a <= 0.01) continue
         ctx.beginPath()
-        ctx.moveTo(x, y + 7)
-        ctx.quadraticCurveTo(x + 5, y, x, y - 7)
-        ctx.strokeStyle = `rgba(150,186,204,${a.toFixed(3)})`
-        ctx.lineWidth = 1.4
+        ctx.moveTo(x, y + 8)
+        ctx.quadraticCurveTo(x + 5, y, x, y - 8)
+        ctx.strokeStyle = `rgba(255,255,255,${(a * 0.9).toFixed(3)})`
+        ctx.lineWidth = 2.2
+        ctx.stroke()
+        ctx.strokeStyle = `rgba(168,198,212,${(a * 0.5).toFixed(3)})`
+        ctx.lineWidth = 0.9
         ctx.stroke()
       }
     }
 
-    drawBeaker(ctx, {
-      glass: 'ink',
-      liquid: { top: '#cdeefb', bot: '#7fc9e6' },
-      tube: () => drawThermometer(ctx, {
-        x: 24, temp: cup.T, top: -104, scaleTop: -92, zeroY: 12, bulbY: 22, ticks: 'coarse',
+    ctx.save()
+    ctx.translate(cx, 0)
+
+    /* 电子天平（杯在架上时收起来） */
+    if (lift < 0.99) {
+      ctx.save()
+      ctx.globalAlpha = 1 - lift
+      drawPlatformScale(ctx, {
+        x: 0,
+        y: SCALE_TOP,
+        w: 132,
+        h: SCALE_H,
+        mass: lift > 0.06 ? 0 : cup.m,
+        hot,
+      })
+      ctx.restore()
+    }
+
+    /* 加热架上：石棉网 + 三脚架 + 酒精灯 */
+    if (lift > 0.02) {
+      const gFront = foot + 6
+      drawTripodReal(ctx, { x: 0, y: gFront + 4.5, baseY: TABLE_Y, half: 46, alpha: lift })
+      drawAlcoholLampReal(ctx, {
+        x: 0, baseY: TABLE_Y, lit: S.current.phase === 'heating', clock: S.current.clock, alpha: lift,
+      })
+      drawGauzeReal(ctx, { x: 0, y: gFront, w: 92, depth: 11, alpha: lift })
+    }
+
+    ctx.translate(0, -rise)
+    drawBeakerReal(ctx, {
+      beaker: CUP,
+      levelY: CUP.waterY,
+      ryLevel: CUP.ryWater,
+      warm: Math.max(0, (cup.T - AMB) / 62),
+      tube: () => drawThermometerReal(ctx, {
+        x: 16, temp: cup.T, top: -126, scaleTop: -110, zeroY: 10, bulbY: 18, stop: 21,
       }),
     })
     ctx.restore()
-
-    /* 电子秤 */
-    drawBalance(ctx, cx, 40, cup.m, hot)
   }
 
-  function drawBalance(ctx, cx, topY, mass, hot) {
-    ctx.beginPath()
-    ctx.roundRect(cx - 72, topY, 144, 8, 3)
-    const pg = ctx.createLinearGradient(0, topY, 0, topY + 8)
-    pg.addColorStop(0, '#EDF3F7')
-    pg.addColorStop(1, '#C3CDD5')
-    ctx.fillStyle = pg
-    ctx.fill()
-    inkStroke(ctx, 1.3)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.roundRect(cx - 64, topY + 8, 128, 26, 5)
-    const bg = ctx.createLinearGradient(0, topY + 8, 0, topY + 34)
-    bg.addColorStop(0, '#79858F')
-    bg.addColorStop(1, '#39424A')
-    ctx.fillStyle = bg
-    ctx.fill()
-    inkStroke(ctx, 1.6)
-    ctx.stroke()
-
-    ctx.beginPath()
-    ctx.roundRect(cx - 46, topY + 13, 92, 16, 3)
-    ctx.fillStyle = '#16211C'
-    ctx.fill()
-
-    ctx.font = '700 12px "Consolas", ui-monospace, monospace'
-    ctx.fillStyle = '#7DF3A8'
-    ctx.textAlign = 'right'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(mass.toFixed(1), cx + 30, topY + 21.5)
-    ctx.font = '700 8px "PingFang SC","Microsoft YaHei",system-ui'
-    ctx.fillStyle = 'rgba(125,243,168,0.8)'
-    ctx.textAlign = 'left'
-    ctx.fillText('g', cx + 34, topY + 21.5)
-    ctx.textBaseline = 'alphabetic'
-
-    if (hot) {
-      ctx.beginPath()
-      ctx.arc(cx + 52, topY + 21, 2.6, 0, Math.PI * 2)
-      ctx.fillStyle = '#FF7A4D'
-      ctx.fill()
-    }
-  }
 
   function drawChart(ctx, { x, y, w, h, s }) {
     ctx.save()
