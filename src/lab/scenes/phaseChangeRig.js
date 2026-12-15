@@ -17,8 +17,8 @@ export function hash(n) {
 
 /* ---------------- 碎冰 ---------------- */
 /* melt 0→1：冰粒从上层开始消失，水面随之略升，杯里只剩水 */
-export function drawIceChunks(ctx, { levelY, bottomY, halfW, melt = 0, iceTint = 0, chip = 1 } = {}) {
-  const N = 40
+export function drawIceChunks(ctx, { levelY, bottomY, halfW, melt = 0, iceTint = 0, chip = 1, count = 40 } = {}) {
+  const N = count
   const top = levelY - 8 + melt * 8
   const span = Math.max(6, bottomY - top)
   for (let i = 0; i < N; i++) {
