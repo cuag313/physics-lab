@@ -21,6 +21,7 @@ import {
   drawIodineHammer,
   drawTTCurve,
 } from './phaseChangeRig'
+import { drawPhaseSummary } from './phaseChangeSummary'
 
 /**
  * PhaseChangeScene — 物态变化综合
@@ -48,6 +49,7 @@ const STEPS = [
   { short: '① 熔化·凝固', tiny: '① 熔化', name: '冰 ⇄ 水' },
   { short: '② 汽化·液化', tiny: '② 汽化', name: '水 ⇄ 水蒸气' },
   { short: '③ 升华·凝华', tiny: '③ 升华', name: '碘 ⇄ 碘蒸气' },
+  { short: '④ 知识总表', tiny: '④ 总表', name: '六种变化' },
 ]
 
 const STEP_GUIDE = {
@@ -69,6 +71,12 @@ const STEP_GUIDE = {
     '管内很快充满紫色气体，碘颗粒变少 —— 固态碘直接升华成碘蒸气（吸热）。',
     '取出放进冷水，紫色变淡、内壁长出针状晶体 —— 碘蒸气直接凝华（放热），全程没有液态碘。',
   ],
+  3: [
+    '先看左边的三态图：只有三条路 —— 固⇄液、液⇄气、固⇄气，六个名字都挂在这三条路上。',
+    '再看右边的总表：每个变化对应“方向 + 吸放热 + 生活实例”，吸热三个（熔化、汽化、升华），放热三个（凝固、液化、凝华）。',
+    '晶体与非晶体的区别只在“有没有平台”：冰、海波等晶体有熔点，松香、玻璃等非晶体温度一直升高。',
+    '把现象往回套：雾、露、白气是液化（气→液）；雪、霜、冰花是凝华（气→固）。',
+  ],
 }
 
 const STEP_NOTES = {
@@ -87,21 +95,28 @@ const STEP_NOTES = {
     '碘锤必须密封，碘蒸气有刺激性，实验在通风处进行。',
     '升华吸热、凝华放热：干冰、樟脑丸变小是升华，霜、冰花是凝华。',
   ],
+  3: [
+    '只有一个标准大气压下才是 100 ℃：气压变化，沸点也跟着变。',
+    '“白气”不是水蒸气：水蒸气无色看不见，白气是水蒸气液化成的小水珠。',
+    '三个“吸热”里，熔化和汽化都要经过液态，升华直接从固态跳到气态。',
+  ],
 }
 
 const STEP_TIP = {
   0: '0 ℃ 的两段平台：升温时是熔化（吸热），降温时是凝固（放热）。',
   1: '沸腾时持续吸热、温度不变；杯口“白气”遇冷液化成水珠。',
   2: '固态碘 ⇄ 紫色碘蒸气，中间没有液态 —— 升华吸热、凝华放热。',
+  3: '六种变化就三条路：熔化⇄凝固（0 ℃）、汽化⇄液化（100 ℃）、升华⇄凝华（如碘）。',
 }
 
 const STEP_CONCLUSION = {
   0: '晶体熔化时吸热但温度保持在熔点不变，凝固时放热但温度保持在凝固点不变；同种晶体熔点等于凝固点。非晶体没有固定熔点，熔化时温度一直升高。',
   1: '汽化（蒸发、沸腾）吸热，液化放热。液体沸腾时吸热但温度保持在沸点不变；降低温度或压缩体积都能使气体液化。',
   2: '升华是固态直接变成气态，吸热；凝华是气态直接变成固态，放热。升华和凝华都不经过液态。',
+  3: '熔化、汽化、升华吸热，凝固、液化、凝华放热；晶体有固定熔点（冰 0 ℃），液体有固定沸点（水 100 ℃，标准大气压）；晶体熔化与液体沸腾时吸热但温度不变。',
 }
 
-const ACCENT = ['#1565C0', '#C62828', '#7B1FA2']
+const ACCENT = ['#1565C0', '#C62828', '#7B1FA2', '#00695C']
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 
@@ -187,6 +202,7 @@ export default function PhaseChangeScene() {
 
   /* ---------------- 物理 ---------------- */
   function tick(s, dt) {
+    if (s.step === 3) return
     if (s.step === 0) tickMelt(s, dt)
     else if (s.step === 1) tickBoil(s, dt)
     else tickIodine(s, dt)
@@ -269,6 +285,11 @@ export default function PhaseChangeScene() {
     ctx.fillRect(0, 0, W, H)
     ctx.save()
     ctx.translate(W * 0.5, H * 0.5)
+    if (S.current.step === 3) {
+      drawPhaseSummary(ctx, { W, H })
+      ctx.restore()
+      return
+    }
     drawBackdrop(ctx, W, H)
     if (S.current.step === 2) drawIodine(ctx, S.current, R)
     else drawMeltBoil(ctx, S.current, R)
@@ -714,7 +735,7 @@ export default function PhaseChangeScene() {
       s.drops = 0
       s.boiled = 0
       s.data1 = []
-    } else {
+    } else if (i === 2) {
       s.iod = 'idle'
       s.vapor = 0
       s.crystals = 0
@@ -732,6 +753,7 @@ export default function PhaseChangeScene() {
 
   function primary() {
     const s = S.current
+    if (s.step === 3) { chooseStep(0); return }
     if (s.step === 0) {
       s.started = true
       s.heating = !s.heating
@@ -758,19 +780,29 @@ export default function PhaseChangeScene() {
   const accent = ACCENT[step]
   const meltInfo = meltPhase(s)
 
-  const primaryLabel = step === 0
-    ? (!s.started ? '🔥 加热碎冰' : (s.heating ? '❄ 换成冰盐水冷却' : '🔥 改成加热'))
-    : step === 1
-      ? (!s.started ? '🔥 开始加热' : (s.temp >= 99.9 && s.drops >= 0.99 ? '↺ 停止加热' : s.paused ? '▶ 继续加热' : '⏸ 暂停加热'))
-      : (s.iod === 'idle' ? '🔥 把碘锤放进热水' : s.iod === 'hot' ? '🧊 取出，放入冷水' : '🔥 再放回热水')
+  const primaryLabel = step === 3
+    ? '↩ 回到 ① 熔化·凝固'
+    : step === 0
+      ? (!s.started ? '🔥 加热碎冰' : (s.heating ? '❄ 换成冰盐水冷却' : '🔥 改成加热'))
+      : step === 1
+        ? (!s.started ? '🔥 开始加热' : (s.temp >= 99.9 && s.drops >= 0.99 ? '↺ 停止加热' : s.paused ? '▶ 继续加热' : '⏸ 暂停加热'))
+        : (s.iod === 'idle' ? '🔥 把碘锤放进热水' : s.iod === 'hot' ? '🧊 取出，放入冷水' : '🔥 再放回热水')
 
-  const footNote = step === 0
+  const footNote = step === 3
+    ? '三个吸热（熔化、汽化、升华）｜三个放热（凝固、液化、凝华）'
+    : step === 0
     ? '0 ℃ 两段平台：熔化吸热、凝固放热'
     : step === 1
       ? '100 ℃ 沸腾平台；玻璃片下的水珠是“白气”液化来的'
       : '碘熔点 113.7 ℃ ＞ 热水 96 ℃：只能升华'
 
-  const liveItems = step === 0
+  const liveItems = step === 3
+    ? [
+      { k: '冰的熔点', v: '0 ℃', c: '#0D47A1' },
+      { k: '水的沸点', v: '100 ℃', c: '#B71C1C' },
+      { k: '碘的熔点', v: '113.7 ℃', c: '#6A1B9A' },
+    ]
+    : step === 0
     ? [
       { k: '温度', v: `${s.temp.toFixed(1)} ℃`, c: '#0D47A1' },
       { k: '状态', v: meltInfo.state, c: '#2E7D32' },
@@ -847,7 +879,7 @@ export default function PhaseChangeScene() {
               <span style={styles.badge}>八年级</span>
             </div>
 
-            <div style={styles.stepRow}>
+            <div style={{ ...styles.stepRow, display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
               {STEPS.map((item, i) => (
                 <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
                   {compact ? item.tiny : item.short}
@@ -877,22 +909,21 @@ export default function PhaseChangeScene() {
                 </Section>
               </>
             )}
-            <Section title={`操作步骤 · ${STEPS[step].name}`} color="#2E7D32">
+            <Section title={`${step === 3 ? '复习要点' : `操作步骤 · ${STEPS[step].name}`}`} color="#2E7D32">
               <ol style={styles.ol}>
                 {STEP_GUIDE[step].map((line, i) => <li key={i}>{line}</li>)}
               </ol>
             </Section>
-            <Section title="注意事项" color="#C62828">
+            <Section title={step === 3 ? '易错点' : '注意事项'} color="#C62828">
               <ul style={styles.ul}>
                 {STEP_NOTES[step].map((line, i) => <li key={i}>{line}</li>)}
               </ul>
             </Section>
-            <Section title="实验结论" color="#E65100"><div>{STEP_CONCLUSION[step]}</div></Section>
+            <Section title={step === 3 ? '一句话总结' : '实验结论'} color="#E65100">
+              <div>{STEP_CONCLUSION[step]}</div>
+            </Section>
             <Section title="六种物态变化" color="#455A64">
-              <div style={{ fontSize: 11, lineHeight: 1.7 }}>
-                <div><b style={{ color: '#C62828' }}>吸热</b>：熔化（固→液）、汽化（液→气）、升华（固→气）</div>
-                <div><b style={{ color: '#1565C0' }}>放热</b>：凝固（液→固）、液化（气→液）、凝华（气→固）</div>
-              </div>
+              <PhaseChangeTable />
             </Section>
           </div>
 
@@ -915,7 +946,59 @@ function Section({ title, color, children }) {
   )
 }
 
+/* 六种物态变化：给「一眼对照」用的紧凑表 —— 方向 + 吸放热 + 实例，四列定宽 */
+const PC_ROWS = [
+  ['熔化', '固 → 液', '吸热', '冰化成水、雪化了'],
+  ['凝固', '液 → 固', '放热', '水结成冰、铸件成型'],
+  ['汽化', '液 → 气', '吸热', '衣服晾干、水烧开'],
+  ['液化', '气 → 液', '放热', '雾、露、白气、镜片水雾'],
+  ['升华', '固 → 气', '吸热', '干冰变小、樟脑丸变小'],
+  ['凝华', '气 → 固', '放热', '霜、雪、雾凇、窗上冰花'],
+]
+
+function PhaseChangeTable() {
+  return (
+    <>
+      <table style={styles.pcTable}>
+        <colgroup>
+          <col style={{ width: '18%' }} />
+          <col style={{ width: '24%' }} />
+          <col style={{ width: '18%' }} />
+          <col style={{ width: '40%' }} />
+        </colgroup>
+        <thead>
+          <tr>
+            <th style={styles.pcTh}>变化</th>
+            <th style={styles.pcTh}>方向</th>
+            <th style={styles.pcTh}>吸/放热</th>
+            <th style={styles.pcTh}>实例</th>
+          </tr>
+        </thead>
+        <tbody>
+          {PC_ROWS.map(([name, dir, heat, eg], i) => (
+            <tr key={name} style={i % 2 === 0 ? styles.pcTrAlt : null}>
+              <td style={{ ...styles.pcTd, color: heat === '吸热' ? '#C62828' : '#1565C0', fontWeight: 800 }}>{name}</td>
+              <td style={styles.pcTd}>{dir}</td>
+              <td style={{ ...styles.pcTd, color: heat === '吸热' ? '#C62828' : '#1565C0', fontWeight: 700 }}>{heat}</td>
+              <td style={{ ...styles.pcTd, color: '#546E7A' }}>{eg}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div style={styles.pcFoot}>冰 0 ℃ 熔化（凝固点同为 0 ℃）；水 100 ℃ 沸腾（标准大气压）</div>
+    </>
+  )
+}
+
 const styles = {
+  pcTable: { width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: 11 },
+  pcTh: {
+    textAlign: 'left', padding: '4px 4px', color: '#78909C', fontWeight: 700,
+    borderBottom: '1px solid #DCE6EC', fontSize: 10.5, whiteSpace: 'nowrap',
+  },
+  pcTd: { padding: '5px 4px', borderBottom: '1px solid #EFF4F7', color: '#37474F', lineHeight: 1.35, verticalAlign: 'top' },
+  pcTrAlt: { background: '#FAFCFD' },
+  pcFoot: { marginTop: 7, fontSize: 10.5, color: '#78909C', lineHeight: 1.5 },
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F7FAFD' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
