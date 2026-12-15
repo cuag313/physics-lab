@@ -199,7 +199,7 @@ function ZoomHost({ children }) {
     gestureRef.current = null
     setMoving(false)
     commit({ s, x: b.x, y: b.y })
-  }, [bounds, commit])
+  }, [bounds, commit, measure])
 
   /* 找目标 + 场景切换后重找（React 会整棵替换场景子树） */
   useEffect(() => {
@@ -330,14 +330,14 @@ function ZoomHost({ children }) {
     <div ref={hostRef} className="mz-host">
       {children}
       <div className="mz-tools">
-        <button type="button" className="mz-btn" onClick={fitAll} title="把整个电路缩进屏内">⤢ 全览</button>
+        <button type="button" className="mz-btn" onClick={fitAll} title="把整张场景缩进屏内">⤢ 全览</button>
         {zoomed && (
           <button type="button" className="mz-btn" onClick={reset} title="回到 1:1，恢复操作">
             {view.s.toFixed(1)}× · 复位
           </button>
         )}
       </div>
-      {!zoomed && hint && <span className="mz-hint">双指开合只缩放场景，右下「全览」看整张电路</span>}
+      {!zoomed && hint && <span className="mz-hint">双指开合只缩放场景，右下「全览」看整张图</span>}
     </div>
   )
 }

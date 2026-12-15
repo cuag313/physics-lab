@@ -11,7 +11,7 @@ import { drawIodineHammer } from './phaseChangeRig'
  * 设计要旨
  * 1) 器材 1:1 实物：场景内 1 cm ≈ 13.1 px。250 mL 烧杯 Ø70×95 mm（宽高比 0.74）、
  *    碘锤总长 80 mm（锤头 Ø20×32、柄 Ø7×50），按毫米折算，玻璃用写实画法。
- * 2) 交互就是「动手」：抓住碘锤拖进热水浴 / 冷水浴，松手即定位；拖回台面就是取出。
+ * 2) 交互就是「动手」：抓住碘锤拖进热水浴 / 冰水浴，松手即定位；拖回台面就是取出。
  * 3) 关键现象放大：右上角放大镜 3.4× 看管腔——紫色碘蒸气 / 针状晶体 / 固态颗粒。
  * 4) 只讲一件事：热水 96 ℃ < 碘熔点 113.7 ℃，碘只能升华，全程没有液态碘。
  */
@@ -28,7 +28,7 @@ const COLD_X = 150
 const REST_X = -250
 
 const HOT_T = 96
-const COLD_T = 12
+const COLD_T = 0                                            // 杯里带浮冰 → 冰水混合物 0 ℃，不能写 12 ℃
 
 const HAMMER_SCALE = 0.82                                     // 128 局部单位 = 80 mm ≈ 105 px（13.1 px/cm）
 const HEAD_HALF = 25.6 * HAMMER_SCALE                        // 球头半高 ≈ 21 px，用来「落在」台面/杯底
@@ -42,7 +42,7 @@ const CARD_Y = [-150, -34, 82]
 const CARD_DEF = [
   { key: 'hammer', name: '碘锤', sub: '密封玻璃管' },
   { key: 'hot', name: '热水', sub: `约 ${HOT_T} ℃` },
-  { key: 'cold', name: '冷水', sub: `约 ${COLD_T} ℃` },
+  { key: 'cold', name: '冰水', sub: `约 ${COLD_T} ℃` },
 ]
 
 export default function NbPhaseChangeLab() {
@@ -143,8 +143,12 @@ export default function NbPhaseChangeLab() {
       s.t += dt
       s.vapor = Math.max(0, s.vapor - dt / 6)
       s.crystals = Math.min(1, s.crystals + dt / 6)
+    } else if (s.vapor > 0) {
+      /* 取出放回台面：管内 96 ℃ 的饱和碘蒸气落到室温，必然在管壁直接凝华（比浸冰水慢） */
+      s.t += dt
+      s.vapor = Math.max(0, s.vapor - dt / 11)
+      s.crystals = Math.min(1, s.crystals + dt / 11)
     }
-    /* 放在台面上：密封管内蒸气与晶体处于平衡，不再变化 */
   }
 
   /* ---------------- 绘制 ---------------- */
@@ -284,7 +288,7 @@ export default function NbPhaseChangeLab() {
       ctx.restore()
 
       const on = hot ? s.where === 'hot' : s.where === 'cold'
-      chip(ctx, cx, BENCH + 30, 106, 19, hot ? `热水浴 ${HOT_T} ℃` : `冷水浴 ${COLD_T} ℃`, {
+      chip(ctx, cx, BENCH + 30, 106, 19, hot ? `热水浴 ${HOT_T} ℃` : `冰水浴 ${COLD_T} ℃`, {
         fs: 8.6,
         fill: on
           ? (hot ? 'rgba(255,244,231,0.99)' : 'rgba(232,245,253,0.99)')
@@ -298,7 +302,7 @@ export default function NbPhaseChangeLab() {
     else drawGhost(ctx, HOT_X, '热水')
 
     if (s.placed.cold) bath(COLD_X, false)
-    else drawGhost(ctx, COLD_X, '冷水')
+    else drawGhost(ctx, COLD_X, '冰水')
   }
 
   function drawGhost(ctx, cx, name) {
@@ -458,7 +462,7 @@ export default function NbPhaseChangeLab() {
         : s.where === 'hot' ? 2
           : (s.placed.hammer && s.placed.hot && s.placed.cold) ? 2 : 1
 
-    const steps = ['① 器材上台面', '② 浸入热水', '③ 移入冷水', '④ 完成']
+    const steps = ['① 器材上台面', '② 浸入热水', '③ 移入冰水', '④ 完成']
     steps.forEach((label, i) => {
       const on = step > i
       const cur = step === i + 1
@@ -476,7 +480,9 @@ export default function NbPhaseChangeLab() {
         ? '碘在升华：管内紫色碘蒸气越来越浓（吸热）'
         : s.where === 'cold'
           ? '碘在凝华：紫色变淡，内壁长出针状晶体（放热）'
-          : s.drag
+          : s.vapor > 0.04
+            ? '取出后台面冷却：管内碘蒸气也在管壁慢慢凝华（放热）'
+            : s.drag
             ? '松手就放进去：拖到热水浴里'
             : (!s.placed.hot || !s.placed.cold)
               ? '先把器材放上台面：点左侧器材卡'
@@ -572,7 +578,7 @@ export default function NbPhaseChangeLab() {
         s.phase = 'cold'
         if (!s.rows.some(r => r.k === 2)) {
           s.rows = [...s.rows, {
-            k: 2, act: '② 放入冷水', see: '紫色变淡，内壁长出针状晶体', change: '凝华', heat: '放热',
+            k: 2, act: '② 放入冰水', see: '紫色变淡，内壁长出针状晶体', change: '凝华', heat: '放热',
           }]
           setTimeout(() => {
             if (S.current.where === 'cold') { S.current.phase = 'done'; bump() }
@@ -648,7 +654,7 @@ export default function NbPhaseChangeLab() {
         <div style={styles.head}>
           <div>
             <div style={styles.title}>🧪 碘锤 · 自己动手</div>
-            <div style={styles.sub}>热水浴升华 → 冷水浴凝华</div>
+            <div style={styles.sub}>热水浴升华 → 冰水浴凝华</div>
           </div>
           <span style={styles.badge}>八年级</span>
         </div>
@@ -657,7 +663,7 @@ export default function NbPhaseChangeLab() {
           <div>
             <div style={styles.readK}>位置</div>
             <div style={styles.readV}>
-              {s.where === 'hot' ? '热水浴' : s.where === 'cold' ? '冷水浴' : '台面'}
+              {s.where === 'hot' ? '热水浴' : s.where === 'cold' ? '冰水浴' : '台面'}
             </div>
           </div>
           <div>
@@ -676,7 +682,7 @@ export default function NbPhaseChangeLab() {
 
         <p style={styles.note}>
           碘锤是一只密封玻璃管，底部装着暗紫色的固态碘颗粒。抓住它拖进热水浴，管里会充满紫色气体；
-          再拖进冷水浴，紫色慢慢变淡，内壁上长出一层针状晶体。
+          再拖进冰水浴（0 ℃，杯里带浮冰），紫色慢慢变淡，内壁上长出一层针状晶体。
         </p>
 
         <div style={styles.secTitle}>数据记录</div>
@@ -694,7 +700,7 @@ export default function NbPhaseChangeLab() {
               const row = s.rows.find(r => r.k === k)
               return (
                 <tr key={k}>
-                  <td style={styles.td}>{k === 1 ? '① 放入热水' : '② 放入冷水'}</td>
+                  <td style={styles.td}>{k === 1 ? '① 放入热水' : '② 放入冰水'}</td>
                   <td style={styles.td}>{row ? row.see : '—'}</td>
                   <td style={{ ...styles.td, color: row ? '#6A1B9A' : '#B0BEC5', fontWeight: 700 }}>
                     {row ? row.change : '—'}

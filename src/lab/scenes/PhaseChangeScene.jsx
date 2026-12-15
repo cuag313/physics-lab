@@ -32,7 +32,7 @@ import { drawPhaseSummary } from './phaseChangeSummary'
  *   ② 汽化·液化：水加热到 100 ℃ 沸腾，气泡上升变大、水面翻腾；
  *      杯口斜放一块冷玻璃片，白气遇冷液化成小水珠挂在玻璃片下表面。
  *   ③ 升华·凝华：碘锤放进热水（≤100 ℃，低于碘熔点 113.7 ℃），碘颗粒直接变成紫色碘蒸气；
- *      取出放进冷水，蒸气又直接凝华成针状碘晶体 —— 全程不出现液态碘。
+ *      取出放进冰水（0 ℃，杯里浮冰 → 冰水混合物），蒸气又直接凝华成针状碘晶体 —— 全程不出现液态碘。
  *
  * Tab2 自己动手：碘锤实验（NbPhaseChangeLab）。
  */
@@ -69,7 +69,7 @@ const STEP_GUIDE = {
     '碘锤是密封的玻璃管，底部装着暗紫色的固态碘颗粒。',
     '把碘锤放进热水（约 96 ℃，低于碘的熔点 113.7 ℃）。',
     '管内很快充满紫色气体，碘颗粒变少 —— 固态碘直接升华成碘蒸气（吸热）。',
-    '取出放进冷水，紫色变淡、内壁长出针状晶体 —— 碘蒸气直接凝华（放热），全程没有液态碘。',
+    '取出放进冰水（0 ℃），紫色变淡、内壁长出针状晶体 —— 碘蒸气直接凝华（放热），全程没有液态碘。',
   ],
   3: [
     '先看左边的三态图：只有三条路 —— 固⇄液、液⇄气、固⇄气，六个名字都挂在这三条路上。',
@@ -134,6 +134,8 @@ export default function PhaseChangeScene() {
     melt: 0,
     heating: false,
     started: false,
+    /* 加热到 26 ℃ 自动停火：曲线在 26 ℃ 收尾，不能再拉出一段“假平台” */
+    capStop: false,
     /* ② 沸腾 / 液化 */
     drops: 0,
     boiled: 0,
@@ -215,15 +217,18 @@ export default function PhaseChangeScene() {
   }
 
   function tickMelt(s, dt) {
+    /* 到 26 ℃ 就自动停火：t 不再前进 → 曲线在该点收尾，不会画出第二段平台 */
+    if (s.capStop) return
     if (s.started) s.t += dt
     /* 三段清晰可读：
        ① 冰升温（−12 → 0，一直往上涨，不能停）
        ② 0 ℃ 平台：冰在熔化，温度不变、冰量减少、水量增加
-       ③ 全化成水后再升温（0 → 26），可见温度继续爬升 */
+       ③ 全化成水后再升温（0 → 26，可见温度继续爬升），到 26 ℃ 自动停火 */
     if (s.heating) {
       if (s.melt <= 0.001 && s.temp < 0) s.temp = Math.min(0, s.temp + 2.6 * dt)
       else if (s.melt < 1) { s.melt = Math.min(1, s.melt + dt / 8); s.temp = 0 }
-      else s.temp = Math.min(26, s.temp + 2.0 * dt)
+      else if (s.temp < 26) s.temp = Math.min(26, s.temp + 2.0 * dt)
+      else s.capStop = true
     } else {
       /* 换成冰盐水冷却，降温比升温快一些 */
       if (s.melt >= 0.999 && s.temp > 0) s.temp = Math.max(0, s.temp - 3.0 * dt)
@@ -262,6 +267,9 @@ export default function PhaseChangeScene() {
   }
 
   function meltPhase(s) {
+    if (s.capStop) {
+      return { state: '液态（水）', process: '26 ℃ 已停火', hot: false, stopped: true }
+    }
     if (s.melt <= 0.001) {
       return { state: s.temp < -0.5 ? '固态（冰）' : '固态（冰）', process: s.heating ? '吸热升温' : '放热降温', hot: s.heating }
     }
@@ -345,7 +353,8 @@ export default function PhaseChangeScene() {
     const cx = -150
     const cy = BENCH - 139 * SC
     const tubeX = -34
-    const lit = step === 0 ? s.heating : (s.heating && !s.paused)
+    /* 到 26 ℃ 自动停火 → 火焰跟着灭，不能出现“显示已停火、酒精灯还烧着” */
+    const lit = step === 0 ? (s.heating && !s.capStop) : (s.heating && !s.paused)
     /* 顶杆只伸到温度计夹头，别留一截空横杆 */
     const RIG_THIS = { ...RIG, topBar: { ...RIG.topBar, x1: tubeX + 7 } }
 
@@ -364,7 +373,10 @@ export default function PhaseChangeScene() {
 
     /* 冰的初温低于 0 ℃：这支温度计必须是 −20 ℃ 起，0~100 ℃ 读不出负温；
        量程不要开太宽（−20~60），否则 0 ℃ 附近液柱几乎看不出变化 */
-    const B = RIG.beaker
+    /* 250 mL 烧杯实物 Ø70×95 mm：本场景 16 单位 = 1 cm。
+       宽 2×56 = 112（7.0 cm ✓）；通高含杯口椭圆 13、杯底 7.5 应 152（9.5 cm），
+       原来 rimY 只到 −58、通高 108.5，矮了 28%，看着像个矮胖玻璃碗 */
+    const B = { ...RIG.beaker, rimY: -101.5, waterY: -30 }
     /* ① 冰化成水：水量跟着 melt 走 —— −12 ℃ 时杯里全是冰、一滴水都没有；
        熔化过程中水面从杯底慢慢涨上来，冰堆同步缩小 */
     const meltLevel = B.bottomY - (B.bottomY - B.waterY) * s.melt
@@ -419,30 +431,30 @@ export default function PhaseChangeScene() {
     if (step === 1) {
       drawSteam(ctx, {
         x: 4,
-        y: RIG.beaker.rimY - 2,
+        y: B.rimY - 2,
         intensity: Math.max(0.22, boiling),
         clock: s.clock,
         width: 124,
         count: 13,
-        rise: 104,
+        rise: 96,
       })
-      /* 杯口斜放的冷玻璃片：白气在这里液化成水珠 */
+      /* 杯口斜放的冷玻璃片（实物载玻片 75×25 mm → 120×40，本场景 16 单位/cm） */
       drawGlassPlate(ctx, {
-        x: 26,
-        y: RIG.beaker.rimY - 24,
-        w: 78,
-        h: 26,
+        x: 22,
+        y: B.rimY - 18,
+        w: 120,
+        h: 40,
         rot: -0.1,
         drops: s.drops,
         clock: s.clock,
       })
       /* 玻璃片标注，避免它看起来像一张飘着的纸 */
-      chip(ctx, 104, RIG.beaker.rimY - 60, 74, 17, '冷玻璃片', {
+      chip(ctx, 118, B.rimY - 62, 74, 17, '冷玻璃片', {
         fs: 8.2, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(120,150,164,0.55)', color: '#546E7A',
       })
       ctx.beginPath()
-      ctx.moveTo(98, RIG.beaker.rimY - 54)
-      ctx.lineTo(84, RIG.beaker.rimY - 34)
+      ctx.moveTo(112, B.rimY - 56)
+      ctx.lineTo(92, B.rimY - 34)
       ctx.strokeStyle = 'rgba(120,150,164,0.55)'
       ctx.lineWidth = 0.9
       ctx.stroke()
@@ -455,7 +467,7 @@ export default function PhaseChangeScene() {
     const plateau = step === 0
       ? (s.melt > 0.001 && s.melt < 0.999)
       : (s.temp >= 99.9 && s.heating && !s.paused)
-    const arrow = !s.started ? '—' : plateau ? '→ 不变' : s.heating ? '↑' : '↓'
+    const arrow = !s.started ? '—' : (step === 0 && s.capStop) ? '已停火' : plateau ? '→ 不变' : s.heating ? '↑' : '↓'
     chip(ctx, tx + 52, ty, 96, 20, `${s.temp.toFixed(1)} ℃ ${arrow}`, {
       fs: 9.4,
       fill: 'rgba(255,255,255,0.97)',
@@ -518,7 +530,11 @@ export default function PhaseChangeScene() {
     const halfH = R.H / 2
     const topY = -halfH + 16
     const bottomY = halfH - 26
-    const BEK = { halfW: 62, rimY: -80, ryRim: 15, ryBot: 9, bottomY: 42, waterY: -28, ryWater: 13 }
+    /* 250 mL 烧杯 Ø70×95 mm：本场景 17.71 单位 = 1 cm（宽 2×62=124 = 7.0 cm），
+       通高 (42+9)−(rimY−15) 要等于 168（9.5 cm），所以 rimY = −102（原来 −80，矮了 14%） */
+    const BEK = { halfW: 62, rimY: -102, ryRim: 15, ryBot: 9, bottomY: 42, waterY: -28, ryWater: 13 }
+    /* 碘锤实物总长 80 mm → 141.6 单位；局部坐标 128 单位 ⇒ 放大 1.107 */
+    const HM = 1.107
     const baseY = BENCH - (BEK.bottomY + BEK.ryBot)
     const HOT_X = -196
     const COLD_X = -26
@@ -533,7 +549,7 @@ export default function PhaseChangeScene() {
           ? { top: 'rgba(232,246,252,0.92)', bot: 'rgba(168,214,234,0.95)' }
           : { top: 'rgba(224,244,252,0.94)', bot: 'rgba(150,206,230,0.96)' },
         decorate: hot ? null : (c) => {
-          /* 冷水里放两块浮冰：冰的密度小，浮在水面上，不能沉在杯底 */
+          /* 冰水里放两块浮冰：冰的密度小，浮在水面上，不能沉在杯底 */
           ;[[-22, BEK.waterY + 3, 1.0], [15, BEK.waterY - 4, 0.85]].forEach(([ix, iy, sc]) => {
             c.save()
             c.translate(ix, iy)
@@ -567,8 +583,11 @@ export default function PhaseChangeScene() {
     /* 碘锤：在两只烧杯之间移动，取放时略微抬起。锤头朝下浸在水里，细管（柄）朝上 */
     const mv = s.move
     const idle = s.iod === 'idle'
-    const hx = idle ? -268 : HOT_X + (COLD_X - HOT_X) * mv
-    const hy = idle ? baseY + 50 : baseY - 4 - Math.sin(Math.PI * mv) * 40
+    const hx = idle ? -302 : HOT_X + (COLD_X - HOT_X) * mv
+    /* 球头底贴台面 / 贴杯底：1:1 之后球头半径 28，重心位置得跟着抬起来 */
+    const hy = idle
+      ? baseY + 23
+      : baseY + 14 - Math.sin(Math.PI * mv) * 56
     const solid = Math.max(0.35, 1 - s.vapor * 0.62)
 
     const drawHammerAt = () => {
@@ -577,7 +596,7 @@ export default function PhaseChangeScene() {
     const at = (bx) => {
       ctx.save()
       ctx.translate(bx, hy)
-      ctx.scale(0.6, 0.6)
+      ctx.scale(HM, HM)
       ctx.rotate(Math.PI - 0.2)
       drawHammerAt()
       ctx.restore()
@@ -621,7 +640,8 @@ export default function PhaseChangeScene() {
     chip(ctx, HOT_X, baseY + BEK.rimY - 32, 112, 19, '热水浴 96 ℃', {
       fs: 8.8, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(230,145,40,0.55)', color: '#B26A00',
     })
-    chip(ctx, COLD_X, baseY + BEK.rimY - 32, 112, 19, '冷水浴 12 ℃', {
+    /* 杯里放着浮冰 → 只能是冰水混合物 0 ℃，不能标 12 ℃ */
+    chip(ctx, COLD_X, baseY + BEK.rimY - 32, 112, 19, '冰水浴 0 ℃', {
       fs: 8.8, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(64,148,196,0.55)', color: '#1565C0',
     })
 
@@ -726,6 +746,7 @@ export default function PhaseChangeScene() {
     s.heating = false
     s.paused = false
     s.started = false
+    s.capStop = false
     if (i === 0) {
       s.temp = -12
       s.melt = 0
@@ -756,6 +777,7 @@ export default function PhaseChangeScene() {
     if (s.step === 3) { chooseStep(0); return }
     if (s.step === 0) {
       s.started = true
+      s.capStop = false
       s.heating = !s.heating
     } else if (s.step === 1) {
       if (!s.started) { s.started = true; s.heating = true; s.temp = 22; s.t = 0; s.lastRec = 0 }
@@ -786,7 +808,7 @@ export default function PhaseChangeScene() {
       ? (!s.started ? '🔥 加热碎冰' : (s.heating ? '❄ 换成冰盐水冷却' : '🔥 改成加热'))
       : step === 1
         ? (!s.started ? '🔥 开始加热' : (s.temp >= 99.9 && s.drops >= 0.99 ? '↺ 停止加热' : s.paused ? '▶ 继续加热' : '⏸ 暂停加热'))
-        : (s.iod === 'idle' ? '🔥 把碘锤放进热水' : s.iod === 'hot' ? '🧊 取出，放入冷水' : '🔥 再放回热水')
+        : (s.iod === 'idle' ? '🔥 把碘锤放进热水' : s.iod === 'hot' ? '🧊 取出，放入冰水' : '🔥 再放回热水')
 
   const footNote = step === 3
     ? '三个吸热（熔化、汽化、升华）｜三个放热（凝固、液化、凝华）'
@@ -815,7 +837,7 @@ export default function PhaseChangeScene() {
         { k: '玻璃片', v: s.drops > 0.15 ? `水珠 ${Math.round(s.drops * 100)}%` : '干燥', c: '#1565C0' },
       ]
       : [
-        { k: '碘锤', v: s.iod === 'idle' ? '台面上' : (s.iod === 'hot' ? '热水中' : '冷水中'), c: s.iod === 'cold' ? '#1565C0' : '#B26A00' },
+        { k: '碘锤', v: s.iod === 'idle' ? '台面上' : (s.iod === 'hot' ? '热水中' : '冰水中'), c: s.iod === 'cold' ? '#1565C0' : '#B26A00' },
         { k: '碘蒸气', v: s.vapor > 0.15 ? `浓度 ${Math.round(s.vapor * 100)}%` : '几乎没有', c: '#7B1FA2' },
         { k: '晶体', v: s.crystals > 0.05 ? `内壁 ${Math.round(s.crystals * 100)}%` : '还没有', c: '#4A148C' },
       ]
@@ -905,7 +927,7 @@ export default function PhaseChangeScene() {
                   <div>熔化、汽化、升华都要<b>吸热</b>；凝固、液化、凝华都要<b>放热</b>。晶体有固定的熔点和凝固点，熔化时吸热但温度不变；液体沸腾时吸热但温度保持在沸点；升华与凝华不经过液态。</div>
                 </Section>
                 <Section title="实验器材" color="#0277BD">
-                  <div>铁架台、石棉网、烧杯、玻璃温度计、酒精灯、碎冰、水、玻璃片、碘锤、热水、冷水。</div>
+                  <div>铁架台、石棉网、烧杯、玻璃温度计、酒精灯、碎冰、水、玻璃片、碘锤、热水、冰水。</div>
                 </Section>
               </>
             )}
