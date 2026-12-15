@@ -12,6 +12,8 @@ import {
   drawThermometer,
   drawBurner,
   drawFlame,
+  drawTestTubeReal,
+  drawPaperLid,
 } from './thermalRig'
 import {
   drawIceChunks,
@@ -27,7 +29,7 @@ import { drawPhaseSummary } from './phaseChangeSummary'
  * PhaseChangeScene — 物态变化综合
  *
  * Tab1 三步全景（器材画法与「熔化 / 沸腾」同一套 thermalRig + 轻微俯视偏右透视）：
- *   ① 熔化·凝固：碎冰在烧杯里水浴加热 → 0 ℃ 平台（固液共存）→ 化成水再升温；
+ *   ① 熔化·凝固：碎冰装试管、插进盛水烧杯水浴加热 → 0 ℃ 平台（固液共存）→ 化成水再升温；
  *      改成冷却 → 水降到 0 ℃ 又出现平台（凝固），说明晶体熔点 = 凝固点。
  *   ② 汽化·液化：水加热到 100 ℃ 沸腾，气泡上升变大、水面翻腾；
  *      杯口斜放一块冷玻璃片，白气遇冷液化成小水珠挂在玻璃片下表面。
@@ -54,9 +56,9 @@ const STEPS = [
 
 const STEP_GUIDE = {
   0: [
-    '把碎冰装进烧杯，温度计玻璃泡埋进碎冰里，不碰杯壁和杯底。',
-    '点酒精灯加热，冰吸热升温，曲线一路升高。',
-    '升到 0 ℃ 后温度不再上升，出现一段平台：冰在熔化，杯里冰水共存。',
+    '碎冰装进试管，试管插进盛水的烧杯做水浴；温度计玻璃泡全埋进碎冰，不碰管壁和管底。',
+    '点燃酒精灯加热烧杯里的水（水浴受热均匀、升温平缓），冰吸热升温，曲线一路升高。',
+    '升到 0 ℃ 后温度不再上升，出现一段平台：冰在熔化，管里冰水共存。',
     '冰全部化成水后温度又上升；换成冰盐水冷却，降到 0 ℃ 又出现平台：水在凝固。',
   ],
   1: [
@@ -81,7 +83,7 @@ const STEP_GUIDE = {
 
 const STEP_NOTES = {
   0: [
-    '温度计玻璃泡全部埋进碎冰中，不碰杯壁、杯底。',
+    '温度计玻璃泡全部埋进碎冰中，不碰试管壁、试管底。',
     '晶体熔化时吸热但温度不变，此时是固液共存状态。',
     '同一种晶体，熔点与凝固点相同，都是 0 ℃（冰）。',
   ],
@@ -136,6 +138,8 @@ export default function PhaseChangeScene() {
     started: false,
     /* 加热到 26 ℃ 自动停火：曲线在 26 ℃ 收尾，不能再拉出一段“假平台” */
     capStop: false,
+    /* 水浴温度：烧杯里的水／冰盐水，与试管里的探头温度分开记 */
+    bathT: 22,
     /* ② 沸腾 / 液化 */
     drops: 0,
     boiled: 0,
@@ -220,6 +224,9 @@ export default function PhaseChangeScene() {
     /* 到 26 ℃ 就自动停火：t 不再前进 → 曲线在该点收尾，不会画出第二段平台 */
     if (s.capStop) return
     if (s.started) s.t += dt
+    /* 水浴温度：加热时升到 94 ℃，换冰盐水后掉到 −14 ℃ */
+    const bathTarget = s.heating ? 94 : (s.started ? -14 : 22)
+    s.bathT += (bathTarget - s.bathT) * Math.min(1, dt * 0.55)
     /* 三段清晰可读：
        ① 冰升温（−12 → 0，一直往上涨，不能停）
        ② 0 ℃ 平台：冰在熔化，温度不变、冰量减少、水量增加
@@ -352,7 +359,8 @@ export default function PhaseChangeScene() {
     const curveX = Math.max(22, R.W / 2 - 322)
     const cx = -150
     const cy = BENCH - 139 * SC
-    const tubeX = -34
+    /* 试管与温度计都立在烧杯中央偏左：夹头、顶杆跟着它走 */
+    const tubeX = -6
     /* 到 26 ℃ 自动停火 → 火焰跟着灭，不能出现“显示已停火、酒精灯还烧着” */
     const lit = step === 0 ? (s.heating && !s.capStop) : (s.heating && !s.paused)
     /* 顶杆只伸到温度计夹头，别留一截空横杆 */
@@ -362,45 +370,36 @@ export default function PhaseChangeScene() {
     ctx.translate(cx, cy)
     ctx.scale(SC, SC)
 
-    drawIronStand(ctx, { rig: RIG_THIS, jaw: { x: tubeX, y: RIG.topBar.y + RIG.topBar.h / 2, rx: 12, ry: 5.5 } })
+    drawIronStand(ctx, {
+      rig: RIG_THIS,
+      jaw: { x: tubeX, y: RIG.topBar.y + RIG.topBar.h / 2, rx: 12, ry: 5.5 },
+    })
     drawBurner(ctx, { capOff: lit })
     drawGauze(ctx, 'back')
 
     /* 沸腾要「持续吸热」：撤火/暂停后水面立刻平静，只剩温度慢慢回落 */
     const boiling = step === 1 ? clamp((s.temp - 62) / 38, 0, 1) : 0
     const boilOn = step === 1 && s.heating && !s.paused && s.temp >= 99.9
-    const iceTint = step === 0 ? clamp(1 - s.melt, 0, 1) : 0
 
-    /* 冰的初温低于 0 ℃：这支温度计必须是 −20 ℃ 起，0~100 ℃ 读不出负温；
-       量程不要开太宽（−20~60），否则 0 ℃ 附近液柱几乎看不出变化 */
-    /* 250 mL 烧杯实物 Ø70×95 mm：本场景 16 单位 = 1 cm。
-       宽 2×56 = 112（7.0 cm ✓）；通高含杯口椭圆 13、杯底 7.5 应 152（9.5 cm），
-       原来 rimY 只到 −58、通高 108.5，矮了 28%，看着像个矮胖玻璃碗 */
-    const B = { ...RIG.beaker, rimY: -101.5, waterY: -30 }
-    /* ① 冰化成水：水量跟着 melt 走 —— −12 ℃ 时杯里全是冰、一滴水都没有；
-       熔化过程中水面从杯底慢慢涨上来，冰堆同步缩小 */
-    const meltLevel = B.bottomY - (B.bottomY - B.waterY) * s.melt
-    const iceTop = (B.rimY + 10) + (B.waterY - (B.rimY + 10)) * s.melt
-    /* ② 沸腾时水在不断变成水蒸气：水面明显下降，杯里水量变少 */
+    /* 250 mL 烧杯 Ø70×95 mm：本场景 16 单位 = 1 cm，宽 2×56 = 112、通高 152。
+       ① 烧杯里装水做水浴，水面固定（碎冰装在试管里，不再直接倒进烧杯）；
+       ② 直接给烧杯里的水加热，沸腾时水面随汽化下降 */
+    const B = { ...RIG.beaker, rimY: -101.5, waterY: step === 0 ? -52 : -30 }
     const boilLevel = B.waterY + (B.bottomY - B.waterY) * 0.3 * (s.boiled || 0)
-    const levelY = step === 0 ? meltLevel : boilLevel
-    const hasWater = step === 0 ? s.melt > 0.015 : true
-    const iceCfg = {
-      levelY: iceTop + 8,
-      bottomY: B.bottomY,
-      halfW: B.halfW,
-      melt: s.melt,
-      iceTint,
-    }
+    const levelY = step === 0 ? B.waterY : boilLevel
+
+    /* 试管 Ø15×100 mm → 24×160 单位；管里碎冰面随熔化下降，熔完只剩水 */
+    const TUBE = { x: tubeX, halfW: 12, top: -124, bot: 36 }
+    const ICE_TOP = -40
 
     drawBeaker(ctx, {
       beaker: B,
-      hasWater,
+      hasWater: true,
       levelY,
       liquid: step === 0
-        ? { top: 'rgba(222,243,253,0.9)', bot: 'rgba(158,212,235,0.95)' }
+        ? { top: 'rgba(226,244,252,0.9)', bot: 'rgba(158,212,235,0.95)' }
         : { top: 'rgba(214,240,252,0.92)', bot: 'rgba(146,206,232,0.96)' },
-      decorate: step === 0 ? null : (c) => {
+      decorate: step === 1 ? (c) => {
         drawBoilingBubbles(c, {
           levelY,
           bottomY: B.bottomY,
@@ -410,38 +409,129 @@ export default function PhaseChangeScene() {
           phase: boilOn ? 'boil' : 'pre',
           bubbleSeed: 3,
         })
-      },
-      /* 冰要在玻璃前面画，所以走 overlay（水已在下面铺好，杯子还没盖上） */
-      overlay: step === 0 && hasWater ? (c) => drawIceChunks(c, iceCfg) : null,
-      tube: () => drawThermometer(ctx, {
-        x: tubeX,
-        temp: s.temp,
-        labels: false,
-        ticks: 'coarse',
-        tMin: step === 0 ? -20 : 0,
-        tMax: step === 0 ? 60 : 100,
-      }),
+      } : null,
+      /* ② 温度计直接插在烧杯的水里；① 的温度计画在试管里（见下） */
+      tube: step === 1
+        ? () => drawThermometer(ctx, {
+          x: tubeX,
+          temp: s.temp,
+          labels: false,
+          ticks: 'coarse',
+          tMin: 0,
+          tMax: 100,
+        })
+        : null,
     })
-    if (step === 0 && !hasWater) drawIceChunks(ctx, iceCfg)
+
+    if (step === 0) {
+      /* 试管装碎冰 → 插进盛水烧杯做水浴；温度计玻璃泡全埋进碎冰、不碰管壁管底 */
+      drawTestTubeReal(ctx, {
+        ...TUBE,
+        content: (c, g) => {
+          /* 冰面：化掉一点就往下落一点；化完只剩一管水 */
+          const iceTop = ICE_TOP - s.melt * 5
+          /* 管里的水（冰化成的水）：有冰在化才铺水，−12 ℃ 时管里一滴水都没有 */
+          if (s.melt > 0.015) {
+            c.beginPath()
+          c.moveTo(g.x - g.halfW, iceTop + 6)
+          c.lineTo(g.x - g.halfW, g.bot - 7)
+          c.quadraticCurveTo(g.x, g.bot + 1, g.x + g.halfW, g.bot - 7)
+          c.lineTo(g.x + g.halfW, iceTop + 6)
+          c.closePath()
+            c.fillStyle = 'rgba(172,216,238,0.85)'
+            c.fill()
+          }
+
+          /* 碎冰堆：白色柱体 + 锯齿冰面，再撒冰粒做质感 */
+          if (s.melt < 0.995) {
+            c.beginPath()
+            c.moveTo(g.x - g.halfW, g.bot - 8)
+            c.lineTo(g.x - g.halfW, iceTop)
+            for (let i = 1; i <= 6; i++) {
+              const px = g.x - g.halfW + (i / 6) * g.halfW * 2
+              c.lineTo(px, iceTop + (i % 2 ? -3.2 : 2.4))
+            }
+            c.lineTo(g.x + g.halfW, g.bot - 8)
+            c.quadraticCurveTo(g.x, g.bot + 1, g.x - g.halfW, g.bot - 8)
+            c.closePath()
+            const ig = c.createLinearGradient(g.x - g.halfW, 0, g.x + g.halfW, 0)
+            ig.addColorStop(0, `rgba(240,250,255,${0.97 - s.melt * 0.42})`)
+            ig.addColorStop(0.45, `rgba(255,255,255,${0.99 - s.melt * 0.44})`)
+            ig.addColorStop(1, `rgba(222,242,251,${0.96 - s.melt * 0.42})`)
+            c.fillStyle = ig
+            c.fill()
+            c.strokeStyle = `rgba(146,192,216,${0.55 - s.melt * 0.35})`
+            c.lineWidth = 0.8
+            c.stroke()
+          }
+
+          c.save()
+          c.translate(g.x, 0)
+          drawIceChunks(c, {
+            levelY: iceTop,
+            bottomY: g.bot - 3,
+            halfW: g.halfW - 1,
+            melt: s.melt,
+            iceTint: 1 - s.melt,
+            chip: 0.85,
+          })
+          c.restore()
+          drawThermometer(c, {
+            x: g.x,
+            temp: s.temp,
+            top: -158,
+            scaleTop: -150,
+            zeroY: -31,
+            bulbY: -24,
+            labels: false,
+            ticks: 'coarse',
+            tMin: -20,
+            tMax: 60,
+          })
+        },
+      })
+
+      /* 浸在水浴里的那截压一层水色，读起来才是“泡在水里” */
+      ctx.save()
+      ctx.beginPath()
+      ctx.moveTo(-B.halfW, B.waterY)
+      ctx.lineTo(-B.halfW, B.bottomY + 2)
+      ctx.quadraticCurveTo(0, B.bottomY + B.ryBot * 2, B.halfW, B.bottomY + 2)
+      ctx.lineTo(B.halfW, B.waterY)
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(128,193,222,0.17)'
+      ctx.fill()
+      ctx.restore()
+    }
 
     drawGauze(ctx, 'front')
     drawFlame(ctx, { on: lit, t: s.clock })
 
     /* 水汽 / 白气：在烧杯口之上（不受杯体裁剪） */
     if (step === 1) {
+      /* 带孔纸盖：盖住杯口减少散热，只留一个孔让温度计穿过（孔是真挖空的） */
+      drawPaperLid(ctx, {
+        x: 0,
+        y: B.rimY - 1,
+        rx: B.halfW + 5,
+        ry: B.ryRim + 3,
+        holeX: tubeX,
+        hole: 7,
+      })
+      /* 白气从纸盖的孔里冒出来，不是整只杯口在冒 */
       drawSteam(ctx, {
-        x: 4,
-        y: B.rimY - 2,
-        intensity: Math.max(0.22, boiling),
+        x: tubeX + 6,
+        y: B.rimY - 10,
+        intensity: Math.max(0.38, boiling),
         clock: s.clock,
-        width: 124,
+        width: 50,
         count: 13,
-        rise: 96,
+        rise: 84,
       })
       /* 杯口斜放的冷玻璃片（实物载玻片 75×25 mm → 120×40，本场景 16 单位/cm） */
       drawGlassPlate(ctx, {
-        x: 22,
-        y: B.rimY - 18,
+        x: 12,
+        y: B.rimY - 30,
         w: 120,
         h: 40,
         rot: -0.1,
@@ -449,12 +539,12 @@ export default function PhaseChangeScene() {
         clock: s.clock,
       })
       /* 玻璃片标注，避免它看起来像一张飘着的纸 */
-      chip(ctx, 118, B.rimY - 62, 74, 17, '冷玻璃片', {
+      chip(ctx, 126, B.rimY - 70, 74, 17, '冷玻璃片', {
         fs: 8.2, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(120,150,164,0.55)', color: '#546E7A',
       })
       ctx.beginPath()
-      ctx.moveTo(112, B.rimY - 56)
-      ctx.lineTo(92, B.rimY - 34)
+      ctx.moveTo(120, B.rimY - 64)
+      ctx.lineTo(100, B.rimY - 42)
       ctx.strokeStyle = 'rgba(120,150,164,0.55)'
       ctx.lineWidth = 0.9
       ctx.stroke()
@@ -463,23 +553,18 @@ export default function PhaseChangeScene() {
 
     /* 温度读数气泡（贴着温度计上端）：带上 ↗/→/↘，让「平台」和「持续上升」一眼分清 */
     const tx = cx + tubeX * SC
-    const ty = cy + (RIG.tube.top - 6) * SC + 20
+    const ty = cy + ((step === 0 ? -158 : RIG.tube.top) - 6) * SC + 20
     const plateau = step === 0
       ? (s.melt > 0.001 && s.melt < 0.999)
       : (s.temp >= 99.9 && s.heating && !s.paused)
     const arrow = !s.started ? '—' : (step === 0 && s.capStop) ? '已停火' : plateau ? '→ 不变' : s.heating ? '↑' : '↓'
-    chip(ctx, tx + 52, ty, 96, 20, `${s.temp.toFixed(1)} ℃ ${arrow}`, {
+    /* 读数气泡紧贴温度计上端，别再加引线 —— 引线会压在气泡上，看起来像负号 */
+    chip(ctx, tx + 58, ty, 96, 20, `${s.temp.toFixed(1)} ℃ ${arrow}`, {
       fs: 9.4,
       fill: 'rgba(255,255,255,0.97)',
       stroke: 'rgba(120,144,156,0.5)',
       color: step === 0 ? '#0D47A1' : '#B71C1C',
     })
-    ctx.beginPath()
-    ctx.moveTo(tx + 10, ty)
-    ctx.lineTo(tx + 20, ty)
-    ctx.strokeStyle = 'rgba(120,144,156,0.5)'
-    ctx.lineWidth = 1
-    ctx.stroke()
 
     /* 顶部状态条 */
     const info = step === 0 ? meltPhase(s) : {
@@ -488,7 +573,7 @@ export default function PhaseChangeScene() {
       hot: s.heating && !s.paused,
     }
     const head = step === 0
-      ? (s.started ? `${info.state} · ${info.process}` : '点下方按钮：加热碎冰')
+      ? (s.started ? `${info.state} · ${info.process}` : '点下方按钮：点燃酒精灯加热水浴')
       : (s.temp >= 99.9 ? '水在沸腾：气泡上升变大，温度不变' : s.heating ? '加热中：看气泡和温度' : '点下方按钮：开始加热')
     chip(ctx, cx - 20, topY, autoW(head, 9.6, 150, 430), 22, head, {
       fs: 9.6,
@@ -513,7 +598,7 @@ export default function PhaseChangeScene() {
         ? [{ temp: 0, label: '熔点 / 凝固点 0 ℃' }]
         : [{ temp: 100, label: '沸点 100 ℃' }],
       title: step === 0 ? '冰的温度—时间图像' : '水的温度—时间图像',
-      emptyHint: step === 0 ? '点「加热碎冰」开始记录' : '点「开始加热」开始记录',
+      emptyHint: step === 0 ? '点「点燃酒精灯」开始记录' : '点「开始加热」开始记录',
     })
 
     /* 底部结论条 */
@@ -808,7 +893,7 @@ export default function PhaseChangeScene() {
   const primaryLabel = step === 3
     ? '↩ 回到 ① 熔化·凝固'
     : step === 0
-      ? (!s.started ? '🔥 加热碎冰' : (s.heating ? '❄ 换成冰盐水冷却' : '🔥 改成加热'))
+      ? (!s.started ? '🔥 点燃酒精灯（水浴）' : (s.heating ? '❄ 换成冰盐水冷却' : '🔥 改成加热'))
       : step === 1
         ? (!s.started ? '🔥 开始加热' : (s.temp >= 99.9 && s.drops >= 0.99 ? '↺ 停止加热' : s.paused ? '▶ 继续加热' : '⏸ 暂停加热'))
         : (s.iod === 'idle' ? '🔥 把碘锤放进热水' : s.iod === 'hot' ? '🧊 取出，放入冰水' : '🔥 再放回热水')
@@ -930,7 +1015,7 @@ export default function PhaseChangeScene() {
                   <div>熔化、汽化、升华都要<b>吸热</b>；凝固、液化、凝华都要<b>放热</b>。晶体有固定的熔点和凝固点，熔化时吸热但温度不变；液体沸腾时吸热但温度保持在沸点；升华与凝华不经过液态。</div>
                 </Section>
                 <Section title="实验器材" color="#0277BD">
-                  <div>铁架台、石棉网、烧杯、玻璃温度计、酒精灯、碎冰、水、玻璃片、碘锤、热水、冰水。</div>
+                  <div>铁架台、石棉网、250 mL 烧杯、试管（Ø15×100 mm）、玻璃温度计、酒精灯、碎冰、水、带孔纸盖、玻璃片、碘锤、热水、冰水。</div>
                 </Section>
               </>
             )}

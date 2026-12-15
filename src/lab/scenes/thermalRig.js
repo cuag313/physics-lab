@@ -26,12 +26,6 @@ export function inkStroke(ctx, w = 2.2) {
   ctx.lineWidth = w
 }
 
-/* 需要圆角接头的地方（曲线、夹头）单独开一下 */
-function roundJoin(ctx) {
-  ctx.lineJoin = 'round'
-  ctx.lineCap = 'round'
-}
-
 /* 水平横杆：上表面平行四边形 + 前立面 + 右端面 */
 export function drawBar(ctx, x0, x1, y, h, top = '#dfe4e8', front = '#b3bbc1') {
   ctx.beginPath()
@@ -1438,5 +1432,101 @@ export function drawAlcoholLampReal(ctx, {
     ctx.fillStyle = 'rgba(255,138,80,0.9)'
     ctx.fill()
   }
+  ctx.restore()
+}
+
+/* ===================== 试管与纸盖（熔化实验的水浴装置） ===================== */
+
+/* 写实试管：直筒 + 半球底 + 卷边口。
+   实物 Ø15×100 mm，本场景 16 单位/cm → 宽 24、通高 160（top 到 bot）。
+   content(ctx, geom) 会在管内被裁剪后调用，用来画管里的碎冰、水、温度计。 */
+export function drawTestTubeReal(ctx, {
+  x = 0, halfW = 12, top = -124, bot = 36, wall = 1.4, content = null,
+} = {}) {
+  const r = halfW
+  const shoulder = bot - r
+  const path = () => {
+    ctx.beginPath()
+    ctx.moveTo(x - r, top)
+    ctx.lineTo(x - r, shoulder)
+    ctx.arc(x, shoulder, r, Math.PI, 0, true)
+    ctx.lineTo(x + r, top)
+    ctx.closePath()
+  }
+
+  /* 玻璃背底 */
+  path()
+  const bg = ctx.createLinearGradient(x - r, 0, x + r, 0)
+  bg.addColorStop(0, 'rgba(222,238,248,0.62)')
+  bg.addColorStop(0.34, 'rgba(250,254,255,0.28)')
+  bg.addColorStop(1, 'rgba(210,230,244,0.62)')
+  ctx.fillStyle = bg
+  ctx.fill()
+
+  if (content) {
+    ctx.save()
+    path()
+    ctx.clip()
+    content(ctx, { x, halfW: r - wall, top, bot: bot - wall })
+    ctx.restore()
+  }
+
+  /* 轮廓 */
+  path()
+  ctx.strokeStyle = 'rgba(52,60,66,0.92)'
+  ctx.lineWidth = 1.9
+  ctx.stroke()
+
+  /* 左壁高光 + 底部反光 */
+  ctx.beginPath()
+  ctx.moveTo(x - r + 3.2, top + 9)
+  ctx.lineTo(x - r + 3.2, shoulder - 5)
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+  ctx.lineWidth = 2.6
+  ctx.stroke()
+
+  ctx.beginPath()
+  ctx.arc(x, shoulder, r - 2.8, Math.PI * 0.70, Math.PI * 0.94)
+  ctx.strokeStyle = 'rgba(255,255,255,0.78)'
+  ctx.lineWidth = 2
+  ctx.stroke()
+
+  /* 卷边管口 */
+  ctx.beginPath()
+  ctx.ellipse(x, top, r + 1.5, 3.2, 0, 0, Math.PI * 2)
+  ctx.strokeStyle = 'rgba(52,60,66,0.92)'
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.ellipse(x, top, r + 1.5, 3.2, 0, Math.PI, Math.PI * 2)
+  ctx.fillStyle = 'rgba(255,255,255,0.72)'
+  ctx.fill()
+}
+
+/* 带孔纸盖：硬纸板盖住杯口，中间留孔让温度计穿过。
+   孔用 evenodd 真正挖空 —— 温度计是先画的，挖空后才透得出来。 */
+export function drawPaperLid(ctx, {
+  x = 0, y = 0, rx = 61, ry = 16, holeX = 0, hole = 7,
+} = {}) {
+  ctx.save()
+  ctx.beginPath()
+  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+  ctx.ellipse(holeX, y, hole, hole * 0.42, 0, 0, Math.PI * 2)
+  const g = ctx.createLinearGradient(x - rx, y - ry, x + rx, y + ry)
+  g.addColorStop(0, 'rgba(253,248,235,0.99)')
+  g.addColorStop(0.55, 'rgba(241,232,210,0.99)')
+  g.addColorStop(1, 'rgba(225,213,186,0.99)')
+  ctx.fillStyle = g
+  ctx.fill('evenodd')
+  ctx.strokeStyle = 'rgba(148,144,130,0.8)'
+  ctx.lineWidth = 1.3
+  ctx.stroke()
+
+  /* 纸板厚度：外沿压一道暗边 */
+  ctx.beginPath()
+  ctx.ellipse(x, y, rx, ry, 0, 0.10 * Math.PI, 0.90 * Math.PI)
+  ctx.strokeStyle = 'rgba(168,163,148,0.55)'
+  ctx.lineWidth = 2.6
+  ctx.stroke()
   ctx.restore()
 }
