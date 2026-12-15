@@ -695,6 +695,8 @@ export function drawThermometer(ctx, {
   colEnd = null,
   labels = false,
   ticks = 'fine',
+  tMin = 0,
+  tMax = 100,
 } = {}) {
   const y0 = zeroY == null ? bulbY - 7 : zeroY
   const stop = colEnd == null ? bulbY + 4 : colEnd
@@ -714,7 +716,7 @@ export function drawThermometer(ctx, {
   inkStroke(ctx, 1.4)
   ctx.stroke()
 
-  const yOf = v => y0 - (v / 100) * span
+  const yOf = v => y0 - ((v - tMin) / (tMax - tMin)) * span
 
   // 玻璃泡（先画泡、再画刻度和液柱，液柱压住泡的上沿）
   ctx.beginPath()
@@ -728,7 +730,7 @@ export function drawThermometer(ctx, {
   if (ticks === 'coarse') {
     ctx.strokeStyle = 'rgba(60,54,48,0.8)'
     ctx.lineWidth = 0.8
-    for (let v = 0; v <= 100; v += 10) {
+    for (let v = tMin; v <= tMax; v += 10) {
       const y = yOf(v)
       const long = v % 20 === 0
       ctx.beginPath()
@@ -738,7 +740,7 @@ export function drawThermometer(ctx, {
     }
   } else {
     ctx.strokeStyle = 'rgba(52,46,40,0.75)'
-    for (let v = 0; v <= 100; v += 1) {
+    for (let v = tMin; v <= tMax; v += 1) {
       const yy = yOf(v)
       const len = v % 10 === 0 ? 7 : v % 5 === 0 ? 4.6 : 2.8
       ctx.lineWidth = v % 10 === 0 ? 1.15 : 0.62
@@ -751,13 +753,13 @@ export function drawThermometer(ctx, {
       ctx.fillStyle = 'rgba(47,42,38,0.9)'
       ctx.font = '700 7px "Microsoft YaHei", sans-serif'
       ctx.textAlign = 'right'
-      for (let v = 0; v <= 100; v += 20) ctx.fillText(String(v), x - 5.4, yOf(v) + 2.4)
+      for (let v = tMin; v <= tMax; v += 20) ctx.fillText(String(v), x - 5.4, yOf(v) + 2.4)
     }
   }
 
   // 红色液柱（从玻璃泡往上长）
-  const value = Math.max(0, Math.min(100, temp))
-  const h = Math.max(2, (value / 100) * span)
+  const value = Math.max(tMin, Math.min(tMax, temp))
+  const h = Math.max(2, ((value - tMin) / (tMax - tMin)) * span)
   ctx.beginPath()
   ctx.roundRect(x - 1.8, y0 - h, 3.6, Math.max(2, stop - (y0 - h)), 1.8)
   ctx.fillStyle = '#e23b34'

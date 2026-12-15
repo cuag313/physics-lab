@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useCompactUI } from '../utils/compactUI'
 import { eventToCanvas } from '../utils/pointerPos'
 import { chip } from './brownianRig'
-import { drawBeaker } from './thermalRig'
+import { drawBeakerReal } from './thermalRig'
 import { drawIodineHammer, drawSteam } from './phaseChangeRig'
 
 /**
@@ -24,7 +24,7 @@ const HOT_X = -64
 const COLD_X = 112
 const REST_X = 22
 
-const BEK = { halfW: 46, rimY: -58, ryRim: 11.5, ryBot: 6.5, bottomY: 30, waterY: -20, ryWater: 10 }
+const BEK = { halfW: 46, rimY: -72, ryRim: 12, ryBot: 9, bottomY: 38, waterY: -24, ryWater: 10 }
 
 const HOT_T = 96
 const COLD_T = 12
@@ -134,9 +134,9 @@ export default function NbPhaseChangeLab() {
     }
 
     const target = s.where === 'hot'
-      ? { x: HOT_X, y: 52 }
+      ? { x: HOT_X, y: 40 }
       : s.where === 'cold'
-        ? { x: COLD_X, y: 52 }
+        ? { x: COLD_X, y: 40 }
         : { x: REST_X, y: BENCH - 20 }
     const k = Math.min(1, dt * 3.2)
     s.hx += (target.x - s.hx) * k
@@ -252,17 +252,18 @@ export default function NbPhaseChangeLab() {
         ctx.translate(0, -14)
         drawIodineHammer(ctx, { vapor: 0.16, crystals: 0, solid: 1 })
       } else {
-        ctx.scale(0.34, 0.34)
-        ctx.translate(0, 8)
-        drawBeaker(ctx, {
+        ctx.scale(0.3, 0.3)
+        ctx.translate(0, 4)
+        drawBeakerReal(ctx, {
           beaker: BEK,
           hasWater: true,
           liquid: card.key === 'hot'
-            ? { top: 'rgba(232,246,252,0.94)', bot: 'rgba(168,214,234,0.96)' }
-            : { top: 'rgba(224,244,252,0.96)', bot: 'rgba(150,206,230,0.98)' },
-          decorate: card.key === 'cold' ? (c) => drawIceCubes(c, 0.9) : null,
-          tube: null,
+            ? { top: 'rgba(236,248,253,0.9)', bot: 'rgba(172,216,236,0.94)' }
+            : { top: 'rgba(228,246,253,0.92)', bot: 'rgba(154,208,232,0.95)' },
+          warm: card.key === 'hot' ? 0.35 : 0,
+          marks: null,
         })
+        if (card.key === 'cold') { ctx.save(); ctx.translate(0, 4); drawIceCubes(ctx, 0.85); ctx.restore() }
       }
       ctx.restore()
 
@@ -341,18 +342,20 @@ export default function NbPhaseChangeLab() {
     const drawBath = (cx, hot) => {
       ctx.save()
       ctx.translate(cx, BEAKER_Y)
-      drawBeaker(ctx, {
+      /* 3-1 实物还原：250 mL 烧杯 Ø7×9.5 cm 的同比例画法，写实玻璃（倒嘴 + 白刻度 + 厚底） */
+      drawBeakerReal(ctx, {
         beaker: BEK,
         hasWater: true,
         liquid: hot
-          ? { top: 'rgba(232,246,252,0.94)', bot: 'rgba(168,214,234,0.96)' }
-          : { top: 'rgba(224,244,252,0.96)', bot: 'rgba(150,206,230,0.98)' },
-        decorate: hot ? null : (c) => drawIceCubes(c, 0.95),
-        tube: null,
+          ? { top: 'rgba(238,249,253,0.95)', bot: 'rgba(148,204,229,0.97)' }
+          : { top: 'rgba(230,247,253,0.96)', bot: 'rgba(126,193,225,0.98)' },
+        warm: hot ? 0.45 : 0,
+        marks: null,
       })
+      if (!hot) drawIceCubes(ctx, 0.85)
       if (hot) {
         drawSteam(ctx, {
-          x: 0, y: BEK.rimY - 4, intensity: 0.6, clock: s.clock, width: 82, count: 5, rise: 58,
+          x: 0, y: BEK.rimY - 4, intensity: 0.7, clock: s.clock, width: 72, count: 6, rise: 62,
         })
       }
       ctx.restore()
@@ -380,6 +383,8 @@ export default function NbPhaseChangeLab() {
       const solid = Math.max(0.32, 1 - s.vapor * 0.66)
       ctx.save()
       ctx.translate(s.hx, s.hy)
+      /* 1:1：烧杯 Ø7 cm ≈ 92 px（13.1 px/cm），碘锤全长 8 cm ≈ 105 px → 局部 140 单位 × 0.75 */
+      ctx.scale(0.75, 0.75)
       ctx.rotate(Math.PI - 0.16)
       drawIodineHammer(ctx, { vapor: s.vapor, crystals: s.crystals, solid, clock: s.clock })
       ctx.restore()
@@ -721,6 +726,8 @@ const styles = {
   ok: { marginTop: 5, fontSize: 10.8, lineHeight: 1.6, color: '#2E7D32', background: '#F1F8F4', border: '1px solid #CDE9D6', borderRadius: 7, padding: '6px 8px' },
   bad: { marginTop: 5, fontSize: 10.8, lineHeight: 1.6, color: '#C62828', background: '#FDF3F3', border: '1px solid #F2D2D2', borderRadius: 7, padding: '6px 8px' },
 }
+
+
 
 
 

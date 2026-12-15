@@ -229,9 +229,10 @@ export function drawGlassPlate(ctx, { x = 0, y = 0, w = 116, h = 26, rot = -0.15
 /* ---------------- 碘锤 ---------------- */
 /* 锤形密封玻璃管：横着的圆柱头 + 中段向下的细管。
    vapor 0→1：紫色碘蒸气浓度；crystals 0→1：内壁凝华出的针状碘晶体；soild 0→1：底部剩下的固态碘 */
+/* 局部单位 ≈ 0.57 mm：锤头 Ø2.0 cm × 3.2 cm、柄 Ø0.7 cm × 5.5 cm，全长约 8 cm（照实物） */
 export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, clock = 0 } = {}) {
-  const HEAD = { x0: -34, x1: 34, ry: 12 }
-  const STEM = { w: 6.4, y0: 8, y1: 72 }
+  const HEAD = { x0: -28, x1: 28, ry: 18 }
+  const STEM = { w: 12, y0: 14, y1: 110 }
 
   const headPath = () => {
     ctx.beginPath()

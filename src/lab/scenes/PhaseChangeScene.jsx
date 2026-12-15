@@ -55,7 +55,7 @@ const STEP_GUIDE = {
     '把碎冰装进烧杯，温度计玻璃泡埋进碎冰里，不碰杯壁和杯底。',
     '点酒精灯加热，冰吸热升温，曲线一路升高。',
     '升到 0 ℃ 后温度不再上升，出现一段平台：冰在熔化，杯里冰水共存。',
-    '冰全部化成水后温度又上升；改成冷却，降到 0 ℃ 又出现平台：水在凝固。',
+    '冰全部化成水后温度又上升；换成冰盐水冷却，降到 0 ℃ 又出现平台：水在凝固。',
   ],
   1: [
     '烧杯装水，温度计浸入水中，用酒精灯外焰加热。',
@@ -206,7 +206,7 @@ export default function PhaseChangeScene() {
     } else {
       if (s.melt >= 0.999 && s.temp > 0) s.temp = Math.max(0, s.temp - 1.2 * dt)
       else if (s.melt > 0) { s.melt = Math.max(0, s.melt - dt / 9); s.temp = 0 }
-      else if (s.started) s.temp = Math.max(-14, s.temp - 1.2 * dt)
+      else if (s.started) s.temp = Math.max(-6, s.temp - 1.2 * dt)
     }
   }
 
@@ -327,7 +327,9 @@ export default function PhaseChangeScene() {
     drawBurner(ctx, { capOff: lit })
     drawGauze(ctx, 'back')
 
+    /* 沸腾要「持续吸热」：撤火/暂停后水面立刻平静，只剩温度慢慢回落 */
     const boiling = step === 1 ? clamp((s.temp - 62) / 38, 0, 1) : 0
+    const boilOn = step === 1 && s.heating && !s.paused && s.temp >= 99.9
     const iceTint = step === 0 ? clamp(1 - s.melt, 0, 1) : 0
 
     drawBeaker(ctx, {
@@ -350,14 +352,22 @@ export default function PhaseChangeScene() {
             levelY: RIG.beaker.waterY,
             bottomY: RIG.beaker.bottomY,
             halfW: RIG.beaker.halfW,
-            intensity: 0.18 + boiling * 0.82,
+            intensity: boilOn ? 1 : boiling * 0.6,
             clock: s.clock,
-            phase: s.temp >= 99.9 ? 'boil' : 'pre',
+            phase: boilOn ? 'boil' : 'pre',
             bubbleSeed: 3,
           })
         }
       },
-      tube: () => drawThermometer(ctx, { x: tubeX, temp: s.temp, labels: false, ticks: 'coarse' }),
+      /* 冰的初温低于 0 ℃：这支温度计必须是 −20~110 ℃ 的量程，0~100 ℃ 读不出负温 */
+      tube: () => drawThermometer(ctx, {
+        x: tubeX,
+        temp: s.temp,
+        labels: false,
+        ticks: 'coarse',
+        tMin: step === 0 ? -20 : 0,
+        tMax: step === 0 ? 110 : 100,
+      }),
     })
 
     drawGauze(ctx, 'front')
@@ -378,8 +388,8 @@ export default function PhaseChangeScene() {
       drawGlassPlate(ctx, {
         x: 26,
         y: RIG.beaker.rimY - 24,
-        w: 96,
-        h: 15,
+        w: 78,
+        h: 26,
         rot: -0.1,
         drops: s.drops,
         clock: s.clock,
@@ -521,7 +531,7 @@ export default function PhaseChangeScene() {
     const at = (bx) => {
       ctx.save()
       ctx.translate(bx, hy)
-      ctx.scale(0.84, 0.84)
+      ctx.scale(0.66, 0.66)
       ctx.rotate(Math.PI - 0.2)
       drawHammerAt()
       ctx.restore()
@@ -723,7 +733,7 @@ export default function PhaseChangeScene() {
   const meltInfo = meltPhase(s)
 
   const primaryLabel = step === 0
-    ? (!s.started ? '🔥 加热碎冰' : (s.heating ? '❄ 改成冷却' : '🔥 改成加热'))
+    ? (!s.started ? '🔥 加热碎冰' : (s.heating ? '❄ 换成冰盐水冷却' : '🔥 改成加热'))
     : step === 1
       ? (!s.started ? '🔥 开始加热' : (s.temp >= 99.9 && s.drops >= 0.99 ? '↺ 停止加热' : s.paused ? '▶ 继续加热' : '⏸ 暂停加热'))
       : (s.iod === 'idle' ? '🔥 把碘锤放进热水' : s.iod === 'hot' ? '🧊 取出，放入冷水' : '🔥 再放回热水')
@@ -929,6 +939,8 @@ const styles = {
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
+
+
 
 
 
