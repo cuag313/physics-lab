@@ -1,473 +1,943 @@
-import { useState, useRef, useEffect } from 'react'
-import { eventToCanvas } from '../utils/pointerPos'
+import { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
-import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
+import { useCompactUI } from '../utils/compactUI'
+import { THERMAL_HANDS_ON } from './thermalLessons'
+import NbPhaseChangeLab from './NbPhaseChangeLab'
+import { chip } from './brownianRig'
+import {
+  RIG,
+  drawIronStand,
+  drawGauze,
+  drawBeaker,
+  drawThermometer,
+  drawBurner,
+  drawFlame,
+} from './thermalRig'
+import {
+  drawIceChunks,
+  drawBoilingBubbles,
+  drawSteam,
+  drawGlassPlate,
+  drawIodineHammer,
+  drawTTCurve,
+} from './phaseChangeRig'
 
 /**
  * PhaseChangeScene — 物态变化综合
  *
- * 熔化/凝固、汽化/液化、升华/凝华六种物态变化全景
- * 温度-时间曲线，吸放热标注
+ * Tab1 三步全景（器材画法与「熔化 / 沸腾」同一套 thermalRig + 轻微俯视偏右透视）：
+ *   ① 熔化·凝固：碎冰在烧杯里水浴加热 → 0 ℃ 平台（固液共存）→ 化成水再升温；
+ *      改成冷却 → 水降到 0 ℃ 又出现平台（凝固），说明晶体熔点 = 凝固点。
+ *   ② 汽化·液化：水加热到 100 ℃ 沸腾，气泡上升变大、水面翻腾；
+ *      杯口斜放一块冷玻璃片，白气遇冷液化成小水珠挂在玻璃片下表面。
+ *   ③ 升华·凝华：碘锤放进热水（≤100 ℃，低于碘熔点 113.7 ℃），碘颗粒直接变成紫色碘蒸气；
+ *      取出放进冷水，蒸气又直接凝华成针状碘晶体 —— 全程不出现液态碘。
  *
- * Step1: 熔化与凝固 — 晶体熔化吸热、凝固放热
- * Step2: 汽化与液化 — 蒸发/沸腾、液化放热
- * Step3: 升华与凝华 — 干冰升华吸热、霜凝华放热
+ * Tab2 自己动手：碘锤实验（NbPhaseChangeLab）。
  */
+
+const DESIGN_W = 680
+const DESIGN_H = 420
+const BENCH = 150
+const SC = 1.0
+
+/* 状态条宽度跟着字数走，短句不再拉成一条空长条 */
+const autoW = (text, fs, lo, hi) => Math.min(hi, Math.max(lo, text.length * fs * 1.02 + 28))
+
+const STEPS = [
+  { short: '① 熔化·凝固', tiny: '① 熔化', name: '冰 ⇄ 水' },
+  { short: '② 汽化·液化', tiny: '② 汽化', name: '水 ⇄ 水蒸气' },
+  { short: '③ 升华·凝华', tiny: '③ 升华', name: '碘 ⇄ 碘蒸气' },
+]
+
+const STEP_GUIDE = {
+  0: [
+    '把碎冰装进烧杯，温度计玻璃泡埋进碎冰里，不碰杯壁和杯底。',
+    '点酒精灯加热，冰吸热升温，曲线一路升高。',
+    '升到 0 ℃ 后温度不再上升，出现一段平台：冰在熔化，杯里冰水共存。',
+    '冰全部化成水后温度又上升；改成冷却，降到 0 ℃ 又出现平台：水在凝固。',
+  ],
+  1: [
+    '烧杯装水，温度计浸入水中，用酒精灯外焰加热。',
+    '水温升到 100 ℃ 时开始沸腾：气泡从杯底冒出、上升途中越变越大，到水面破裂。',
+    '继续加热，温度一直停在 100 ℃ —— 曲线出现沸腾平台。',
+    '杯口斜放一块冷玻璃片，升起的“白气”遇冷液化成小水珠挂在玻璃片下表面。',
+  ],
+  2: [
+    '碘锤是密封的玻璃管，底部装着暗紫色的固态碘颗粒。',
+    '把碘锤放进热水（约 96 ℃，低于碘的熔点 113.7 ℃）。',
+    '管内很快充满紫色气体，碘颗粒变少 —— 固态碘直接升华成碘蒸气（吸热）。',
+    '取出放进冷水，紫色变淡、内壁长出针状晶体 —— 碘蒸气直接凝华（放热），全程没有液态碘。',
+  ],
+}
+
+const STEP_NOTES = {
+  0: [
+    '温度计玻璃泡全部埋进碎冰中，不碰杯壁、杯底。',
+    '晶体熔化时吸热但温度不变，此时是固液共存状态。',
+    '同一种晶体，熔点与凝固点相同，都是 0 ℃（冰）。',
+  ],
+  1: [
+    '沸腾要同时满足两个条件：温度达到沸点 + 继续吸热。',
+    '“白气”是小水珠，不是水蒸气；水蒸气是无色看不见的。',
+    '液化有两种办法：降低温度、压缩体积。',
+  ],
+  2: [
+    '热水温度不会超过 100 ℃，低于碘的熔点 113.7 ℃，所以碘不可能先熔化。',
+    '碘锤必须密封，碘蒸气有刺激性，实验在通风处进行。',
+    '升华吸热、凝华放热：干冰、樟脑丸变小是升华，霜、冰花是凝华。',
+  ],
+}
+
+const STEP_TIP = {
+  0: '0 ℃ 的两段平台：升温时是熔化（吸热），降温时是凝固（放热）。',
+  1: '沸腾时持续吸热、温度不变；杯口“白气”遇冷液化成水珠。',
+  2: '固态碘 ⇄ 紫色碘蒸气，中间没有液态 —— 升华吸热、凝华放热。',
+}
+
+const STEP_CONCLUSION = {
+  0: '晶体熔化时吸热但温度保持在熔点不变，凝固时放热但温度保持在凝固点不变；同种晶体熔点等于凝固点。非晶体没有固定熔点，熔化时温度一直升高。',
+  1: '汽化（蒸发、沸腾）吸热，液化放热。液体沸腾时吸热但温度保持在沸点不变；降低温度或压缩体积都能使气体液化。',
+  2: '升华是固态直接变成气态，吸热；凝华是气态直接变成固态，放热。升华和凝华都不经过液态。',
+}
+
+const ACCENT = ['#1565C0', '#C62828', '#7B1FA2']
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+
 export default function PhaseChangeScene() {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
 
   const S = useRef({
     tab: 1,
-    step: 1,
-    switchClosed: true,
-    heating: true,
-    material: 'ice',  // 'ice' | 'dryice' | 'camphor'
+    step: 0,
+    clock: 0,
     t: 0,
-    temp: -15,
-    data: [],
-    records: [],
-    components: [],
-    wires: [],
-    dragId: null,
-    dragOffX: 0, dragOffY: 0,
-    connecting: null,
-    nextId: 1,
-    wireColor: '#F44336',
-    _guideOpen: true,
+    /* ① 熔化 / 凝固 */
+    temp: -12,
+    melt: 0,
+    heating: false,
+    started: false,
+    /* ② 沸腾 / 液化 */
+    drops: 0,
+    paused: false,
+    /* ③ 碘锤 */
+    iod: 'idle',
+    vapor: 0,
+    crystals: 0,
+    move: 0,
+    /* 曲线数据（每步各一条） */
+    data0: [],
+    data1: [],
+    lastRec: 0,
   })
 
   const [tab, setTab] = useState(1)
-  const [, setStep] = useState(1)
-  const [, forceUpdate] = useState(0)
+  const compact = useCompactUI()
+  const [, setUi] = useState(0)
+  const bump = () => setUi(v => v + 1)
+  const lastUiAt = useRef(0)
+
 
   useEffect(() => {
-    const canvas = canvasRef.current; if (!canvas) return
-    const R = {
-      canvas, ctx: canvas.getContext('2d'), W: 0, H: 0,
-      resize() {
-        const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-        this.W = rect.width; this.H = rect.height
-      },
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    const R = { W: 0, H: 0, k: 1 }
+    const resize = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      canvas.width = width * dpr
+      canvas.height = height * dpr
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      R.k = k
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      R.W = width / k
+      R.H = height / k
     }
-    R.resize(); canvasRef.current._R = R
+    resize()
 
     let last = performance.now()
     const loop = (now) => {
-      const dt = Math.min((now - last) / 1000, 0.05); last = now
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
       const s = S.current
-      if (s.switchClosed) {
-        s.t += dt
-        const dir = s.heating ? 1 : -1
-        if (s.material === 'ice') {
-          if (s.temp < 0) s.temp += dir * 2.0 * dt
-          else if (s.temp < 0.01 && s.heating) s.temp = 0
-          else if (s.temp >= 0 && s.temp < 0.5 && s.heating) s.temp += 0.1 * dt
-          else s.temp += dir * 1.5 * dt
-          s.temp = Math.max(-20, Math.min(110, s.temp))
-        } else {
-          s.temp += dir * 1.2 * dt
-          s.temp = Math.max(-100, Math.min(50, s.temp))
-        }
-        if (s.data.length < 600) s.data.push({ t: s.t, temp: s.temp })
-      }
-      render(R)
+      s.clock = now / 1000
+      tick(s, dt)
+      draw(ctx, R)
+      if (now - lastUiAt.current > 160) { lastUiAt.current = now; bump() }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    const onResize = () => R.resize()
-    window.addEventListener('resize', onResize)
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
+
+    window.addEventListener('resize', resize)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null
+    if (ro) ro.observe(canvas)
+    return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current)
+      window.removeEventListener('resize', resize)
+      if (ro) ro.disconnect()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  function phaseInfo(s) {
-    const isIce = s.material === 'ice'
-    let phase = '', change = ''
-    if (isIce) {
-      if (s.temp < 0) { phase = '固态（冰）'; change = s.heating ? '吸热升温' : '放热降温' }
-      else if (s.temp < 0.5 && s.heating) { phase = '固液共存'; change = '熔化（吸热）' }
-      else if (s.temp < 100) { phase = '液态（水）'; change = s.heating ? '吸热升温' : '放热降温' }
-      else { phase = '气态（水蒸气）'; change = '沸腾（吸热）' }
+  /* ---------------- 物理 ---------------- */
+  function tick(s, dt) {
+    if (s.step === 0) tickMelt(s, dt)
+    else if (s.step === 1) tickBoil(s, dt)
+    else tickIodine(s, dt)
+
+    if (s.started && s.step < 2 && s.t - s.lastRec >= 0.25) {
+      s.lastRec = s.t
+      const arr = s.step === 0 ? s.data0 : s.data1
+      if (arr.length < 1400) arr.push({ t: s.t, temp: s.temp })
+    }
+  }
+
+  function tickMelt(s, dt) {
+    if (s.started) s.t += dt
+    if (s.heating) {
+      if (s.melt <= 0.001 && s.temp < 0) s.temp = Math.min(0, s.temp + 2.2 * dt)
+      else if (s.melt < 1) { s.melt = Math.min(1, s.melt + dt / 8); s.temp = 0 }
+      else s.temp = Math.min(12, s.temp + 1.25 * dt)
     } else {
-      if (s.temp < -78.5) { phase = '固态（干冰）'; change = s.heating ? '吸热升温' : '放热降温' }
-      else if (s.heating) { phase = '气态（CO₂）'; change = '升华（吸热）' }
-      else { phase = '气态（CO₂）'; change = '凝华（放热）' }
+      if (s.melt >= 0.999 && s.temp > 0) s.temp = Math.max(0, s.temp - 1.2 * dt)
+      else if (s.melt > 0) { s.melt = Math.max(0, s.melt - dt / 9); s.temp = 0 }
+      else if (s.started) s.temp = Math.max(-14, s.temp - 1.2 * dt)
     }
-    return { isIce, phase, change }
   }
 
-  function render(R) {
-    try {
-      const ctx = R.ctx, W = R.W, H = R.H
-      ctx.clearRect(0, 0, W, H)
-      ctx.fillStyle = '#f0f4f8'; ctx.fillRect(0, 0, W, H)
-      canvasRef.current._clickAreas = []
-      canvasRef.current._palAreas = []
-      if (S.current.tab === 1) renderDemo(ctx, W, H)
-      else renderBuilder(ctx, W, H)
-    } catch (e) { console.error('render error:', e) }
+  function tickBoil(s, dt) {
+    if (s.started) s.t += dt
+    if (s.heating && !s.paused) {
+      if (s.temp < 100) s.temp = Math.min(100, s.temp + 2.4 * dt)
+      if (s.temp >= 99.9) s.drops = Math.min(1, s.drops + dt / 7)
+    } else {
+      s.temp = Math.max(22, s.temp - 0.5 * dt)
+      s.drops = Math.max(0, s.drops - dt / 26)
+    }
   }
 
-  function renderDemo(ctx, W, H) {
-    const s = S.current
-    const info = phaseInfo(s)
-
-    const labels = ['① 熔化/凝固', '② 汽化/液化', '③ 升华/凝华']
-    const bw = 115, bh = 28, gap = 8
-    const totalW = bw * 3 + gap * 2
-    const bx0 = (W - totalW) / 2
-    for (let i = 0; i < 3; i++) {
-      const x = bx0 + i * (bw + gap), y = 10
-      ctx.fillStyle = s.step === i + 1 ? '#FF9800' : '#fff'
-      ctx.strokeStyle = s.step === i + 1 ? '#E65100' : '#999'
-      ctx.lineWidth = 1.5
-      ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 6); ctx.fill(); ctx.stroke()
-      ctx.fillStyle = s.step === i + 1 ? '#fff' : '#555'
-      ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(labels[i], x + bw / 2, y + bh / 2)
-      canvasRef.current._clickAreas.push({ x: x - 3, y: y - 3, w: bw + 6, h: bh + 6, onClick: () => {
-        S.current.step = i + 1; S.current.t = 0; S.current.data = []; S.current.records = []
-        S.current.material = i === 2 ? 'dryice' : 'ice'
-        S.current.temp = i === 2 ? -80 : -15
-        setStep(i + 1); forceUpdate(n => n + 1)
-      } })
+  function tickIodine(s, dt) {
+    s.t += dt
+    if (s.iod === 'idle') return
+    if (s.iod === 'hot') {
+      s.vapor = Math.min(1, s.vapor + dt / 7)
+      s.crystals = Math.max(0, s.crystals - dt / 6)
+    } else {
+      s.vapor = Math.max(0, s.vapor - dt / 8)
+      s.crystals = Math.min(1, s.crystals + dt / 7)
     }
-    ctx.textBaseline = 'alphabetic'
-
-    const subs = {
-      1: '冰熔化吸热温度不变，水凝固放热温度不变（晶体）',
-      2: '水沸腾吸热温度不变，水蒸气液化放热',
-      3: '干冰升华吸热（不经过液态），水蒸气凝华放热（霜）',
-    }
-    ctx.fillStyle = '#666'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText(subs[s.step], W / 2, 52)
-    ctx.fillStyle = '#1565C0'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText('🎯 实验目的：认识六种物态变化及其吸放热规律', W / 2, 70)
-
-    // 物态变化图（六种变化的关系图）
-    drawPhaseDiagram(ctx, W * 0.10, H * 0.45, s)
-
-    // 曲线
-    const gx = W * 0.32, gy = 80, gw = W * 0.64, gh = H * 0.42
-    drawCurve(ctx, gx, gy, gw, gh, s, info)
-
-    // 底部
-    const barY = H - 26
-    ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillStyle = s.heating ? '#E53935' : '#1565C0'
-    ctx.beginPath(); ctx.roundRect(55, barY - 13, 70, 26, 5); ctx.fill()
-    ctx.fillStyle = '#fff'; ctx.fillText(s.heating ? '🔥 加热' : '❄ 冷却', 72, barY)
-    canvasRef.current._clickAreas.push({ x: 55, y: barY - 13, w: 70, h: 26, onClick: () => { S.current.heating = !S.current.heating; forceUpdate(n => n + 1) } })
-
-    if (s.step === 3) {
-      ctx.fillStyle = '#7B1FA2'
-      ctx.beginPath(); ctx.roundRect(135, barY - 13, 80, 26, 5); ctx.fill()
-      ctx.fillStyle = '#fff'; ctx.fillText(s.material === 'ice' ? '🧊 冰' : '☁ 干冰', 155, barY)
-      canvasRef.current._clickAreas.push({ x: 135, y: barY - 13, w: 80, h: 26, onClick: () => {
-        S.current.material = S.current.material === 'ice' ? 'dryice' : 'ice'
-        S.current.temp = S.current.material === 'ice' ? -15 : -80; S.current.data = []
-        forceUpdate(n => n + 1)
-      } })
-    }
-
-    ctx.fillStyle = '#E53935'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText(`T = ${s.temp.toFixed(1)}°C`, 230, barY)
-    ctx.fillStyle = '#4CAF50'
-    ctx.fillText(info.phase, 330, barY)
-    ctx.fillStyle = info.change.includes('吸热') ? '#E53935' : '#1565C0'
-    ctx.fillText(info.change, 430, barY)
-    ctx.textBaseline = 'alphabetic'
-
-    drawRightPanel(ctx, W * 0.56, H * 0.55, W - W * 0.56 - 25, H - H * 0.55 - 35, s, info)
+    const want = s.iod === 'cold' ? 1 : 0
+    s.move += (want - s.move) * Math.min(1, dt * 2.8)
+    if (Math.abs(want - s.move) < 0.004) s.move = want
   }
 
-  // 六种物态变化关系图
-  function drawPhaseDiagram(ctx, cx, cy, _s) {
-    const boxW = 70, boxH = 32
-    const positions = {
-      solid: [cx, cy - 55], liquid: [cx, cy], gas: [cx, cy + 55],
+  function meltPhase(s) {
+    if (s.melt <= 0.001) {
+      return { state: s.temp < -0.5 ? '固态（冰）' : '固态（冰）', process: s.heating ? '吸热升温' : '放热降温', hot: s.heating }
     }
-    const labels = { solid: '固态', liquid: '液态', gas: '气态' }
-    const colors = { solid: '#BBDEFB', liquid: '#C8E6C9', gas: '#FFE0B2' }
-
-    // 箭头定义
-    const arrows = [
-      { from: 'solid', to: 'liquid', label: '熔化(吸)', x: cx + 50, y: cy - 27, vertical: true },
-      { from: 'liquid', to: 'solid', label: '凝固(放)', x: cx - 50, y: cy - 27, vertical: true },
-      { from: 'liquid', to: 'gas', label: '汽化(吸)', x: cx + 50, y: cy + 27, vertical: true },
-      { from: 'gas', to: 'liquid', label: '液化(放)', x: cx - 50, y: cy + 27, vertical: true },
-      { from: 'solid', to: 'gas', label: '升华(吸)', x: cx + 55, y: cy, vertical: true, outer: true },
-      { from: 'gas', to: 'solid', label: '凝华(放)', x: cx - 55, y: cy, vertical: true, outer: true },
-    ]
-
-    // 画箭头
-    for (const a of arrows) {
-      const [x1, y1] = positions[a.from]
-      const [x2, y2] = positions[a.to]
-      if (a.outer) {
-        // 弧线箭头（跨越）
-        ctx.strokeStyle = a.label.includes('吸') ? '#E53935' : '#1565C0'
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.moveTo(x1 + (a.x > cx ? 35 : -35), y1)
-        ctx.quadraticCurveTo(a.x + (a.x > cx ? 20 : -20), cy, x2 + (a.x > cx ? 35 : -35), y2)
-        ctx.stroke()
-      } else {
-        ctx.strokeStyle = a.label.includes('吸') ? '#E53935' : '#1565C0'
-        ctx.lineWidth = 1.5
-        ctx.beginPath()
-        ctx.moveTo(a.x > cx ? x1 + 35 : x1 - 35, y1)
-        ctx.lineTo(a.x > cx ? x2 + 35 : x2 - 35, y2)
-        ctx.stroke()
-      }
-      ctx.fillStyle = a.label.includes('吸') ? '#E53935' : '#1565C0'
-      ctx.font = '8px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(a.label, a.x, a.y)
+    if (s.melt >= 0.999) {
+      return { state: '液态（水）', process: s.heating ? '吸热升温' : '放热降温', hot: s.heating }
     }
-
-    // 状态框
-    for (const [key, [bx, by]] of Object.entries(positions)) {
-      ctx.fillStyle = colors[key]; ctx.strokeStyle = '#666'; ctx.lineWidth = 1.5
-      ctx.beginPath(); ctx.roundRect(bx - boxW / 2, by - boxH / 2, boxW, boxH, 5); ctx.fill(); ctx.stroke()
-      ctx.fillStyle = '#333'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(labels[key], bx, by)
+    return {
+      state: '固液共存',
+      process: s.heating ? '熔化（吸热）' : '凝固（放热）',
+      hot: s.heating,
+      plateau: true,
     }
-
-    // 标注
-    ctx.fillStyle = '#5D4037'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('物态变化（红色=吸热，蓝色=放热）', cx, cy + 85)
-    ctx.textBaseline = 'alphabetic'
   }
 
-  function drawCurve(ctx, gx, gy, gw, gh, s, info) {
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ddd'
-    ctx.beginPath(); ctx.roundRect(gx - 5, gy - 5, gw + 10, gh + 10, 6); ctx.fill(); ctx.stroke()
+  /* ---------------- 绘制 ---------------- */
+  function draw(ctx, R) {
+    const W = R.W
+    const H = R.H
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = '#F7FAFD'
+    ctx.fillRect(0, 0, W, H)
+    ctx.save()
+    ctx.translate(W * 0.5, H * 0.5)
+    drawBackdrop(ctx, W, H)
+    if (S.current.step === 2) drawIodine(ctx, S.current, R)
+    else drawMeltBoil(ctx, S.current, R)
+    ctx.restore()
+  }
 
-    const margin = { top: 20, right: 15, bottom: 30, left: 40 }
-    const pw = gw - margin.left - margin.right
-    const ph = gh - margin.top - margin.bottom
-    const ox = gx + margin.left, oy = gy + margin.top
+  function drawBackdrop(ctx, W, H) {
+    const halfW = Math.max(360, W * 0.5 + 40)
+    const top = -Math.max(230, H * 0.5 + 40)
+    const bot = Math.max(230, H * 0.5 + 40)
 
-    ctx.strokeStyle = '#999'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox, oy + ph); ctx.lineTo(ox + pw, oy + ph); ctx.stroke()
+    const wg = ctx.createLinearGradient(0, top, 0, BENCH)
+    wg.addColorStop(0, 'rgba(240,246,251,0.99)')
+    wg.addColorStop(1, 'rgba(226,238,245,0.99)')
+    ctx.fillStyle = wg
+    ctx.fillRect(-halfW, top, halfW * 2, BENCH - top)
 
-    ctx.fillStyle = '#333'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('t (s)', ox + pw / 2, gy + gh - 5)
-    ctx.save(); ctx.translate(gx + 8, oy + ph / 2); ctx.rotate(-Math.PI / 2)
-    ctx.fillText('T (°C)', 0, 0); ctx.restore()
+    const tg = ctx.createLinearGradient(0, BENCH, 0, bot)
+    tg.addColorStop(0, 'rgba(206,224,234,0.99)')
+    tg.addColorStop(0.4, 'rgba(214,230,239,0.92)')
+    tg.addColorStop(1, 'rgba(226,238,244,0.7)')
+    ctx.fillStyle = tg
+    ctx.fillRect(-halfW, BENCH, halfW * 2, bot - BENCH)
 
-    const maxT = 60, minV = -100, maxV = 115
-    const toX = t => ox + Math.min(t / maxT, 1) * pw
-    const toY = v => oy + ph - ((v - minV) / (maxV - minV)) * ph
+    ctx.beginPath()
+    ctx.moveTo(-halfW, BENCH)
+    ctx.lineTo(halfW, BENCH)
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+    ctx.lineWidth = 2.2
+    ctx.stroke()
+    /* 台面前沿的一条暗边，让器材“落”在台面上 */
+    ctx.beginPath()
+    ctx.moveTo(-halfW, BENCH + 3)
+    ctx.lineTo(halfW, BENCH + 3)
+    ctx.strokeStyle = 'rgba(96,132,152,0.38)'
+    ctx.lineWidth = 2.4
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(-halfW, BENCH + 1.6)
+    ctx.lineTo(halfW, BENCH + 1.6)
+    ctx.strokeStyle = 'rgba(120,150,164,0.28)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
 
-    ctx.strokeStyle = '#f0f0f0'; ctx.lineWidth = 0.8
-    ctx.font = '9px sans-serif'; ctx.fillStyle = '#999'
-    for (let v = -80; v <= 100; v += 30) {
-      const y = toY(v)
-      ctx.textAlign = 'right'; ctx.fillText(v + '°C', ox - 5, y + 3)
-      ctx.beginPath(); ctx.moveTo(ox, y); ctx.lineTo(ox + pw, y); ctx.stroke()
-    }
-    for (let t = 0; t <= 60; t += 10) {
-      ctx.textAlign = 'center'; ctx.fillText(t + 's', toX(t), oy + ph + 14)
-      ctx.beginPath(); ctx.moveTo(toX(t), oy); ctx.lineTo(toX(t), oy + ph); ctx.stroke()
-    }
+  /* ---- ①② 铁架台装置 ---- */
+  function drawMeltBoil(ctx, s, R) {
+    const step = s.step
+    const halfH = R.H / 2
+    const topY = -halfH + 16
+    const bottomY = halfH - 26
+    const curveX = Math.max(22, R.W / 2 - 322)
+    const cx = -150
+    const cy = BENCH - 139 * SC
+    const tubeX = -34
+    const lit = step === 0 ? s.heating : (s.heating && !s.paused)
+    /* 顶杆只伸到温度计夹头，别留一截空横杆 */
+    const RIG_THIS = { ...RIG, topBar: { ...RIG.topBar, x1: tubeX + 7 } }
 
-    // 0°C 参考线
-    ctx.strokeStyle = 'rgba(33,150,243,0.3)'; ctx.lineWidth = 1; ctx.setLineDash([5, 3])
-    ctx.beginPath(); ctx.moveTo(ox, toY(0)); ctx.lineTo(ox + pw, toY(0)); ctx.stroke()
-    ctx.setLineDash([])
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(SC, SC)
 
-    // 曲线
-    if (s.data.length > 1) {
-      const color = info.isIce ? '#1565C0' : '#9C27B0'
-      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath()
-      s.data.forEach((d, i) => {
-        const x = toX(d.t), y = toY(d.temp)
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+    drawIronStand(ctx, { rig: RIG_THIS, jaw: { x: tubeX, y: RIG.topBar.y + RIG.topBar.h / 2, rx: 12, ry: 5.5 } })
+    drawBurner(ctx, { capOff: lit })
+    drawGauze(ctx, 'back')
+
+    const boiling = step === 1 ? clamp((s.temp - 62) / 38, 0, 1) : 0
+    const iceTint = step === 0 ? clamp(1 - s.melt, 0, 1) : 0
+
+    drawBeaker(ctx, {
+      beaker: RIG.beaker,
+      hasWater: true,
+      liquid: step === 0
+        ? { top: 'rgba(222,243,253,0.9)', bot: 'rgba(158,212,235,0.95)' }
+        : { top: 'rgba(214,240,252,0.92)', bot: 'rgba(146,206,232,0.96)' },
+      decorate: (c) => {
+        if (step === 0) {
+          drawIceChunks(c, {
+            levelY: RIG.beaker.waterY,
+            bottomY: RIG.beaker.bottomY,
+            halfW: RIG.beaker.halfW,
+            melt: s.melt,
+            iceTint,
+          })
+        } else {
+          drawBoilingBubbles(c, {
+            levelY: RIG.beaker.waterY,
+            bottomY: RIG.beaker.bottomY,
+            halfW: RIG.beaker.halfW,
+            intensity: 0.18 + boiling * 0.82,
+            clock: s.clock,
+            phase: s.temp >= 99.9 ? 'boil' : 'pre',
+            bubbleSeed: 3,
+          })
+        }
+      },
+      tube: () => drawThermometer(ctx, { x: tubeX, temp: s.temp, labels: false, ticks: 'coarse' }),
+    })
+
+    drawGauze(ctx, 'front')
+    drawFlame(ctx, { on: lit, t: s.clock })
+
+    /* 水汽 / 白气：在烧杯口之上（不受杯体裁剪） */
+    if (step === 1) {
+      drawSteam(ctx, {
+        x: 4,
+        y: RIG.beaker.rimY - 2,
+        intensity: Math.max(0.22, boiling),
+        clock: s.clock,
+        width: 124,
+        count: 13,
+        rise: 104,
       })
+      /* 杯口斜放的冷玻璃片：白气在这里液化成水珠 */
+      drawGlassPlate(ctx, {
+        x: 26,
+        y: RIG.beaker.rimY - 24,
+        w: 96,
+        h: 15,
+        rot: -0.1,
+        drops: s.drops,
+        clock: s.clock,
+      })
+      /* 玻璃片标注，避免它看起来像一张飘着的纸 */
+      chip(ctx, 104, RIG.beaker.rimY - 60, 74, 17, '冷玻璃片', {
+        fs: 8.2, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(120,150,164,0.55)', color: '#546E7A',
+      })
+      ctx.beginPath()
+      ctx.moveTo(98, RIG.beaker.rimY - 54)
+      ctx.lineTo(84, RIG.beaker.rimY - 34)
+      ctx.strokeStyle = 'rgba(120,150,164,0.55)'
+      ctx.lineWidth = 0.9
       ctx.stroke()
     }
+    ctx.restore()
 
-    if (s.switchClosed && s.data.length > 0) {
-      const pulse = 0.6 + 0.4 * Math.sin(Date.now() / 300)
-      ctx.fillStyle = `rgba(229,57,53,${pulse})`
-      ctx.beginPath(); ctx.arc(toX(s.t), toY(s.temp), 5, 0, Math.PI * 2); ctx.fill()
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke()
+    /* 温度读数气泡（贴着温度计上端） */
+    const tx = cx + tubeX * SC
+    const ty = cy + (RIG.tube.top - 6) * SC + 20
+    chip(ctx, tx + 48, ty, 78, 20, `${s.temp.toFixed(1)} ℃`, {
+      fs: 10,
+      fill: 'rgba(255,255,255,0.97)',
+      stroke: 'rgba(120,144,156,0.5)',
+      color: step === 0 ? '#0D47A1' : '#B71C1C',
+    })
+    ctx.beginPath()
+    ctx.moveTo(tx + 10, ty)
+    ctx.lineTo(tx + 20, ty)
+    ctx.strokeStyle = 'rgba(120,144,156,0.5)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    /* 顶部状态条 */
+    const info = step === 0 ? meltPhase(s) : {
+      state: s.temp >= 99.9 ? '液态（沸腾）' : '液态（水）',
+      process: s.temp >= 99.9 ? '沸腾（吸热）' : (s.heating && !s.paused ? '吸热升温' : '未加热'),
+      hot: s.heating && !s.paused,
     }
+    const head = step === 0
+      ? (s.started ? `${info.state} · ${info.process}` : '点下方按钮：加热碎冰')
+      : (s.temp >= 99.9 ? '水在沸腾：气泡上升变大，温度不变' : s.heating ? '加热中：看气泡和温度' : '点下方按钮：开始加热')
+    chip(ctx, cx - 20, topY, autoW(head, 9.6, 150, 430), 22, head, {
+      fs: 9.6,
+      fill: info.plateau || (step === 1 && s.temp >= 99.9) ? 'rgba(255,248,225,0.97)' : 'rgba(255,255,255,0.97)',
+      stroke: info.plateau || (step === 1 && s.temp >= 99.9) ? 'rgba(230,145,40,0.6)' : 'rgba(120,144,156,0.45)',
+      color: info.plateau || (step === 1 && s.temp >= 99.9) ? '#B26A00' : '#455A64',
+    })
+
+    /* 曲线 */
+    const data = step === 0 ? s.data0 : s.data1
+    drawTTCurve(ctx, {
+      x: curveX,
+      y: topY + 14,
+      w: 300,
+      h: Math.min(248, R.H - 74),
+      data,
+      minT: step === 0 ? -20 : 0,
+      maxT: step === 0 ? 40 : 110,
+      maxS: 50,
+      accent: ACCENT[step],
+      plateaus: step === 0
+        ? [{ temp: 0, label: '熔点 / 凝固点 0 ℃' }]
+        : [{ temp: 100, label: '沸点 100 ℃' }],
+      title: step === 0 ? '冰的温度—时间图像' : '水的温度—时间图像',
+      emptyHint: step === 0 ? '点「加热碎冰」开始记录' : '点「开始加热」开始记录',
+    })
+
+    /* 底部结论条 */
+    chip(ctx, cx + 20, bottomY, autoW(STEP_TIP[step], 9.2, 240, 470), 21, STEP_TIP[step], {
+      fs: 9.2,
+      fill: 'rgba(255,248,225,0.97)',
+      stroke: 'rgba(255,182,60,0.55)',
+      color: '#B26A00',
+    })
   }
 
-  function drawRightPanel(ctx, x, y, w, h, s, info) {
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke()
+  /* ---- ③ 碘锤 ---- */
+  function drawIodine(ctx, s, R) {
+    const halfH = R.H / 2
+    const topY = -halfH + 16
+    const bottomY = halfH - 26
+    const BEK = { halfW: 62, rimY: -80, ryRim: 15, ryBot: 9, bottomY: 42, waterY: -28, ryWater: 13 }
+    const baseY = BENCH - (BEK.bottomY + BEK.ryBot * 2)
+    const HOT_X = -196
+    const COLD_X = -26
 
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('🎯 物态变化综合', x + 12, y + 12)
-    ctx.fillStyle = '#FF6F00'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText('六种物态变化', x + 12, y + 32)
-    ctx.font = '10px sans-serif'; ctx.fillStyle = '#444'
-    ctx.fillText(`当前: ${info.phase}  ${info.change}`, x + 12, y + 50)
-    ctx.fillText(`T = ${s.temp.toFixed(1)}°C`, x + 12, y + 64)
-
-    let ky = y + 82
-    const guideSteps = s.step === 1
-      ? ['① 冰→水：熔化（吸热）', '② 水→冰：凝固（放热）', '③ 晶体熔点=凝固点']
-      : s.step === 2
-        ? ['① 水→水蒸气：汽化（吸热）', '② 水蒸气→水：液化（放热）', '③ 蒸发和沸腾的区别']
-        : ['① 干冰→CO₂：升华（吸热）', '② 水蒸气→霜：凝华（放热）', '③ 升华不经过液态']
-    ctx.fillStyle = '#5D4037'; ctx.font = 'bold 10px sans-serif'
-    ctx.fillText('📋 操作步骤', x + 12, ky); ky += 14
-    ctx.font = '9px sans-serif'; ctx.fillStyle = '#5D4037'
-    for (let i = 0; i < guideSteps.length; i++) ctx.fillText(guideSteps[i], x + 12, ky + i * 12)
-    ky += guideSteps.length * 12 + 6
-
-    ctx.fillStyle = '#C62828'; ctx.font = 'bold 10px sans-serif'
-    ctx.fillText('⚠ 注意事项', x + 12, ky); ky += 14
-    ctx.font = '9px sans-serif'; ctx.fillStyle = '#B71C1C'
-    const notes = s.step === 1
-      ? ['• 熔化吸热、凝固放热', '• 晶体有固定熔点', '• 非晶体无固定熔点']
-      : s.step === 2
-        ? ['• 汽化吸热、液化放热', '• 蒸发在表面、沸腾在内部', '• 液化两种方式：降温、加压']
-        : ['• 升华吸热（干冰、碘）', '• 凝华放热（霜、雪）', '• 升华/凝华不经过液态']
-    for (let i = 0; i < notes.length; i++) ctx.fillText(notes[i], x + 12, ky + i * 12)
-    ky += notes.length * 12 + 6
-
-    if (s.records.length > 0) {
-      ctx.fillStyle = '#333'; ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('📊 实验数据', x + 12, ky); ky += 14
-      ctx.fillStyle = '#FFB74D'; ctx.fillRect(x + 12, ky, w - 24, 16)
-      ctx.fillStyle = '#333'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'
-      const c1 = x + 22, c2 = x + 55, c3 = x + 115
-      ctx.fillText('#', c1, ky + 2); ctx.fillText('t(s)', c2, ky + 2); ctx.fillText('T(°C)', c3, ky + 2)
-      ky += 14
-      for (let i = 0; i < s.records.length; i++) {
-        const r = s.records[i]
-        if (i % 2 === 0) { ctx.fillStyle = '#FFF8E1'; ctx.fillRect(x + 12, ky, w - 24, 13) }
-        ctx.fillStyle = '#333'; ctx.font = '9px monospace'; ctx.textAlign = 'center'
-        ctx.fillText(String(i + 1), c1, ky + 1); ctx.fillText(r.t.toFixed(1), c2, ky + 1); ctx.fillText(r.temp.toFixed(1), c3, ky + 1)
-        ky += 13
+    const drawBath = (bx, hot) => {
+      ctx.save()
+      ctx.translate(bx, baseY)
+      drawBeaker(ctx, {
+        beaker: BEK,
+        hasWater: true,
+        liquid: hot
+          ? { top: 'rgba(232,246,252,0.92)', bot: 'rgba(168,214,234,0.95)' }
+          : { top: 'rgba(224,244,252,0.94)', bot: 'rgba(150,206,230,0.96)' },
+        decorate: hot ? null : (c) => {
+          /* 冷水里放两块冰：一眼看出这是冷水 */
+          ;[[-20, 12, 1.1], [16, 14, 0.9]].forEach(([ix, iy, sc]) => {
+            c.save()
+            c.translate(ix, iy)
+            c.rotate(0.28 * sc)
+            c.beginPath()
+            c.roundRect(-11 * sc, -8 * sc, 22 * sc, 16 * sc, 3 * sc)
+            const g = c.createLinearGradient(-11, -8, 11, 8)
+            g.addColorStop(0, 'rgba(255,255,255,0.95)')
+            g.addColorStop(1, 'rgba(178,222,242,0.92)')
+            c.fillStyle = g
+            c.fill()
+            c.strokeStyle = 'rgba(130,180,208,0.8)'
+            c.lineWidth = 0.9
+            c.stroke()
+            c.restore()
+          })
+        },
+        tube: null,
+      })
+      if (hot) {
+        drawSteam(ctx, {
+          x: 0, y: BEK.rimY - 3, intensity: 0.85, clock: s.clock, width: 96, count: 7, rise: 74,
+        })
       }
-      ctx.textAlign = 'left'
-    }
-
-    const btnY = y + h - 38, btnW = 62, btnH = 24, gap = 6, bx = x + 12
-    ctx.fillStyle = '#4CAF50'; ctx.strokeStyle = '#2E7D32'
-    ctx.beginPath(); ctx.roundRect(bx, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('📝 记录', bx + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx, y: btnY, w: btnW, h: btnH, onClick: () => {
-      const s2 = S.current; s2.records.push({ t: s2.t, temp: s2.temp }); forceUpdate(n => n + 1)
-    } })
-    ctx.fillStyle = '#FF9800'; ctx.strokeStyle = '#E65100'
-    ctx.beginPath(); ctx.roundRect(bx + btnW + gap, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.fillText('🗑 清除', bx + btnW + gap + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx + btnW + gap, y: btnY, w: btnW, h: btnH, onClick: () => { S.current.records = []; forceUpdate(n => n + 1) } })
-    ctx.fillStyle = '#9E9E9E'; ctx.strokeStyle = '#616161'
-    ctx.beginPath(); ctx.roundRect(bx + (btnW + gap) * 2, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.fillText('↺ 重置', bx + (btnW + gap) * 2 + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx + (btnW + gap) * 2, y: btnY, w: btnW, h: btnH, onClick: () => {
-      S.current.t = 0; S.current.temp = -15; S.current.data = []; S.current.records = []; S.current.switchClosed = true
-      forceUpdate(n => n + 1)
-    } })
-    ctx.textBaseline = 'alphabetic'
-  }
-
-  // Tab2
-  function renderBuilder(ctx, W, H) {
-    const s = S.current
-    const palW = 150, palX = W - palW - 10
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#e0e0e0'
-    ctx.beginPath(); ctx.roundRect(10, 10, palX - 25, H - 20, 8); ctx.fill(); ctx.stroke()
-    if (s.components.length === 0) {
-      ctx.save(); ctx.fillStyle = '#90A4AE'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = 'bold 16px sans-serif'; ctx.fillText('把右侧器材拖到这里，组装实验装置', (palX - 5) / 2, H / 2 - 10)
-      ctx.font = '12px sans-serif'; ctx.fillText('拖动可移动位置 · 右键删除 · 点击底部操作说明', (palX - 5) / 2, H / 2 + 16)
       ctx.restore()
     }
-    for (const comp of s.components) drawComp(ctx, comp)
 
-    const bx = 22, by = H - 100, bw = palX - 50
-    ctx.fillStyle = 'rgba(255,252,240,0.95)'; ctx.strokeStyle = '#ddd'
-    ctx.beginPath(); ctx.roundRect(bx, by, bw, s._guideOpen ? 88 : 36, 6); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#5D4037'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillText('📋 操作说明', bx + 10, by + 18)
-    ctx.textAlign = 'right'; ctx.fillText(s._guideOpen ? '收起 ▲' : '展开 ▼', bx + bw - 10, by + 18)
-    canvasRef.current._clickAreas.push({ x: bx - 5, y: by - 3, w: bw + 10, h: 42, onClick: () => { s._guideOpen = !s._guideOpen; forceUpdate(n => n + 1) } })
-    if (s._guideOpen) { ctx.textAlign = 'left'; ctx.font = '10px sans-serif'; ['① 拖入器材到画布', '② 搭建物态变化实验', '③ 观察六种变化', '④ 右键删除器材'].forEach((l, i) => ctx.fillText(l, bx + 10, by + 40 + i * 15)) }
-    ctx.textBaseline = 'alphabetic'
-    drawPalette(ctx, palX, 10, palW, H - 20)
-  }
+    drawBath(HOT_X, true)
+    drawBath(COLD_X, false)
 
-  function drawPalette(ctx, x, y, w, h) {
-    ctx.fillStyle = '#fafafa'; ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('热学器材', x + w / 2, y + 10)
-    const items = [
-      { type: 'beaker', name: '烧杯' }, { type: 'ice', name: '冰/水' },
-      { type: 'dryice', name: '干冰' }, { type: 'thermometer', name: '温度计' },
-      { type: 'burner', name: '酒精灯' }, { type: 'gas', name: '气球（收集气体）' },
-    ]
-    const itemH = 30
-    for (let i = 0; i < items.length; i++) {
-      const iy = y + 32 + i * (itemH + 3)
-      if (iy + itemH > y + h - 40) break
-      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ccc'
-      ctx.beginPath(); ctx.roundRect(x + 6, iy, w - 12, itemH, 5); ctx.fill(); ctx.stroke()
-      drawPaletteIcon(ctx, x + 18, iy + itemH / 2, items[i].type)
-      ctx.fillStyle = '#333'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-      ctx.fillText(items[i].name, x + 34, iy + itemH / 2)
-      canvasRef.current._palAreas.push({ x: x + 6, y: iy, w: w - 12, h: itemH, type: items[i].type })
+    /* 碘锤：在两只烧杯之间移动，取放时略微抬起。锤头朝下浸在水里，细管（柄）朝上 */
+    const mv = s.move
+    const idle = s.iod === 'idle'
+    const hx = idle ? -268 : HOT_X + (COLD_X - HOT_X) * mv
+    const hy = idle ? baseY + 50 : baseY - 4 - Math.sin(Math.PI * mv) * 40
+    const solid = Math.max(0.35, 1 - s.vapor * 0.62)
+
+    const drawHammerAt = () => {
+      drawIodineHammer(ctx, { vapor: s.vapor, crystals: s.crystals, solid, clock: s.clock })
     }
+    const at = (bx) => {
+      ctx.save()
+      ctx.translate(bx, hy)
+      ctx.scale(0.84, 0.84)
+      ctx.rotate(Math.PI - 0.2)
+      drawHammerAt()
+      ctx.restore()
+    }
+    /* 水下 / 水上分开画：水下那截压一层水色，读起来是「泡在水里」 */
+    const waterPath = (bx) => {
+      ctx.save()
+      ctx.translate(bx, baseY)
+      ctx.beginPath()
+      ctx.moveTo(-BEK.halfW, BEK.waterY)
+      ctx.lineTo(-BEK.halfW, BEK.bottomY)
+      ctx.quadraticCurveTo(0, BEK.bottomY + BEK.ryBot * 2, BEK.halfW, BEK.bottomY)
+      ctx.lineTo(BEK.halfW, BEK.waterY)
+      ctx.ellipse(0, BEK.waterY, BEK.halfW, BEK.ryWater, 0, 0, Math.PI, true)
+      ctx.closePath()
+      ctx.restore()
+    }
+    const inAir = idle || (mv > 0.06 && mv < 0.94)
+    const tank = Math.abs(hx - HOT_X) < Math.abs(hx - COLD_X) ? HOT_X : COLD_X
+
+    if (inAir) {
+      at(hx)
+    } else {
+      ctx.save()
+      waterPath(tank)
+      ctx.clip()
+      at(hx)
+      ctx.fillStyle = 'rgba(126,192,222,0.24)'
+      ctx.fill()
+      ctx.restore()
+
+      ctx.save()
+      ctx.beginPath()
+      ctx.rect(tank - BEK.halfW - 2, baseY + BEK.rimY - 72, BEK.halfW * 2 + 4, BEK.waterY - BEK.rimY + 72)
+      ctx.clip()
+      at(hx)
+      ctx.restore()
+    }
+
+    /* 标注：压在每只烧杯上方，手机端也不会被底部的提示条挡住 */
+    chip(ctx, HOT_X, baseY + BEK.rimY - 32, 112, 19, '热水浴 96 ℃', {
+      fs: 8.8, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(230,145,40,0.55)', color: '#B26A00',
+    })
+    chip(ctx, COLD_X, baseY + BEK.rimY - 32, 112, 19, '冷水浴 12 ℃', {
+      fs: 8.8, fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(64,148,196,0.55)', color: '#1565C0',
+    })
+
+    const headText = s.iod === 'idle'
+      ? '碘锤在台面上：底部是暗紫色碘颗粒'
+      : s.vapor > 0.25
+        ? (s.iod === 'hot' ? '碘在升华：固态 → 紫色碘蒸气（吸热）' : '碘在凝华：碘蒸气 → 针状晶体（放热）')
+        : (s.crystals > 0.2 ? '凝华完成：内壁长出针状碘晶体' : '点下方按钮：把碘锤放进热水')
+    chip(ctx, -118, topY, autoW(headText, 9.4, 150, 440), 22, headText, {
+      fs: 9.4,
+      fill: s.vapor > 0.25 ? 'rgba(248,240,252,0.97)' : 'rgba(255,255,255,0.97)',
+      stroke: s.vapor > 0.25 ? 'rgba(140,80,160,0.55)' : 'rgba(120,144,156,0.45)',
+      color: s.vapor > 0.25 ? '#6A1B9A' : '#455A64',
+    })
+
+    drawIodineFlow(ctx, s, R)
+
+    chip(ctx, -118, bottomY, autoW(STEP_TIP[2], 9.2, 240, 470), 21, STEP_TIP[2], {
+      fs: 9.2, fill: 'rgba(255,248,225,0.97)', stroke: 'rgba(255,182,60,0.55)', color: '#B26A00',
+    })
+  }
+
+  /* 右侧：固 → 气 → 固 的流程卡 */
+  function drawIodineFlow(ctx, s, R) {
+    const x = Math.max(104, R.W / 2 - 340)
+    const y = -R.H / 2 + 30
+    const w = 236
+    const h = Math.min(248, R.H - 74)
+
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, 10)
+    ctx.fillStyle = 'rgba(255,255,255,0.96)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(207,216,220,0.95)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+
+    ctx.font = '700 9px "PingFang SC","Microsoft YaHei",system-ui'
+    ctx.fillStyle = '#37474F'
+    ctx.textAlign = 'left'
     ctx.textBaseline = 'alphabetic'
+    ctx.fillText('碘锤里发生了什么', x + 10, y + 16)
+
+    const boxW = 156
+    const boxH = 36
+    const bx = x + (w - boxW) / 2
+    const cy0 = y + 56
+    const gap = 68
+    const layout = [
+      { cy: cy0, label: '固态碘（暗紫色颗粒）', tone: 'solid', on: s.vapor < 0.45 || s.iod === 'cold' },
+      { cy: cy0 + gap, label: '紫色碘蒸气', tone: 'vapor', on: s.vapor > 0.3 },
+      { cy: cy0 + gap * 2, label: '固态碘（针状晶体）', tone: 'crystal', on: s.crystals > 0.15 },
+    ]
+    for (const r of layout) {
+      const active = r.on
+      ctx.beginPath()
+      ctx.roundRect(bx, r.cy - boxH / 2, boxW, boxH, 8)
+      if (r.tone === 'solid') ctx.fillStyle = active ? 'rgba(78,34,88,0.94)' : 'rgba(178,166,182,0.5)'
+      else if (r.tone === 'vapor') ctx.fillStyle = active ? 'rgba(148,76,160,0.94)' : 'rgba(186,172,190,0.5)'
+      else ctx.fillStyle = active ? 'rgba(78,34,88,0.94)' : 'rgba(178,166,182,0.5)'
+      ctx.fill()
+      ctx.font = '700 9px "PingFang SC","Microsoft YaHei",system-ui'
+      ctx.fillStyle = '#fff'
+      ctx.textAlign = 'center'
+      ctx.fillText(r.label, bx + boxW / 2, r.cy + 3)
+    }
+
+    const arrow = (y1, y2, text, color, up) => {
+      ctx.beginPath()
+      ctx.moveTo(bx + boxW / 2, y1)
+      ctx.lineTo(bx + boxW / 2, y2)
+      ctx.strokeStyle = color
+      ctx.lineWidth = 1.8
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(bx + boxW / 2, up ? y2 : y2)
+      ctx.lineTo(bx + boxW / 2 - 4, up ? y2 + 6 : y2 - 6)
+      ctx.lineTo(bx + boxW / 2 + 4, up ? y2 + 6 : y2 - 6)
+      ctx.closePath()
+      ctx.fillStyle = color
+      ctx.fill()
+      ctx.font = '700 8.4px "PingFang SC","Microsoft YaHei",system-ui'
+      ctx.textAlign = 'left'
+      ctx.fillText(text, bx + boxW / 2 + 9, (y1 + y2) / 2 + 3)
+    }
+    arrow(cy0 + boxH / 2 - 1, cy0 + gap - boxH / 2 - 1, '升华 · 吸热', '#D84315', false)
+    arrow(cy0 + gap + boxH / 2 - 1, cy0 + gap * 2 - boxH / 2 - 1, '凝华 · 放热', '#1565C0', false)
+
+    ctx.font = '600 8.4px "PingFang SC","Microsoft YaHei",system-ui'
+    ctx.fillStyle = '#78909C'
+    ctx.textAlign = 'left'
+    ctx.fillText('碘的熔点 113.7 ℃，热水不超过 100 ℃，', x + 12, y + h - 22)
+    ctx.fillText('碘颗粒不可能熔化 —— 只能直接升华。', x + 12, y + h - 10)
   }
 
-  function drawPaletteIcon(ctx, x, y, type) {
-    ctx.save(); ctx.translate(x, y)
-    if (type === 'beaker') { ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(-8, -5, 16, 12, [1,1,3,3]); ctx.stroke() }
-    else if (type === 'ice') { ctx.fillStyle = '#B3E5FC'; ctx.fillRect(-6, -5, 12, 10); ctx.fillStyle = '#fff'; ctx.font = '8px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('❄', 0, 3) }
-    else if (type === 'dryice') { ctx.fillStyle = '#E0E0E0'; ctx.fillRect(-6, -5, 12, 10); ctx.strokeStyle = '#9E9E9E'; ctx.strokeRect(-6, -5, 12, 10) }
-    else if (type === 'thermometer') { ctx.strokeStyle = '#555'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(0, 5); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 7, 3, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = '#E53935'; ctx.fillRect(-1.5, -4, 3, 10) }
-    else if (type === 'burner') { ctx.fillStyle = '#FF9800'; ctx.beginPath(); ctx.moveTo(-6, 8); ctx.lineTo(0, -6); ctx.lineTo(6, 8); ctx.closePath(); ctx.fill() }
-    else if (type === 'gas') { ctx.fillStyle = '#E1F5FE'; ctx.strokeStyle = '#81D4FA'; ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke() }
-    ctx.restore()
+  /* ---------------- 交互 ---------------- */
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.lastRec = 0
+    s.heating = false
+    s.paused = false
+    s.started = false
+    if (i === 0) {
+      s.temp = -12
+      s.melt = 0
+      s.data0 = []
+    } else if (i === 1) {
+      s.temp = 22
+      s.drops = 0
+      s.data1 = []
+    } else {
+      s.iod = 'idle'
+      s.vapor = 0
+      s.crystals = 0
+      s.move = 0
+      s.started = true
+    }
+    bump()
   }
 
-  function drawComp(ctx, comp) {
-    ctx.save(); ctx.translate(comp.x, comp.y)
-    const labels = { beaker: '烧杯', ice: '冰/水', dryice: '干冰', thermometer: '温度计', burner: '酒精灯', gas: '气球' }
-    const colors = { beaker: '#BBDEFB', ice: '#B3E5FC', dryice: '#E0E0E0', thermometer: '#FFCDD2', burner: '#FFE0B2', gas: '#E1F5FE' }
-    ctx.fillStyle = colors[comp.type] || '#eee'
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5
-    ctx.beginPath(); ctx.roundRect(-16, -12, 32, 24, 4); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#333'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(labels[comp.type] || comp.type, 0, 0)
-    ctx.restore()
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    bump()
   }
 
-  function getPos(e) { return eventToCanvas(canvasRef.current, e) }
-  function handleMouseDown(e) { if (e.button !== 0) return; const s = S.current; const { x, y } = getPos(e); if (s.tab === 1) { for (const a of canvasRef.current._clickAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(x, y); return } } return } for (const a of canvasRef.current._clickAreas || []) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(); return } } for (const a of canvasRef.current._palAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { if (a.type) { s.components.push({ id: s.nextId++, type: a.type, x, y, closed: true, props: {} }); s.dragId = s.nextId - 1; forceUpdate(n => n + 1); return } } } for (const c of s.components) { if (Math.abs(x - c.x) < 25 && Math.abs(y - c.y) < 25) { s.dragId = c.id; s.dragOffX = x - c.x; s.dragOffY = y - c.y; forceUpdate(n => n + 1); return } } }
-  function handleMouseMove(e) { const s = S.current; const { x, y } = getPos(e); if (s.dragId == null) return; const c = s.components.find(c => c.id === s.dragId); if (c) { c.x = x - s.dragOffX; c.y = y - s.dragOffY; forceUpdate(n => n + 1) } }
-  function handleMouseUp() { S.current.dragId = null }
-  function handleDoubleClick() {}
-  function handleContextMenu(e) { e.preventDefault(); const s = S.current; const { x, y } = getPos(e); const idx = s.components.findIndex(c => Math.abs(x - c.x) < 25 && Math.abs(y - c.y) < 25); if (idx >= 0) { s.components.splice(idx, 1); forceUpdate(n => n + 1) } }
+  function primary() {
+    const s = S.current
+    if (s.step === 0) {
+      s.started = true
+      s.heating = !s.heating
+    } else if (s.step === 1) {
+      if (!s.started) { s.started = true; s.heating = true; s.temp = 22; s.t = 0; s.lastRec = 0 }
+      else if (s.temp >= 99.9 && s.drops >= 0.99) { s.heating = false; s.started = true }
+      else if (!s.heating) { s.heating = true; s.paused = false }
+      else s.paused = !s.paused
+    } else {
+      s.iod = s.iod === 'idle' ? 'hot' : (s.iod === 'hot' ? 'cold' : 'hot')
+    }
+    bump()
+  }
+
+  function resetAll() {
+    const s = S.current
+    s.data0 = []
+    s.data1 = []
+    chooseStep(0)
+  }
+
+  const s = S.current
+  const step = s.step
+  const accent = ACCENT[step]
+  const meltInfo = meltPhase(s)
+
+  const primaryLabel = step === 0
+    ? (!s.started ? '🔥 加热碎冰' : (s.heating ? '❄ 改成冷却' : '🔥 改成加热'))
+    : step === 1
+      ? (!s.started ? '🔥 开始加热' : (s.temp >= 99.9 && s.drops >= 0.99 ? '↺ 停止加热' : s.paused ? '▶ 继续加热' : '⏸ 暂停加热'))
+      : (s.iod === 'idle' ? '🔥 把碘锤放进热水' : s.iod === 'hot' ? '🧊 取出，放入冷水' : '🔥 再放回热水')
+
+  const footNote = step === 0
+    ? '0 ℃ 两段平台：熔化吸热、凝固放热'
+    : step === 1
+      ? '100 ℃ 沸腾平台；玻璃片下的水珠是“白气”液化来的'
+      : '碘熔点 113.7 ℃ ＞ 热水 96 ℃：只能升华'
+
+  const liveItems = step === 0
+    ? [
+      { k: '温度', v: `${s.temp.toFixed(1)} ℃`, c: '#0D47A1' },
+      { k: '状态', v: meltInfo.state, c: '#2E7D32' },
+      { k: '过程', v: meltInfo.process, c: meltInfo.hot ? '#C62828' : '#1565C0' },
+    ]
+    : step === 1
+      ? [
+        { k: '温度', v: `${s.temp.toFixed(1)} ℃`, c: '#B71C1C' },
+        { k: '气泡', v: s.temp >= 99.9 ? '上升变大' : s.temp > 90 ? '小而多' : '少量', c: '#2E7D32' },
+        { k: '玻璃片', v: s.drops > 0.15 ? `水珠 ${Math.round(s.drops * 100)}%` : '干燥', c: '#1565C0' },
+      ]
+      : [
+        { k: '碘锤', v: s.iod === 'idle' ? '台面上' : (s.iod === 'hot' ? '热水中' : '冷水中'), c: s.iod === 'cold' ? '#1565C0' : '#B26A00' },
+        { k: '碘蒸气', v: s.vapor > 0.15 ? `浓度 ${Math.round(s.vapor * 100)}%` : '几乎没有', c: '#7B1FA2' },
+        { k: '晶体', v: s.crystals > 0.05 ? `内壁 ${Math.round(s.crystals * 100)}%` : '还没有', c: '#4A148C' },
+      ]
+
+  if (tab === 2) {
+    return (
+      <SceneShell
+        title="物态变化综合"
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={THERMAL_HANDS_ON.phaseChange}
+      >
+        <NbPhaseChangeLab />
+      </SceneShell>
+    )
+  }
 
   return (
     <SceneShell
       title="物态变化综合"
       tab={tab}
-      onTabChange={(t) => { S.current.tab = t; setTab(t); forceUpdate(n => n + 1) }}
+      onTabChange={changeTab}
+      onReset={resetAll}
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
-      lesson={tab === 1 ? THERMAL_LESSONS.phaseChange : null}
-      handsOn={THERMAL_HANDS_ON.phaseChange}
     >
-      <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onDoubleClick={handleDoubleClick} onContextMenu={handleContextMenu} />
+      <div className="scene-split mp-phase" style={styles.workspace}>
+        <div className="scene-canvas mp-demo" style={styles.demoPane}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.tiny}
+                </button>
+              ))}
+              <button type="button" style={{ ...styles.railBtn, ...styles.railGo }} onClick={primary}>
+                {primaryLabel}
+              </button>
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
+          </div>
+        </div>
+
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? styles.sideCompact : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={styles.panelTitle}>♻️ 物态变化综合</div>
+                <div style={styles.panelSub}>熔化·凝固 / 汽化·液化 / 升华·凝华</div>
+              </div>
+              <span style={styles.badge}>八年级</span>
+            </div>
+
+            <div style={styles.stepRow}>
+              {STEPS.map((item, i) => (
+                <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  {compact ? item.tiny : item.short}
+                </button>
+              ))}
+            </div>
+
+            <div style={styles.liveCard}>
+              {liveItems.map(it => (
+                <div key={it.k} style={styles.liveItem}>
+                  <span>{it.k}</span>
+                  <b style={{ color: it.c }}>{it.v}</b>
+                </div>
+              ))}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0">
+                  <div>认识<b>熔化与凝固</b>、<b>汽化与液化</b>、<b>升华与凝华</b>六种物态变化，会用温度—时间图像判断熔点、沸点，理解吸热与放热的规律。</div>
+                </Section>
+                <Section title="实验原理" color="#6A1B9A">
+                  <div>熔化、汽化、升华都要<b>吸热</b>；凝固、液化、凝华都要<b>放热</b>。晶体有固定的熔点和凝固点，熔化时吸热但温度不变；液体沸腾时吸热但温度保持在沸点；升华与凝华不经过液态。</div>
+                </Section>
+                <Section title="实验器材" color="#0277BD">
+                  <div>铁架台、石棉网、烧杯、玻璃温度计、酒精灯、碎冰、水、玻璃片、碘锤、热水、冷水。</div>
+                </Section>
+              </>
+            )}
+            <Section title={`操作步骤 · ${STEPS[step].name}`} color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}>{line}</li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}>{line}</li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div>{STEP_CONCLUSION[step]}</div></Section>
+            <Section title="六种物态变化" color="#455A64">
+              <div style={{ fontSize: 11, lineHeight: 1.7 }}>
+                <div><b style={{ color: '#C62828' }}>吸热</b>：熔化（固→液）、汽化（液→气）、升华（固→气）</div>
+                <div><b style={{ color: '#1565C0' }}>放热</b>：凝固（液→固）、液化（气→液）、凝华（气→固）</div>
+              </div>
+            </Section>
+          </div>
+
+          <div style={styles.sideFooter}>
+            <button type="button" style={{ ...styles.primary, borderColor: accent, color: accent }} onClick={primary}>{primaryLabel}</button>
+            <div style={styles.footNote}>{footNote}</div>
+          </div>
+        </aside>
+      </div>
     </SceneShell>
   )
 }
+
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
+
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F7FAFD' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0, width: '100%', alignSelf: 'stretch' },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F7FAFD', touchAction: 'none' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 350,
+    flex: '0 0 350px',
+    minHeight: 0,
+    background: '#fff',
+    borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: {
+    width: '100%',
+    flex: '1 1 auto',
+    maxHeight: 'none',
+    minHeight: 0,
+    borderLeft: 'none',
+    borderTop: '1px solid #DDE5ED',
+    boxShadow: '0 -6px 18px rgba(38,50,56,0.10)',
+  },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 30%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 6px', fontSize: 11, cursor: 'pointer' },
+  stepOn: { flex: '1 1 30%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 6px', fontSize: 11, fontWeight: 700, cursor: 'pointer' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '0.9fr 1fr 1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 8 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C' },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
+}
+
+
+
+
+
+
+
+
+
 
 
 
