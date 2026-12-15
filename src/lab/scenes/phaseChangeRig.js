@@ -230,11 +230,15 @@ export function drawGlassPlate(ctx, { x = 0, y = 0, w = 116, h = 26, rot = -0.15
 /* 锤形密封玻璃管：横着的圆柱头 + 中段向下的细管。
    vapor 0→1：紫色碘蒸气浓度；crystals 0→1：内壁凝华出的针状碘晶体；soild 0→1：底部剩下的固态碘 */
 /* 局部单位 ≈ 0.57 mm：锤头 Ø2.0 cm × 3.2 cm、柄 Ø0.7 cm × 5.5 cm，全长约 8 cm（照实物） */
-export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, clock = 0 } = {}) {
+export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, clock = 0, stemUp = false } = {}) {
   /* 1:1 实物：碘锤总长 80 mm —— 玻璃球头 Ø20×32 mm，玻璃柄 Ø7×48 mm。
-     局部单位：1 mm = 1.6 单位，所以整支从 y=-25.6 到 y=102.4（共 128 单位 = 80 mm）。 */
+     局部单位：1 mm = 1.6 单位，所以整支从 y=-25.6 到 y=102.4（共 128 单位 = 80 mm）。
+     stemUp：柄朝上（球头朝下泡在水浴里用）。只镜像"柄"，管内的固态碘堆/晶体/蒸气
+     始终贴着球头的 +y 侧（重力向下），不能靠整体旋转 180° 实现，否则碘堆会翻到头顶。 */
   const HEAD = { x0: -16, x1: 16, ry: 25.6 }
   const STEM = { w: 11.2, y0: 18, y1: 102.4 }
+  const stemA = stemUp ? -STEM.y1 : STEM.y0
+  const stemB = stemUp ? -STEM.y0 : STEM.y1
 
   const headPath = () => {
     ctx.beginPath()
@@ -242,7 +246,7 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
   }
   const stemPath = () => {
     ctx.beginPath()
-    ctx.roundRect(-STEM.w / 2, STEM.y0, STEM.w, STEM.y1 - STEM.y0, STEM.w / 2)
+    ctx.roundRect(-STEM.w / 2, stemA, STEM.w, stemB - stemA, STEM.w / 2)
   }
 
   /* 玻璃背底 */
@@ -279,7 +283,7 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
     ctx.save()
     stemPath()
     ctx.clip()
-    const sg = ctx.createLinearGradient(0, STEM.y1, 0, STEM.y0)
+    const sg = ctx.createLinearGradient(0, stemUp ? -STEM.y0 : STEM.y1, 0, stemUp ? -STEM.y1 : STEM.y0)
     sg.addColorStop(0, `rgba(96,30,110,${(0.85 * vapor).toFixed(3)})`)
     sg.addColorStop(1, `rgba(140,56,150,${(0.55 * vapor).toFixed(3)})`)
     ctx.fillStyle = sg
@@ -354,7 +358,7 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
     stemPath()
     ctx.clip()
     for (let i = 0; i < Math.round(crystals * 14); i++) {
-      const py = STEM.y0 + hash(i * 5.9) * (STEM.y1 - STEM.y0)
+      const py = stemA + hash(i * 5.9) * (stemB - stemA)
       const px = (hash(i * 3.3) > 0.5 ? 1 : -1) * (STEM.w / 2 - 1)
       ctx.beginPath()
       ctx.moveTo(px, py)
@@ -393,7 +397,7 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
 
   /* 细管口（密封端）的小封头 */
   ctx.beginPath()
-  ctx.arc(0, STEM.y1, STEM.w / 2, 0, Math.PI)
+  ctx.arc(0, stemB, STEM.w / 2, stemUp ? Math.PI : 0, stemUp ? Math.PI * 2 : Math.PI)
   ctx.strokeStyle = INK
   ctx.lineWidth = 1.6
   ctx.stroke()

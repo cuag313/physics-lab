@@ -591,13 +591,16 @@ export default function PhaseChangeScene() {
     const solid = Math.max(0.35, 1 - s.vapor * 0.62)
 
     const drawHammerAt = () => {
-      drawIodineHammer(ctx, { vapor: s.vapor, crystals: s.crystals, solid, clock: s.clock })
+      drawIodineHammer(ctx, {
+        vapor: s.vapor, crystals: s.crystals, solid, clock: s.clock, stemUp: true,
+      })
     }
     const at = (bx) => {
       ctx.save()
       ctx.translate(bx, hy)
       ctx.scale(HM, HM)
-      ctx.rotate(Math.PI - 0.2)
+      /* 柄朝上要单独给 stemUp，整体转 180° 会把管内碘堆翻到球头顶部 */
+      ctx.rotate(-0.2)
       drawHammerAt()
       ctx.restore()
     }

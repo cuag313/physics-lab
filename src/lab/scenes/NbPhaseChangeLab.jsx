@@ -1,49 +1,52 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCompactUI } from '../utils/compactUI'
-import { eventToCanvas } from '../utils/pointerPos'
 import { chip } from './brownianRig'
-import { drawBeakerReal } from './thermalRig'
-import { drawIodineHammer } from './phaseChangeRig'
+import {
+  RIG, drawBeakerReal, drawBurner, drawFlame, drawGauze, drawIronStand, drawThermometer,
+} from './thermalRig'
+import { drawIodineHammer, drawSteam } from './phaseChangeRig'
 
 /**
- * NbPhaseChangeLab — 物态变化「自己动手」（碘锤：升华与凝华）
+ * NbPhaseChangeLab — 物态变化「自己动手」：碘的升华与凝华（水浴法）
  *
- * 设计要旨
- * 1) 器材 1:1 实物：场景内 1 cm ≈ 13.1 px。250 mL 烧杯 Ø70×95 mm（宽高比 0.74）、
- *    碘锤总长 80 mm（锤头 Ø20×32、柄 Ø7×50），按毫米折算，玻璃用写实画法。
- * 2) 交互就是「动手」：抓住碘锤拖进热水浴 / 冰水浴，松手即定位；拖回台面就是取出。
- * 3) 关键现象放大：右上角放大镜 3.4× 看管腔——紫色碘蒸气 / 针状晶体 / 固态颗粒。
- * 4) 只讲一件事：热水 96 ℃ < 碘熔点 113.7 ℃，碘只能升华，全程没有液态碘。
+ * 参照 NB 的同名实验重做：
+ *   铁架台 + 石棉网 + 250 mL 烧杯（装水）+ 温度计 + 酒精灯，碘锤立在烧杯水里做水浴；
+ *   点燃酒精灯 → 水温升到 96 ℃（低于碘熔点 113.7 ℃）→ 碘只升华；
+ *   取出碘锤放进冰水 → 碘蒸气直接凝华成针状晶体。
+ *
+ * 关键设计
+ * 1) 器材 1:1 实物：本场景 1 cm = 13.1 px。thermalRig 的 RIG 按 16 单位/cm 画，
+ *    整套器材统一 ctx.scale(13.1/16) 复用，尺寸不打折；250 mL 烧杯 Ø70×95 mm、
+ *    碘锤总长 80 mm（球头 Ø20×32、柄 Ø7×48）。
+ * 2) 只讲一件事：水浴 96 ℃ ＜ 碘熔点 113.7 ℃ → 碘不能熔化，只能升华；
+ *    侧栏专门解释"为什么不用酒精灯直接烧碘锤"（外焰约 400 ℃，会先熔化再汽化）。
+ * 3) 温度计测水温，读数跟着水浴走，撤火后缓慢回落。
  */
 
 const DESIGN_W = 900
 const DESIGN_H = 560
+const BENCH = 206
 
-const BENCH = 206                                            // 台面线（设计坐标）
+const SC = 13.1 / 16                       // 13.1 px/cm ÷ 16 单位/cm
+const GX = -80                             // 水浴装置（烧杯中心）的设计坐标
+const GY = BENCH - 139 * SC                 // 铁架台底座落在台面上
+
+/* 250 mL 烧杯：16 单位/cm 下 Ø70×95 mm → 宽 112、通高 152（含杯口 13、杯底 7.5） */
+const B16 = { ...RIG.beaker, rimY: -101.5, waterY: -30 }
+
+/* 右侧冰水杯：设计坐标下 13.1 px/cm → 宽 92、通高 131 */
 const BEK = { halfW: 46, rimY: -72, ryRim: 12, ryBot: 9, bottomY: 38, waterY: -24, ryWater: 10 }
-const BEAKER_Y = BENCH - (BEK.bottomY + BEK.ryBot)            // 杯底正好落在台面上
+const ICE_X = 208
+const ICE_Y = BENCH - (BEK.bottomY + BEK.ryBot)
 
-const HOT_X = -20
-const COLD_X = 150
-const REST_X = -250
+const HS = 0.819                           // 128 局部单位 × 0.819 = 104.8 px = 8.0 cm
+const BATH_POS = { x: GX - 22 * SC, y: GY + 10 * SC }
+const ICE_POS = { x: ICE_X, y: ICE_Y + 15 }
 
-const HOT_T = 96
-const COLD_T = 0                                            // 杯里带浮冰 → 冰水混合物 0 ℃，不能写 12 ℃
+const ROOM_T = 24
+const BATH_T = 96
 
-const HAMMER_SCALE = 0.82                                     // 128 局部单位 = 80 mm ≈ 105 px（13.1 px/cm）
-const HEAD_HALF = 25.6 * HAMMER_SCALE                        // 球头半高 ≈ 21 px，用来「落在」台面/杯底
-const REST_Y = BENCH - HEAD_HALF                             // 平放在台面上
-const BATH_Y = BEAKER_Y + BEK.bottomY - 20                    // 立在杯底上
-const CARD_W = 96
-const CARD_H = 100
-const CARD_X = -390
-const CARD_Y = [-150, -34, 82]
-
-const CARD_DEF = [
-  { key: 'hammer', name: '碘锤', sub: '密封玻璃管' },
-  { key: 'hot', name: '热水', sub: `约 ${HOT_T} ℃` },
-  { key: 'cold', name: '冰水', sub: `约 ${COLD_T} ℃` },
-]
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 
 export default function NbPhaseChangeLab() {
   const canvasRef = useRef(null)
@@ -53,26 +56,23 @@ export default function NbPhaseChangeLab() {
 
   const S = useRef({
     clock: 0,
-    placed: { hammer: false, hot: false, cold: false },
-    where: 'rest',            // rest | hot | cold
-    phase: 'idle',            // idle | hot | cold | done
-    hx: REST_X,
-    hy: REST_Y,
-    tx: REST_X,
-    ty: REST_Y,
+    heat: false,
+    waterT: ROOM_T,
+    where: 'bath',              // bath | ice
+    hx: BATH_POS.x,
+    hy: BATH_POS.y,
     vapor: 0,
     crystals: 0,
-    t: 0,
     rows: [],
     q1: null,
     q2: null,
-    drag: false,
-    hover: null,
+    q3: null,
+    done: false,
   })
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
     const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
 
@@ -118,37 +118,41 @@ export default function NbPhaseChangeLab() {
   /* ---------------- 物理 ---------------- */
   function tick(s, dt) {
     s.clock += dt
-    if (!s.placed.hammer) return
 
-    if (s.drag) {
-      s.hx += (s.tx - s.hx) * 0.55
-      s.hy += (s.ty - s.hy) * 0.55
-      return
+    /* 水浴：点燃酒精灯升到 96 ℃（水不沸腾，也低于碘熔点），撤火后慢慢回落 */
+    if (s.heat) s.waterT = Math.min(BATH_T, s.waterT + 5.2 * dt)
+    else s.waterT = Math.max(ROOM_T - 2, s.waterT - 2.0 * dt)
+
+    /* 碘锤：泡在热水里且水温够高才升华；拿出来（冰水或台面）就凝华 */
+    if (s.where === 'bath') {
+      if (s.waterT > 70) {
+        s.vapor = Math.min(1, s.vapor + (dt * (s.waterT - 70)) / 26 / 7)
+        s.crystals = Math.max(0, s.crystals - dt / 10)
+      }
+    } else {
+      const fast = s.where === 'ice' ? 5 : 11
+      s.vapor = Math.max(0, s.vapor - dt / fast)
+      s.crystals = Math.min(1, s.crystals + dt / (fast + 1))
     }
 
-    const target = s.where === 'hot'
-      ? { x: HOT_X, y: BATH_Y }
-      : s.where === 'cold'
-        ? { x: COLD_X, y: BATH_Y }
-        : { x: REST_X, y: REST_Y }
-    const kk = Math.min(1, dt * 7)
-    s.hx += (target.x - s.hx) * kk
-    s.hy += (target.y - s.hy) * kk
+    /* 碘锤位置：两处目标点之间平滑移动 */
+    const tgt = s.where === 'bath' ? BATH_POS : ICE_POS
+    const kk = Math.min(1, dt * 6)
+    s.hx += (tgt.x - s.hx) * kk
+    s.hy += (tgt.y - s.hy) * kk
 
-    if (s.where === 'hot') {
-      s.t += dt
-      s.vapor = Math.min(1, s.vapor + dt / 6)
-      s.crystals = Math.max(0, s.crystals - dt / 8)
-    } else if (s.where === 'cold') {
-      s.t += dt
-      s.vapor = Math.max(0, s.vapor - dt / 6)
-      s.crystals = Math.min(1, s.crystals + dt / 6)
-    } else if (s.vapor > 0) {
-      /* 取出放回台面：管内 96 ℃ 的饱和碘蒸气落到室温，必然在管壁直接凝华（比浸冰水慢） */
-      s.t += dt
-      s.vapor = Math.max(0, s.vapor - dt / 11)
-      s.crystals = Math.min(1, s.crystals + dt / 11)
+    /* 数据记录 */
+    if (s.where === 'bath' && s.vapor > 0.10 && !s.rows.some(r => r.k === 1)) {
+      s.rows = [...s.rows, {
+        k: 1, act: '① 水浴加热', see: '出现紫色气体，碘颗粒变少', change: '升华', heat: '吸热',
+      }]
     }
+    if (s.where === 'ice' && s.crystals > 0.10 && !s.rows.some(r => r.k === 2)) {
+      s.rows = [...s.rows, {
+        k: 2, act: '② 放进冰水', see: '紫色变淡，内壁长出针状晶体', change: '凝华', heat: '放热',
+      }]
+    }
+    if (!s.done && s.crystals > 0.86) s.done = true
   }
 
   /* ---------------- 绘制 ---------------- */
@@ -162,13 +166,17 @@ export default function NbPhaseChangeLab() {
 
     ctx.save()
     ctx.translate(R.W * 0.5, R.H * 0.5)
+
     drawBackdrop(ctx, R)
-    drawCards(ctx, s)
-    drawBenchItems(ctx, s)
-    if (s.placed.hammer) drawHammer(ctx, s)
+    drawApparatus(ctx, s)
+    drawIceBeaker(ctx, s)
+    drawHammer(ctx, s)
+    if (s.where === 'bath') {
+      waterTint(ctx, GX, GY + B16.waterY * SC, 56 * SC, GY + 37.5 * SC, 8.5, 0.16)
+    }
     drawMagnifier(ctx, s)
+    drawInfoCard(ctx)
     drawHeader(ctx, s)
-    drawFoot(ctx)
     ctx.restore()
   }
 
@@ -203,212 +211,153 @@ export default function NbPhaseChangeLab() {
     ctx.stroke()
   }
 
-  function drawCards(ctx, s) {
-    ctx.font = '700 10px "PingFang SC","Microsoft YaHei",system-ui'
-    ctx.fillStyle = 'rgba(120,144,156,0.95)'
-    ctx.textAlign = 'center'
-    ctx.fillText('器材（1:1 实物）', CARD_X, CARD_Y[0] - CARD_H / 2 - 14)
+  /* 水浴装置：thermalRig 按 16 单位/cm 画，这里整体 ×0.819 落到 13.1 px/cm，尺寸不变形 */
+  function drawApparatus(ctx, s) {
+    ctx.save()
+    ctx.translate(GX, GY)
+    ctx.scale(SC, SC)
 
-    CARD_DEF.forEach((card, i) => {
-      const cy = CARD_Y[i]
-      const done = s.placed[card.key]
-      ctx.save()
-      ctx.beginPath()
-      ctx.roundRect(CARD_X - CARD_W / 2, cy - CARD_H / 2, CARD_W, CARD_H, 12)
-      ctx.fillStyle = done ? 'rgba(244,251,246,0.99)' : 'rgba(255,255,255,0.97)'
-      ctx.fill()
-      ctx.strokeStyle = done ? 'rgba(76,150,110,0.62)' : 'rgba(176,190,199,0.9)'
-      ctx.lineWidth = done ? 1.5 : 1.1
-      ctx.stroke()
-
-      ctx.save()
-      ctx.translate(CARD_X - 16, cy - 8)
-      if (card.key === 'hammer') {
-        ctx.scale(0.34, 0.34)
-        ctx.rotate(Math.PI - 0.16)
-        ctx.translate(0, -14)
-        drawIodineHammer(ctx, { vapor: 0.1, crystals: 0, solid: 1, clock: s.clock })
-      } else {
-        ctx.scale(0.36, 0.36)
-        ctx.translate(0, 14)
-        drawBeakerReal(ctx, {
-          beaker: BEK,
-          hasWater: true,
-          liquid: card.key === 'hot'
-            ? { top: 'rgba(238,249,253,0.95)', bot: 'rgba(148,204,229,0.97)' }
-            : { top: 'rgba(232,248,253,0.96)', bot: 'rgba(126,193,225,0.98)' },
-          warm: card.key === 'hot' ? 0.45 : 0,
-        })
-        if (card.key === 'cold') drawIceCubes(ctx, 1)
-      }
-      ctx.restore()
-
-      ctx.textAlign = 'left'
-      ctx.font = '700 11px "PingFang SC","Microsoft YaHei",system-ui'
-      ctx.fillStyle = done ? '#2E7D32' : '#37474F'
-      ctx.fillText(card.name, CARD_X + 4, cy + 2)
-      ctx.font = '600 9px "PingFang SC","Microsoft YaHei",system-ui'
-      ctx.fillStyle = done ? '#66BB6A' : '#90A4AE'
-      ctx.fillText(done ? '已上台面 ✓' : card.sub, CARD_X + 4, cy + 17)
-
-      if (done) {
-        ctx.strokeStyle = 'rgba(76,150,110,0.55)'
-        ctx.lineWidth = 1.6
-        ctx.beginPath()
-        ctx.arc(CARD_X + CARD_W / 2 - 12, cy - CARD_H / 2 + 12, 7, 0, Math.PI * 2)
-        ctx.stroke()
-        ctx.beginPath()
-        ctx.moveTo(CARD_X + CARD_W / 2 - 15.5, cy - CARD_H / 2 + 12)
-        ctx.lineTo(CARD_X + CARD_W / 2 - 12.6, cy - CARD_H / 2 + 15)
-        ctx.lineTo(CARD_X + CARD_W / 2 - 8.4, cy - CARD_H / 2 + 9)
-        ctx.stroke()
-      }
-      ctx.restore()
-
-      canvasRef.current._cards = canvasRef.current._cards || []
-      canvasRef.current._cards[i] = {
-        x: CARD_X - CARD_W / 2, y: cy - CARD_H / 2, w: CARD_W, h: CARD_H, key: card.key,
-      }
+    drawIronStand(ctx, {
+      rig: RIG,
+      jaw: { x: RIG.tube.x, y: RIG.topBar.y + RIG.topBar.h / 2, rx: 12, ry: 5.5 },
     })
-  }
+    drawBurner(ctx, { capOff: s.heat, rig: RIG })
+    drawGauze(ctx, 'back', RIG)
 
-  function drawBenchItems(ctx, s) {
-    const bath = (cx, hot) => {
-      ctx.save()
-      ctx.translate(cx, BEAKER_Y)
-      drawBeakerReal(ctx, {
-        beaker: BEK,
-        hasWater: true,
-        liquid: hot
-          ? { top: 'rgba(238,249,253,0.95)', bot: 'rgba(148,204,229,0.97)' }
-          : { top: 'rgba(232,248,253,0.96)', bot: 'rgba(126,193,225,0.98)' },
-        warm: hot ? 0.45 : 0,
-      })
-      if (!hot) drawIceCubes(ctx, 1)
-      ctx.restore()
+    drawBeakerReal(ctx, {
+      beaker: B16,
+      hasWater: true,
+      levelY: B16.waterY,
+      warm: clamp((s.waterT - ROOM_T) / (BATH_T - ROOM_T), 0, 1),
+      tube: () => drawThermometer(ctx, {
+        x: RIG.tube.x,
+        temp: s.waterT,
+        labels: false,
+        ticks: 'coarse',
+        tMin: 0,
+        tMax: 110,
+      }),
+    })
 
-      const on = hot ? s.where === 'hot' : s.where === 'cold'
-      chip(ctx, cx, BENCH + 30, 106, 19, hot ? `热水浴 ${HOT_T} ℃` : `冰水浴 ${COLD_T} ℃`, {
-        fs: 8.6,
-        fill: on
-          ? (hot ? 'rgba(255,244,231,0.99)' : 'rgba(232,245,253,0.99)')
-          : 'rgba(255,255,255,0.96)',
-        stroke: hot ? 'rgba(230,145,40,0.62)' : 'rgba(64,148,196,0.62)',
-        color: hot ? '#B26A00' : '#1565C0',
+    drawGauze(ctx, 'front', RIG)
+    drawFlame(ctx, { on: s.heat, t: s.clock })
+
+    /* 热水会冒"白气"（小水珠），不是水蒸气 */
+    if (s.waterT > 72) {
+      drawSteam(ctx, {
+        x: 4,
+        y: B16.rimY - 2,
+        intensity: clamp((s.waterT - 72) / 26, 0, 1) * 0.5,
+        clock: s.clock,
+        width: 92,
+        count: 8,
+        rise: 62,
       })
     }
-
-    if (s.placed.hot) bath(HOT_X, true)
-    else drawGhost(ctx, HOT_X, '热水')
-
-    if (s.placed.cold) bath(COLD_X, false)
-    else drawGhost(ctx, COLD_X, '冰水')
-  }
-
-  function drawGhost(ctx, cx, name) {
-    ctx.save()
-    ctx.translate(cx, BEAKER_Y)
-    ctx.beginPath()
-    ctx.moveTo(-BEK.halfW, BEK.rimY)
-    ctx.lineTo(-BEK.halfW, BEK.bottomY)
-    ctx.quadraticCurveTo(0, BEK.bottomY + BEK.ryBot * 2, BEK.halfW, BEK.bottomY)
-    ctx.lineTo(BEK.halfW, BEK.rimY)
-    ctx.setLineDash([6, 5])
-    ctx.strokeStyle = 'rgba(150,168,180,0.65)'
-    ctx.lineWidth = 1.4
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.ellipse(0, BEK.rimY, BEK.halfW, BEK.ryRim, 0, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.setLineDash([])
-    ctx.font = '700 10px "PingFang SC","Microsoft YaHei",system-ui'
-    ctx.fillStyle = 'rgba(144,164,174,0.95)'
-    ctx.textAlign = 'center'
-    ctx.fillText(name, 0, 2)
     ctx.restore()
 
-    chip(ctx, cx, BENCH + 30, 106, 19, `点左侧「${name}」`, {
-      fs: 8.4, fill: 'rgba(255,255,255,0.92)', stroke: 'rgba(176,190,199,0.8)', color: '#90A4AE',
+    /* 读数贴纸 */
+    const tx = GX + RIG.tube.x * SC + 10
+    const ty = GY + (RIG.tube.top + 12) * SC
+    chip(ctx, tx + 56, ty, 96, 19, `水温 ${s.waterT.toFixed(0)} ℃`, {
+      fs: 9,
+      fill: 'rgba(255,255,255,0.97)',
+      stroke: s.waterT > 88 ? 'rgba(230,110,40,0.65)' : 'rgba(120,144,156,0.5)',
+      color: s.waterT > 88 ? '#C62828' : '#455A64',
+    })
+    chip(ctx, GX - 4, BENCH + 32, 150, 20, `水浴 ${s.waterT.toFixed(0)} ℃ ＜ 碘熔点 113.7 ℃`, {
+      fs: 8.4,
+      fill: 'rgba(255,248,225,0.98)',
+      stroke: 'rgba(255,182,60,0.55)',
+      color: '#B26A00',
     })
   }
 
-  function drawIceCubes(ctx, alpha = 1) {
-    /* 冰浮在水面上：冰块中心压在水面线附近，一半露出水面 */
-    const cubes = [[-17, BEK.waterY - 3, 0.85], [8, BEK.waterY - 9, 0.7]]
-    cubes.forEach(([ix, iy, sc]) => {
+  function drawIceBeaker(ctx, s) {
+    const on = s.where === 'ice'
+    ctx.save()
+    ctx.translate(ICE_X, ICE_Y)
+    drawBeakerReal(ctx, {
+      beaker: BEK,
+      hasWater: true,
+      liquid: { top: 'rgba(232,248,253,0.96)', bot: 'rgba(126,193,225,0.98)' },
+      levelY: BEK.waterY,
+    })
+    drawIceCubes(ctx)
+    ctx.restore()
+
+    chip(ctx, ICE_X, ICE_Y + BEK.rimY - 26, 104, 19, '冰水 0 ℃', {
+      fs: 8.8,
+      fill: on ? 'rgba(232,245,253,0.99)' : 'rgba(255,255,255,0.96)',
+      stroke: on ? 'rgba(64,148,196,0.72)' : 'rgba(176,190,199,0.82)',
+      color: on ? '#1565C0' : '#78909C',
+    })
+  }
+
+  function drawIceCubes(ctx) {
+    /* 冰只画在杯壁以内，别让它冒出杯口 */
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(-BEK.halfW + 4, BEK.rimY + 8, BEK.halfW * 2 - 8, BEK.bottomY - BEK.rimY)
+    ctx.clip()
+    ;[[-18, BEK.waterY + 6, 1], [16, BEK.waterY - 2, 0.86]].forEach(([ix, iy, sc]) => {
       ctx.save()
       ctx.translate(ix, iy)
       ctx.rotate(0.26 * sc)
       ctx.beginPath()
       ctx.roundRect(-10 * sc, -7 * sc, 20 * sc, 14 * sc, 3 * sc)
       const g = ctx.createLinearGradient(-10, -7, 10, 7)
-      g.addColorStop(0, 'rgba(255,255,255,0.95)')
-      g.addColorStop(1, 'rgba(178,222,242,0.9)')
-      ctx.globalAlpha = alpha
+      g.addColorStop(0, 'rgba(255,255,255,0.96)')
+      g.addColorStop(1, 'rgba(178,222,242,0.92)')
       ctx.fillStyle = g
       ctx.fill()
-      ctx.strokeStyle = 'rgba(130,180,208,0.75)'
+      ctx.strokeStyle = 'rgba(130,180,208,0.8)'
       ctx.lineWidth = 0.9
       ctx.stroke()
       ctx.restore()
     })
+    ctx.restore()
   }
 
   function drawHammer(ctx, s) {
-    const solid = Math.max(0.3, 1 - s.vapor * 0.72)
     ctx.save()
     ctx.translate(s.hx, s.hy)
-    ctx.scale(HAMMER_SCALE, HAMMER_SCALE)
-    ctx.rotate(Math.PI - 0.16)
-    drawIodineHammer(ctx, { vapor: s.vapor, crystals: s.crystals, solid, clock: s.clock })
+    ctx.scale(HS, HS)
+    drawIodineHammer(ctx, {
+      vapor: s.vapor,
+      crystals: s.crystals,
+      solid: Math.max(0.3, 1 - s.vapor * 0.72),
+      clock: s.clock,
+      stemUp: true,
+    })
     ctx.restore()
-
-    /* 泡在水里：只给碘锤附近压一条水色，做出「浸在液体中」的质感 */
-    if (!s.drag && (s.where === 'hot' || s.where === 'cold')) {
-      const cx = s.where === 'hot' ? HOT_X : COLD_X
-      ctx.save()
-      ctx.translate(cx, BEAKER_Y)
-      ctx.beginPath()
-      ctx.moveTo(-BEK.halfW, BEK.waterY)
-      ctx.lineTo(-BEK.halfW, BEK.bottomY)
-      ctx.quadraticCurveTo(0, BEK.bottomY + BEK.ryBot * 2, BEK.halfW, BEK.bottomY)
-      ctx.lineTo(BEK.halfW, BEK.waterY)
-      ctx.ellipse(0, BEK.waterY, BEK.halfW, BEK.ryWater, 0, 0, Math.PI, true)
-      ctx.closePath()
-      ctx.clip()
-      const lx = s.hx - cx
-      const x0 = Math.max(-BEK.halfW, lx - 28)
-      const x1 = Math.min(BEK.halfW, lx + 28)
-      ctx.fillStyle = 'rgba(126,192,222,0.26)'
-      ctx.fillRect(x0, BEK.waterY - 3, x1 - x0, BEK.bottomY + BEK.ryBot * 2 - BEK.waterY)
-      ctx.restore()
-    }
-
-    if (s.drag) {
-      ctx.save()
-      ctx.setLineDash([5, 5])
-      ctx.strokeStyle = 'rgba(120,144,156,0.75)'
-      ctx.lineWidth = 1.3
-      ctx.beginPath()
-      ctx.arc(s.hx, s.hy, 44, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.setLineDash([])
-      ctx.restore()
-    }
   }
 
-  /* 放大镜：2.0× 看管腔内的物态变化（球头 Ø2 cm 放大后正好填满镜面） */
+  /* 泡在水里的那截压一层水色，读起来才像"浸在水浴里" */
+  function waterTint(ctx, cx, top, halfW, botY, ry, alpha) {
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(cx - halfW, top)
+    ctx.lineTo(cx - halfW, botY)
+    ctx.quadraticCurveTo(cx, botY + ry * 1.6, cx + halfW, botY)
+    ctx.lineTo(cx + halfW, top)
+    ctx.closePath()
+    ctx.fillStyle = `rgba(126,192,222,${alpha})`
+    ctx.fill()
+    ctx.restore()
+  }
+
+  /* 放大镜：×2 看管腔里的物态变化 */
   function drawMagnifier(ctx, s) {
-    if (!s.placed.hammer) return
-    const R = 80
-    const mx = 318
-    const my = -108
+    const R = 74
+    const mx = 330
+    const my = -96
 
     ctx.save()
     ctx.beginPath()
-    ctx.moveTo(mx - R * 0.72, my + R * 0.66)
-    ctx.lineTo(s.hx + 8, s.hy - 10)
-    ctx.strokeStyle = 'rgba(140,120,160,0.4)'
+    ctx.moveTo(mx - R * 0.7, my + R * 0.7)
+    ctx.lineTo(s.hx + 10, s.hy - 8)
+    ctx.strokeStyle = 'rgba(140,120,160,0.38)'
     ctx.lineWidth = 1.2
     ctx.setLineDash([5, 4])
     ctx.stroke()
@@ -421,13 +370,14 @@ export default function NbPhaseChangeLab() {
     ctx.fill()
     ctx.clip()
     ctx.save()
-    ctx.translate(mx, my + 20)
-    ctx.scale(1.62, 1.62)
+    ctx.translate(mx, my + 4)
+    ctx.scale(1.3, 1.3)
     drawIodineHammer(ctx, {
       vapor: s.vapor,
       crystals: s.crystals,
       solid: Math.max(0.3, 1 - s.vapor * 0.72),
       clock: s.clock,
+      stemUp: true,
     })
     ctx.restore()
     ctx.restore()
@@ -443,190 +393,118 @@ export default function NbPhaseChangeLab() {
     ctx.lineWidth = 2.4
     ctx.stroke()
 
-    chip(ctx, mx, my - R - 2, 92, 17, '管内放大 ×2', {
+    chip(ctx, mx, my - R - 4, 92, 17, '管内放大 ×2', {
       fs: 8.4, fill: 'rgba(255,255,255,0.97)', stroke: 'rgba(140,120,160,0.5)', color: '#6A1B9A',
     })
-
     const vaporOn = s.vapor > 0.28
-    chip(ctx, mx, my + R + 2, 98, 17, vaporOn ? '紫色碘蒸气' : s.crystals > 0.28 ? '内壁针状晶体' : '固态碘颗粒', {
-      fs: 8.4,
-      fill: vaporOn ? 'rgba(248,238,252,0.98)' : 'rgba(255,255,255,0.97)',
-      stroke: vaporOn ? 'rgba(140,80,160,0.55)' : 'rgba(120,144,156,0.45)',
-      color: vaporOn ? '#6A1B9A' : '#455A64',
+    chip(ctx, mx, my + R + 4, 100, 17,
+      vaporOn ? '紫色碘蒸气' : s.crystals > 0.28 ? '内壁针状晶体' : '固态碘颗粒', {
+        fs: 8.4,
+        fill: vaporOn ? 'rgba(248,238,252,0.98)' : 'rgba(255,255,255,0.97)',
+        stroke: vaporOn ? 'rgba(140,80,160,0.55)' : 'rgba(120,144,156,0.45)',
+        color: vaporOn ? '#6A1B9A' : '#455A64',
+      })
+  }
+
+  /* 左上角温度清单：把"为什么水浴"的数字摆在台面上 */
+  function drawInfoCard(ctx) {
+    const x = -376
+    const y = -268
+    const w = 214
+    const h = 96
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(x, y, w, h, 10)
+    ctx.fillStyle = 'rgba(255,255,255,0.97)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(176,196,210,0.7)'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+
+    ctx.fillStyle = '#37474F'
+    ctx.font = '700 10px "PingFang SC", "Microsoft YaHei", sans-serif'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('关键温度', x + 12, y + 15)
+
+    const rows = [
+      ['碘', '熔点 113.7 ℃ · 沸点 184.3 ℃', '#6A1B9A'],
+      ['水浴', '最高 96 ℃（水不沸腾）', '#1565C0'],
+      ['火焰', '外焰约 400 ℃ ＞ 熔点', '#C62828'],
+    ]
+    rows.forEach(([k, v, c], i) => {
+      const ry = y + 38 + i * 20
+      ctx.beginPath()
+      ctx.arc(x + 16, ry, 2.6, 0, Math.PI * 2)
+      ctx.fillStyle = c
+      ctx.fill()
+      ctx.fillStyle = '#78909C'
+      ctx.font = '9px "PingFang SC", "Microsoft YaHei", sans-serif'
+      ctx.fillText(k, x + 24, ry)
+      ctx.fillStyle = c
+      ctx.font = '700 9.4px "PingFang SC", "Microsoft YaHei", sans-serif'
+      ctx.fillText(v, x + 54, ry)
     })
+    ctx.restore()
   }
 
   function drawHeader(ctx, s) {
-    const step = s.phase === 'done' ? 4
-      : s.where === 'cold' ? 3
-        : s.where === 'hot' ? 2
-          : (s.placed.hammer && s.placed.hot && s.placed.cold) ? 2 : 1
-
-    const steps = ['① 器材上台面', '② 浸入热水', '③ 移入冰水', '④ 完成']
-    steps.forEach((label, i) => {
-      const on = step > i
-      const cur = step === i + 1
-      chip(ctx, -336 + i * 96, -238, 90, 21, label, {
-        fs: 8.4,
-        fill: cur ? 'rgba(255,248,235,0.99)' : on ? 'rgba(240,250,244,0.98)' : 'rgba(255,255,255,0.9)',
-        stroke: cur ? 'rgba(230,145,40,0.7)' : on ? 'rgba(76,150,110,0.55)' : 'rgba(176,190,199,0.75)',
-        color: cur ? '#B26A00' : on ? '#2E7D32' : '#90A4AE',
-      })
-    })
-
-    const text = s.phase === 'done'
-      ? '两步都做完了：升华吸热、凝华放热，全程没有液态碘'
-      : s.where === 'hot'
-        ? '碘在升华：管内紫色碘蒸气越来越浓（吸热）'
-        : s.where === 'cold'
-          ? '碘在凝华：紫色变淡，内壁长出针状晶体（放热）'
-          : s.vapor > 0.04
-            ? '取出后台面冷却：管内碘蒸气也在管壁慢慢凝华（放热）'
-            : s.drag
-            ? '松手就放进去：拖到热水浴里'
-            : (!s.placed.hot || !s.placed.cold)
-              ? '先把器材放上台面：点左侧器材卡'
-              : '抓住碘锤，拖进热水浴'
-    chip(ctx, 214, -238, 330, 24, text, {
-      fs: 9.4,
-      fill: s.phase === 'done' ? 'rgba(240,250,244,0.99)' : 'rgba(255,255,255,0.97)',
-      stroke: s.phase === 'done' ? 'rgba(76,150,110,0.6)' : 'rgba(120,144,156,0.4)',
-      color: s.phase === 'done' ? '#2E7D32' : '#455A64',
-    })
-  }
-
-  function drawFoot(ctx) {
-    chip(ctx, 0, BENCH + 62, 476, 22, '碘熔点 113.7 ℃ ＞ 热水 96 ℃：碘不会熔化，只能直接升华', {
-      fs: 9.2, fill: 'rgba(255,248,225,0.98)', stroke: 'rgba(255,182,60,0.6)', color: '#B26A00',
+    const text = s.where === 'ice'
+      ? '放进冰水：紫色变淡，内壁长出针状晶体（凝华 · 放热）'
+      : s.heat
+        ? '水浴加热中：管内紫色碘蒸气越来越浓（升华 · 吸热）'
+        : (s.vapor > 0.05 ? '撤火后台面冷却：管内碘蒸气慢慢凝华（放热）' : '点燃酒精灯，用热水浴给碘锤加热')
+    const hot = s.where === 'bath' && s.heat
+    chip(ctx, 96, -262, 470, 24, text, {
+      fs: 9.6,
+      fill: hot ? 'rgba(252,240,248,0.99)' : 'rgba(255,255,255,0.97)',
+      stroke: hot ? 'rgba(140,80,160,0.6)' : 'rgba(120,144,156,0.4)',
+      color: hot ? '#6A1B9A' : '#455A64',
     })
   }
 
   /* ---------------- 交互 ---------------- */
-  const toDesign = (e) => {
-    const canvas = canvasRef.current
-    const { x, y } = eventToCanvas(canvas, e)
-    const k = Math.min(canvas.clientWidth / DESIGN_W, canvas.clientHeight / DESIGN_H) || 1
-    return {
-      x: (x - canvas.clientWidth / 2) / k,
-      y: (y - canvas.clientHeight / 2) / k,
-    }
-  }
-
-  const inRect = (p, r) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h
-
-  const hammerBounds = (s) => ({ x: s.hx - 26, y: s.hy - 84, w: 52, h: 104 })
-
-  function onPointerDown(e) {
+  function toggleHeat() {
     const s = S.current
-    const p = toDesign(e)
-    const cards = canvasRef.current._cards || []
-    for (const c of cards) {
-      if (s.placed[c.key] || !inRect(p, c)) continue
-      s.placed = { ...s.placed, [c.key]: true }
-      if (c.key === 'hammer') {
-        s.hx = REST_X
-        s.hy = REST_Y
-        s.tx = s.hx
-        s.ty = s.hy
-        s.where = 'rest'
-      }
-      bump()
-      return
-    }
-    if (s.placed.hammer && inRect(p, hammerBounds(s))) {
-      s.drag = true
-      s.tx = p.x
-      s.ty = p.y
-      if (canvasRef.current.setPointerCapture) canvasRef.current.setPointerCapture(e.pointerId)
-    }
-  }
-
-  function onPointerMove(e) {
-    const s = S.current
-    if (!s.drag) return
-    const p = toDesign(e)
-    s.tx = p.x
-    s.ty = p.y
-    s.hover = (s.placed.hot && p.x > HOT_X - BEK.halfW && p.x < HOT_X + BEK.halfW)
-      ? 'hot'
-      : (s.placed.cold && p.x > COLD_X - BEK.halfW && p.x < COLD_X + BEK.halfW)
-        ? 'cold'
-        : null
-  }
-
-  function onPointerUp(e) {
-    const s = S.current
-    if (!s.drag) return
-    s.drag = false
-    if (canvasRef.current.releasePointerCapture) canvasRef.current.releasePointerCapture(e.pointerId)
-    const p = toDesign(e)
-    const dropHot = s.placed.hot && p.x > HOT_X - BEK.halfW && p.x < HOT_X + BEK.halfW
-    const dropCold = s.placed.cold && p.x > COLD_X - BEK.halfW && p.x < COLD_X + BEK.halfW
-    const next = dropHot ? 'hot' : dropCold ? 'cold' : 'rest'
-
-    if (next !== s.where) {
-      s.where = next
-      if (next === 'hot') {
-        s.phase = 'hot'
-        if (!s.rows.some(r => r.k === 1)) {
-          s.rows = [...s.rows, {
-            k: 1, act: '① 放入热水', see: '出现紫色气体，碘颗粒变少', change: '升华', heat: '吸热',
-          }]
-        }
-      }
-      if (next === 'cold') {
-        s.phase = 'cold'
-        if (!s.rows.some(r => r.k === 2)) {
-          s.rows = [...s.rows, {
-            k: 2, act: '② 放入冰水', see: '紫色变淡，内壁长出针状晶体', change: '凝华', heat: '放热',
-          }]
-          setTimeout(() => {
-            if (S.current.where === 'cold') { S.current.phase = 'done'; bump() }
-          }, 4200)
-        }
-      }
-      if (next === 'rest' && s.phase === 'done') s.phase = 'cold'
-    }
-    s.hover = null
+    s.heat = !s.heat
+    if (s.heat && s.where !== 'bath') s.where = 'bath'
     bump()
   }
 
-  function placeAll() {
+  function togglePlace() {
     const s = S.current
-    s.placed = { hammer: true, hot: true, cold: true }
-    s.hx = REST_X
-    s.hy = REST_Y
-    s.tx = s.hx
-    s.ty = s.hy
+    s.where = s.where === 'bath' ? 'ice' : 'bath'
     bump()
   }
 
   function again() {
     const s = S.current
+    s.heat = false
+    s.waterT = ROOM_T
+    s.where = 'bath'
     s.vapor = 0
     s.crystals = 0
-    s.where = 'rest'
-    s.phase = 'idle'
     s.rows = []
     s.q1 = null
     s.q2 = null
-    s.hx = REST_X
-    s.hy = REST_Y
-    s.tx = s.hx
-    s.ty = s.hy
-    s.t = 0
+    s.q3 = null
+    s.done = false
+    s.hx = BATH_POS.x
+    s.hy = BATH_POS.y
     bump()
   }
 
   const s = S.current
-  const ready = s.placed.hammer && s.placed.hot && s.placed.cold
-  const done = s.phase === 'done'
 
   const q1Options = [
+    { k: 'a', t: '热水浴最高 96 ℃，低于碘熔点，碘只能升华', ok: true },
+    { k: 'b', t: '热水比火焰更均匀，而且更省酒精', ok: false },
+  ]
+  const q2Options = [
     { k: 'a', t: '碘先熔化成液态，再汽化成紫色气体', ok: false },
     { k: 'b', t: '固态碘直接升华成气态', ok: true },
   ]
-  const q2Options = [
+  const q3Options = [
     { k: 'a', t: '碘蒸气液化成液态碘', ok: false },
     { k: 'b', t: '碘蒸气直接凝华成固态碘', ok: true },
   ]
@@ -636,25 +514,15 @@ export default function NbPhaseChangeLab() {
       <div className="scene-canvas nbpc-canvas" style={styles.pane}>
         <canvas
           ref={canvasRef}
-          style={{
-            width: '100%',
-            height: '100%',
-            display: 'block',
-            touchAction: 'none',
-            cursor: s.drag ? 'grabbing' : 'default',
-          }}
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp}
+          style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
         />
       </div>
 
       <aside className="scene-side" style={{ ...styles.side, ...(compact ? styles.sideCompact : null) }}>
         <div style={styles.head}>
           <div>
-            <div style={styles.title}>🧪 碘锤 · 自己动手</div>
-            <div style={styles.sub}>热水浴升华 → 冰水浴凝华</div>
+            <div style={styles.title}>🧪 碘的升华与凝华 · 水浴法</div>
+            <div style={styles.sub}>水浴 96 ℃ 升华 → 冰水 0 ℃ 凝华</div>
           </div>
           <span style={styles.badge}>八年级</span>
         </div>
@@ -662,8 +530,12 @@ export default function NbPhaseChangeLab() {
         <div style={styles.reads}>
           <div>
             <div style={styles.readK}>位置</div>
-            <div style={styles.readV}>
-              {s.where === 'hot' ? '热水浴' : s.where === 'cold' ? '冰水浴' : '台面'}
+            <div style={styles.readV}>{s.where === 'bath' ? '水浴中' : '冰水中'}</div>
+          </div>
+          <div>
+            <div style={styles.readK}>水温</div>
+            <div style={{ ...styles.readV, color: s.heat ? '#C62828' : '#37474F' }}>
+              {s.waterT.toFixed(0)} ℃
             </div>
           </div>
           <div>
@@ -676,13 +548,22 @@ export default function NbPhaseChangeLab() {
           </div>
         </div>
 
-        {ready
-          ? <button type="button" style={styles.primary} onClick={again}>↻ 再做一次</button>
-          : <button type="button" style={styles.primary} onClick={placeAll}>⚙ 一键把三件器材放上台面</button>}
+        <button type="button" style={styles.primary} onClick={toggleHeat}>
+          {s.heat ? '⏹ 熄灭酒精灯' : '🔥 点燃酒精灯'}
+        </button>
+        <button type="button" style={styles.btn2} onClick={togglePlace}>
+          {s.where === 'bath' ? '🧊 取出碘锤，放进冰水' : '🔥 把碘锤放回热水浴'}
+        </button>
+        <button type="button" style={styles.btn3} onClick={again}>↻ 重新做一遍</button>
+
+        <div style={styles.warn}>
+          <b>为什么用水浴法？</b>酒精灯外焰约 400 ℃，远高于碘的熔点 113.7 ℃，直接烧碘锤会让碘先熔化成液态、
+          再汽化，管内能看到液滴，就不是“直接升华”了。热水浴最高 96 ℃，低于熔点，碘熔不了，只能升华。
+        </div>
 
         <p style={styles.note}>
-          碘锤是一只密封玻璃管，底部装着暗紫色的固态碘颗粒。抓住它拖进热水浴，管里会充满紫色气体；
-          再拖进冰水浴（0 ℃，杯里带浮冰），紫色慢慢变淡，内壁上长出一层针状晶体。
+          碘锤是密封玻璃管，球头里装着暗紫色固态碘颗粒，球头朝下泡在烧杯的热水里。水浴受热均匀、升温平缓，
+          点着酒精灯后盯住温度计——水温过了 70 ℃ 才看到紫色冒出来。
         </p>
 
         <div style={styles.secTitle}>数据记录</div>
@@ -700,7 +581,7 @@ export default function NbPhaseChangeLab() {
               const row = s.rows.find(r => r.k === k)
               return (
                 <tr key={k}>
-                  <td style={styles.td}>{k === 1 ? '① 放入热水' : '② 放入冰水'}</td>
+                  <td style={styles.td}>{k === 1 ? '① 水浴加热' : '② 放进冰水'}</td>
                   <td style={styles.td}>{row ? row.see : '—'}</td>
                   <td style={{ ...styles.td, color: row ? '#6A1B9A' : '#B0BEC5', fontWeight: 700 }}>
                     {row ? row.change : '—'}
@@ -719,51 +600,56 @@ export default function NbPhaseChangeLab() {
         </table>
 
         <div style={styles.secTitle}>想一想</div>
-        <div style={styles.q}>1. 紫色碘蒸气是哪来的？</div>
+        <div style={styles.q}>1. 为什么用热水浴，而不是用酒精灯直接烧碘锤？</div>
         {q1Options.map(o => (
-          <button
-            key={o.k}
-            type="button"
-            style={qStyle(s.q1, o.k, o.ok)}
-            onClick={() => { s.q1 = o.k; bump() }}
-          >
+          <button key={o.k} type="button" style={qStyle(s.q1, o.k, o.ok)} onClick={() => { s.q1 = o.k; bump() }}>
             {o.t}
           </button>
         ))}
         {s.q1 && (
-          <div style={s.q1 === 'b' ? styles.ok : styles.bad}>
-            {s.q1 === 'b'
-              ? '✓ 对。热水只有 96 ℃，达不到碘的熔点 113.7 ℃，碘熔不了，只能直接升华。'
-              : '✗ 再想想：碘熔点 113.7 ℃，热水才 96 ℃，管里不会出现液态碘。'}
+          <div style={s.q1 === 'a' ? styles.ok : styles.bad}>
+            {s.q1 === 'a'
+              ? '✓ 对。水浴最高 96 ℃，低于碘熔点 113.7 ℃，碘不可能熔化，只能直接升华。'
+              : '✗ 再想想：关键不在快慢，而在温度不能超过熔点，否则会先熔化。'}
           </div>
         )}
 
-        <div style={styles.q}>2. 内壁的针状晶体是哪来的？</div>
+        <div style={styles.q}>2. 管内紫色气体是哪来的？</div>
         {q2Options.map(o => (
-          <button
-            key={o.k}
-            type="button"
-            style={qStyle(s.q2, o.k, o.ok)}
-            onClick={() => { s.q2 = o.k; bump() }}
-          >
+          <button key={o.k} type="button" style={qStyle(s.q2, o.k, o.ok)} onClick={() => { s.q2 = o.k; bump() }}>
             {o.t}
           </button>
         ))}
         {s.q2 && (
           <div style={s.q2 === 'b' ? styles.ok : styles.bad}>
             {s.q2 === 'b'
-              ? '✓ 对。碘蒸气遇冷直接变成固态碘，在内壁长成针状——这是凝华，放热。'
-              : '✗ 再想想：管内自始至终没有液态碘，是气态直接变回固态（凝华）。'}
+              ? '✓ 对。管内自始至终没有液态碘，是固态碘直接升华成气态（吸热）。'
+              : '✗ 再想想：水浴 96 ℃ 达不到熔点 113.7 ℃，管内看不到液态碘。'}
           </div>
         )}
 
-        {done && (
+        <div style={styles.q}>3. 内壁的针状晶体是哪来的？</div>
+        {q3Options.map(o => (
+          <button key={o.k} type="button" style={qStyle(s.q3, o.k, o.ok)} onClick={() => { s.q3 = o.k; bump() }}>
+            {o.t}
+          </button>
+        ))}
+        {s.q3 && (
+          <div style={s.q3 === 'b' ? styles.ok : styles.bad}>
+            {s.q3 === 'b'
+              ? '✓ 对。碘蒸气遇冷直接变回固态，在内壁长成针状——凝华，放热。'
+              : '✗ 再想想：管内没有液态碘，是气态直接变回固态。'}
+          </div>
+        )}
+
+        {s.done && (
           <div style={styles.conclusion}>
-            <b>结论：</b>固态碘 ⇄ 紫色碘蒸气，中间没有液态碘。升华吸热、凝华放热，两步都不经过熔化与液化。
+            <b>结论：</b>水浴 96 ℃ → 升华（吸热）；冰水 0 ℃ → 凝华（放热）。
+            固态碘 ⇄ 紫色碘蒸气，中间没有液态碘。
           </div>
         )}
 
-        <p style={styles.foot}>碘熔点 113.7 ℃ ＞ 热水 96 ℃：碘不会熔化，只能直接升华。</p>
+        <p style={styles.foot}>水浴温度始终低于碘熔点 113.7 ℃，这是“只升华不熔化”的关键。</p>
       </aside>
     </div>
   )
@@ -794,7 +680,7 @@ const styles = {
   sub: { fontSize: 11, color: '#78909C', marginTop: 2 },
   badge: { fontSize: 10, color: '#1E88E5', background: '#E7F3FE', borderRadius: 999, padding: '2px 8px' },
   reads: {
-    display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6, marginTop: 10,
+    display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 6, marginTop: 10,
     background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px',
   },
   readK: { fontSize: 10, color: '#78909C' },
@@ -802,6 +688,18 @@ const styles = {
   primary: {
     width: '100%', marginTop: 10, padding: '9px 10px', borderRadius: 9, border: '1px solid #FFCC80',
     background: '#FFF6E5', color: '#B26A00', fontWeight: 800, fontSize: 13, cursor: 'pointer',
+  },
+  btn2: {
+    width: '100%', marginTop: 6, padding: '9px 10px', borderRadius: 9, border: '1px solid #B3E5FC',
+    background: '#EAF7FE', color: '#1565C0', fontWeight: 800, fontSize: 13, cursor: 'pointer',
+  },
+  btn3: {
+    width: '100%', marginTop: 6, padding: '7px 10px', borderRadius: 9, border: '1px solid #E3EAF2',
+    background: '#F8FAFC', color: '#607D8B', fontWeight: 700, fontSize: 12, cursor: 'pointer',
+  },
+  warn: {
+    marginTop: 10, fontSize: 11.5, lineHeight: 1.62, color: '#8D5B00', background: '#FFF8E1',
+    border: '1px solid #FFE0A3', borderRadius: 9, padding: '9px 10px',
   },
   note: { fontSize: 11.5, lineHeight: 1.62, color: '#546E7A', margin: '10px 0 0' },
   secTitle: { fontSize: 12, fontWeight: 800, color: '#37474F', margin: '12px 0 4px' },
