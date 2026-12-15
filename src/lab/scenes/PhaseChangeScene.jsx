@@ -294,7 +294,7 @@ export default function PhaseChangeScene() {
     ctx.save()
     ctx.translate(W * 0.5, H * 0.5)
     if (S.current.step === 3) {
-      drawPhaseSummary(ctx, { W, H })
+      drawPhaseSummary(ctx, { W, H, k: R.k })
       ctx.restore()
       return
     }

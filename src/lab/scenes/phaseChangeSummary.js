@@ -23,7 +23,8 @@ const ROWS = [
   ['凝华', '气 → 固', '放热', RELEASE, '霜、雪、雾凇、窗上冰花'],
 ]
 
-function panel(ctx, x, y, w, h, title, accent) {
+function panel(ctx, x, y, w, h, title, accent, fs = 10) {
+  const divY = y + 14 + fs * 1.1
   ctx.beginPath()
   ctx.roundRect(x, y, w, h, 10)
   ctx.fillStyle = 'rgba(255,255,255,0.97)'
@@ -33,18 +34,18 @@ function panel(ctx, x, y, w, h, title, accent) {
   ctx.stroke()
 
   ctx.beginPath()
-  ctx.roundRect(x + 10, y + 9, 3, 11, 1.5)
+  ctx.roundRect(x + 10, y + 9, 3, fs * 1.1, 1.5)
   ctx.fillStyle = accent
   ctx.fill()
 
-  ctx.font = F('700', 10)
+  ctx.font = F('700', fs)
   ctx.fillStyle = accent
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
-  ctx.fillText(title, x + 18, y + 18)
+  ctx.fillText(title, x + 18, y + 9 + fs * 0.95)
   ctx.beginPath()
-  ctx.moveTo(x + 10, y + 24)
-  ctx.lineTo(x + w - 10, y + 24)
+  ctx.moveTo(x + 10, divY)
+  ctx.lineTo(x + w - 10, divY)
   ctx.strokeStyle = 'rgba(208,221,230,0.8)'
   ctx.lineWidth = 0.8
   ctx.stroke()
@@ -157,7 +158,14 @@ function bullets(ctx, x, y, w, items, opt = {}) {
   return cy
 }
 
-export function drawPhaseSummary(ctx, { W, H }) {
+export function drawPhaseSummary(ctx, { W, H, k = 1 }) {
+  /* 手机横屏：画布只有 ~270 CSS 高，k≈0.65 → 8 号字落到屏上只剩 5 px。
+     这时换「大字号两栏版」：只留三态图 + 总表，字号 11.5~15。 */
+  if (k < 0.85) {
+    drawCompact(ctx, { W, H })
+    return
+  }
+
   const halfH = H / 2
   /* 手机横屏时画布很宽（可视 1500+），内容要收在中轴附近，别被拉成一条长条 */
   const cw = Math.min(W - 28, 820)
@@ -347,4 +355,141 @@ export function drawPhaseSummary(ctx, { W, H }) {
     { t: '雪、霜、雾凇、窗上冰花都是凝华（放热）', indent: true },
     { t: '白气 ≠ 水蒸气：白气是小水珠', indent: true, color: '#6A1B9A' },
   ], { fs: 8, lh: 13.2, gapBefore: 4 })
+}
+/* ---------------- 手机横屏专用版 ----------------
+   整幅只有 ~270 CSS 高（k≈0.65），8 号字落到屏上只剩 5 px。
+   这里只留「三态图 + 六种变化总表」，字号 11.4~15，收屏后约 7.4~9.7 px。 */
+function drawCompact(ctx, { W, H }) {
+  const halfH = H / 2
+  const cw = Math.min(W - 24, 1180)
+  const x0 = -cw / 2
+  const halfW = cw / 2
+  const y0 = -halfH + 42
+  const ph = H - 88
+
+  chip(ctx, 0, -halfH + 22, 372, 25, '六种物态变化 · 复习总表', {
+    fs: 13.6, fill: 'rgba(255,255,255,0.98)', stroke: 'rgba(120,144,156,0.45)', color: '#00695C',
+  })
+
+  const lw = Math.min(cw * 0.44, 540)
+  const bx = x0 + lw + 12
+  const bw = halfW - 12 - bx
+
+  /* ① 三态 · 六种变化 */
+  panel(ctx, x0, y0, lw, ph, '三态 · 六种变化', '#00695C', 13.6)
+  const cx = x0 + lw / 2
+  const boxW = 96
+  const boxH = 40
+  const gasY = y0 + 92
+  const baseY = y0 + 214
+  const gx = cx
+  const lx = cx + 112
+  const sx = cx - 112
+
+  const node = (nx, ny, text, color) => {
+    ctx.beginPath()
+    ctx.roundRect(nx - boxW / 2, ny - boxH / 2, boxW, boxH, 9)
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fill()
+    ctx.strokeStyle = color
+    ctx.lineWidth = 2
+    ctx.stroke()
+    ctx.font = F('700', 15)
+    ctx.fillStyle = color
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(text, nx, ny + 0.5)
+    ctx.textBaseline = 'alphabetic'
+    ctx.textAlign = 'left'
+  }
+  node(gx, gasY, '气态', '#6A1B9A')
+  node(sx, baseY, '固态', '#37474F')
+  node(lx, baseY, '液态', '#1565C0')
+
+  const label = (text, px, py, color, align = 'center') => {
+    ctx.font = F('700', 11.6)
+    ctx.fillStyle = color
+    ctx.textAlign = align
+    ctx.fillText(text, px, py)
+    ctx.textAlign = 'left'
+  }
+
+  const midY = (gasY + baseY) / 2
+
+  /* 固 ⇄ 液 */
+  arrow(ctx, sx + boxW / 2 + 3, baseY - 9, lx - boxW / 2 - 3, baseY - 9, ABSORB, 2.2)
+  label('熔化（吸热）', cx, baseY - 15, ABSORB)
+  arrow(ctx, lx - boxW / 2 - 3, baseY + 11, sx + boxW / 2 + 3, baseY + 11, RELEASE, 2.2)
+  label('凝固（放热）', cx, baseY + 29, RELEASE)
+
+  /* 固 ⇄ 气 */
+  arrow(ctx, sx + 14, baseY - boxH / 2 - 4, gx - 22, gasY + boxH / 2 + 4, ABSORB, 2.2)
+  arrow(ctx, gx - 30, gasY + boxH / 2 + 4, sx - 6, baseY - boxH / 2 - 4, RELEASE, 1.8)
+  label('升华', sx - 16, midY - 2, ABSORB, 'right')
+  label('（吸热）', sx - 16, midY + 14, ABSORB, 'right')
+  label('凝华', sx - 52, midY + 38, RELEASE, 'right')
+  label('（放热）', sx - 52, midY + 54, RELEASE, 'right')
+
+  /* 液 ⇄ 气 */
+  arrow(ctx, lx - 14, baseY - boxH / 2 - 4, gx + 22, gasY + boxH / 2 + 4, ABSORB, 2.2)
+  arrow(ctx, gx + 30, gasY + boxH / 2 + 4, lx + 6, baseY - boxH / 2 - 4, RELEASE, 1.8)
+  label('汽化', lx + 28, midY - 2, ABSORB, 'left')
+  label('（吸热）', lx + 28, midY + 14, ABSORB, 'left')
+  label('液化', lx + 64, midY + 38, RELEASE, 'left')
+  label('（放热）', lx + 64, midY + 54, RELEASE, 'left')
+
+  /* 关键数据：两行顶掉原来那张卡片 */
+  ctx.font = F('700', 11.6)
+  ctx.fillStyle = '#0D47A1'
+  ctx.textAlign = 'left'
+  ctx.fillText('冰 0 ℃ 熔化　水 100 ℃ 沸腾　碘 113.7 ℃ 升华', x0 + 14, y0 + 268)
+  ctx.font = F('400', 11.2)
+  ctx.fillStyle = '#546E7A'
+  ctx.fillText('晶体有熔点、有平台；非晶体温度一直升高', x0 + 14, y0 + 294)
+
+  /* ② 六种变化总表 */
+  panel(ctx, bx, y0, bw, ph, '六种变化 · 方向与吸放热', '#37474F', 13.6)
+  const colX = [bx + 16, bx + bw * 0.14, bx + bw * 0.375, bx + bw * 0.53]
+  const rowH = Math.min(40, (ph - 80) / 6)
+  let ry = y0 + 54
+  ctx.font = F('700', 11.4)
+  ctx.fillStyle = MUTED
+  ctx.textAlign = 'left'
+  ;['变化', '方向', '吸 / 放热', '生活实例'].forEach((t, i) => ctx.fillText(t, colX[i], ry))
+  ctx.beginPath()
+  ctx.moveTo(bx + 12, ry + 7)
+  ctx.lineTo(bx + bw - 12, ry + 7)
+  ctx.strokeStyle = 'rgba(208,221,230,0.95)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ry += 12
+
+  ROWS.forEach((r, i) => {
+    const cy = ry + i * rowH + rowH * 0.62
+    if (i % 2 === 0) {
+      ctx.beginPath()
+      ctx.roundRect(bx + 10, ry + i * rowH, bw - 20, rowH, 5)
+      ctx.fillStyle = 'rgba(247,250,252,0.95)'
+      ctx.fill()
+    }
+    ctx.font = F('700', 13.4)
+    ctx.fillStyle = r[3]
+    ctx.fillText(r[0], colX[0], cy)
+    ctx.font = F('400', 12.4)
+    ctx.fillStyle = INK
+    ctx.fillText(r[1], colX[1], cy)
+    ctx.font = F('700', 12.4)
+    ctx.fillStyle = r[3]
+    ctx.fillText(r[2], colX[2], cy)
+    ctx.font = F('400', 11.6)
+    ctx.fillStyle = '#546E7A'
+    ctx.fillText(r[4], colX[3], cy)
+  })
+
+  /* 一句话总结 */
+  ctx.font = F('700', 12.4)
+  ctx.fillStyle = '#00695C'
+  ctx.textAlign = 'center'
+  ctx.fillText('三个吸热：熔化 · 汽化 · 升华　　三个放热：凝固 · 液化 · 凝华', 0, y0 + ph + 26)
+  ctx.textAlign = 'left'
 }
