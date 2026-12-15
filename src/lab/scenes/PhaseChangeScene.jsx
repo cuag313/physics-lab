@@ -121,6 +121,7 @@ export default function PhaseChangeScene() {
     started: false,
     /* ② 沸腾 / 液化 */
     drops: 0,
+    boiled: 0,
     paused: false,
     /* ③ 碘锤 */
     iod: 'idle',
@@ -199,22 +200,30 @@ export default function PhaseChangeScene() {
 
   function tickMelt(s, dt) {
     if (s.started) s.t += dt
+    /* 三段清晰可读：
+       ① 冰升温（−12 → 0，一直往上涨，不能停）
+       ② 0 ℃ 平台：冰在熔化，温度不变、冰量减少、水量增加
+       ③ 全化成水后再升温（0 → 26），可见温度继续爬升 */
     if (s.heating) {
-      if (s.melt <= 0.001 && s.temp < 0) s.temp = Math.min(0, s.temp + 2.2 * dt)
+      if (s.melt <= 0.001 && s.temp < 0) s.temp = Math.min(0, s.temp + 2.6 * dt)
       else if (s.melt < 1) { s.melt = Math.min(1, s.melt + dt / 8); s.temp = 0 }
-      else s.temp = Math.min(12, s.temp + 1.25 * dt)
+      else s.temp = Math.min(26, s.temp + 2.0 * dt)
     } else {
-      if (s.melt >= 0.999 && s.temp > 0) s.temp = Math.max(0, s.temp - 1.2 * dt)
+      /* 换成冰盐水冷却，降温比升温快一些 */
+      if (s.melt >= 0.999 && s.temp > 0) s.temp = Math.max(0, s.temp - 3.0 * dt)
       else if (s.melt > 0) { s.melt = Math.max(0, s.melt - dt / 9); s.temp = 0 }
-      else if (s.started) s.temp = Math.max(-6, s.temp - 1.2 * dt)
+      else if (s.started) s.temp = Math.max(-6, s.temp - 1.4 * dt)
     }
   }
 
   function tickBoil(s, dt) {
     if (s.started) s.t += dt
     if (s.heating && !s.paused) {
-      if (s.temp < 100) s.temp = Math.min(100, s.temp + 2.4 * dt)
-      if (s.temp >= 99.9) s.drops = Math.min(1, s.drops + dt / 7)
+      if (s.temp < 100) s.temp = Math.min(100, s.temp + 3.2 * dt)
+      if (s.temp >= 99.9) {
+        s.drops = Math.min(1, s.drops + dt / 7)
+        s.boiled = Math.min(0.85, s.boiled + dt / 34)
+      }
     } else {
       s.temp = Math.max(22, s.temp - 0.5 * dt)
       s.drops = Math.max(0, s.drops - dt / 26)
@@ -332,43 +341,55 @@ export default function PhaseChangeScene() {
     const boilOn = step === 1 && s.heating && !s.paused && s.temp >= 99.9
     const iceTint = step === 0 ? clamp(1 - s.melt, 0, 1) : 0
 
+    /* 冰的初温低于 0 ℃：这支温度计必须是 −20 ℃ 起，0~100 ℃ 读不出负温；
+       量程不要开太宽（−20~60），否则 0 ℃ 附近液柱几乎看不出变化 */
+    const B = RIG.beaker
+    /* ① 冰化成水：水量跟着 melt 走 —— −12 ℃ 时杯里全是冰、一滴水都没有；
+       熔化过程中水面从杯底慢慢涨上来，冰堆同步缩小 */
+    const meltLevel = B.bottomY - (B.bottomY - B.waterY) * s.melt
+    const iceTop = (B.rimY + 10) + (B.waterY - (B.rimY + 10)) * s.melt
+    /* ② 沸腾时水在不断变成水蒸气：水面明显下降，杯里水量变少 */
+    const boilLevel = B.waterY + (B.bottomY - B.waterY) * 0.3 * (s.boiled || 0)
+    const levelY = step === 0 ? meltLevel : boilLevel
+    const hasWater = step === 0 ? s.melt > 0.015 : true
+    const iceCfg = {
+      levelY: iceTop + 8,
+      bottomY: B.bottomY,
+      halfW: B.halfW,
+      melt: s.melt,
+      iceTint,
+    }
+
     drawBeaker(ctx, {
-      beaker: RIG.beaker,
-      hasWater: true,
+      beaker: B,
+      hasWater,
+      levelY,
       liquid: step === 0
         ? { top: 'rgba(222,243,253,0.9)', bot: 'rgba(158,212,235,0.95)' }
         : { top: 'rgba(214,240,252,0.92)', bot: 'rgba(146,206,232,0.96)' },
-      decorate: (c) => {
-        if (step === 0) {
-          drawIceChunks(c, {
-            levelY: RIG.beaker.waterY,
-            bottomY: RIG.beaker.bottomY,
-            halfW: RIG.beaker.halfW,
-            melt: s.melt,
-            iceTint,
-          })
-        } else {
-          drawBoilingBubbles(c, {
-            levelY: RIG.beaker.waterY,
-            bottomY: RIG.beaker.bottomY,
-            halfW: RIG.beaker.halfW,
-            intensity: boilOn ? 1 : boiling * 0.6,
-            clock: s.clock,
-            phase: boilOn ? 'boil' : 'pre',
-            bubbleSeed: 3,
-          })
-        }
+      decorate: step === 0 ? null : (c) => {
+        drawBoilingBubbles(c, {
+          levelY,
+          bottomY: B.bottomY,
+          halfW: B.halfW,
+          intensity: boilOn ? 1 : boiling * 0.6,
+          clock: s.clock,
+          phase: boilOn ? 'boil' : 'pre',
+          bubbleSeed: 3,
+        })
       },
-      /* 冰的初温低于 0 ℃：这支温度计必须是 −20~110 ℃ 的量程，0~100 ℃ 读不出负温 */
+      /* 冰要在玻璃前面画，所以走 overlay（水已在下面铺好，杯子还没盖上） */
+      overlay: step === 0 && hasWater ? (c) => drawIceChunks(c, iceCfg) : null,
       tube: () => drawThermometer(ctx, {
         x: tubeX,
         temp: s.temp,
         labels: false,
         ticks: 'coarse',
         tMin: step === 0 ? -20 : 0,
-        tMax: step === 0 ? 110 : 100,
+        tMax: step === 0 ? 60 : 100,
       }),
     })
+    if (step === 0 && !hasWater) drawIceChunks(ctx, iceCfg)
 
     drawGauze(ctx, 'front')
     drawFlame(ctx, { on: lit, t: s.clock })
@@ -407,11 +428,15 @@ export default function PhaseChangeScene() {
     }
     ctx.restore()
 
-    /* 温度读数气泡（贴着温度计上端） */
+    /* 温度读数气泡（贴着温度计上端）：带上 ↗/→/↘，让「平台」和「持续上升」一眼分清 */
     const tx = cx + tubeX * SC
     const ty = cy + (RIG.tube.top - 6) * SC + 20
-    chip(ctx, tx + 48, ty, 78, 20, `${s.temp.toFixed(1)} ℃`, {
-      fs: 10,
+    const plateau = step === 0
+      ? (s.melt > 0.001 && s.melt < 0.999)
+      : (s.temp >= 99.9 && s.heating && !s.paused)
+    const arrow = !s.started ? '—' : plateau ? '→ 不变' : s.heating ? '↑' : '↓'
+    chip(ctx, tx + 52, ty, 96, 20, `${s.temp.toFixed(1)} ℃ ${arrow}`, {
+      fs: 9.4,
       fill: 'rgba(255,255,255,0.97)',
       stroke: 'rgba(120,144,156,0.5)',
       color: step === 0 ? '#0D47A1' : '#B71C1C',
@@ -473,7 +498,7 @@ export default function PhaseChangeScene() {
     const topY = -halfH + 16
     const bottomY = halfH - 26
     const BEK = { halfW: 62, rimY: -80, ryRim: 15, ryBot: 9, bottomY: 42, waterY: -28, ryWater: 13 }
-    const baseY = BENCH - (BEK.bottomY + BEK.ryBot * 2)
+    const baseY = BENCH - (BEK.bottomY + BEK.ryBot)
     const HOT_X = -196
     const COLD_X = -26
 
@@ -487,8 +512,8 @@ export default function PhaseChangeScene() {
           ? { top: 'rgba(232,246,252,0.92)', bot: 'rgba(168,214,234,0.95)' }
           : { top: 'rgba(224,244,252,0.94)', bot: 'rgba(150,206,230,0.96)' },
         decorate: hot ? null : (c) => {
-          /* 冷水里放两块冰：一眼看出这是冷水 */
-          ;[[-20, 12, 1.1], [16, 14, 0.9]].forEach(([ix, iy, sc]) => {
+          /* 冷水里放两块浮冰：冰的密度小，浮在水面上，不能沉在杯底 */
+          ;[[-22, BEK.waterY + 3, 1.0], [15, BEK.waterY - 4, 0.85]].forEach(([ix, iy, sc]) => {
             c.save()
             c.translate(ix, iy)
             c.rotate(0.28 * sc)
@@ -531,7 +556,7 @@ export default function PhaseChangeScene() {
     const at = (bx) => {
       ctx.save()
       ctx.translate(bx, hy)
-      ctx.scale(0.66, 0.66)
+      ctx.scale(0.6, 0.6)
       ctx.rotate(Math.PI - 0.2)
       drawHammerAt()
       ctx.restore()
@@ -687,6 +712,7 @@ export default function PhaseChangeScene() {
     } else if (i === 1) {
       s.temp = 22
       s.drops = 0
+      s.boiled = 0
       s.data1 = []
     } else {
       s.iod = 'idle'
@@ -939,6 +965,7 @@ const styles = {
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
+
 
 
 

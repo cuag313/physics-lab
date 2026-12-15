@@ -231,8 +231,10 @@ export function drawGlassPlate(ctx, { x = 0, y = 0, w = 116, h = 26, rot = -0.15
    vapor 0→1：紫色碘蒸气浓度；crystals 0→1：内壁凝华出的针状碘晶体；soild 0→1：底部剩下的固态碘 */
 /* 局部单位 ≈ 0.57 mm：锤头 Ø2.0 cm × 3.2 cm、柄 Ø0.7 cm × 5.5 cm，全长约 8 cm（照实物） */
 export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, clock = 0 } = {}) {
-  const HEAD = { x0: -28, x1: 28, ry: 18 }
-  const STEM = { w: 12, y0: 14, y1: 110 }
+  /* 1:1 实物：碘锤总长 80 mm —— 玻璃球头 Ø20×32 mm，玻璃柄 Ø7×48 mm。
+     局部单位：1 mm = 1.6 单位，所以整支从 y=-25.6 到 y=102.4（共 128 单位 = 80 mm）。 */
+  const HEAD = { x0: -16, x1: 16, ry: 25.6 }
+  const STEM = { w: 11.2, y0: 18, y1: 102.4 }
 
   const headPath = () => {
     ctx.beginPath()
@@ -285,14 +287,30 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
     ctx.restore()
   }
 
-  /* 底部的固态碘颗粒 */
+  /* 底部的固态碘颗粒：先铺一层暗紫色小堆，再撒颗粒做出颗粒感 */
   if (solid > 0.02) {
-    const n = Math.round(solid * 20)
+    ctx.save()
+    headPath()
+    ctx.clip()
+    ctx.beginPath()
+    ctx.moveTo(HEAD.x0 + 2.5, HEAD.ry - 0.5)
+    ctx.quadraticCurveTo(-2, HEAD.ry - 22 - 6 * solid, HEAD.x1 - 2.5, HEAD.ry - 0.5)
+    ctx.closePath()
+    ctx.fillStyle = `rgba(48,16,56,${(0.6 + 0.35 * solid).toFixed(3)})`
+    ctx.fill()
+    ctx.restore()
+
+    const n = Math.round(solid * 26)
     for (let i = 0; i < n; i++) {
       const h1 = hash(i * 3.7 + 0.9)
       ctx.beginPath()
-      ctx.arc(HEAD.x0 + 6 + h1 * (HEAD.x1 - HEAD.x0 - 12), HEAD.ry - 4.5 + hash(i * 8.1) * 2.4, 1.1 + hash(i * 5.3) * 1.2, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(56,20,64,0.95)'
+      ctx.arc(
+        HEAD.x0 + 4 + h1 * (HEAD.x1 - HEAD.x0 - 8),
+        HEAD.ry - 2.5 - hash(i * 8.1) * 9,
+        1.3 + hash(i * 5.3) * 1.5,
+        0, Math.PI * 2,
+      )
+      ctx.fillStyle = 'rgba(34,10,42,0.95)'
       ctx.fill()
     }
   }
