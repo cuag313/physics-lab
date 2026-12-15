@@ -123,6 +123,9 @@ const ACCENT = ['#1565C0', '#C62828', '#7B1FA2', '#00695C']
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 
+/* 温度显示：避免出现 "-0.0 ℃" */
+const fmtT = v => (Math.abs(v) < 0.05 ? '0.0' : v.toFixed(1))
+
 export default function PhaseChangeScene() {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
@@ -401,19 +404,36 @@ export default function PhaseChangeScene() {
       hasWater: true,
       levelY,
       liquid: step === 0
-        ? { top: 'rgba(208,236,250,0.92)', bot: 'rgba(124,186,218,0.95)' }
+        ? (s.started && !s.heating
+          ? { top: 'rgba(188,222,242,0.95)', bot: 'rgba(104,166,202,0.96)' }
+          : { top: 'rgba(208,236,250,0.92)', bot: 'rgba(124,186,218,0.95)' })
         : { top: 'rgba(214,240,252,0.92)', bot: 'rgba(146,206,232,0.96)' },
-      decorate: step === 1 ? (c) => {
-        drawBoilingBubbles(c, {
-          levelY,
-          bottomY: B.bottomY,
-          halfW: B.halfW,
-          intensity: boilOn ? 1 : boiling * 0.6,
-          clock: s.clock,
-          phase: boilOn ? 'boil' : 'pre',
-          bubbleSeed: 3,
-        })
-      } : null,
+      decorate: step === 1
+        ? (c) => {
+          drawBoilingBubbles(c, {
+            levelY,
+            bottomY: B.bottomY,
+            halfW: B.halfW,
+            intensity: boilOn ? 1 : boiling * 0.6,
+            clock: s.clock,
+            phase: boilOn ? 'boil' : 'pre',
+            bubbleSeed: 3,
+          })
+        }
+        /* ① 停火后水浴换成冰盐水：水面浮一层碎冰，温度才降得到 0 ℃ 以下 */
+        : ((s.started && !s.heating)
+          ? (c) => {
+            drawIceChunks(c, {
+              levelY: B.waterY + 1,
+              bottomY: B.waterY + 20,
+              halfW: B.halfW - 8,
+              melt: 0,
+              iceTint: 0.3,
+              chip: 0.62,
+              count: 40,
+            })
+          }
+          : null),
       /* ② 温度计直接插在烧杯的水里；① 的温度计画在试管里（见下） */
       tube: step === 1
         ? () => drawThermometer(ctx, {
@@ -432,29 +452,45 @@ export default function PhaseChangeScene() {
       drawTestTubeReal(ctx, {
         ...TUBE,
         content: (c, g) => {
-          /* 碎冰装到管的 2/3；熔化时冰面往下缩，化成的水积在冰面上 —— 固液共存看得见 */
-          const iceBot = g.bot - 3
-          const iceTop = ICE_TOP + (iceBot - ICE_TOP) * s.melt
-          /* 冰化成的水：铺在冰面上，一直到底 */
+          /* 碎冰装到管的 2/3。热从管壁/管底进来，冰从下往上化：
+             冰柱顶部固定在 ICE_TOP，冰底随熔化上移，化成的水积在管底（体积约 0.9 倍冰）。
+             凝固时反过来：冰从水面往上涨，水越来越浅。 */
+          const iceBot0 = g.bot - 3
+          const H = iceBot0 - ICE_TOP
+          /* 冰 + 水总高度按体积守恒：冰化成水只剩 0.9 倍体积，
+             所以整柱顶面随熔化略降，冰层永远压在水的上表面：
+             熔化时冰底往上升（水从下面涨），凝固时冰底往下长。 */
+          const colTop = iceBot0 - H * (1 - s.melt * 0.1)
+          const iceH = H * (1 - s.melt)
+          const iceBot = colTop + iceH
+          const waterTop = iceBot
+          /* 冰化成的水：铺在管底，水面随熔化升高 */
           if (s.melt > 0.008) {
             c.beginPath()
-            c.moveTo(g.x - g.halfW, iceTop + 1)
+            c.moveTo(g.x - g.halfW, waterTop)
             c.lineTo(g.x - g.halfW, g.bot - 7)
             c.quadraticCurveTo(g.x, g.bot + 1, g.x + g.halfW, g.bot - 7)
-            c.lineTo(g.x + g.halfW, iceTop + 1)
+            c.lineTo(g.x + g.halfW, waterTop)
             c.closePath()
-            c.fillStyle = 'rgba(176,216,238,0.9)'
+            c.fillStyle = 'rgba(150,204,232,0.92)'
             c.fill()
+            /* 水面高光 */
+            c.beginPath()
+            c.moveTo(g.x - g.halfW, waterTop)
+            c.quadraticCurveTo(g.x, waterTop + 2.6, g.x + g.halfW, waterTop)
+            c.strokeStyle = 'rgba(255,255,255,0.85)'
+            c.lineWidth = 1.2
+            c.stroke()
           }
           /* 冰：一整块近白的冰，顶面起伏；化到最后一点也还看得见 */
           if (s.melt < 0.995) {
             c.beginPath()
             c.moveTo(g.x - g.halfW, iceBot)
-            c.lineTo(g.x - g.halfW, iceTop + 3)
-            c.quadraticCurveTo(g.x - g.halfW * 0.55, iceTop - 2.6, g.x, iceTop + 0.5)
-            c.quadraticCurveTo(g.x + g.halfW * 0.55, iceTop + 4.2, g.x + g.halfW, iceTop - 1)
+            c.lineTo(g.x - g.halfW, colTop + 3)
+            c.quadraticCurveTo(g.x - g.halfW * 0.55, colTop - 2.6, g.x, colTop + 0.5)
+            c.quadraticCurveTo(g.x + g.halfW * 0.55, colTop + 4.2, g.x + g.halfW, colTop - 1)
             c.lineTo(g.x + g.halfW, iceBot)
-            c.quadraticCurveTo(g.x, g.bot + 1, g.x - g.halfW, iceBot)
+            c.quadraticCurveTo(g.x, iceBot + 3.4, g.x - g.halfW, iceBot)
             c.closePath()
             c.fillStyle = '#F3FAFE'
             c.fill()
@@ -467,7 +503,7 @@ export default function PhaseChangeScene() {
             c.save()
             c.translate(g.x, 0)
             drawIceChunks(c, {
-              levelY: iceTop + 8,
+              levelY: colTop + 8,
               bottomY: iceBot - 2,
               halfW: g.halfW - 1,
               melt: 0,
@@ -522,16 +558,20 @@ export default function PhaseChangeScene() {
         holeX: tubeX,
         hole: 7,
       })
-      /* 白气从纸盖的孔里冒出来，不是整只杯口在冒 */
-      drawSteam(ctx, {
-        x: tubeX + 6,
-        y: B.rimY - 10,
-        intensity: Math.max(0.38, boiling),
-        clock: s.clock,
-        width: 50,
-        count: 13,
-        rise: 84,
-      })
+      /* 白气从纸盖的孔里冒出来，不是整只杯口在冒。
+         60~70 ℃ 只有极轻微蒸发，白气要 70 ℃ 以上才明显，沸腾时最浓 */
+      const steam = clamp((s.temp - 70) / 28, 0, 1) * (s.heating && !s.paused ? 1 : 0.55)
+      if (steam > 0.02) {
+        drawSteam(ctx, {
+          x: tubeX + 6,
+          y: B.rimY - 10,
+          intensity: steam,
+          clock: s.clock,
+          width: 50,
+          count: 13,
+          rise: 84,
+        })
+      }
       /* 杯口斜放的冷玻璃片（实物载玻片 75×25 mm → 120×40，本场景 16 单位/cm） */
       drawGlassPlate(ctx, {
         x: 58,
@@ -563,7 +603,7 @@ export default function PhaseChangeScene() {
       : (s.temp >= 99.9 && s.heating && !s.paused)
     const arrow = !s.started ? '待加热' : (step === 0 && s.capStop) ? '已停火' : plateau ? '→ 不变' : s.heating ? '↑' : '↓'
     /* 读数气泡紧贴温度计上端，别再加引线 —— 引线会压在气泡上，看起来像负号 */
-    chip(ctx, tx + 58, ty, 96, 20, `${s.temp.toFixed(1)} ℃ ${arrow}`, {
+    chip(ctx, tx + 58, ty, 96, 20, `${fmtT(s.temp)} ℃ ${arrow}`, {
       fs: 9.4,
       fill: 'rgba(255,255,255,0.97)',
       stroke: 'rgba(120,144,156,0.5)',
@@ -918,13 +958,13 @@ export default function PhaseChangeScene() {
     ]
     : step === 0
     ? [
-      { k: '温度', v: `${s.temp.toFixed(1)} ℃`, c: '#0D47A1' },
+      { k: '温度', v: `${fmtT(s.temp)} ℃`, c: '#0D47A1' },
       { k: '状态', v: meltInfo.state, c: '#2E7D32' },
       { k: '过程', v: meltInfo.process, c: meltInfo.hot ? '#C62828' : '#1565C0' },
     ]
     : step === 1
       ? [
-        { k: '温度', v: `${s.temp.toFixed(1)} ℃`, c: '#B71C1C' },
+        { k: '温度', v: `${fmtT(s.temp)} ℃`, c: '#B71C1C' },
         { k: '气泡', v: s.temp >= 99.9 ? '上升变大' : s.temp > 90 ? '小而多' : '少量', c: '#2E7D32' },
         { k: '玻璃片', v: s.drops > 0.15 ? `水珠 ${Math.round(s.drops * 100)}%` : '干燥', c: '#1565C0' },
       ]
