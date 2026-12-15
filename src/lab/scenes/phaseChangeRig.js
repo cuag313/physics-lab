@@ -266,9 +266,9 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
     headPath()
     ctx.clip()
     const g = ctx.createLinearGradient(0, HEAD.ry, 0, -HEAD.ry)
-    g.addColorStop(0, `rgba(88,26,104,${(0.86 * vapor).toFixed(3)})`)
-    g.addColorStop(0.55, `rgba(126,44,138,${(0.72 * vapor).toFixed(3)})`)
-    g.addColorStop(1, `rgba(160,86,172,${(0.42 * vapor).toFixed(3)})`)
+    g.addColorStop(0, `rgba(88,26,104,${(0.62 * vapor).toFixed(3)})`)
+    g.addColorStop(0.55, `rgba(126,44,138,${(0.48 * vapor).toFixed(3)})`)
+    g.addColorStop(1, `rgba(170,104,182,${(0.26 * vapor).toFixed(3)})`)
     ctx.fillStyle = g
     ctx.fill()
     /* 轻轻翻滚的浓度差 */
@@ -285,8 +285,8 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
     stemPath()
     ctx.clip()
     const sg = ctx.createLinearGradient(0, stemUp ? -STEM.y0 : STEM.y1, 0, stemUp ? -STEM.y1 : STEM.y0)
-    sg.addColorStop(0, `rgba(96,30,110,${(0.85 * vapor).toFixed(3)})`)
-    sg.addColorStop(1, `rgba(140,56,150,${(0.55 * vapor).toFixed(3)})`)
+    sg.addColorStop(0, `rgba(96,30,110,${(0.6 * vapor).toFixed(3)})`)
+    sg.addColorStop(1, `rgba(150,72,160,${(0.34 * vapor).toFixed(3)})`)
     ctx.fillStyle = sg
     ctx.fill()
     ctx.restore()
@@ -371,6 +371,30 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
     ctx.restore()
   }
 
+  /* 圆柱感：左亮右暗，玻璃管才有体积（小尺寸下就靠这一层撑着） */
+  ctx.save()
+  headPath()
+  ctx.clip()
+  const cyl = ctx.createLinearGradient(HEAD.x0, 0, HEAD.x1, 0)
+  cyl.addColorStop(0, 'rgba(255,255,255,0.34)')
+  cyl.addColorStop(0.26, 'rgba(255,255,255,0.12)')
+  cyl.addColorStop(0.62, 'rgba(60,20,70,0.04)')
+  cyl.addColorStop(1, 'rgba(52,16,62,0.30)')
+  ctx.fillStyle = cyl
+  ctx.fillRect(HEAD.x0, -HEAD.ry, HEAD.x1 - HEAD.x0, HEAD.ry * 2)
+  ctx.restore()
+
+  ctx.save()
+  stemPath()
+  ctx.clip()
+  const cys = ctx.createLinearGradient(-STEM.w / 2, 0, STEM.w / 2, 0)
+  cys.addColorStop(0, 'rgba(255,255,255,0.34)')
+  cys.addColorStop(0.4, 'rgba(255,255,255,0.06)')
+  cys.addColorStop(1, 'rgba(52,16,62,0.28)')
+  ctx.fillStyle = cys
+  ctx.fillRect(-STEM.w / 2, Math.min(stemA, stemB), STEM.w, Math.abs(stemB - stemA))
+  ctx.restore()
+
   /* 玻璃：轮廓 + 高光 */
   headPath()
   ctx.strokeStyle = INK
@@ -385,8 +409,8 @@ export function drawIodineHammer(ctx, { vapor = 0, crystals = 0, solid = 1, cloc
   ctx.beginPath()
   ctx.moveTo(HEAD.x0 + 6, -HEAD.ry + 5)
   ctx.quadraticCurveTo(HEAD.x0 + 2.5, 0, HEAD.x0 + 6, HEAD.ry - 5)
-  ctx.strokeStyle = 'rgba(255,255,255,0.95)'
-  ctx.lineWidth = 3.4
+  ctx.strokeStyle = 'rgba(255,255,255,0.98)'
+  ctx.lineWidth = 4.2
   ctx.stroke()
 
   ctx.beginPath()
