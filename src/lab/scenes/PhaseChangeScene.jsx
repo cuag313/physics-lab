@@ -194,7 +194,9 @@ export default function PhaseChangeScene() {
       s.clock = now / 1000
       tick(s, dt)
       draw(ctx, R)
-      if (now - lastUiAt.current > 160) { lastUiAt.current = now; bump() }
+      /* 右侧读数卡与画面上的状态胶囊要同一时刻：刷新间隔压到 70 ms，
+         相变那一瞬两者也不会一个写"固液共存"、一个写"固态" */
+      if (now - lastUiAt.current > 70) { lastUiAt.current = now; bump() }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
@@ -277,14 +279,16 @@ export default function PhaseChangeScene() {
     if (Math.abs(want - s.move) < 0.004) s.move = want
   }
 
+  /* 状态判定留 2% 的回滞：画布 60 fps、右侧读数卡 70 ms 刷一次，
+     阈值卡在 0/1 上时两者会一个写"固液共存"、一个写"固态"，差一帧就露馅 */
   function meltPhase(s) {
     if (s.capStop) {
       return { state: '液态（水）', process: '26 ℃ 已停火', hot: false, stopped: true }
     }
-    if (s.melt <= 0.001) {
+    if (s.melt <= 0.02) {
       return { state: s.temp < -0.5 ? '固态（冰）' : '固态（冰）', process: s.heating ? '吸热升温' : '放热降温', hot: s.heating }
     }
-    if (s.melt >= 0.999) {
+    if (s.melt >= 0.98) {
       return { state: '液态（水）', process: s.heating ? '吸热升温' : '放热降温', hot: s.heating }
     }
     return {
