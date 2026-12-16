@@ -1,4 +1,4 @@
-/* 气体实验定律：桌面 1280×800 + 手机横屏 844×390 验收截图 */
+/* 气体实验定律：桌面 1280×800 + 手机横屏 844×390 验收截图（Tab1 三步 + Tab2 三定律可切换） */
 const puppeteer = require('puppeteer-core')
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -25,6 +25,33 @@ const clickTab = async (pg, nth) => {
   }, nth)
   await sleep(1200)
   return ok
+}
+
+/* 水浴类实验：记 6 组 → 连线作图 */
+async function runHeat(pg, tag, name) {
+  console.log(tag, name, 'pick', await clickBtn(pg, name === 'charles' ? '② 查理' : '③ 盖-吕萨克'))
+  await sleep(700)
+  await pg.screenshot({ path: `_gas-${tag}-t2${name}-0.png` })
+  for (let i = 0; i < 6; i++) {
+    console.log(tag, name, 'rec', i, await clickBtn(pg, '记录第'))
+    await sleep(250)
+    if (i < 5) {
+      console.log(tag, name, 'heat', i, await clickBtn(pg, '加热一档（'))
+      await sleep(480)
+      if (i === 1) await pg.screenshot({ path: `_gas-${tag}-t2${name}-heat.png` })
+      await sleep(800)
+      if (i === 2) await pg.screenshot({ path: `_gas-${tag}-t2${name}-warm.png` })
+    }
+  }
+  await pg.screenshot({ path: `_gas-${tag}-t2${name}-rows.png` })
+  console.log(tag, name, 'link', await clickBtn(pg, '连线作图'))
+  await sleep(1700)
+  await pg.screenshot({ path: `_gas-${tag}-t2${name}-graphed.png` })
+  const read = await pg.evaluate(() => {
+    const side = document.querySelector('.nbgl aside')
+    return side ? side.innerText.replace(/\s+/g, ' ').slice(0, 260) : ''
+  })
+  console.log(tag, name, 'side', read)
 }
 
 async function run(w, h, tag, mobile) {
@@ -58,17 +85,15 @@ async function run(w, h, tag, mobile) {
   await sleep(7600)
   await pg.screenshot({ path: `_gas-${tag}-t1-s3.png` })
 
+  /* ---------- Tab2：玻意耳（默认） ---------- */
   console.log(tag, 'tab2', await clickTab(pg, 1))
   await sleep(900)
   await pg.screenshot({ path: `_gas-${tag}-t2-0.png` })
-
   for (let i = 0; i < 6; i++) {
-    const rec = await clickBtn(pg, '记录第')
-    console.log(tag, 'rec', i, rec)
-    await sleep(300)
+    console.log(tag, 'boyle rec', i, await clickBtn(pg, '记录第'))
+    await sleep(250)
     if (i < 5) {
-      const mv = await clickBtn(pg, '压缩一档（')
-      console.log(tag, 'move', i, mv)
+      console.log(tag, 'boyle move', i, await clickBtn(pg, '压缩一档（'))
       await sleep(900)
     }
   }
@@ -80,6 +105,10 @@ async function run(w, h, tag, mobile) {
   await sleep(500)
   await pg.screenshot({ path: `_gas-${tag}-t2-3.png` })
 
+  /* ---------- Tab2：查理 / 盖-吕萨克 ---------- */
+  await runHeat(pg, tag, 'charles')
+  await runHeat(pg, tag, 'gay')
+
   const box = await pg.evaluate(() => {
     const q = s => {
       const e = document.querySelector(s)
@@ -90,8 +119,7 @@ async function run(w, h, tag, mobile) {
     return {
       canvas: q('.nbgl-canvas canvas') || q('.mp-demo canvas'),
       side: q('.scene-side') || q('.nbgl aside'),
-      rail: q('.sh-step-rail'),
-      sideText: (document.querySelector('.scene-side, .nbgl aside') || {}).innerText?.slice(0, 200),
+      sideText: (document.querySelector('.scene-side, .nbgl aside') || {}).innerText?.slice(0, 120),
     }
   })
   console.log(tag, JSON.stringify(box))
