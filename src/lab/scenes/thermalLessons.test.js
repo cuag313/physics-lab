@@ -21,7 +21,7 @@ describe('热学教学说明与目录', () => {
   })
 
   it('有自己动手实验的都有搭建任务与建议器材', () => {
-    for (const key of ['meltingCurve', 'boilingWater', 'specificHeat', 'diffusion', 'evaporation', 'phaseChange', 'oilFilmMethod', 'gasLaws', 'thermodynamicsFirst']) {
+    for (const key of ['meltingCurve', 'boilingWater', 'specificHeat', 'diffusion', 'evaporation', 'phaseChange', 'oilFilmMethod', 'gasLaws', 'thermodynamicsFirst', 'carnotEngine']) {
       expect(THERMAL_HANDS_ON[key], key).toBeTruthy()
       expect(THERMAL_HANDS_ON[key].task).toBeTruthy()
       expect(THERMAL_HANDS_ON[key].apparatus).toBeTruthy()
