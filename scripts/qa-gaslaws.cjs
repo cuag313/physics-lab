@@ -7,7 +7,10 @@ const URL = 'http://localhost:5173/physics-lab/?exp=gasLaws'
 const clickBtn = async (pg, text) => {
   const ok = await pg.evaluate(t => {
     const want = t.replace(/\s/g, '')
-    const el = [...document.querySelectorAll('button')].find(b => b.innerText.replace(/\s/g, '').includes(want) && !b.disabled)
+    /* 三定律子实验都常驻挂载、只显隐切换：只点当前可见的那个（offsetParent 不为 null） */
+    const el = [...document.querySelectorAll('button')].find(
+      b => b.offsetParent !== null && b.innerText.replace(/\s/g, '').includes(want) && !b.disabled,
+    )
     if (!el) return false
     el.click()
     return true
@@ -48,7 +51,7 @@ async function runHeat(pg, tag, name) {
   await sleep(1700)
   await pg.screenshot({ path: `_gas-${tag}-t2${name}-graphed.png` })
   const read = await pg.evaluate(() => {
-    const side = document.querySelector('.nbgl aside')
+    const side = [...document.querySelectorAll('.nbgl aside')].find(e => e.offsetParent !== null)
     return side ? side.innerText.replace(/\s+/g, ' ').slice(0, 260) : ''
   })
   console.log(tag, name, 'side', read)
@@ -110,16 +113,18 @@ async function run(w, h, tag, mobile) {
   await runHeat(pg, tag, 'gay')
 
   const box = await pg.evaluate(() => {
+    const vis = s => [...document.querySelectorAll(s)].find(e => e.offsetParent !== null) || null
     const q = s => {
-      const e = document.querySelector(s)
+      const e = vis(s)
       if (!e) return null
       const r = e.getBoundingClientRect()
       return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]
     }
+    const side = vis('.nbgl aside')
     return {
       canvas: q('.nbgl-canvas canvas') || q('.mp-demo canvas'),
-      side: q('.scene-side') || q('.nbgl aside'),
-      sideText: (document.querySelector('.scene-side, .nbgl aside') || {}).innerText?.slice(0, 120),
+      side: q('.nbgl aside') || q('.scene-side'),
+      sideText: side ? side.innerText.slice(0, 120) : '',
     }
   })
   console.log(tag, JSON.stringify(box))

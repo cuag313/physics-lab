@@ -94,13 +94,15 @@ const TIP = {
   linking: '正在连线作图…',
 }
 
-export default function NbHeatGasLab({ variant = 'charles' }) {
+export default function NbHeatGasLab({ variant = 'charles', active = true }) {
   const isC = variant === 'charles'
   const canvasRef = useRef(null)
   const animRef = useRef(null)
   const imgRef = useRef({})
   const [imgsReady, setImgsReady] = useState(0)
-  const R_ = useRef({ k: 1, W: DESIGN_W, H: DESIGN_H })
+  const R_ = useRef({ k: 1, W: DESIGN_W, H: DESIGN_H, resize: null })
+  const activeRef = useRef(active)
+  activeRef.current = active
   const S_ = useRef({
     tc: CHARLES.t0,      // 水浴温度 ℃（连续值，加热动画中缓动；停在 6 个读数点上）
     rows: [],
@@ -159,12 +161,18 @@ export default function NbHeatGasLab({ variant = 'charles' }) {
       R.current.H = height / k
     }
     resize()
+    R.current.resize = resize
     window.addEventListener('resize', resize)
 
     let last = performance.now()
     const loop = (now) => {
       const dt = Math.min((now - last) / 1000, 0.05)
       last = now
+      /* 被切到后台（display:none）时不跑时间线也不画，省电；切回来时 ResizeObserver 会重新量尺寸 */
+      if (!activeRef.current) {
+        animRef.current = requestAnimationFrame(loop)
+        return
+      }
       const s = S_.current
       s.clock = now / 1000
       step(dt)
@@ -186,6 +194,11 @@ export default function NbHeatGasLab({ variant = 'charles' }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  /* 从后台切回来：立刻按当前尺寸重新量一次（此时布局已完成），避免用隐藏时的 0 尺寸画布 */
+  useEffect(() => {
+    if (active) R_.current.resize?.()
+  }, [active])
 
   /* ---------------- 时间线 ---------------- */
   function step(dt) {
@@ -896,10 +909,11 @@ export default function NbHeatGasLab({ variant = 'charles' }) {
     ctx.textAlign = 'right'
     ctx.fillText('O', x - 5, y + h + 13)
 
-    /* 已记录的数据点（带序号） */
-    ctx.font = `700 8.6px ${FONT}`
-    s.rows.forEach((r, i) => {
-      const pt = isC ? charlesPoint(r) : gayPoint(r)
+    /* 已记录的数据点：先画全部圆点，再统一写序号（序号写在点的右下方、偏离图线，
+       避免相邻点挨得太近时后画的圆点把前一个序号盖掉——T 300~360 K 六点只占约 45×35 px） */
+    ctx.font = `700 8.4px ${FONT}`
+    const pts = s.rows.map(r => (isC ? charlesPoint(r) : gayPoint(r)))
+    pts.forEach(pt => {
       const px = toX(pt.x)
       const py = toY(pt.y)
       ctx.beginPath()
@@ -909,9 +923,11 @@ export default function NbHeatGasLab({ variant = 'charles' }) {
       ctx.strokeStyle = '#fff'
       ctx.lineWidth = 1
       ctx.stroke()
-      ctx.fillStyle = '#BF360C'
-      ctx.textAlign = 'left'
-      ctx.fillText(String(i + 1), px + 5, py - 4)
+    })
+    ctx.fillStyle = '#BF360C'
+    ctx.textAlign = 'left'
+    pts.forEach((pt, i) => {
+      ctx.fillText(String(i + 1), toX(pt.x) + 4.6, toY(pt.y) + 10.2)
     })
 
     /* 连线作图：数据段（T 300→360 实线）+ 反向延长到原点的虚线 */

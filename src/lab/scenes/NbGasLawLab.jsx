@@ -27,7 +27,7 @@ export default function NbGasLawLab() {
   return (
     <div style={styles.wrap}>
       <div style={{ ...styles.bar, ...(compact ? styles.barCompact : null) }}>
-        <span style={styles.barLabel}>自己动手 · 选一个定律：</span>
+        {!compact && <span style={styles.barLabel}>自己动手 · 选一个定律：</span>}
         <div style={styles.tabs}>
           {LAWS.map(l => (
             <button
@@ -43,10 +43,15 @@ export default function NbGasLawLab() {
         </div>
         {!compact && <span style={styles.barHint}>每个定律测 6 组数据 → 连线作图 → 得出结论</span>}
       </div>
+      {/* 三个子实验常驻挂载、只显隐切换：切到另一条定律再切回来，已记的数据和图像都还在 */}
       <div style={styles.body}>
-        {law === 'boyle' && <NbBoyleLab />}
-        {law === 'charles' && <NbHeatGasLab key="charles" variant="charles" />}
-        {law === 'gay' && <NbHeatGasLab key="gay" variant="gay" />}
+        <div style={law === 'boyle' ? styles.slot : styles.slotHidden}><NbBoyleLab active={law === 'boyle'} /></div>
+        <div style={law === 'charles' ? styles.slot : styles.slotHidden}>
+          <NbHeatGasLab key="charles" variant="charles" active={law === 'charles'} />
+        </div>
+        <div style={law === 'gay' ? styles.slot : styles.slotHidden}>
+          <NbHeatGasLab key="gay" variant="gay" active={law === 'gay'} />
+        </div>
       </div>
     </div>
   )
@@ -92,4 +97,6 @@ const styles = {
   },
   barHint: { marginLeft: 'auto', fontSize: 10.5, color: '#90A4AE', whiteSpace: 'nowrap' },
   body: { flex: '1 1 auto', minHeight: 0, position: 'relative', display: 'flex' },
+  slot: { flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex' },
+  slotHidden: { display: 'none' },
 }

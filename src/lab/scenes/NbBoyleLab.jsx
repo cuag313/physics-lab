@@ -74,12 +74,14 @@ const TIP = {
   linking: '正在连线作图…',
 }
 
-export default function NbBoyleLab() {
+export default function NbBoyleLab({ active = true }) {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
   const imgRef = useRef({})
   const [imgsReady, setImgsReady] = useState(0)
-  const R_ = useRef({ k: 1, W: DESIGN_W, H: DESIGN_H })
+  const R_ = useRef({ k: 1, W: DESIGN_W, H: DESIGN_H, resize: null })
+  const activeRef = useRef(active)
+  activeRef.current = active
   const S_ = useRef({
     L: BOYLE.L0,          // 空气柱长 cm（2.0 ~ 4.0）
     rows: [],             // 已记录的数据
@@ -155,12 +157,18 @@ export default function NbBoyleLab() {
       R.current.H = height / k
     }
     resize()
+    R.current.resize = resize
     window.addEventListener('resize', resize)
 
     let last = performance.now()
     const loop = (now) => {
       const dt = Math.min((now - last) / 1000, 0.05)
       last = now
+      /* 被切到后台（display:none）时不跑时间线也不画，省电；切回来时由 active effect / ResizeObserver 重新量尺寸 */
+      if (!activeRef.current) {
+        animRef.current = requestAnimationFrame(loop)
+        return
+      }
       const s = S_.current
       s.clock = now / 1000
       step(dt)
@@ -183,6 +191,11 @@ export default function NbBoyleLab() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  /* 从后台切回来：立刻按当前尺寸重新量一次（此时布局已完成），避免用隐藏时的 0 尺寸画布 */
+  useEffect(() => {
+    if (active) R_.current.resize?.()
+  }, [active])
 
   /* ---------------- 时间线 ---------------- */
   function step(dt) {
