@@ -112,7 +112,7 @@ export default function NbOilFilmLab() {
     && window.matchMedia('(orientation: portrait)').matches)
   const [, setUi] = useState(0)
   const bump = () => setUi(v => v + 1)
-  const lastUiAt = useRef(0)
+  const lastKey = useRef('')
 
   useEffect(() => {
     const onResize = () => {
@@ -180,7 +180,11 @@ export default function NbOilFilmLab() {
       S_.current.clock = now / 1000
       step(dt)
       draw(ctx, R)
-      if (now - lastUiAt.current > 300) { lastUiAt.current = now; bump() }
+      /* 相位一变立刻刷新侧栏（当前提示/按钮文案/读数卡），与画布同帧，不再等 300 ms 轮询 */
+      if (S_.current.phase !== lastKey.current) {
+        lastKey.current = S_.current.phase
+        bump()
+      }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)

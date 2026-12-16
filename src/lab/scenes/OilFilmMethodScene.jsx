@@ -27,7 +27,9 @@ import {
 const DESIGN_W = 620
 const DESIGN_H = 380
 
-const DUR = [9.0, 4.3, 2.6]   // 三步演示各自的时长（秒）
+const DUR = [9.0, 4.3, 3.9]   // 三步演示各自的时长（秒）；③ = 描轮廓 1.3 s + 数格子 2.6 s
+const TRACE_DUR = 1.3         // ③ 前段：盖玻璃板、彩笔描轮廓
+const COUNT_DUR = 2.6         // ③ 后段：坐标纸数格子
 
 const STEPS = [
   { short: '① 量一滴', name: '测一滴溶液的体积' },
@@ -58,7 +60,7 @@ const STEP_GUIDE = {
 
 const STEP_NOTES = {
   0: [
-    '浓度要配成 1:1000 左右：太浓一滴摊不开，太稀油膜又看不出轮廓。',
+    '浓度约 1:1000：太浓时一滴里纯油酸太多，油膜摊得过大甚至碰到盘壁、或叠成多层；太稀时油膜太小，测量误差大。',
     '滴数要一滴一滴地数，读到 1 mL 刚好的那一次，1 mL 约 100 滴。',
   ],
   1: [
@@ -97,7 +99,7 @@ const SPECKS = (() => {
   return arr
 })()
 
-/* 油膜轮廓：cm → 演示画布（1 cm = 10 px，水面透视把 y 压扁 0.42）—— 见 drawStep1 内联映射 */
+/* 油膜轮廓：cm → 演示画布（1 cm = 10 px；水面梯形把 y 压缩到 7.2 px/cm，水面中心在 y = 6） */
 
 export default function OilFilmMethodScene() {
   const canvasRef = useRef(null)
@@ -116,7 +118,9 @@ export default function OilFilmMethodScene() {
     && window.matchMedia('(orientation: portrait)').matches)
   const [, setUi] = useState(0)
   const bump = () => setUi(v => v + 1)
-  const lastUiAt = useRef(0)
+  /* Tab2 顶部「重置」：换 key 让 NbOilFilmLab 整块重挂载（它自己的状态在组件内部） */
+  const [labKey, setLabKey] = useState(0)
+  const lastKey = useRef('')
 
   useEffect(() => {
     const onResize = () => {
@@ -163,7 +167,17 @@ export default function OilFilmMethodScene() {
         if (s.t >= dur) s.t = dur
       }
       render(ctx, R)
-      if (now - lastUiAt.current > 250) { lastUiAt.current = now; bump() }
+      /* 读数与画面同帧：滴数 / 阶段 / 已数格数一变才刷新侧栏，别再按固定节拍滞后；
+         末尾的 d / r 表示「已播完 / 播放中」——数格子会在 t 到点前一帧就数满 N 格，靠它切到「↺ 重播」 */
+      const runTag = s.run ? (s.t >= DUR[s.step] ? 'd' : 'r') : 'i'
+      const key = s.step === 0
+        ? `0|${Math.floor(Math.min(1, s.t / DUR[0]) * DROPS_PER_ML + 1e-6)}|${runTag}`
+        : s.step === 1
+          ? `1|${s.t < 1.3 ? 0 : s.t < 1.8 ? 1 : s.t < 4.3 ? 2 : 3}|${Math.round(clamp01(s.t / 1.2) * 100)}|${runTag}`
+          : s.t < TRACE_DUR
+            ? `2|trace|${runTag}`
+            : `2|${Math.round(e(Math.min(1, (s.t - TRACE_DUR) / COUNT_DUR)) * FILM_RESULT.count)}|${runTag}`
+      if (key !== lastKey.current) { lastKey.current = key; bump() }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
@@ -225,7 +239,8 @@ export default function OilFilmMethodScene() {
     const full = drops >= DROPS_PER_ML
     const Y0 = 56          // 0 mL 刻度
     const PX_ML = 104      // 1 mL 对应 104 设计px
-    const level = Y0 - (dropsF / DROPS_PER_ML) * PX_ML
+    /* 量筒读数只随「落进量筒的滴数」跳变：每落 1 滴 +0.01 mL（在途的那滴不算） */
+    const level = Y0 - (drops / DROPS_PER_ML) * PX_ML
 
     /* 试剂瓶 */
     ctx.save()
@@ -370,7 +385,7 @@ export default function OilFilmMethodScene() {
     ctx.fillText(`${full ? DROPS_PER_ML : drops} 滴`, 96, -76)
     ctx.fillStyle = '#455A64'
     ctx.font = `600 12px ${FONT}`
-    ctx.fillText(`量筒读数 ${(dropsF / DROPS_PER_ML).toFixed(2)} mL`, 96, -50)
+    ctx.fillText(`量筒读数 ${(drops / DROPS_PER_ML).toFixed(2)} mL`, 96, -50)
     ctx.restore()
 
     chip(ctx, 0, -177, 460, 22,
@@ -438,7 +453,8 @@ export default function OilFilmMethodScene() {
         const Y = sp[1]
         if (poly) {
           const xcm = X / 10
-          const ycm = (Y - 12) / (10 * 0.42)
+          /* 与水面梯形同一套映射：ycm = −10 ↔ Y = −66（水面前沿），ycm = +10 ↔ Y = 78（后沿） */
+          const ycm = (Y - 6) / 7.2
           if (pointInPolygon(poly, xcm, ycm)) continue
         }
         ctx.beginPath()
@@ -459,7 +475,7 @@ export default function OilFilmMethodScene() {
         const xcm = poly[i][0]
         const ycm = poly[i][1]
         const X = xcm * 10
-        const Y = 12 + ycm * 10 * 0.42
+        const Y = 6 + ycm * 7.2
         if (i) ctx.lineTo(X, Y)
         else ctx.moveTo(X, Y)
       }
@@ -500,7 +516,7 @@ export default function OilFilmMethodScene() {
     }
     if (t >= 1.3 && t < 1.8) {
       const q = clamp01((t - 1.3) / 0.45)
-      const y = -100 + 112 * q * q
+      const y = -100 + 106 * q * q
       ctx.save()
       ctx.beginPath()
       ctx.ellipse(0, y, 3, 4, 0, 0, Math.PI * 2)
@@ -523,11 +539,124 @@ export default function OilFilmMethodScene() {
       { fs: 9.5, fill: 'rgba(255,255,255,0.86)', stroke: 'rgba(150,170,185,0.45)', color: '#546E7A' })
   }
 
-  /* ③ 坐标纸 1 cm 方格数格子 → S → d = V/S */
+  /* ③ 盖玻璃板描轮廓（前 TRACE_DUR 秒）→ 坐标纸 1 cm 方格数格子 → S → d = V/S */
   function drawStep2(ctx, s) {
     const N = FILM_RESULT.count
-    const t = s.t
-    const p = e(Math.min(1, t / DUR[2]))
+
+    /* —— 前段：俯视浅盘，盖玻璃板，彩笔沿油膜边缘描出轮廓 —— */
+    if (s.t < TRACE_DUR) {
+      const traceP = e(clamp01((s.t - 0.12) / (TRACE_DUR - 0.22)))
+      const cx = -4
+      const cy = -14
+      ctx.save()
+      /* 水面：俯视 10 px/cm，24.5 cm × 20 cm → 245 × 200 */
+      ctx.beginPath()
+      ctx.roundRect(cx - 122.5, cy - 100, 245, 200, 4)
+      ctx.fillStyle = '#DDEFF8'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(110,150,175,0.85)'
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+      /* 水面上没被推开的痱子粉（油膜外） */
+      for (let i = 0; i < 150; i++) {
+        const h1 = Math.sin(i * 12.9898) * 43758.5453
+        const u = h1 - Math.floor(h1)
+        const h2 = Math.sin(i * 78.233) * 12543.123
+        const v = h2 - Math.floor(h2)
+        const x = cx - 120 + u * 240
+        const y = cy - 98 + v * 196
+        if (pointInPolygon(FILM_RESULT.poly, (x - cx) / 10, (y - cy) / 10)) continue
+        ctx.beginPath()
+        ctx.arc(x, y, 1.1, 0, Math.PI * 2)
+        ctx.fillStyle = 'rgba(255,255,255,0.92)'
+        ctx.fill()
+        ctx.strokeStyle = 'rgba(150,178,196,0.5)'
+        ctx.lineWidth = 0.6
+        ctx.stroke()
+      }
+      /* 油膜（与 ② 同一套 cm 轮廓，1 cm = 10 px） */
+      const P = FILM_RESULT.poly.map(([x, y]) => [cx + x * 10, cy + y * 10])
+      ctx.beginPath()
+      P.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(255,206,80,0.28)'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(226,161,0,0.5)'
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+      /* 玻璃板（比水面略大：264 × 218，盖在浅盘上方） */
+      ctx.globalAlpha = e(clamp01(s.t / 0.4))
+      ctx.beginPath()
+      ctx.roundRect(cx - 132, cy - 109, 264, 218, 6)
+      ctx.fillStyle = 'rgba(206,233,247,0.20)'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(110,160,190,0.85)'
+      ctx.lineWidth = 1.8
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(cx + 74, cy - 104)
+      ctx.lineTo(cx + 114, cy - 104)
+      ctx.moveTo(cx + 96, cy - 104)
+      ctx.lineTo(cx + 128, cy - 44)
+      ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+      ctx.globalAlpha = 1
+      /* 彩笔描出的轮廓（逐段出现） */
+      const n = Math.max(2, Math.floor(P.length * traceP))
+      if (traceP > 0) {
+        ctx.beginPath()
+        for (let i = 0; i < n; i++) {
+          if (i) ctx.lineTo(P[i][0], P[i][1])
+          else ctx.moveTo(P[i][0], P[i][1])
+        }
+        ctx.strokeStyle = '#E2A100'
+        ctx.lineWidth = 2.8
+        ctx.lineJoin = 'round'
+        ctx.lineCap = 'round'
+        ctx.stroke()
+        /* 彩笔：笔尖压在轮廓前端，笔杆朝来向拖出；描完抬起（淡出） */
+        const penA = clamp01((1 - traceP) / 0.06)
+        if (penA > 0.01) {
+          const tip = P[n - 1]
+          const prev = P[(n - 1 - 5 + P.length) % P.length]
+          const ang = Math.atan2(tip[1] - prev[1], tip[0] - prev[0])
+          ctx.save()
+          ctx.globalAlpha = penA
+          ctx.translate(tip[0], tip[1])
+          ctx.rotate(ang)
+          ctx.beginPath()
+          ctx.roundRect(-48, -4.6, 40, 9.2, 3)
+          ctx.fillStyle = '#1E88E5'
+          ctx.fill()
+          ctx.strokeStyle = '#0D47A1'
+          ctx.lineWidth = 1
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.moveTo(-8, -4.6)
+          ctx.lineTo(0, -1.8)
+          ctx.lineTo(0, 1.8)
+          ctx.lineTo(-8, 4.6)
+          ctx.closePath()
+          ctx.fillStyle = '#BBDEFB'
+          ctx.fill()
+          ctx.beginPath()
+          ctx.roundRect(-64, -4.2, 18, 8.4, 3)
+          ctx.fillStyle = '#1565C0'
+          ctx.fill()
+          ctx.restore()
+        }
+      }
+      ctx.restore()
+      chip(ctx, 0, -176, 580, 22, '① 把玻璃板盖在浅盘上，用彩笔沿油膜边缘描出轮廓', { fs: 10.5 })
+      chip(ctx, 0, 145, 560, 22, '轮廓已描在玻璃板上 → 下一步把玻璃板放到 1 cm 坐标纸上数格子',
+        { fs: 9.5, fill: 'rgba(255,255,255,0.86)', stroke: 'rgba(150,170,185,0.45)', color: '#546E7A' })
+      return
+    }
+
+    /* —— 后段：坐标纸 1 cm 方格数格子 → S → d —— */
+    const tau = s.t - TRACE_DUR
+    const p = e(Math.min(1, tau / COUNT_DUR))
     const shown = Math.round(p * N)
     const done2 = shown >= N
     const cell = 12
@@ -645,6 +774,12 @@ export default function OilFilmMethodScene() {
   }
 
   function resetAll() {
+    if (S.current.tab === 2) {
+      /* Tab2 的实验状态在 NbOilFilmLab 内部：换 key 重新挂载，顶部「重置」才真的清零 */
+      setLabKey(k => k + 1)
+      bump()
+      return
+    }
     chooseStep(0)
   }
 
@@ -667,7 +802,7 @@ export default function OilFilmMethodScene() {
     ? (!s.run ? '💧 滴入溶液，数出 1 mL 的滴数' : s.t >= dur ? '↺ 再滴一次' : '滴液中…')
     : step === 1
       ? (!s.run ? '🧂 撒粉 → 滴液 → 成膜' : s.t >= dur ? '↺ 重做一次' : '演示中…')
-      : (!s.run ? '📐 数格子算面积' : s.t >= dur ? '↺ 重新数格子' : '数格子中…')
+      : (!s.run ? '📐 描轮廓 → 数格子算面积' : s.t >= dur ? '↺ 重新数格子' : s.t < TRACE_DUR ? '描轮廓中…' : '数格子中…')
 
   const footNote = step === 0
     ? '1 mL 约 100 滴：一滴溶液 0.01 mL，其中纯油酸只有 1×10⁻⁵ mL'
@@ -679,7 +814,8 @@ export default function OilFilmMethodScene() {
   const powderPct = Math.round(clamp01(s.t / 1.2) * 100)
   const ph1 = s.t < 1.3 ? '撒粉' : s.t < 1.8 ? '滴液' : s.t < 4.3 ? '展开中' : '已稳定'
   const N = FILM_RESULT.count
-  const shown2 = Math.round(e(Math.min(1, s.t / DUR[2])) * N)
+  const tracing2 = s.t < TRACE_DUR
+  const shown2 = Math.round(e(Math.min(1, Math.max(0, s.t - TRACE_DUR) / COUNT_DUR)) * N)
 
   if (tab === 2) {
     return (
@@ -692,7 +828,7 @@ export default function OilFilmMethodScene() {
         tab2Label="🔧 自己动手"
         handsOn={THERMAL_HANDS_ON.oilFilmMethod}
       >
-        <NbOilFilmLab />
+        <NbOilFilmLab key={labKey} />
       </SceneShell>
     )
   }
@@ -753,24 +889,24 @@ export default function OilFilmMethodScene() {
               ))}
             </div>
 
-            <div style={styles.liveCard}>
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
               {step === 0 && (
                 <>
                   <div style={styles.liveItem}><span>滴数</span><b style={{ color: '#1565C0' }}>{drops0} 滴</b></div>
-                  <div style={styles.liveItem}><span>量筒读数</span><b style={{ color: '#37474F' }}>{(Math.min(1, s.t / DUR[0]) * 1).toFixed(2)} mL</b></div>
+                  <div style={styles.liveItem}><span>量筒读数</span><b style={{ color: '#37474F' }}>{(drops0 / DROPS_PER_ML).toFixed(2)} mL</b></div>
                   <div style={styles.liveItem}><span>纯油酸 V</span><b style={{ color: '#E65100' }}>{s.t >= DUR[0] ? `${sci(V_PURE_M3, 1)} m³` : '—'}</b></div>
                 </>
               )}
               {step === 1 && (
                 <>
                   <div style={styles.liveItem}><span>溶液滴数</span><b style={{ color: '#1565C0' }}>{s.t >= 1.3 ? 1 : 0} 滴</b></div>
-                  <div style={styles.liveItem}><span>痱子粉</span><b style={{ color: '#37474F' }}>{powderPct}%</b></div>
+                  <div style={styles.liveItem}><span>痱子粉</span><b style={{ color: '#37474F' }}>{powderPct >= 100 ? '已撒匀' : `${powderPct}%`}</b></div>
                   <div style={styles.liveItem}><span>油膜状态</span><b style={{ color: '#E65100' }}>{ph1}</b></div>
                 </>
               )}
               {step === 2 && (
                 <>
-                  <div style={styles.liveItem}><span>已数格数</span><b style={{ color: '#37474F' }}>{shown2} 格</b></div>
+                  <div style={styles.liveItem}><span>已数格数</span><b style={{ color: '#37474F' }}>{tracing2 ? '—' : `${shown2} 格`}</b></div>
                   <div style={styles.liveItem}><span>面积 S</span><b style={{ color: '#E65100' }}>{shown2 >= N ? `${N} cm²` : '—'}</b></div>
                   <div style={styles.liveItem}><span>直径 d</span><b style={{ color: '#2E7D32' }}>{shown2 >= N ? `${sci(FILM_RESULT.d_m, 1)} m` : '—'}</b></div>
                 </>
@@ -866,6 +1002,7 @@ const styles = {
   ol: { margin: 0, paddingLeft: 17 },
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '0.9fr 1fr 1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 8 },
+  liveCardCompact: { gridTemplateColumns: '0.8fr 0.95fr 1.3fr' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C' },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },

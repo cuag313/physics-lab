@@ -50,7 +50,9 @@ async function run(w, h, tag, mobile) {
 
   console.log(tag, 'step3', await clickBtn(pg, '数格算直径'))
   console.log(tag, 's3 run', await clickBtn(pg, '数格子算面积'))
-  await sleep(3400)
+  await sleep(700)
+  await pg.screenshot({ path: `_oil-${tag}-t1s3a.png` })   // ③ 前段：盖玻璃板、彩笔描轮廓
+  await sleep(4200)
   await pg.screenshot({ path: `_oil-${tag}-t1s3.png` })
 
   console.log(tag, 'tab2', await clickTab(pg, 1))
