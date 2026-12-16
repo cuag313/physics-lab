@@ -1,413 +1,876 @@
-import { useState, useRef, useEffect } from 'react'
-import { eventToCanvas } from '../utils/pointerPos'
+import { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
+import { useCompactUI } from '../utils/compactUI'
 import { THERMAL_LESSONS, THERMAL_HANDS_ON } from './thermalLessons'
+import NbOilFilmLab from './NbOilFilmLab'
+import { chip } from './brownianRig'
+import {
+  TRAY_W, TRAY_H, CONC_RATIO, DROPS_PER_ML, DROP_VOL_ML, V_PURE_ML, V_PURE_M3,
+  GRID_COLS, GRID_ROWS, FILM_RESULT, filmPolygon, pointInPolygon, sci,
+} from './oilFilmModel'
 
 /**
- * OilFilmMethodScene — 用油膜法估测分子大小
+ * OilFilmMethodScene — 用油膜法估测油酸分子的大小
  *
- * 单分子油膜模型：滴油在水面扩散，油酸形成单分子膜
- * d = V / S（分子直径 = 油酸体积 / 油膜面积）
+ * 参考：人教版选择性必修三 第一章第 2 节「实验：用油膜法估测油酸分子的大小」+ NB「用油膜法估测分子大小」实验
+ *   · 油酸酒精溶液 1:1000，1 mL ≈ 100 滴 → 一滴溶液 0.01 mL，纯油酸 V = 1×10⁻⁵ mL = 1×10⁻¹¹ m³
+ *   · 浅盘 24.5 cm × 20 cm，水深约 2 cm；撒痱子粉 → 滴 1 滴溶液 → 散成单分子油膜
+ *   · 描轮廓 → 1 cm 坐标纸数格子（超过半格算 1 格）→ S ≈ 209 cm² → d = V/S ≈ 4.8×10⁻¹⁰ m
  *
- * Step1: 滴油扩散 — 油酸滴在水面扩散成单分子膜
- * Step2: 测量面积 — 数格子法估算油膜面积
- * Step3: 计算直径 — d = V/S，估测分子直径约 10⁻¹⁰ m
+ * Tab1 实验演示（手绘墨线，三步）：
+ *   ① 量一滴：注射器向量筒滴到 1 mL，数出 100 滴 → 算一滴溶液里纯油酸的体积 V
+ *   ② 撒粉滴液成膜：痱子粉被油酸推开，油膜展开成单分子层
+ *   ③ 数格子算直径：坐标纸 1 cm 方格数出格数 → S → d = V/S
+ * Tab2 自己动手：NbOilFilmLab（NB Oilslick 实物素材 + 自己动手做完整定量实验）
  */
+
+const DESIGN_W = 620
+const DESIGN_H = 380
+
+const DUR = [9.0, 4.3, 2.6]   // 三步演示各自的时长（秒）
+
+const STEPS = [
+  { short: '① 量一滴', name: '测一滴溶液的体积' },
+  { short: '② 撒粉滴液', name: '水面成单分子油膜' },
+  { short: '③ 数格算直径', name: '坐标纸数格子 → d = V/S' },
+]
+
+const STEP_GUIDE = {
+  0: [
+    `油酸酒精溶液的浓度是 1:${CONC_RATIO}（体积比）：1 mL 溶液里只有 1/${CONC_RATIO} mL 的纯油酸。`,
+    `用注射器把溶液一滴一滴滴入量筒，数出 1 mL 时的滴数：约 ${DROPS_PER_ML} 滴。`,
+    `一滴溶液的体积 = 1 mL ÷ ${DROPS_PER_ML} = ${DROP_VOL_ML.toFixed(2)} mL。`,
+    `一滴溶液中纯油酸体积 V = ${DROP_VOL_ML.toFixed(2)} mL × 1/${CONC_RATIO} = ${sci(V_PURE_ML, 1)} mL = ${sci(V_PURE_M3, 1)} m³。`,
+  ],
+  1: [
+    `浅盘（${TRAY_W} cm × ${TRAY_H} cm）里倒入约 2 cm 深的水，水面平静后，在水面上薄薄地、均匀地撒一层痱子粉。`,
+    '用注射器在水面上方滴 1 滴油酸酒精溶液（只能滴一滴）。',
+    '酒精溶于水并挥发，油酸在水面上散开，推开痱子粉，形成一层单分子油膜。',
+    '等油膜形状稳定、不再扩大：这层膜的厚度就是油酸分子的直径。',
+  ],
+  2: [
+    '把玻璃板放在浅盘上，用彩笔描下油膜的轮廓，再把玻璃板放到 1 cm 坐标纸上。',
+    '数轮廓内的方格：超过半格的算 1 格，不足半格的舍去。',
+    `油膜面积 S = 格数 × 1 cm²，再换算成 m²（1 cm² = 10⁻⁴ m²）。`,
+    `代入 d = V/S：S ≈ ${FILM_RESULT.count} cm² → d ≈ ${sci(FILM_RESULT.d_m, 1)} m，数量级 10⁻¹⁰ m。`,
+  ],
+}
+
+const STEP_NOTES = {
+  0: [
+    '浓度要配成 1:1000 左右：太浓一滴摊不开，太稀油膜又看不出轮廓。',
+    '滴数要一滴一滴地数，读到 1 mL 刚好的那一次，1 mL 约 100 滴。',
+  ],
+  1: [
+    '痱子粉要薄而均匀：太厚看不清油膜轮廓，太少轮廓又不明显。',
+    '只能滴一滴：多滴会叠成多层膜或顶到盘壁，不再是单分子层。',
+  ],
+  2: [
+    '数格子按“超过半格算 1 格、不足半格舍去”的规则，边缘格逐个判断。',
+    '单位必须先换成 m² 再代入 d = V/S；改变滴数多测几次取平均值可减小误差。',
+  ],
+}
+
+const CONCLUSION = `油酸在水面形成单分子油膜，膜的厚度就是油酸分子的直径。由 d = V/S 估算：V = ${sci(V_PURE_M3, 1)} m³、S ≈ ${FILM_RESULT.count} cm² 时，d ≈ ${sci(FILM_RESULT.d_m, 1)} m，数量级为 10⁻¹⁰ m。`
+
+const LESSON = THERMAL_LESSONS.oilFilmMethod
+const FONT = '"PingFang SC","Microsoft YaHei",system-ui'
+const INK = '#37474F'
+
+const e = t => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2)
+const clamp01 = v => Math.max(0, Math.min(1, v))
+
+/* 浅盘水面痱子粉：固定伪随机分布（[x, y, 出现延迟, 半径]） */
+const SPECKS = (() => {
+  const arr = []
+  const topL = -172, topR = 172, botL = -232, botR = 232, ty = -66, by = 78
+  for (let i = 0; i < 240; i++) {
+    const h1 = Math.sin(i * 12.9898) * 43758.5453
+    const u = h1 - Math.floor(h1)
+    const h2 = Math.sin(i * 78.233) * 12543.123
+    const v = h2 - Math.floor(h2)
+    const y = ty + (by - ty) * v
+    const l = topL + (botL - topL) * v
+    const r = topR + (botR - topR) * v
+    arr.push([l + (r - l) * u, y, ((i % 11) / 11) * 0.55, 0.9 + ((i * 7) % 5) * 0.32])
+  }
+  return arr
+})()
+
+/* 油膜轮廓：cm → 演示画布（1 cm = 10 px，水面透视把 y 压扁 0.42）—— 见 drawStep1 内联映射 */
+
 export default function OilFilmMethodScene() {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
 
   const S = useRef({
     tab: 1,
-    step: 1,
-    switchClosed: false,
-    dropCount: 1,       // 滴数
-    concentration: 0.05, // 油酸浓度 %
+    step: 0,
     t: 0,
-    spread: 0,          // 扩散进度 0~1
-    area: 0,            // 油膜面积（格子数）
-    records: [],
-    components: [],
-    wires: [],
-    dragId: null,
-    dragOffX: 0, dragOffY: 0,
-    connecting: null,
-    nextId: 1,
-    wireColor: '#F44336',
-    _guideOpen: true,
+    run: false,
   })
 
   const [tab, setTab] = useState(1)
-  const [, setStep] = useState(1)
-  const [, forceUpdate] = useState(0)
+  const compact = useCompactUI()
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined'
+    && window.matchMedia('(orientation: portrait)').matches)
+  const [, setUi] = useState(0)
+  const bump = () => setUi(v => v + 1)
+  const lastUiAt = useRef(0)
 
   useEffect(() => {
-    const canvas = canvasRef.current; if (!canvas) return
-    const R = {
-      canvas, ctx: canvas.getContext('2d'), W: 0, H: 0,
-      resize() {
-        const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-        this.W = rect.width; this.H = rect.height
-      },
+    const onResize = () => {
+      setPortrait(window.matchMedia('(orientation: portrait)').matches)
     }
-    R.resize(); canvasRef.current._R = R
+    window.addEventListener('resize', onResize)
+    window.addEventListener('orientationchange', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('orientationchange', onResize)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (tab !== 1) return undefined
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    const R = { W: 0, H: 0, k: 1 }
+    const resize = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      canvas.width = width * dpr
+      canvas.height = height * dpr
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      R.k = k
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      R.W = width / k
+      R.H = height / k
+    }
+    resize()
+    window.addEventListener('resize', resize)
 
     let last = performance.now()
     const loop = (now) => {
-      const dt = Math.min((now - last) / 1000, 0.05); last = now
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
       const s = S.current
-      if (s.switchClosed && s.spread < 1) {
+      if (s.run) {
         s.t += dt
-        s.spread = Math.min(1, s.spread + dt * 0.15)
-        s.area = Math.round(s.spread * 60 * s.dropCount)
+        const dur = DUR[s.step] || 0
+        if (s.t >= dur) s.t = dur
       }
-      render(R)
+      render(ctx, R)
+      if (now - lastUiAt.current > 250) { lastUiAt.current = now; bump() }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    const onResize = () => R.resize()
-    window.addEventListener('resize', onResize)
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
-  }, [])
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null
+    if (ro) ro.observe(canvas)
+    return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current)
+      window.removeEventListener('resize', resize)
+      if (ro) ro.disconnect()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
 
-  function filmInfo(s) {
-    // 每滴油酸体积 V = 1滴 × 浓度 × 1滴体积(约0.05mL=0.05cm³)
-    const dropVolume = 0.05 // cm³
-    const V = s.dropCount * dropVolume * (s.concentration / 100) // cm³ 油酸纯体积
-    const S_area = s.area // 格子数（每格约1cm²）
-    const d = S_area > 0 ? V / S_area : 0 // cm
-    const d_m = d * 1e-2 // m
-    return { V, S_area, d, d_m }
-  }
-
-  function render(R) {
-    try {
-      const ctx = R.ctx, W = R.W, H = R.H
-      ctx.clearRect(0, 0, W, H)
-      ctx.fillStyle = '#f0f4f8'; ctx.fillRect(0, 0, W, H)
-      canvasRef.current._clickAreas = []
-      canvasRef.current._palAreas = []
-      if (S.current.tab === 1) renderDemo(ctx, W, H)
-      else renderBuilder(ctx, W, H)
-    } catch (e) { console.error('render error:', e) }
-  }
-
-  function renderDemo(ctx, W, H) {
+  /* ---------------- 绘制 ---------------- */
+  function render(ctx, R) {
+    const W = R.W
+    const H = R.H
     const s = S.current
-    const info = filmInfo(s)
+    ctx.fillStyle = '#F7FAFD'
+    ctx.fillRect(0, 0, W, H)
+    ctx.save()
+    ctx.translate(W * 0.5, H * 0.5)
 
-    const labels = ['① 滴油扩散', '② 测量面积', '③ 计算直径']
-    const bw = 115, bh = 28, gap = 8
-    const totalW = bw * 3 + gap * 2
-    const bx0 = (W - totalW) / 2
-    for (let i = 0; i < 3; i++) {
-      const x = bx0 + i * (bw + gap), y = 10
-      ctx.fillStyle = s.step === i + 1 ? '#FF9800' : '#fff'
-      ctx.strokeStyle = s.step === i + 1 ? '#E65100' : '#999'
-      ctx.lineWidth = 1.5
-      ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 6); ctx.fill(); ctx.stroke()
-      ctx.fillStyle = s.step === i + 1 ? '#fff' : '#555'
-      ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(labels[i], x + bw / 2, y + bh / 2)
-      canvasRef.current._clickAreas.push({ x: x - 3, y: y - 3, w: bw + 6, h: bh + 6, onClick: () => {
-        S.current.step = i + 1; S.current.t = 0; S.current.spread = 0; S.current.area = 0; S.current.records = []
-        setStep(i + 1); forceUpdate(n => n + 1)
-      } })
-    }
-    ctx.textBaseline = 'alphabetic'
+    const lx = -Math.max(330, W * 0.5 + 30)
+    const rx = Math.max(330, W * 0.5 + 30)
+    const top = -Math.max(205, H * 0.5 + 30)
+    const bot = Math.max(205, H * 0.5 + 30)
+    const floorY = 118
 
-    const subs = {
-      1: '油酸滴在水面，形成单分子油膜（分子紧密排列）',
-      2: '用数格子法（>半格算1格）测量油膜面积 S',
-      3: 'd = V / S，估测分子直径约 10⁻¹⁰ m',
-    }
-    ctx.fillStyle = '#666'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText(subs[s.step], W / 2, 52)
-    ctx.fillStyle = '#1565C0'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText('🎯 实验目的：用油膜法估测分子直径，理解单分子油膜模型', W / 2, 70)
+    const wall = ctx.createLinearGradient(0, top, 0, floorY)
+    wall.addColorStop(0, '#FBFDFE')
+    wall.addColorStop(1, '#EEF4F8')
+    ctx.fillStyle = wall
+    ctx.fillRect(lx, top, rx - lx, floorY - top)
+    const table = ctx.createLinearGradient(0, floorY, 0, bot)
+    table.addColorStop(0, '#E2EEF4')
+    table.addColorStop(1, '#D2E4ED')
+    ctx.fillStyle = table
+    ctx.fillRect(lx, floorY, rx - lx, bot - floorY)
+    ctx.beginPath()
+    ctx.moveTo(lx, floorY)
+    ctx.lineTo(rx, floorY)
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
 
-    // 油膜可视化（水盘 + 油膜 + 格子）
-    drawOilFilm(ctx, W * 0.10, 80, W * 0.44, H - 140, s, info)
-
-    // 底部参数
-    const barY = H - 26
-    ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-
-    ctx.fillStyle = '#E53935'; ctx.fillText(`滴数=${s.dropCount}`, 55, barY)
-    drawMiniSlider(ctx, 110, barY, 50, (s.dropCount - 1) / 9, (r) => { S.current.dropCount = Math.round(1 + r * 9); S.current.spread = 0; S.current.area = 0; forceUpdate(n => n + 1) })
-
-    ctx.fillStyle = '#9C27B0'; ctx.fillText(`浓度=${s.concentration.toFixed(2)}%`, 175, barY)
-    drawMiniSlider(ctx, 255, barY, 60, (s.concentration - 0.01) / 0.19, (r) => { S.current.concentration = Math.round((0.01 + r * 0.19) * 100) / 100; S.current.spread = 0; S.current.area = 0; forceUpdate(n => n + 1) })
-
-    ctx.fillStyle = s.switchClosed ? '#4CAF50' : '#9E9E9E'
-    ctx.beginPath(); ctx.roundRect(330, barY - 13, 60, 26, 5); ctx.fill()
-    ctx.fillStyle = '#fff'; ctx.fillText(s.switchClosed ? '⏸ 暂停' : '▶ 开始', 343, barY)
-    canvasRef.current._clickAreas.push({ x: 330, y: barY - 13, w: 60, h: 26, onClick: () => {
-      S.current.switchClosed = !S.current.switchClosed
-      if (!S.current.switchClosed) { S.current.spread = 0; S.current.area = 0; S.current.t = 0 }
-      forceUpdate(n => n + 1)
-    } })
-
-    ctx.fillStyle = '#1565C0'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText(`S=${s.area}格`, 405, barY)
-    ctx.fillStyle = '#FF6F00'
-    ctx.fillText(`d=${info.d_m.toExponential(2)}m`, 475, barY)
-    ctx.textBaseline = 'alphabetic'
-
-    drawRightPanel(ctx, W * 0.56, 80, W - W * 0.56 - 25, H - 140, s, info)
+    if (s.step === 0) drawStep0(ctx, s)
+    else if (s.step === 1) drawStep1(ctx, s)
+    else drawStep2(ctx, s)
+    ctx.restore()
   }
 
-  // 油膜可视化
-  function drawOilFilm(ctx, x, y, w, h, s, info) {
-    // 水盘
-    ctx.fillStyle = '#E3F2FD'; ctx.strokeStyle = '#90CAF9'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill(); ctx.stroke()
+  /* ① 量一滴：试剂瓶 1:1000 + 注射器 + 量筒，滴到 1 mL 数滴数 */
+  function drawStep0(ctx, s) {
+    const t = s.t
+    const dropsF = Math.min(1, t / DUR[0]) * DROPS_PER_ML
+    const drops = Math.floor(dropsF + 1e-6)
+    const frac = drops >= DROPS_PER_ML ? 1 : dropsF - drops
+    const full = drops >= DROPS_PER_ML
+    const Y0 = 56          // 0 mL 刻度
+    const PX_ML = 104      // 1 mL 对应 104 设计px
+    const level = Y0 - (dropsF / DROPS_PER_ML) * PX_ML
 
-    // 坐标纸格子
-    const gridSize = 22
-    ctx.strokeStyle = 'rgba(144,202,249,0.5)'; ctx.lineWidth = 0.5
-    for (let gx = x + gridSize; gx < x + w; gx += gridSize) {
-      ctx.beginPath(); ctx.moveTo(gx, y + 5); ctx.lineTo(gx, y + h - 5); ctx.stroke()
-    }
-    for (let gy = y + gridSize; gy < y + h; gy += gridSize) {
-      ctx.beginPath(); ctx.moveTo(x + 5, gy); ctx.lineTo(x + w - 5, gy); ctx.stroke()
-    }
+    /* 试剂瓶 */
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(-270, -56, 66, 100, 8)
+    ctx.fillStyle = 'rgba(255,255,255,0.72)'
+    ctx.fill()
+    ctx.strokeStyle = INK
+    ctx.lineWidth = 1.8
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.rect(-248, -74, 22, 18)
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'
+    ctx.fill()
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(-252, -86, 30, 12, 3)
+    ctx.fillStyle = '#90A4AE'
+    ctx.fill()
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.rect(-264, -16, 54, 56)
+    ctx.fillStyle = 'rgba(196,224,240,0.85)'
+    ctx.fill()
+    ctx.beginPath()
+    ctx.roundRect(-266, -26, 58, 48, 4)
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(120,144,156,0.6)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.fillStyle = '#37474F'
+    ctx.textAlign = 'center'
+    ctx.font = `600 8.5px ${FONT}`
+    ctx.fillText('油酸酒精溶液', -237, -8)
+    ctx.font = `800 13px ${FONT}`
+    ctx.fillStyle = '#1565C0'
+    ctx.fillText('1:1000', -237, 11)
+    ctx.restore()
 
-    // 油膜（不规则椭圆扩散）
-    if (s.spread > 0) {
-      const cx = x + w / 2, cy = y + h / 2
-      const maxR = Math.min(w, h) / 2 - 15
-      const r2 = maxR * Math.pow(s.spread, 0.5)
-      ctx.fillStyle = 'rgba(255,152,0,0.3)'
+    /* 量筒 */
+    const cx0 = 20
+    const half = 26
+    const topY = -116
+    const botY = 70
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(cx0 - half, topY, half * 2, botY - topY, [0, 0, 9, 9])
+    ctx.fillStyle = 'rgba(255,255,255,0.62)'
+    ctx.fill()
+    ctx.strokeStyle = INK
+    ctx.lineWidth = 2
+    ctx.stroke()
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(cx0 - half + 2, topY + 2, half * 2 - 4, botY - topY - 4, [0, 0, 7, 7])
+    ctx.clip()
+    ctx.fillStyle = 'rgba(178,218,240,0.88)'
+    ctx.fillRect(cx0 - half, level, half * 2, botY - level)
+    ctx.beginPath()
+    ctx.moveTo(cx0 - half + 2, level)
+    ctx.lineTo(cx0 + half - 2, level)
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    ctx.restore()
+
+    /* 刻度：0 ~ 1.0 mL，每 0.1 mL 一格 */
+    ctx.strokeStyle = '#455A64'
+    ctx.lineWidth = 1.2
+    for (let k = 0; k <= 10; k++) {
+      const y = Y0 - (k / 10) * PX_ML
+      const major = k % 5 === 0
       ctx.beginPath()
-      // 不规则形状（模拟实际油膜）
-      for (let a = 0; a < Math.PI * 2; a += 0.1) {
-        const noise = 1 + 0.15 * Math.sin(a * 5 + 1) + 0.1 * Math.sin(a * 3 + 2)
-        const px = cx + Math.cos(a) * r2 * noise
-        const py = cy + Math.sin(a) * r2 * noise * 0.7
-        if (a === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
-      }
-      ctx.closePath(); ctx.fill()
-      ctx.strokeStyle = 'rgba(255,152,0,0.5)'; ctx.lineWidth = 1.5; ctx.stroke()
-
-      // 油酸分子示意（单分子层）
-      if (s.spread > 0.3) {
-        ctx.fillStyle = 'rgba(255,152,0,0.5)'
-        for (let a = 0; a < Math.PI * 2; a += 0.2) {
-          const noise = 1 + 0.15 * Math.sin(a * 5 + 1) + 0.1 * Math.sin(a * 3 + 2)
-          const px = cx + Math.cos(a) * r2 * noise
-          const py = cy + Math.sin(a) * r2 * noise * 0.7
-          ctx.beginPath(); ctx.arc(px, py, 2, 0, Math.PI * 2); ctx.fill()
-        }
+      ctx.moveTo(cx0 - half + (major ? 18 : 10), y)
+      ctx.lineTo(cx0 - half, y)
+      ctx.stroke()
+      if (major) {
+        ctx.font = `600 9.5px ${FONT}`
+        ctx.fillStyle = '#455A64'
+        ctx.textAlign = 'right'
+        ctx.fillText(k === 0 ? '0' : k === 10 ? '1.0 mL' : '0.5', cx0 - half - 4, y + 3.2)
       }
     }
+    ctx.restore()
 
-    // 滴油动作
-    if (s.switchClosed && s.spread < 0.1) {
-      const time = Date.now() / 1000
-      const dropY = y + 20 + (time % 1) * (h / 2 - 30)
-      ctx.fillStyle = '#FF9800'
-      ctx.beginPath(); ctx.arc(x + w / 2, dropY, 5, 0, Math.PI * 2); ctx.fill()
+    /* 注射器 */
+    const sx = cx0
+    ctx.save()
+    ctx.strokeStyle = INK
+    ctx.lineWidth = 1.8
+    ctx.beginPath()
+    ctx.roundRect(sx - 3, -160, 6, 18, 2)
+    ctx.fillStyle = '#ECEFF1'
+    ctx.fill()
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(sx - 15, -144, 30, 4, 2)
+    ctx.fillStyle = '#ECEFF1'
+    ctx.fill()
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.roundRect(sx - 10, -142, 20, 38, 3)
+    ctx.fillStyle = 'rgba(255,255,255,0.78)'
+    ctx.fill()
+    ctx.stroke()
+    ctx.strokeStyle = '#78909C'
+    ctx.lineWidth = 1
+    for (let k = 0; k < 4; k++) {
+      ctx.beginPath()
+      ctx.moveTo(sx + 2, -136 + k * 8)
+      ctx.lineTo(sx + 7, -136 + k * 8)
+      ctx.stroke()
     }
+    ctx.beginPath()
+    ctx.moveTo(sx, -104)
+    ctx.lineTo(sx, -90)
+    ctx.strokeStyle = '#607D8B'
+    ctx.lineWidth = 1.6
+    ctx.stroke()
+    ctx.restore()
 
-    // 标注
-    ctx.fillStyle = '#1565C0'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('水盘 + 坐标纸（1格≈1cm²）', x + 10, y + 8)
-    if (s.area > 0) {
-      ctx.fillStyle = '#E65100'
-      ctx.fillText(`油膜面积 ≈ ${s.area} 格 = ${info.S_area} cm²`, x + 10, y + h - 22)
-    }
-    ctx.fillStyle = '#555'; ctx.font = '9px sans-serif'
-    ctx.fillText('油膜厚度 = 分子直径 d', x + 10, y + h - 10)
-    ctx.textBaseline = 'alphabetic'
-  }
-
-  function drawMiniSlider(ctx, x, y, w, ratio, onChange) {
-    ctx.strokeStyle = '#bbb'; ctx.lineWidth = 3
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.stroke()
-    const kx = x + Math.max(0, Math.min(1, ratio)) * w
-    ctx.fillStyle = '#FF9800'; ctx.beginPath(); ctx.arc(kx, y, 6, 0, Math.PI * 2); ctx.fill()
-    canvasRef.current._clickAreas.push({ x: x - 8, y: y - 14, w: w + 16, h: 28, onClick: (mx) => onChange(Math.max(0, Math.min(1, (mx - x) / w))) })
-  }
-
-  function drawRightPanel(ctx, x, y, w, h, s, info) {
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke()
-
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('🎯 油膜法估测分子大小', x + 12, y + 12)
-    ctx.fillStyle = '#FF6F00'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText('d = V / S', x + 12, y + 32)
-    ctx.font = '10px sans-serif'; ctx.fillStyle = '#444'
-    ctx.fillText(`V（油酸体积）= ${info.V.toExponential(2)} cm³`, x + 12, y + 50)
-    ctx.fillText(`S（油膜面积）= ${info.S_area} cm²`, x + 12, y + 64)
-    ctx.fillStyle = '#E53935'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText(`d = ${info.d_m.toExponential(2)} m`, x + 12, y + 80)
-
-    let ky = y + 100
-    const guideSteps = s.step === 1
-      ? ['① 配制油酸酒精溶液', '② 滴一滴到水面', '③ 油酸扩散成单分子膜', '④ 撒痱子粉显示轮廓']
-      : s.step === 2
-        ? ['① 将油膜轮廓画在坐标纸上', '② 数格子（>半格算1格）', '③ 记录格子数 = 面积 S', '④ 面积 ≈ 格子数 × 1cm²']
-        : ['① 计算 V = 浓度×滴数×滴体积', '② d = V/S', '③ 估测分子直径', '④ 约 10⁻¹⁰ m 数量级']
-    ctx.fillStyle = '#5D4037'; ctx.font = 'bold 10px sans-serif'
-    ctx.fillText('📋 操作步骤', x + 12, ky); ky += 14
-    ctx.font = '9px sans-serif'; ctx.fillStyle = '#5D4037'
-    for (let i = 0; i < guideSteps.length; i++) ctx.fillText(guideSteps[i], x + 12, ky + i * 12)
-    ky += guideSteps.length * 12 + 6
-
-    ctx.fillStyle = '#C62828'; ctx.font = 'bold 10px sans-serif'
-    ctx.fillText('⚠ 注意事项', x + 12, ky); ky += 14
-    ctx.font = '9px sans-serif'; ctx.fillStyle = '#B71C1C'
-    const notes = s.step === 1
-      ? ['• 油酸浓度要足够稀（0.05%左右）', '• 油膜形成单分子层', '• 撒痱子粉帮助显示油膜轮廓']
-      : s.step === 2
-        ? ['• 格子面积要已知（通常1cm²）', '• 超过半格算1格', '• 不足半格忽略不计']
-        : ['• d = V/S 是估测值', '• 分子直径约 10⁻¹⁰ m', '• 球形分子模型：d = V/S']
-    for (let i = 0; i < notes.length; i++) ctx.fillText(notes[i], x + 12, ky + i * 12)
-    ky += notes.length * 12 + 6
-
-    if (s.records.length > 0) {
-      ctx.fillStyle = '#333'; ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('📊 实验数据', x + 12, ky); ky += 14
-      ctx.fillStyle = '#FFB74D'; ctx.fillRect(x + 12, ky, w - 24, 16)
-      ctx.fillStyle = '#333'; ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'center'
-      const c1 = x + 22, c2 = x + 55, c3 = x + 100, c4 = x + 155
-      ctx.fillText('#', c1, ky + 2); ctx.fillText('滴数', c2, ky + 2); ctx.fillText('S格', c3, ky + 2); ctx.fillText('d(m)', c4, ky + 2)
-      ky += 14
-      for (let i = 0; i < s.records.length; i++) {
-        const r = s.records[i]
-        if (i % 2 === 0) { ctx.fillStyle = '#FFF8E1'; ctx.fillRect(x + 12, ky, w - 24, 13) }
-        ctx.fillStyle = '#333'; ctx.font = '8px monospace'; ctx.textAlign = 'center'
-        ctx.fillText(String(i + 1), c1, ky + 1); ctx.fillText(String(r.drops), c2, ky + 1); ctx.fillText(String(r.S), c3, ky + 1); ctx.fillText(r.d, c4, ky + 1)
-        ky += 13
-      }
-      ctx.textAlign = 'left'
-    }
-
-    const btnY = y + h - 38, btnW = 62, btnH = 24, gap = 6, bx = x + 12
-    ctx.fillStyle = '#4CAF50'; ctx.strokeStyle = '#2E7D32'
-    ctx.beginPath(); ctx.roundRect(bx, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('📝 记录', bx + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx, y: btnY, w: btnW, h: btnH, onClick: () => {
-      const s2 = S.current; const inf = filmInfo(s2)
-      s2.records.push({ drops: s2.dropCount, S: s2.area, d: inf.d_m.toExponential(1) })
-      forceUpdate(n => n + 1)
-    } })
-    ctx.fillStyle = '#FF9800'; ctx.strokeStyle = '#E65100'
-    ctx.beginPath(); ctx.roundRect(bx + btnW + gap, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.fillText('🗑 清除', bx + btnW + gap + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx + btnW + gap, y: btnY, w: btnW, h: btnH, onClick: () => { S.current.records = []; forceUpdate(n => n + 1) } })
-    ctx.fillStyle = '#9E9E9E'; ctx.strokeStyle = '#616161'
-    ctx.beginPath(); ctx.roundRect(bx + (btnW + gap) * 2, btnY, btnW, btnH, 5); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.fillText('↺ 重置', bx + (btnW + gap) * 2 + btnW / 2, btnY + 7)
-    canvasRef.current._clickAreas.push({ x: bx + (btnW + gap) * 2, y: btnY, w: btnW, h: btnH, onClick: () => {
-      S.current.dropCount = 1; S.current.concentration = 0.05; S.current.t = 0; S.current.spread = 0
-      S.current.area = 0; S.current.records = []; S.current.switchClosed = false
-      forceUpdate(n => n + 1)
-    } })
-    ctx.textBaseline = 'alphabetic'
-  }
-
-  // Tab2
-  function renderBuilder(ctx, W, H) {
-    const s = S.current
-    const palW = 150, palX = W - palW - 10
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#e0e0e0'
-    ctx.beginPath(); ctx.roundRect(10, 10, palX - 25, H - 20, 8); ctx.fill(); ctx.stroke()
-    if (s.components.length === 0) {
-      ctx.save(); ctx.fillStyle = '#90A4AE'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = 'bold 16px sans-serif'; ctx.fillText('把右侧器材拖到这里，组装实验装置', (palX - 5) / 2, H / 2 - 10)
-      ctx.font = '12px sans-serif'; ctx.fillText('拖动可移动位置 · 右键删除 · 点击底部操作说明', (palX - 5) / 2, H / 2 + 16)
+    /* 下落的液滴 */
+    if (s.run && !full) {
+      ctx.save()
+      ctx.beginPath()
+      ctx.ellipse(sx, -90 + (level + 90) * frac, 2.6, 3.5, 0, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(178,218,240,0.95)'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(90,140,170,0.8)'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
       ctx.restore()
     }
-    for (const comp of s.components) drawComp(ctx, comp)
 
-    const bx = 22, by = H - 100, bw = palX - 50
-    ctx.fillStyle = 'rgba(255,252,240,0.95)'; ctx.strokeStyle = '#ddd'
-    ctx.beginPath(); ctx.roundRect(bx, by, bw, s._guideOpen ? 88 : 36, 6); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#5D4037'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillText('📋 操作说明', bx + 10, by + 18)
-    ctx.textAlign = 'right'; ctx.fillText(s._guideOpen ? '收起 ▲' : '展开 ▼', bx + bw - 10, by + 18)
-    canvasRef.current._clickAreas.push({ x: bx - 5, y: by - 3, w: bw + 10, h: 42, onClick: () => { s._guideOpen = !s._guideOpen; forceUpdate(n => n + 1) } })
-    if (s._guideOpen) { ctx.textAlign = 'left'; ctx.font = '10px sans-serif'; ['① 拖入器材到画布', '② 搭建油膜实验', '③ 观察油膜扩散', '④ 右键删除器材'].forEach((l, i) => ctx.fillText(l, bx + 10, by + 40 + i * 15)) }
-    ctx.textBaseline = 'alphabetic'
-    drawPalette(ctx, palX, 10, palW, H - 20)
-  }
+    /* 右侧读数 */
+    ctx.save()
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#1565C0'
+    ctx.font = `800 20px ${FONT}`
+    ctx.fillText(`${full ? DROPS_PER_ML : drops} 滴`, 96, -76)
+    ctx.fillStyle = '#455A64'
+    ctx.font = `600 12px ${FONT}`
+    ctx.fillText(`量筒读数 ${(dropsF / DROPS_PER_ML).toFixed(2)} mL`, 96, -50)
+    ctx.restore()
 
-  function drawPalette(ctx, x, y, w, h) {
-    ctx.fillStyle = '#fafafa'; ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 8); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('热学器材', x + w / 2, y + 10)
-    const items = [
-      { type: 'tray', name: '浅盘（水）' }, { type: 'oilacid', name: '油酸溶液' },
-      { type: 'dropper', name: '滴管' }, { type: 'powder', name: '痱子粉' },
-      { type: 'grid', name: '坐标纸' }, { type: 'balance', name: '天平（干扰）' },
-    ]
-    const itemH = 30
-    for (let i = 0; i < items.length; i++) {
-      const iy = y + 32 + i * (itemH + 3)
-      if (iy + itemH > y + h - 40) break
-      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ccc'
-      ctx.beginPath(); ctx.roundRect(x + 6, iy, w - 12, itemH, 5); ctx.fill(); ctx.stroke()
-      drawPaletteIcon(ctx, x + 18, iy + itemH / 2, items[i].type)
-      ctx.fillStyle = '#333'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-      ctx.fillText(items[i].name, x + 34, iy + itemH / 2)
-      canvasRef.current._palAreas.push({ x: x + 6, y: iy, w: w - 12, h: itemH, type: items[i].type })
+    chip(ctx, 0, -177, 460, 22,
+      full
+        ? `数出 ${DROPS_PER_ML} 滴正好 1 mL → 每滴溶液 ${DROP_VOL_ML.toFixed(2)} mL`
+        : '用注射器把溶液逐滴滴入量筒，数到 1 mL 的滴数',
+      { fs: 10.5 })
+    if (full) {
+      chip(ctx, 0, 112, 400, 22, `${DROPS_PER_ML} 滴 = 1 mL → 一滴溶液 ${DROP_VOL_ML.toFixed(2)} mL`, { fs: 10.5 })
+      chip(ctx, 0, 144, 540, 25,
+        `纯油酸 V = ${DROP_VOL_ML.toFixed(2)} mL × 1/${CONC_RATIO} = ${sci(V_PURE_ML, 1)} mL = ${sci(V_PURE_M3, 1)} m³`,
+        { fill: '#FFF8E1', stroke: 'rgba(226,161,0,0.6)', color: '#7A4E00', fs: 10.5 })
     }
-    ctx.textBaseline = 'alphabetic'
   }
 
-  function drawPaletteIcon(ctx, x, y, type) {
-    ctx.save(); ctx.translate(x, y)
-    if (type === 'tray') { ctx.fillStyle = '#E3F2FD'; ctx.strokeStyle = '#90CAF9'; ctx.beginPath(); ctx.roundRect(-9, -4, 18, 10, 3); ctx.fill(); ctx.stroke() }
-    else if (type === 'oilacid') { ctx.fillStyle = '#FFF9C4'; ctx.strokeStyle = '#F9A825'; ctx.fillRect(-6, -7, 12, 14); ctx.strokeRect(-6, -7, 12, 14) }
-    else if (type === 'dropper') { ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(0, 2); ctx.stroke(); ctx.beginPath(); ctx.arc(0, 5, 3, 0, Math.PI * 2); ctx.stroke() }
-    else if (type === 'powder') { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#ccc'; ctx.fillRect(-7, -5, 14, 10); ctx.strokeRect(-7, -5, 14, 10) }
-    else if (type === 'grid') { ctx.strokeStyle = '#90CAF9'; ctx.lineWidth = 0.5; for (let i = -8; i <= 8; i += 4) { ctx.beginPath(); ctx.moveTo(i, -8); ctx.lineTo(i, 8); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-8, i); ctx.lineTo(8, i); ctx.stroke() } }
-    else if (type === 'balance') { ctx.strokeStyle = '#8D6E63'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-8, 5); ctx.lineTo(8, 5); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(0, 5); ctx.stroke() }
+  /* ② 撒痱子粉 → 滴 1 滴溶液 → 油酸展开成单分子油膜 */
+  function drawStep1(ctx, s) {
+    const t = s.t
+    const powder = clamp01(t / 1.2)
+    const spread = t < 1.8 ? 0 : e(clamp01((t - 1.8) / 2.5))
+    const poly = spread > 0 ? filmPolygon(spread) : null
+
+    /* 盘影 */
+    ctx.save()
+    ctx.beginPath()
+    ctx.ellipse(0, 106, 262, 16, 0, 0, Math.PI * 2)
+    ctx.fillStyle = 'rgba(40,70,90,0.08)'
+    ctx.fill()
     ctx.restore()
-  }
 
-  function drawComp(ctx, comp) {
-    ctx.save(); ctx.translate(comp.x, comp.y)
-    const labels = { tray: '浅盘', oilacid: '油酸', dropper: '滴管', powder: '痱子粉', grid: '坐标纸', balance: '天平' }
-    const colors = { tray: '#E3F2FD', oilacid: '#FFF9C4', dropper: '#F5F5F5', powder: '#FFF', grid: '#E1F5FE', balance: '#D7CCC8' }
-    ctx.fillStyle = colors[comp.type] || '#eee'
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.5
-    ctx.beginPath(); ctx.roundRect(-16, -12, 32, 24, 4); ctx.fill(); ctx.stroke()
-    ctx.fillStyle = '#333'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(labels[comp.type] || comp.type, 0, 0)
+    /* 浅盘（透视梯形） */
+    ctx.save()
+    ctx.beginPath()
+    ctx.moveTo(-186, -86)
+    ctx.lineTo(186, -86)
+    ctx.lineTo(252, 96)
+    ctx.lineTo(-252, 96)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(255,255,255,0.66)'
+    ctx.fill()
+    ctx.strokeStyle = INK
+    ctx.lineWidth = 2
+    ctx.stroke()
+
+    /* 水面 */
+    ctx.beginPath()
+    ctx.moveTo(-172, -66)
+    ctx.lineTo(172, -66)
+    ctx.lineTo(232, 78)
+    ctx.lineTo(-232, 78)
+    ctx.closePath()
+    ctx.fillStyle = '#DDEFF8'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(110,150,175,0.85)'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+
+    /* 痱子粉（油膜内被推开 → 跳过） */
+    if (powder > 0) {
+      for (let i = 0; i < SPECKS.length; i++) {
+        const sp = SPECKS[i]
+        const q = clamp01(powder * 1.55 - sp[2])
+        if (q <= 0) continue
+        const X = sp[0]
+        const Y = sp[1]
+        if (poly) {
+          const xcm = X / 10
+          const ycm = (Y - 12) / (10 * 0.42)
+          if (pointInPolygon(poly, xcm, ycm)) continue
+        }
+        ctx.beginPath()
+        ctx.arc(X, Y, sp[3], 0, Math.PI * 2)
+        ctx.fillStyle = `rgba(255,255,255,${0.92 * q})`
+        ctx.fill()
+        ctx.strokeStyle = `rgba(150,178,196,${0.45 * q})`
+        ctx.lineWidth = 0.7
+        ctx.stroke()
+      }
+    }
+
+    /* 油膜 */
+    if (poly) {
+      ctx.save()
+      ctx.beginPath()
+      for (let i = 0; i < poly.length; i++) {
+        const xcm = poly[i][0]
+        const ycm = poly[i][1]
+        const X = xcm * 10
+        const Y = 12 + ycm * 10 * 0.42
+        if (i) ctx.lineTo(X, Y)
+        else ctx.moveTo(X, Y)
+      }
+      ctx.closePath()
+      ctx.fillStyle = 'rgba(255,206,80,0.28)'
+      ctx.fill()
+      ctx.strokeStyle = '#E2A100'
+      ctx.lineWidth = 2.4
+      ctx.stroke()
+      ctx.restore()
+    }
     ctx.restore()
+
+    /* 滴管（撒粉 + 滴液时出现，展开后淡出） */
+    const dropA = t < 1.8 ? 1 : clamp01(1 - (t - 1.8) / 0.6)
+    if (dropA > 0.01) {
+      ctx.save()
+      ctx.globalAlpha = dropA
+      ctx.beginPath()
+      ctx.roundRect(-9, -144, 18, 32, 3)
+      ctx.fillStyle = 'rgba(255,255,255,0.8)'
+      ctx.fill()
+      ctx.strokeStyle = INK
+      ctx.lineWidth = 1.8
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.rect(-3, -160, 6, 16)
+      ctx.fillStyle = '#ECEFF1'
+      ctx.fill()
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(0, -112)
+      ctx.lineTo(0, -100)
+      ctx.strokeStyle = '#607D8B'
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+      ctx.restore()
+    }
+    if (t >= 1.3 && t < 1.8) {
+      const q = clamp01((t - 1.3) / 0.45)
+      const y = -100 + 112 * q * q
+      ctx.save()
+      ctx.beginPath()
+      ctx.ellipse(0, y, 3, 4, 0, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(240,200,90,0.95)'
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(190,140,30,0.85)'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
+      ctx.restore()
+    }
+
+    let tip
+    if (t < 1.3) tip = '① 在水面上薄薄撒一层痱子粉'
+    else if (t < 1.8) tip = `② 滴 1 滴油酸酒精溶液（1:${CONC_RATIO}）`
+    else if (t < 4.3) tip = '③ 酒精溶于水并挥发，油酸展开成单分子油膜'
+    else tip = '单分子油膜已稳定：厚度 = 油酸分子直径 d'
+    chip(ctx, 0, -178, 540, 22, tip, { fs: 10.5 })
+    chip(ctx, 0, 140, 520, 22,
+      `浅盘 ${TRAY_W} cm × ${TRAY_H} cm，水深约 2 cm · 只能滴 1 滴`,
+      { fs: 9.5, fill: 'rgba(255,255,255,0.86)', stroke: 'rgba(150,170,185,0.45)', color: '#546E7A' })
   }
 
-  function getPos(e) { return eventToCanvas(canvasRef.current, e) }
-  function handleMouseDown(e) { if (e.button !== 0) return; const s = S.current; const { x, y } = getPos(e); if (s.tab === 1) { for (const a of canvasRef.current._clickAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(x, y); return } } return } for (const a of canvasRef.current._clickAreas || []) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { a.onClick(); return } } for (const a of canvasRef.current._palAreas) { if (x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h) { if (a.type) { s.components.push({ id: s.nextId++, type: a.type, x, y, closed: true, props: {} }); s.dragId = s.nextId - 1; forceUpdate(n => n + 1); return } } } for (const c of s.components) { if (Math.abs(x - c.x) < 25 && Math.abs(y - c.y) < 25) { s.dragId = c.id; s.dragOffX = x - c.x; s.dragOffY = y - c.y; forceUpdate(n => n + 1); return } } }
-  function handleMouseMove(e) { const s = S.current; const { x, y } = getPos(e); if (s.dragId == null) return; const c = s.components.find(c => c.id === s.dragId); if (c) { c.x = x - s.dragOffX; c.y = y - s.dragOffY; forceUpdate(n => n + 1) } }
-  function handleMouseUp() { S.current.dragId = null }
-  function handleDoubleClick() {}
-  function handleContextMenu(e) { e.preventDefault(); const s = S.current; const { x, y } = getPos(e); const idx = s.components.findIndex(c => Math.abs(x - c.x) < 25 && Math.abs(y - c.y) < 25); if (idx >= 0) { s.components.splice(idx, 1); forceUpdate(n => n + 1) } }
+  /* ③ 坐标纸 1 cm 方格数格子 → S → d = V/S */
+  function drawStep2(ctx, s) {
+    const N = FILM_RESULT.count
+    const t = s.t
+    const p = e(Math.min(1, t / DUR[2]))
+    const shown = Math.round(p * N)
+    const done2 = shown >= N
+    const cell = 12
+    const cols = GRID_COLS
+    const rows = GRID_ROWS
+    const gw = cols * cell
+    const gh = rows * cell
+    const gx0 = -148
+    const gy0 = -132
+    const gcx = gx0 + gw / 2
+    const gcy = gy0 + gh / 2
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(gx0 - 8, gy0 - 8, gw + 16, gh + 16, 6)
+    ctx.fillStyle = '#FFFDF8'
+    ctx.fill()
+    ctx.strokeStyle = '#DDD2BC'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+
+    /* 1 cm 网格 */
+    ctx.beginPath()
+    for (let c = 0; c <= cols; c++) {
+      ctx.moveTo(gx0 + c * cell, gy0)
+      ctx.lineTo(gx0 + c * cell, gy0 + gh)
+    }
+    for (let r = 0; r <= rows; r++) {
+      ctx.moveTo(gx0, gy0 + r * cell)
+      ctx.lineTo(gx0 + gw, gy0 + r * cell)
+    }
+    ctx.strokeStyle = 'rgba(212,96,84,0.5)'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+
+    /* 已数过的格子（按行优先逐个点亮） */
+    let k = 0
+    ctx.fillStyle = 'rgba(255,193,7,0.42)'
+    for (let rr = 0; rr < rows && k < shown; rr++) {
+      for (let cc = 0; cc < cols && k < shown; cc++) {
+        if (!FILM_RESULT.cells[rr][cc]) continue
+        k++
+        ctx.fillRect(gx0 + cc * cell + 1, gy0 + rr * cell + 1, cell - 2, cell - 2)
+      }
+    }
+
+    /* 油膜轮廓 */
+    ctx.beginPath()
+    FILM_RESULT.poly.forEach(([x, y], i) => {
+      const X = gcx + x * cell
+      const Y = gcy + y * cell
+      if (i) ctx.lineTo(X, Y)
+      else ctx.moveTo(X, Y)
+    })
+    ctx.closePath()
+    ctx.strokeStyle = '#E2A100'
+    ctx.lineWidth = 2.4
+    ctx.lineJoin = 'round'
+    ctx.stroke()
+    ctx.restore()
+
+    /* 右侧计算卡 */
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(160, -104, 142, 176, 8)
+    ctx.fillStyle = 'rgba(255,255,255,0.94)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(207,216,220,0.95)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#37474F'
+    ctx.font = `800 11px ${FONT}`
+    ctx.fillText('代入公式 d = V / S', 170, -84)
+    ctx.fillStyle = '#1565C0'
+    ctx.font = `600 10.5px ${FONT}`
+    ctx.fillText(`V = ${sci(V_PURE_M3, 1)} m³`, 170, -60)
+    ctx.fillStyle = '#E65100'
+    ctx.fillText(done2 ? `S = ${N} cm²` : 'S = ? cm²', 170, -36)
+    ctx.fillText(done2 ? `  = ${sci(FILM_RESULT.S_m2, 2)} m²` : `已数 ${shown} / ${N} 格`, 170, -18)
+    if (done2) {
+      ctx.fillStyle = '#2E7D32'
+      ctx.font = `700 10.5px ${FONT}`
+      ctx.fillText('油酸分子直径', 170, 8)
+      ctx.font = `800 14px ${FONT}`
+      ctx.fillText(`d = ${sci(FILM_RESULT.d_m, 1)} m`, 170, 30)
+      ctx.font = `600 9.5px ${FONT}`
+      ctx.fillStyle = '#78909C'
+      ctx.fillText('数量级 10⁻¹⁰ m', 170, 48)
+    }
+    ctx.restore()
+
+    chip(ctx, 0, -176, 540, 22, '坐标纸 1 格 = 1 cm²：超过半格算 1 格，不足半格舍去', { fs: 10.5 })
+    chip(ctx, 0, 151, 540, 24,
+      done2
+        ? `共数出 ${N} 格 → S = ${N} cm² = ${sci(FILM_RESULT.S_m2, 2)} m²`
+        : `正在数格子… ${shown} / ${N} 格`,
+      { fill: done2 ? '#FFF8E1' : 'rgba(255,255,255,0.96)', stroke: 'rgba(226,161,0,0.6)', color: '#7A4E00', fs: 10.5 })
+  }
+
+  /* ---------------- 交互 ---------------- */
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.run = false
+    bump()
+  }
+
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
+  }
+
+  function resetAll() {
+    chooseStep(0)
+  }
+
+  const s = S.current
+  const step = s.step
+  const dur = DUR[step]
+  const running = s.run && s.t < dur
+
+  function primaryFn() {
+    const st = S.current
+    const d = DUR[st.step]
+    if (!st.run || st.t >= d) {
+      st.t = 0
+      st.run = true
+    }
+    bump()
+  }
+
+  const primaryLabel = step === 0
+    ? (!s.run ? '💧 滴入溶液，数出 1 mL 的滴数' : s.t >= dur ? '↺ 再滴一次' : '滴液中…')
+    : step === 1
+      ? (!s.run ? '🧂 撒粉 → 滴液 → 成膜' : s.t >= dur ? '↺ 重做一次' : '演示中…')
+      : (!s.run ? '📐 数格子算面积' : s.t >= dur ? '↺ 重新数格子' : '数格子中…')
+
+  const footNote = step === 0
+    ? '1 mL 约 100 滴：一滴溶液 0.01 mL，其中纯油酸只有 1×10⁻⁵ mL'
+    : step === 1
+      ? '只能滴一滴溶液；油膜稳定不再扩大，才是单分子层'
+      : '数格子：超过半格算 1 格，不足半格舍去；S = 格数 × 1 cm²'
+
+  const drops0 = Math.floor(Math.min(1, s.t / DUR[0]) * DROPS_PER_ML + 1e-6)
+  const powderPct = Math.round(clamp01(s.t / 1.2) * 100)
+  const ph1 = s.t < 1.3 ? '撒粉' : s.t < 1.8 ? '滴液' : s.t < 4.3 ? '展开中' : '已稳定'
+  const N = FILM_RESULT.count
+  const shown2 = Math.round(e(Math.min(1, s.t / DUR[2])) * N)
+
+  if (tab === 2) {
+    return (
+      <SceneShell
+        title="用油膜法估测分子的大小"
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={THERMAL_HANDS_ON.oilFilmMethod}
+      >
+        <NbOilFilmLab />
+      </SceneShell>
+    )
+  }
 
   return (
     <SceneShell
-      title="用油膜法估测分子大小"
+      title="用油膜法估测分子的大小"
       tab={tab}
-      onTabChange={(t) => { S.current.tab = t; setTab(t); forceUpdate(n => n + 1) }}
+      onTabChange={changeTab}
+      onReset={resetAll}
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
-      lesson={tab === 1 ? THERMAL_LESSONS.oilFilmMethod : null}
-      handsOn={THERMAL_HANDS_ON.oilFilmMethod}
     >
-      <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onDoubleClick={handleDoubleClick} onContextMenu={handleContextMenu} />
+      <div className="mp-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="mp-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              <button
+                type="button"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
+          </div>
+        </div>
+
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={styles.panelTitle}>🫧 油膜法估测分子大小</div>
+                <div style={styles.panelSub}>单分子油膜 · d = V / S</div>
+              </div>
+              <span style={styles.badge}>选择性必修三</span>
+            </div>
+
+            <div style={styles.stepRow}>
+              {STEPS.map((item, i) => (
+                <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  {item.short}
+                </button>
+              ))}
+            </div>
+
+            <div style={styles.liveCard}>
+              {step === 0 && (
+                <>
+                  <div style={styles.liveItem}><span>滴数</span><b style={{ color: '#1565C0' }}>{drops0} 滴</b></div>
+                  <div style={styles.liveItem}><span>量筒读数</span><b style={{ color: '#37474F' }}>{(Math.min(1, s.t / DUR[0]) * 1).toFixed(2)} mL</b></div>
+                  <div style={styles.liveItem}><span>纯油酸 V</span><b style={{ color: '#E65100' }}>{s.t >= DUR[0] ? `${sci(V_PURE_M3, 1)} m³` : '—'}</b></div>
+                </>
+              )}
+              {step === 1 && (
+                <>
+                  <div style={styles.liveItem}><span>溶液滴数</span><b style={{ color: '#1565C0' }}>{s.t >= 1.3 ? 1 : 0} 滴</b></div>
+                  <div style={styles.liveItem}><span>痱子粉</span><b style={{ color: '#37474F' }}>{powderPct}%</b></div>
+                  <div style={styles.liveItem}><span>油膜状态</span><b style={{ color: '#E65100' }}>{ph1}</b></div>
+                </>
+              )}
+              {step === 2 && (
+                <>
+                  <div style={styles.liveItem}><span>已数格数</span><b style={{ color: '#37474F' }}>{shown2} 格</b></div>
+                  <div style={styles.liveItem}><span>面积 S</span><b style={{ color: '#E65100' }}>{shown2 >= N ? `${N} cm²` : '—'}</b></div>
+                  <div style={styles.liveItem}><span>直径 d</span><b style={{ color: '#2E7D32' }}>{shown2 >= N ? `${sci(FILM_RESULT.d_m, 1)} m` : '—'}</b></div>
+                </>
+              )}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0">{LESSON.purpose}</Section>
+                <Section title="实验原理" color="#6A1B9A">{LESSON.principle}</Section>
+                <Section title="实验器材" color="#0277BD">{LESSON.apparatus}</Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}>{line}</li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}>{line}</li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div>{CONCLUSION}</div></Section>
+          </div>
+
+          <div style={styles.sideFooter}>
+            <button
+              type="button"
+              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
+            </button>
+            <div style={styles.footNote}>{footNote}</div>
+          </div>
+        </aside>
+      </div>
     </SceneShell>
   )
 }
 
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
 
-
-
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F7FAFD' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F7FAFD', touchAction: 'none' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 350,
+    flex: '0 0 350px',
+    minHeight: 0,
+    background: '#fff',
+    borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)',
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: {
+    width: '100%',
+    flex: '1 1 auto',
+    maxHeight: 'none',
+    minHeight: 0,
+    borderLeft: 'none',
+    borderTop: '1px solid #DDE5ED',
+    boxShadow: '0 -6px 18px rgba(38,50,56,0.10)',
+  },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 30%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 6px', fontSize: 11, cursor: 'pointer' },
+  stepOn: { flex: '1 1 30%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 6px', fontSize: 11, fontWeight: 700, cursor: 'pointer' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '0.9fr 1fr 1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 8 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C' },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
+}
