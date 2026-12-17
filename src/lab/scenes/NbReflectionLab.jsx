@@ -5,6 +5,21 @@ import {
   ANGLE_MIN, ANGLE_MAX, ANGLE_STEP, FOLD_SEEN_MIN, FOLD_MAX, FOLD_HIDE_DEG, REFLECTION_LAW,
   clampAngle, outerPoint, foldProject, foldVisibility, nextDockAngle,
 } from './reflectionLawModel'
+import { drawNbBackdrop } from './nbOpticsRealKit'
+
+/** 深色场景上的描边文字（先深色描边再填亮色，压在纸板/镜面/桌面上都清楚） */
+function lbl(ctx, text, x, y, color, fs = 10.5, align = 'center') {
+  ctx.save()
+  ctx.font = `800 ${fs}px ${FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = 'middle'
+  ctx.lineWidth = 3.2
+  ctx.strokeStyle = 'rgba(6,10,14,0.9)'
+  ctx.strokeText(text, x, y)
+  ctx.fillStyle = color
+  ctx.fillText(text, x, y)
+  ctx.restore()
+}
 
 /**
  * NbReflectionLab — 「光的反射定律」Tab2 自己动手 · 写实器材实验台（720×480 设计画布）
@@ -301,8 +316,8 @@ function drawAngleArc(ctx, side, angleDeg, color, label, alpha = 1) {
   ctx.font = `800 12px ${FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.lineWidth = 3.4
-  ctx.strokeStyle = 'rgba(255,250,242,0.9)'
+  ctx.lineWidth = 3.8
+  ctx.strokeStyle = 'rgba(8,12,16,0.92)'
   ctx.strokeText(label, lx, ly)
   ctx.fillStyle = color
   ctx.fillText(label, lx, ly)
@@ -316,8 +331,8 @@ function drawTextLabel(ctx, text, x, y, color, alpha = 1) {
   ctx.font = `800 10.5px ${FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.lineWidth = 3.2
-  ctx.strokeStyle = 'rgba(255,255,255,0.88)'
+  ctx.lineWidth = 3.6
+  ctx.strokeStyle = 'rgba(8,12,16,0.92)'
   ctx.strokeText(text, x, y)
   ctx.fillStyle = color
   ctx.fillText(text, x, y)
@@ -377,10 +392,10 @@ function drawSwitchHint(ctx, s) {
   ctx.font = `800 10.5px ${FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.lineWidth = 3.4
-  ctx.strokeStyle = 'rgba(255,250,242,0.92)'
+  ctx.lineWidth = 3.8
+  ctx.strokeStyle = 'rgba(8,12,16,0.92)'
   ctx.strokeText('按下红色开关', lx, ly)
-  ctx.fillStyle = 'rgba(190,100,10,0.98)'
+  ctx.fillStyle = 'rgba(255,196,110,0.98)'
   ctx.fillText('按下红色开关', lx, ly)
   ctx.restore()
 }
@@ -462,7 +477,7 @@ function drawFoot(ctx, side) {
 
 function drawBoardShadow(ctx, fold) {
   ctx.save()
-  ctx.fillStyle = 'rgba(40,60,80,0.07)'
+  ctx.fillStyle = 'rgba(0,0,0,0.34)'
   /* 左半（纸板 E）：固定不动 */
   ctx.beginPath(); ctx.roundRect(-188, -130, 188, 272, 6); ctx.fill()
   /* 右半（纸板 F）：随折角一起投影，fold = 0 时与左半无缝拼成整块；折转后不会在墙上留下一块“幽灵阴影” */
@@ -495,8 +510,9 @@ function drawBoardE(ctx) {
     ctx.beginPath(); ctx.moveTo(gx, gy); ctx.lineTo(gx + gw, gy + 1); ctx.stroke()
   }
   drawProtoHalf(ctx, -1, 0)
+  /* 纸面英文/中文标识（纸面上用浅棕印刷色） */
   ctx.fillStyle = '#8B7C66'
-  ctx.font = `800 9.5px ${FONT}`
+  ctx.font = `800 10px ${FONT}`
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.fillText('纸板 E', BOARD.e + 10, O.y - 20)
@@ -552,19 +568,19 @@ function drawCrease(ctx) {
     ctx.fill()
     ctx.strokeStyle = '#66727C'; ctx.lineWidth = 1.1; ctx.stroke()
   }
-  /* N / O 标注（白描边保证压在线/镜面上也看得清） */
+  /* N / O 标注（深色描边，压在纸板/镜面上也看得清） */
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.font = `800 10.5px ${FONT}`
   ctx.lineWidth = 3.4
-  ctx.strokeStyle = 'rgba(255,255,255,0.88)'
+  ctx.strokeStyle = 'rgba(255,250,240,0.92)'
   ctx.strokeText('N（法线）', 0, BOARD.top - 14)
-  ctx.fillStyle = '#3B5468'
+  ctx.fillStyle = '#1F3444'
   ctx.fillText('N（法线）', 0, BOARD.top - 14)
   ctx.font = `800 11.5px ${FONT}`
   ctx.textAlign = 'right'
   ctx.strokeText('O', -10, O.y - 11)
-  ctx.fillStyle = '#2F3A42'
+  ctx.fillStyle = '#101A22'
   ctx.fillText('O', -10, O.y - 11)
   ctx.restore()
 }
@@ -613,15 +629,8 @@ function drawMirror(ctx) {
     ctx.beginPath(); ctx.roundRect(side * 62 - 8, 131, 16, 13, 3); ctx.fill()
     ctx.strokeStyle = 'rgba(10,12,14,0.9)'; ctx.lineWidth = 1; ctx.stroke()
   }
-  /* 标注 */
-  ctx.font = `700 9px ${FONT}`
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)'
-  ctx.lineWidth = 3
-  ctx.strokeText('平面镜', 0, 172)
-  ctx.fillStyle = '#54646F'
-  ctx.fillText('平面镜', 0, 172)
+  /* 标注（深色桌面上的亮色字） */
+  lbl(ctx, '平面镜', 0, 174, '#DCE8F0', 9.5)
   ctx.restore()
 }
 
@@ -637,9 +646,9 @@ function drawGhost(ctx, key, angle, clock) {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.lineWidth = 3.4
-    ctx.strokeStyle = 'rgba(255,250,242,0.9)'
+    ctx.strokeStyle = 'rgba(8,12,16,0.92)'
     ctx.strokeText(text, x, y)
-    ctx.fillStyle = 'rgba(190,100,10,0.95)'
+    ctx.fillStyle = 'rgba(255,204,128,0.98)'
     ctx.fillText(text, x, y)
     ctx.restore()
   }
@@ -1120,7 +1129,18 @@ export default function NbReflectionLab() {
       ev.preventDefault()
       return
     }
-    if (s.phase === 'measure' || s.phase === 'reverse') {
+    /* 折转阶段：先判纸板 F（右半板面），按住 F 向左拖；没按到 F 再判激光笔（只在左半区） */
+    if (s.phase === 'fold' && s.installed.boardF) {
+      if (p.x > 2 && p.x < 212 && p.y > BOARD.top - 8 && p.y < O.y + 6) {
+        s.drag = { type: 'fold', startX: p.x, startFold: s.fold }
+        try { canvasRef.current.setPointerCapture(ev.pointerId) } catch { /* 忽略 */ }
+        ev.preventDefault()
+        bump()
+        return
+      }
+      if (p.x > 0) return
+    }
+    if (s.phase === 'measure' || s.phase === 'fold' || s.phase === 'reverse' || s.phase === 'done') {
       const A = outerPoint(O, s.angle, s.side, RAY_LEN)
       const dir = { x: (O.x - A.x) / RAY_LEN, y: (O.y - A.y) / RAY_LEN }
       const tail = { x: A.x - dir.x * LASER_LEN, y: A.y - dir.y * LASER_LEN }
@@ -1132,20 +1152,11 @@ export default function NbReflectionLab() {
         ev.preventDefault()
         bump()
       }
-      return
-    }
-    if (s.phase === 'fold' && s.installed.boardF) {
-      if (p.x > 2 && p.x < 212 && p.y > BOARD.top - 8 && p.y < O.y + 6) {
-        s.drag = { type: 'fold', startX: p.x, startFold: s.fold }
-        try { canvasRef.current.setPointerCapture(ev.pointerId) } catch { /* 忽略 */ }
-        ev.preventDefault()
-        bump()
-      }
     }
   }
 
   function baseCursor(s) {
-    return s.phase === 'measure' || s.phase === 'fold' || s.phase === 'reverse' ? 'grab' : 'default'
+    return s.phase === 'measure' || s.phase === 'fold' || s.phase === 'reverse' || s.phase === 'done' ? 'grab' : 'default'
   }
 
   function onMove(ev) {
@@ -1204,18 +1215,18 @@ export default function NbReflectionLab() {
     const top = -Math.max(240, H / 2 + 10)
     const bot = Math.max(240, H / 2 + 10)
     const wall = ctx.createLinearGradient(0, top, 0, O.y + 4)
-    wall.addColorStop(0, '#FAFCFE')
-    wall.addColorStop(1, '#EDF3F7')
+    wall.addColorStop(0, '#2B343C')
+    wall.addColorStop(1, '#1A2127')
     ctx.fillStyle = wall
     ctx.fillRect(lx, top, rx - lx, O.y + 4 - top)
     const desk = ctx.createLinearGradient(0, O.y + 4, 0, bot)
-    desk.addColorStop(0, '#DCEAF1')
-    desk.addColorStop(1, '#C6DCE8')
+    desk.addColorStop(0, '#232C33')
+    desk.addColorStop(1, '#10151A')
     ctx.fillStyle = desk
     ctx.fillRect(lx, O.y + 4, rx - lx, bot - O.y - 4)
     ctx.beginPath()
     ctx.moveTo(lx, O.y + 4); ctx.lineTo(rx, O.y + 4)
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+    ctx.strokeStyle = 'rgba(150,190,215,0.35)'
     ctx.lineWidth = 2
     ctx.stroke()
   }
@@ -1230,21 +1241,20 @@ export default function NbReflectionLab() {
     drawBeam(ctx, O, B, 1, vis)
     drawLaserReal(ctx, A, O, 1, true)
     drawSpot(ctx, O, 1)
-    drawAngleArc(ctx, side, s.angle, AMBER, `i = ${Math.round(s.angle)}°`, 1)
-    drawAngleArc(ctx, -side, s.angle, GREEN, `r = ${Math.round(s.angle)}°`, vis)
+    drawAngleArc(ctx, side, s.angle, '#FFC857', `i = ${Math.round(s.angle)}°`, 1)
+    drawAngleArc(ctx, -side, s.angle, '#7BE495', `r = ${Math.round(s.angle)}°`, vis)
 
     const IN = outerPoint(O, s.angle, side, RAY_LEN * 0.68)
     const OUT = outerPoint(O, s.angle, -side, RAY_LEN * 0.68)
-    drawTextLabel(ctx, '入射光线', IN.x + side * 22, IN.y - 2, '#B71C1C', 1)
-    if (vis > 0.3) drawTextLabel(ctx, '反射光线', OUT.x - side * 22, OUT.y - 2, '#1B5E20', vis)
+    drawTextLabel(ctx, '入射光线', IN.x + side * 22, IN.y - 2, '#FF8A7A', 1)
+    if (vis > 0.3) drawTextLabel(ctx, '反射光线', OUT.x - side * 22, OUT.y - 2, '#8CE99A', vis)
   }
 
   function draw(ctx, R) {
     const s = S_.current
     const W = R.W
     const H = R.H
-    ctx.fillStyle = '#F5F9FC'
-    ctx.fillRect(0, 0, W, H)
+    drawNbBackdrop(ctx, W, H, { spotY: H * 0.44, floorY: H * 0.79 })
     ctx.save()
     ctx.translate(W / 2, H / 2)
 
@@ -1259,10 +1269,10 @@ export default function NbReflectionLab() {
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
       ctx.font = `800 15px ${FONT}`
-      ctx.fillStyle = '#607D8B'
+      ctx.fillStyle = '#D6E4EE'
       ctx.fillText('实验桌上还没有器材', 0, -46)
       ctx.font = `600 11px ${FONT}`
-      ctx.fillStyle = '#90A4AE'
+      ctx.fillStyle = '#8EA8B8'
       ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, -22)
       ctx.restore()
     }
@@ -1311,49 +1321,52 @@ export default function NbReflectionLab() {
           ctx.lineTo(x + 7, 86)
           ctx.stroke()
         }
-        ctx.fillStyle = `rgba(190,100,10,${a})`
+        ctx.fillStyle = `rgba(255,196,110,${a})`
         ctx.font = `800 9.5px ${FONT}`
         ctx.textAlign = 'center'
         ctx.textBaseline = 'middle'
+        ctx.strokeStyle = 'rgba(8,12,16,0.9)'
+        ctx.lineWidth = 3.4
+        ctx.strokeText('按住向左拖', 212, 102)
         ctx.fillText('按住向左拖', 212, 102)
         ctx.restore()
       }
       if (s.fold >= FOLD_HIDE_DEG && s.laserOn) {
         chip(ctx, 232, 22, 142, 24, 'F 上看不到反射光线', {
-          fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
+          fill: 'rgba(34,16,4,0.88)', stroke: 'rgba(255,178,92,0.85)', color: '#FFCF9A', fs: 9.8,
         })
       } else if (s.fold >= FOLD_HIDE_DEG && !s.laserOn) {
         chip(ctx, 232, 22, 172, 24, '激光笔关着，点开关打开', {
-          fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
+          fill: 'rgba(34,16,4,0.88)', stroke: 'rgba(255,178,92,0.85)', color: '#FFCF9A', fs: 9.8,
         })
       }
     }
 
     /* ---- 画布顶部标签与读数 ---- */
-    tag(ctx, -282, -226, PHASE_TITLE[s.phase], {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    tag(ctx, -282, -222, PHASE_TITLE[s.phase], {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
     const readText = s.phase === 'build'
       ? `器材 ${cnt}/4`
       : `${s.laserOn ? '' : '激光关 · '}i = ${Math.round(s.angle)}°   r = ${Math.round(s.angle)}°   F 折角 ${Math.round(s.fold)}°`
     ctx.save()
     ctx.font = `800 10.5px ${FONT}`
-    const rw = ctx.measureText(readText).width + 22
+    const rw = ctx.measureText(readText).width + 24
     ctx.restore()
-    tag(ctx, 348 - rw, -226, readText, {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    tag(ctx, 322 - rw, -222, readText, {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
 
     /* ---- 画布底部提示 chip ---- */
     const cText = chipShort(s)
     ctx.save()
     ctx.font = `800 10.5px ${FONT}`
-    const cw = Math.min(688, ctx.measureText(cText).width + 30)
+    const cw = Math.min(690, ctx.measureText(cText).width + 32)
     ctx.restore()
-    chip(ctx, 0, 214, cw, 25, cText, {
-      fill: 'rgba(255,255,255,0.95)',
-      stroke: s.phase === 'done' ? 'rgba(46,125,50,0.6)' : 'rgba(120,144,156,0.45)',
-      color: s.phase === 'done' ? '#1B5E20' : '#37474F',
+    chip(ctx, 0, 216, cw, 26, cText, {
+      fill: 'rgba(12,18,23,0.88)',
+      stroke: s.phase === 'done' ? 'rgba(120,224,150,0.75)' : 'rgba(140,175,198,0.5)',
+      color: s.phase === 'done' ? '#9BEFB4' : '#E9F2F7',
       fs: 10.5,
     })
 
@@ -1385,7 +1398,7 @@ export default function NbReflectionLab() {
     { label: compact ? 'F 折角' : '纸板 F 折角', value: `${Math.round(s.fold)}°`, color: '#8A6D3B' },
   ]
 
-  const dragCursor = s.phase === 'measure' || s.phase === 'fold' || s.phase === 'reverse' ? 'grab' : 'default'
+  const dragCursor = s.phase === 'measure' || s.phase === 'fold' || s.phase === 'reverse' || s.phase === 'done' ? 'grab' : 'default'
 
   return (
     <div className="nbrl" style={{ ...styles.wrap, ...(compact && portrait ? styles.wrapStack : null) }}>
@@ -1467,6 +1480,12 @@ export default function NbReflectionLab() {
           </button>
         )}
 
+        {s.phase !== 'build' && !compact && (
+          <div style={{ fontSize: 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
+            🖱 装好后<b>激光笔随时可以拖动</b>改入射角（完成后也能拖），点笔身上的<b>红色开关</b>可以开 / 关激光。
+          </div>
+        )}
+
         {s.phase !== 'build' && (
           <div style={styles.readRow}>
             {readCards.map(c => (
@@ -1524,12 +1543,12 @@ export default function NbReflectionLab() {
 }
 
 const styles = {
-  wrap: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F6FAFC' },
+  wrap: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#10151A' },
   wrapStack: { flexDirection: 'column' },
   pane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
   paneStack: { flex: '0 0 auto', height: '42vh', minHeight: 240 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
-  canvas: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F5F9FC', touchAction: 'none' },
+  canvas: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#141A20', touchAction: 'none' },
   /* 右侧器材台（对齐 BoilingWater 器材台样式） */
   bench: {
     width: 236,

@@ -5,9 +5,10 @@ import {
   CM, PM_CONCLUSION, snapU, isCoincident, recordRow, nextDockU,
 } from './planeMirrorModel'
 import {
-  FONT, BS, drawTag, drawOutlinedText, drawDeskBackdrop,
+  FONT, BS, drawTag, drawOutlinedText,
   useNbCanvas, usePortrait, PartThumb,
 } from './nbOpticsKit'
+import { drawNbBackdrop, drawCandleReal, drawScreenReal } from './nbOpticsRealKit'
 
 /**
  * NbPlaneMirrorLab — 平面镜成像特点 · Tab2「自己动手」
@@ -66,125 +67,72 @@ function instCount(s) {
 
 /* ================= 场景绘制 ================= */
 
+function lbl(ctx, text, x, y, color, fs = 10.5, extra = {}) {
+  drawOutlinedText(ctx, text, x, y, color, { fs, stroke: 'rgba(6,10,14,0.88)', lw: 3, ...extra })
+}
+
 function drawPaper(ctx) {
   ctx.save()
+  /* 桌面投影（让白纸从深色桌面浮起来） */
+  ctx.fillStyle = 'rgba(0,0,0,0.42)'
+  ctx.beginPath()
+  ctx.moveTo(-288, DESK_Y + 5); ctx.lineTo(294, DESK_Y + 5); ctx.lineTo(326, PAPER_FRONT + 6); ctx.lineTo(-322, PAPER_FRONT + 6)
+  ctx.closePath(); ctx.fill()
   /* 白纸（略带透视，45×30 cm） */
   ctx.beginPath()
   ctx.moveTo(-290, DESK_Y); ctx.lineTo(290, DESK_Y); ctx.lineTo(322, PAPER_FRONT); ctx.lineTo(-322, PAPER_FRONT)
   ctx.closePath()
   const g = ctx.createLinearGradient(0, DESK_Y, 0, PAPER_FRONT)
-  g.addColorStop(0, '#FBFAF6'); g.addColorStop(1, '#F2EFE7')
+  g.addColorStop(0, '#FBF8F0'); g.addColorStop(0.55, '#F3EEE2'); g.addColorStop(1, '#E8E1D0')
   ctx.fillStyle = g; ctx.fill()
-  ctx.strokeStyle = 'rgba(166,156,136,0.65)'; ctx.lineWidth = 1.2; ctx.stroke()
+  ctx.strokeStyle = 'rgba(110,104,92,0.75)'; ctx.lineWidth = 1.3; ctx.stroke()
+  /* 纸张高光边 */
+  ctx.strokeStyle = 'rgba(255,255,255,0.65)'; ctx.lineWidth = 1
+  ctx.beginPath(); ctx.moveTo(-282, DESK_Y + 2.5); ctx.lineTo(282, DESK_Y + 2.5); ctx.stroke()
   /* 白纸下沿薄影 */
-  ctx.fillStyle = 'rgba(60,80,96,0.12)'
-  ctx.fillRect(-322, PAPER_FRONT, 644, 2.4)
-  /* 镜面位置线 MN */
-  ctx.strokeStyle = 'rgba(70,80,92,0.72)'; ctx.lineWidth = 1.8
-  ctx.beginPath(); ctx.moveTo(0, DESK_Y + 2); ctx.lineTo(0, PAPER_FRONT); ctx.stroke()
-  ctx.fillStyle = '#5B6B7A'
-  ctx.font = `800 9px ${FONT}`
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'
+  ctx.fillRect(-322, PAPER_FRONT, 644, 2.6)
+  /* 镜面位置线 MN（印在纸上的细虚线 + 文字） */
+  ctx.strokeStyle = 'rgba(52,62,74,0.75)'; ctx.lineWidth = 1.8; ctx.setLineDash([5, 4])
+  ctx.beginPath(); ctx.moveTo(0, DESK_Y + 3); ctx.lineTo(0, PAPER_FRONT - 1); ctx.stroke()
+  ctx.setLineDash([])
+  ctx.fillStyle = '#3E4C58'
+  ctx.font = `800 9.5px ${FONT}`
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-  ctx.fillText('M', 0, PAPER_FRONT - 4)
+  ctx.fillText('M', -9, DESK_Y + 12)
+  ctx.fillText('N', -9, PAPER_FRONT - 10)
   /* 纸上 cm 刻度（沿前沿，每 1 cm 一小格，5 cm 加长并标数） */
-  ctx.strokeStyle = 'rgba(90,104,118,0.75)'; ctx.lineWidth = 1.2
+  ctx.strokeStyle = 'rgba(64,76,88,0.85)'; ctx.lineWidth = 1.2
   for (let cm = -22; cm <= 22; cm++) {
     const x = cm * CM
     const big = cm % 5 === 0
-    ctx.beginPath(); ctx.moveTo(x, PAPER_FRONT); ctx.lineTo(x, PAPER_FRONT + (big ? 6 : 3)); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(x, PAPER_FRONT - 1); ctx.lineTo(x, PAPER_FRONT - 1 - (big ? 6.5 : 3.2)); ctx.stroke()
     if (big && cm !== 0) {
-      ctx.fillStyle = '#6B7B8A'
+      ctx.fillStyle = '#46545E'
       ctx.font = `700 8px ${FONT}`
-      ctx.fillText(String(Math.abs(cm)), x, PAPER_FRONT + 13)
+      ctx.fillText(String(Math.abs(cm)), x, PAPER_FRONT + 10)
     }
   }
-  /* 原点处小字 0 */
-  ctx.fillStyle = '#6B7B8A'; ctx.font = `700 8px ${FONT}`
-  ctx.fillText('0', 0, PAPER_FRONT + 13)
-  ctx.restore()
-}
-
-function flame(ctx, x, y, clock = 0, alpha = 1) {
-  if (alpha <= 0.02) return
-  ctx.save()
-  ctx.globalAlpha *= alpha
-  const dx = Math.sin(clock * 6.2 + x * 0.11) * 1.1
-  const gl = ctx.createRadialGradient(x, y - 11, 0, x, y - 11, 40)
-  gl.addColorStop(0, 'rgba(255,178,66,0.36)')
-  gl.addColorStop(1, 'rgba(255,178,66,0)')
-  ctx.fillStyle = gl
-  ctx.beginPath(); ctx.arc(x, y - 11, 40, 0, Math.PI * 2); ctx.fill()
-  const shape = s => {
-    ctx.beginPath()
-    ctx.moveTo(x, y + 2)
-    ctx.bezierCurveTo(x + 9.5 * s, y - 4 * s, x + 8.4 * s, y - 19 * s, x + dx, y - 29 * s)
-    ctx.bezierCurveTo(x - 8.4 * s, y - 19 * s, x - 9.5 * s, y - 4 * s, x, y + 2)
-    ctx.closePath()
-  }
-  shape(1)
-  const fg = ctx.createRadialGradient(x, y - 7, 1, x, y - 12, 26)
-  fg.addColorStop(0, '#FFF9D6'); fg.addColorStop(0.34, '#FFD54F'); fg.addColorStop(0.7, '#FF9800'); fg.addColorStop(1, '#FF6F3C')
-  ctx.fillStyle = fg; ctx.fill()
-  shape(0.5)
-  ctx.fillStyle = 'rgba(255,252,230,0.92)'; ctx.fill()
+  ctx.fillStyle = '#46545E'; ctx.font = `700 8px ${FONT}`
+  ctx.fillText('0', 0, PAPER_FRONT + 10)
   ctx.restore()
 }
 
 /** 写实蜡烛：x 为中心，蜡身高 9.5 cm、直径 2.2 cm；lit 点燃；ghost 为虚像（半透明虚线轮廓） */
-function drawCandle(ctx, x, { lit = false, alpha = 1, ghost = false, clock = 0, scale = 1 } = {}) {
+function drawCandle(ctx, x, { lit = false, alpha = 1, ghost = false, clock = 0 } = {}) {
   if (alpha <= 0.02) return
-  const hw = CANDLE_HW
-  const h = CANDLE_H
-  const by = BASE_Y
-  const top = by - h
   ctx.save()
   ctx.globalAlpha *= alpha
-  if (scale !== 1) {
-    ctx.translate(x, by)
-    ctx.scale(scale, scale)
-    ctx.translate(-x, -by)
-  }
-  if (!ghost) {
-    /* 接触阴影 */
-    ctx.fillStyle = 'rgba(40,60,80,0.13)'
-    ctx.beginPath(); ctx.ellipse(x, by + 4, 21, 5.2, 0, 0, Math.PI * 2); ctx.fill()
-    /* 金属烛台底盘 */
-    const bg = ctx.createLinearGradient(0, by - 2, 0, by + 9)
-    bg.addColorStop(0, '#C7D0D6'); bg.addColorStop(0.45, '#7C8892'); bg.addColorStop(1, '#3C454D')
-    ctx.fillStyle = bg
-    ctx.beginPath(); ctx.roundRect(x - 19, by - 2, 38, 8, 4); ctx.fill()
-    ctx.strokeStyle = 'rgba(28,36,44,0.85)'; ctx.lineWidth = 1.1; ctx.stroke()
-    ctx.fillStyle = '#E9EEF1'
-    ctx.beginPath(); ctx.ellipse(x, by - 1, 14, 3, 0, 0, Math.PI * 2); ctx.fill()
-  }
-  /* 蜡身（圆柱渐变） */
-  const g = ctx.createLinearGradient(x - hw, 0, x + hw, 0)
-  g.addColorStop(0, '#DCC79F'); g.addColorStop(0.28, '#FFF7E4'); g.addColorStop(0.62, '#F6E8CB'); g.addColorStop(1, '#C9B186')
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(x - hw, top, hw * 2, h - 2, 4.5); ctx.fill()
-  ctx.strokeStyle = 'rgba(146,122,84,0.62)'; ctx.lineWidth = 1.2; ctx.stroke()
-  /* 圆柱高光条 */
-  ctx.fillStyle = 'rgba(255,255,255,0.55)'
-  ctx.beginPath(); ctx.roundRect(x - hw + 5.5, top + 8, 4.2, h - 24, 2.1); ctx.fill()
-  /* 顶部（熔化的蜡面） */
-  ctx.fillStyle = '#FFFBF0'
-  ctx.beginPath(); ctx.ellipse(x, top + 1, hw, 4.2, 0, 0, Math.PI * 2); ctx.fill()
-  ctx.strokeStyle = 'rgba(150,126,88,0.65)'; ctx.lineWidth = 1.1; ctx.stroke()
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.beginPath(); ctx.ellipse(x, top + 2.2, hw - 4, 3, 0, 0, Math.PI * 2); ctx.fill()
-  /* 蜡泪（两道流痕） */
-  ctx.strokeStyle = 'rgba(255,250,235,0.92)'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(x - 6, top + 6); ctx.lineTo(x - 6, top + 20); ctx.stroke()
-  ctx.beginPath(); ctx.moveTo(x + 5, top + 5); ctx.lineTo(x + 5, top + 14); ctx.stroke()
-  /* 烛芯 */
-  ctx.strokeStyle = '#3A2F26'; ctx.lineWidth = 2; ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, top - 7); ctx.stroke()
-  if (lit) flame(ctx, x, top - 6, clock)
+  drawCandleReal(ctx, x, BASE_Y, {
+    w: CANDLE_HW * 2, h: CANDLE_H, lit, clock, wax: 'cream',
+    flameH: 27, wick: 6, holder: !ghost, shadow: !ghost,
+  })
   if (ghost) {
+    const top = BASE_Y - CANDLE_H
     ctx.setLineDash([5, 3.6])
-    ctx.strokeStyle = 'rgba(84,116,138,0.9)'
-    ctx.lineWidth = 1.4
-    ctx.beginPath(); ctx.roundRect(x - hw - 3.5, top - 36, hw * 2 + 7, h + 40, 7); ctx.stroke()
+    ctx.strokeStyle = 'rgba(150,208,238,0.95)'
+    ctx.lineWidth = 1.5
+    ctx.beginPath(); ctx.roundRect(x - CANDLE_HW - 3.5, top - 34, CANDLE_HW * 2 + 7, CANDLE_H + 38, 7); ctx.stroke()
     ctx.setLineDash([])
   }
   ctx.restore()
@@ -195,66 +143,56 @@ function drawGlass(ctx) {
   ctx.save()
   const bot = BASE_Y - 10
   const gh = bot - GLASS_TOP
-  /* 支架底座 */
-  const bg = ctx.createLinearGradient(0, BASE_Y - 12, 0, BASE_Y + 4)
-  bg.addColorStop(0, '#5D666E'); bg.addColorStop(0.42, '#2C3238'); bg.addColorStop(1, '#13171B')
+  /* 支架底座（接触阴影 + 黑色铸造底座 + 铜旋钮） */
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'
+  ctx.beginPath(); ctx.ellipse(0, BASE_Y + 4, 34, 6, 0, 0, Math.PI * 2); ctx.fill()
+  const bg = ctx.createLinearGradient(0, BASE_Y - 13, 0, BASE_Y + 5)
+  bg.addColorStop(0, '#7C8994'); bg.addColorStop(0.25, '#414C55'); bg.addColorStop(0.7, '#1D2429'); bg.addColorStop(1, '#080B0E')
   ctx.fillStyle = bg
-  ctx.beginPath(); ctx.roundRect(-27, BASE_Y - 12, 54, 15, 3.5); ctx.fill()
-  ctx.strokeStyle = 'rgba(8,10,12,0.9)'; ctx.lineWidth = 1.2; ctx.stroke()
-  ctx.fillStyle = '#8C979F'
-  ctx.beginPath(); ctx.arc(-19, BASE_Y - 4.5, 1.9, 0, Math.PI * 2); ctx.fill()
-  ctx.beginPath(); ctx.arc(19, BASE_Y - 4.5, 1.9, 0, Math.PI * 2); ctx.fill()
-  /* 玻璃板 */
+  ctx.beginPath(); ctx.roundRect(-29, BASE_Y - 13, 58, 17, 4); ctx.fill()
+  ctx.strokeStyle = 'rgba(2,4,6,0.95)'; ctx.lineWidth = 1.2; ctx.stroke()
+  ctx.strokeStyle = 'rgba(225,240,250,0.32)'; ctx.lineWidth = 1
+  ctx.beginPath(); ctx.moveTo(-24, BASE_Y - 11.2); ctx.lineTo(24, BASE_Y - 11.2); ctx.stroke()
+  ctx.fillStyle = '#B9C4CD'
+  for (const sx of [-20, 20]) {
+    ctx.beginPath(); ctx.arc(sx, BASE_Y - 4.5, 2.2, 0, Math.PI * 2); ctx.fill()
+    ctx.strokeStyle = 'rgba(10,14,18,0.8)'; ctx.lineWidth = 0.7; ctx.stroke()
+  }
+  ctx.fillStyle = '#D3A548'
+  ctx.beginPath(); ctx.arc(0, BASE_Y - 2.5, 2.8, 0, Math.PI * 2); ctx.fill()
+  ctx.strokeStyle = 'rgba(60,40,8,0.85)'; ctx.lineWidth = 0.8; ctx.stroke()
+  /* 玻璃板：透明玻璃条 + 边缘高光 */
   const gg = ctx.createLinearGradient(0, GLASS_TOP, 0, bot)
-  gg.addColorStop(0, 'rgba(212,236,247,0.86)')
-  gg.addColorStop(0.45, 'rgba(238,249,253,0.50)')
-  gg.addColorStop(1, 'rgba(196,226,240,0.78)')
+  gg.addColorStop(0, 'rgba(214,240,252,0.82)')
+  gg.addColorStop(0.4, 'rgba(160,206,232,0.36)')
+  gg.addColorStop(0.75, 'rgba(206,234,248,0.42)')
+  gg.addColorStop(1, 'rgba(150,200,228,0.78)')
   ctx.fillStyle = gg
   ctx.beginPath(); ctx.roundRect(-GLASS_HALF, GLASS_TOP, GLASS_HALF * 2, gh, 2.5); ctx.fill()
-  ctx.strokeStyle = 'rgba(80,124,148,0.95)'; ctx.lineWidth = 1.4; ctx.stroke()
+  ctx.strokeStyle = 'rgba(210,240,255,0.95)'; ctx.lineWidth = 1.5; ctx.stroke()
   /* 反光斜条 */
   ctx.save()
   ctx.beginPath(); ctx.roundRect(-GLASS_HALF, GLASS_TOP, GLASS_HALF * 2, gh, 2.5); ctx.clip()
-  ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 2.8
-  ctx.beginPath(); ctx.moveTo(-6, GLASS_TOP + 26); ctx.lineTo(6, GLASS_TOP + 56); ctx.stroke()
-  ctx.beginPath(); ctx.moveTo(-6, GLASS_TOP + 82); ctx.lineTo(6, GLASS_TOP + 108); ctx.stroke()
+  ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 3
+  ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.moveTo(-5.5, GLASS_TOP + 24); ctx.lineTo(5.5, GLASS_TOP + 56); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(-5.5, GLASS_TOP + 78); ctx.lineTo(5.5, GLASS_TOP + 104); ctx.stroke()
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2
+  ctx.beginPath(); ctx.moveTo(-4.5, GLASS_TOP + 42); ctx.lineTo(4.5, GLASS_TOP + 64); ctx.stroke()
   ctx.restore()
-  ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.6
+  /* 顶边高光棱 */
+  ctx.strokeStyle = 'rgba(255,255,255,0.98)'; ctx.lineWidth = 1.7; ctx.lineCap = 'round'
   ctx.beginPath(); ctx.moveTo(-GLASS_HALF + 1, GLASS_TOP + 1.6); ctx.lineTo(GLASS_HALF - 1, GLASS_TOP + 1.6); ctx.stroke()
   ctx.restore()
 }
 
-/** 光屏（10×13 cm 白色屏板 + 支脚 + 顶手柄），不透明；x 为屏面左边缘（屏面占 [x, x+120]，像就在屏面上） */
+/** 光屏（10×13 cm 白色屏板 + 铝框 + 立柱），x 为屏面左边缘（屏面占 [x, x+120]） */
 function drawScreen(ctx, x, alpha = 1) {
   if (alpha <= 0.02) return
-  const hw = SCREEN_W / 2
-  const top = BASE_Y - SCREEN_H
-  const cx = x + SCREEN_W / 2
-  ctx.save()
-  ctx.globalAlpha *= alpha
-  ctx.fillStyle = 'rgba(40,60,80,0.13)'
-  ctx.beginPath(); ctx.ellipse(cx, BASE_Y + 6, hw + 4, 5, 0, 0, Math.PI * 2); ctx.fill()
-  /* 支脚 */
-  ctx.fillStyle = '#2A3037'
-  ctx.beginPath(); ctx.roundRect(x + 9, BASE_Y - 2, 18, 8.5, 2); ctx.fill()
-  ctx.beginPath(); ctx.roundRect(x + SCREEN_W - 27, BASE_Y - 2, 18, 8.5, 2); ctx.fill()
-  /* 屏板 */
-  const g = ctx.createLinearGradient(0, top, 0, BASE_Y)
-  g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.55, '#F6F9FB'); g.addColorStop(1, '#E3EAF0')
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(x, top, SCREEN_W, SCREEN_H - 3, 4.5); ctx.fill()
-  ctx.strokeStyle = '#98A6B1'; ctx.lineWidth = 1.7; ctx.stroke()
-  ctx.strokeStyle = 'rgba(150,164,176,0.5)'; ctx.lineWidth = 1
-  ctx.beginPath(); ctx.roundRect(x + 6, top + 6, SCREEN_W - 12, SCREEN_H - 15, 2); ctx.stroke()
-  /* 提手孔 */
-  ctx.fillStyle = '#DCE4EA'
-  ctx.beginPath(); ctx.roundRect(cx - 13, top + 10, 26, 5.5, 2.7); ctx.fill()
-  ctx.strokeStyle = 'rgba(130,146,158,0.7)'; ctx.lineWidth = 1; ctx.stroke()
-  ctx.fillStyle = '#8C9BA6'
-  ctx.font = `800 10px ${FONT}`
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-  ctx.fillText('光屏', cx, top + 28)
-  ctx.restore()
+  drawScreenReal(ctx, {
+    x: x + SCREEN_W / 2, top: BASE_Y - SCREEN_H, bottom: BASE_Y, w: SCREEN_W,
+    postBottom: BASE_Y + 8, alpha, grain: false,
+  })
 }
 
 /** 虚位（build 阶段提示下一件器材装在哪里） */
@@ -262,30 +200,31 @@ function drawGhost(ctx, key, clock) {
   if (!key) return
   const a = 0.42 + 0.28 * Math.abs(Math.sin(clock * 3.4))
   ctx.save()
-  ctx.strokeStyle = `rgba(230,126,20,${a})`
+  ctx.strokeStyle = `rgba(255,190,96,${a})`
   ctx.fillStyle = `rgba(255,183,77,0.10)`
   ctx.lineWidth = 1.8
   ctx.setLineDash([6, 4])
+  const ghostCol = `rgba(255,208,130,${Math.min(1, a + 0.35)})`
   if (key === 'paper') {
     ctx.beginPath(); ctx.moveTo(-290, DESK_Y); ctx.lineTo(290, DESK_Y); ctx.lineTo(322, PAPER_FRONT); ctx.lineTo(-322, PAPER_FRONT); ctx.closePath()
     ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '白纸铺这里', 0, 128, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    lbl(ctx, '白纸铺这里', 0, 128, ghostCol, 11)
   } else if (key === 'glass') {
     ctx.beginPath(); ctx.roundRect(-GLASS_HALF - 4, GLASS_TOP, GLASS_HALF * 2 + 8, BASE_Y - GLASS_TOP, 4)
     ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '薄玻璃板立这里', 0, GLASS_TOP - 16, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    lbl(ctx, '薄玻璃板立这里', 0, GLASS_TOP - 16, ghostCol, 11)
   } else if (key === 'candleA') {
     ctx.beginPath(); ctx.roundRect(-6 * CM - CANDLE_HW, BASE_Y - CANDLE_H, CANDLE_HW * 2, CANDLE_H, 5)
     ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '蜡烛 A', -6 * CM, BASE_Y - CANDLE_H - 16, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    lbl(ctx, '蜡烛 A', -6 * CM, BASE_Y - CANDLE_H - 16, ghostCol, 11)
   } else if (key === 'candleB') {
     ctx.beginPath(); ctx.roundRect(B_START_CM * CM - CANDLE_HW, BASE_Y - CANDLE_H, CANDLE_HW * 2, CANDLE_H, 5)
     ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '蜡烛 B', B_START_CM * CM, BASE_Y - CANDLE_H - 16, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    lbl(ctx, '蜡烛 B', B_START_CM * CM, BASE_Y - CANDLE_H - 16, ghostCol, 11)
   } else if (key === 'screen') {
     ctx.beginPath(); ctx.roundRect(SCREEN_PARK, BASE_Y - SCREEN_H, SCREEN_W, SCREEN_H - 3, 5)
     ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '光屏', SCREEN_PARK + SCREEN_W / 2, BASE_Y - SCREEN_H - 16, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    lbl(ctx, '光屏', SCREEN_PARK + SCREEN_W / 2, BASE_Y - SCREEN_H - 16, ghostCol, 11)
   }
   ctx.setLineDash([])
   ctx.restore()
@@ -304,7 +243,7 @@ function drawDim(ctx, x1, x2, y, color, label) {
     ctx.fillStyle = color; ctx.fill()
   }
   head(x1, 1); head(x2, -1)
-  drawOutlinedText(ctx, label, (x1 + x2) / 2 + (x1 + x2 < 0 ? -12 : 12), y + 11.5, color, { fs: 9.8 })
+  lbl(ctx, label, (x1 + x2) / 2 + (x1 + x2 < 0 ? -12 : 12), y + 12, color, 9.8)
   ctx.restore()
 }
 
@@ -405,18 +344,18 @@ export default function NbPlaneMirrorLab() {
   function onDown(ev) {
     const s = S_.current
     const p = toDesign(ev)
-    if (s.phase === 'measure') {
-      if (hitCandleB(p, s)) {
-        s.drag = { type: 'B' }
-        ev.preventDefault()
-        return
-      }
-      if (hitCandleA(p, s)) {
-        s.drag = { type: 'A' }
-        ev.preventDefault()
-        return
-      }
-    } else if (s.phase === 'verify' && hitScreen(p, s)) {
+    if (s.phase === 'build') return
+    if (s.installed.candleB && hitCandleB(p, s)) {
+      s.drag = { type: 'B' }
+      ev.preventDefault()
+      return
+    }
+    if (s.installed.candleA && hitCandleA(p, s)) {
+      s.drag = { type: 'A' }
+      ev.preventDefault()
+      return
+    }
+    if (s.installed.screen && hitScreen(p, s)) {
       s.drag = { type: 'screen', gx: p.x - s.screenX }
       ev.preventDefault()
     }
@@ -429,8 +368,11 @@ export default function NbPlaneMirrorLab() {
       const c = canvasRef.current
       if (c) {
         let cur = 'default'
-        if (s.phase === 'measure' && (hitCandleA(p, s) || hitCandleB(p, s))) cur = 'grab'
-        if (s.phase === 'verify' && hitScreen(p, s)) cur = 'grab'
+        if (s.phase !== 'build' && (
+          (s.installed.candleA && hitCandleA(p, s))
+          || (s.installed.candleB && hitCandleB(p, s))
+          || (s.installed.screen && hitScreen(p, s))
+        )) cur = 'ew-resize'
         c.style.cursor = cur
       }
       return
@@ -459,24 +401,30 @@ export default function NbPlaneMirrorLab() {
           s.buildMsg = recordedOf(s)
             ? `B 与 A 的像完全重合！这一组 u = v = ${s.uA.toFixed(1)} cm 已经记过了——把蜡烛 A 换个位置再测。`
             : `完全重合！说明像与物大小相等。点「记录这一组数据」把 u = v = ${s.uA.toFixed(1)} cm 记下来。`
+        } else if (s.phase === 'verify' || s.phase === 'done') {
+          s.buildMsg = `B 与 A 的像再次重合：像与物到玻璃板的距离仍相等（${s.uA.toFixed(1)} cm），像与物大小相等。`
         }
-      } else {
+      } else if (s.phase === 'measure' || s.phase === 'verify' || s.phase === 'done') {
         s.buildMsg = `还没重合：从 A 一侧看去，B 要和 A 的像完全重合才算数（像在玻璃板后 ${s.uA.toFixed(1)} cm 处）。`
       }
     } else if (type === 'A') {
       if (matchedOf(s)) {
-        s.buildMsg = `蜡烛 A 移到了 u = ${s.uA.toFixed(1)} cm，像也移到了 ${s.uA.toFixed(1)} cm 处，B 恰好还重合着——直接点记录。`
+        s.buildMsg = `蜡烛 A 移到了 u = ${s.uA.toFixed(1)} cm，像也移到了 ${s.uA.toFixed(1)} cm 处，B 恰好还重合着${s.phase === 'measure' ? '——直接点记录' : ''}。`
       } else if (s.phase === 'measure') {
         s.buildMsg = `蜡烛 A 移到了 u = ${s.uA.toFixed(1)} cm，像也到了玻璃板后 ${s.uA.toFixed(1)} cm 处。拖动蜡烛 B 与像重新重合。`
+      } else if (s.phase === 'verify' || s.phase === 'done') {
+        s.buildMsg = `蜡烛 A 移到了 u = ${s.uA.toFixed(1)} cm，像也对称地移到了玻璃板后 ${s.uA.toFixed(1)} cm 处（虚像，光屏仍然承接不到）。`
       }
-    } else if (type === 'screen' && s.phase === 'verify') {
-      const imgX = imageX(s)
-      if (Math.abs(s.screenX - imgX) <= 10) {
-        s.screenX = imgX
-        s.phase = 'done'
-        s.buildMsg = '光屏上什么也没有！平面镜所成的像不是由实际光线会聚而成的，不能用光屏承接——是虚像。'
-      } else {
-        s.buildMsg = `把光屏移到玻璃板后像的位置（${s.uA.toFixed(1)} cm 处），正对着像，直接看光屏表面有没有像。`
+    } else if (type === 'screen') {
+      if (s.phase === 'verify') {
+        const imgX = imageX(s)
+        if (Math.abs(s.screenX - imgX) <= 10) {
+          s.screenX = imgX
+          s.phase = 'done'
+          s.buildMsg = '光屏上什么也没有！平面镜所成的像不是由实际光线会聚而成的，不能用光屏承接——是虚像。'
+        } else {
+          s.buildMsg = `把光屏移到玻璃板后像的位置（${s.uA.toFixed(1)} cm 处），正对着像，直接看光屏表面有没有像。`
+        }
       }
     }
     bump()
@@ -491,12 +439,9 @@ export default function NbPlaneMirrorLab() {
   function draw(ctx, R, s) {
     const W = R.W
     const H = R.H
-    ctx.fillStyle = '#F5F9FC'
-    ctx.fillRect(0, 0, W, H)
+    drawNbBackdrop(ctx, W, H, { spotY: H * 0.44, floorY: H * 0.68 })
     ctx.save()
     ctx.translate(W / 2, H / 2)
-
-    drawDeskBackdrop(ctx, W, H, DESK_Y)
 
     const inst = s.installed
     const cnt = instCount(s)
@@ -506,10 +451,10 @@ export default function NbPlaneMirrorLab() {
       ctx.save()
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
       ctx.font = `800 15px ${FONT}`
-      ctx.fillStyle = '#607D8B'
+      ctx.fillStyle = '#D6E4EE'
       ctx.fillText('实验桌上还没有器材', 0, -52)
       ctx.font = `600 11px ${FONT}`
-      ctx.fillStyle = '#90A4AE'
+      ctx.fillStyle = '#8EA8B8'
       ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, -28)
       ctx.restore()
     }
@@ -522,7 +467,7 @@ export default function NbPlaneMirrorLab() {
     /* 像 A′、蜡烛 B（不点燃）、蜡烛 A（点燃）：光屏挡到像的位置时，像与 B 被不透明光屏遮住 */
     const blocked = inst.screen && s.screenX <= imgX + 14 && s.screenX + SCREEN_W >= imgX + 14
     if (inst.candleA && inst.glass && !blocked) {
-      drawCandle(ctx, imgX, { lit: true, alpha: 0.5, ghost: true, clock: s.clock })
+      drawCandle(ctx, imgX, { lit: true, alpha: 0.62, ghost: true, clock: s.clock })
     }
     if (inst.candleB && !blocked) drawCandle(ctx, s.bPos * CM, { lit: false })
     if (inst.candleA) drawCandle(ctx, -s.uA * CM, { lit: true, clock: s.clock })
@@ -540,17 +485,17 @@ export default function NbPlaneMirrorLab() {
     /* 距离标注 u / v（装好玻璃板与蜡烛 A 后） */
     if (inst.candleA && inst.glass && s.phase !== 'build') {
       const y = BASE_Y + 18
-      drawDim(ctx, -s.uA * CM, 0, y, AMBER, `u = ${s.uA.toFixed(1)} cm`)
-      drawDim(ctx, 0, s.uA * CM, y, GREEN, `v = ${s.uA.toFixed(1)} cm`)
+      drawDim(ctx, -s.uA * CM, 0, y, '#FFC857', `u = ${s.uA.toFixed(1)} cm`)
+      drawDim(ctx, 0, s.uA * CM, y, '#7BE495', `v = ${s.uA.toFixed(1)} cm`)
     }
 
     /* 标注文字 */
-    if (inst.candleA) drawOutlinedText(ctx, 'A', -s.uA * CM - 24, BASE_Y - 72, '#37474F', { fs: 12 })
-    if (inst.candleB && !blocked) drawOutlinedText(ctx, 'B', s.bPos * CM + 24, BASE_Y - 72, '#37474F', { fs: 12 })
+    if (inst.candleA) lbl(ctx, 'A', -s.uA * CM - 24, BASE_Y - 72, '#FFD166', 12)
+    if (inst.candleB && !blocked) lbl(ctx, 'B', s.bPos * CM + 24, BASE_Y - 72, '#FFD166', 12)
     if (inst.candleA && inst.glass && !matched && !blocked && s.phase !== 'build') {
-      drawOutlinedText(ctx, '像 A′', imgX + 44, BASE_Y - 128, '#55778A', { fs: 10.5 })
+      lbl(ctx, '像 A′', imgX + 44, BASE_Y - 128, '#B9D9EC', 10.5)
     }
-    if (inst.glass) drawOutlinedText(ctx, '薄玻璃板', 0, GLASS_TOP - 14, '#3B5468', { fs: 10.5 })
+    if (inst.glass) lbl(ctx, '薄玻璃板', 0, GLASS_TOP - 14, '#CFE6F5', 10.5)
 
     /* 连线 AA′ ⊥ MN（B 与像重合后显示） */
     if (inst.candleB && matched && s.phase !== 'build') {
@@ -563,7 +508,7 @@ export default function NbPlaneMirrorLab() {
       ctx.restore()
       if (s.phase === 'measure') {
         chip(ctx, 0, -54, 158, 24, 'B 与 A 的像完全重合 ✓', {
-          fill: '#E8F5E9', stroke: '#81C784', color: '#1B5E20', fs: 9.8,
+          fill: 'rgba(10,26,16,0.88)', stroke: 'rgba(120,224,150,0.85)', color: '#9BEFB4', fs: 9.8,
         })
       }
     }
@@ -574,45 +519,45 @@ export default function NbPlaneMirrorLab() {
     if (s.phase === 'verify') {
       if (screenNear) {
         chip(ctx, screenMid, -56, 138, 24, '光屏上承接不到像', {
-          fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
+          fill: 'rgba(34,16,4,0.88)', stroke: 'rgba(255,178,92,0.85)', color: '#FFCF9A', fs: 9.8,
         })
       } else if (s.screenX > 150) {
         chip(ctx, 0, -56, 216, 24, `按住光屏，把它拖到像的位置（${s.uA.toFixed(1)} cm 处）`, {
-          fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
+          fill: 'rgba(34,16,4,0.88)', stroke: 'rgba(255,178,92,0.85)', color: '#FFCF9A', fs: 9.8,
         })
       }
     }
     if (s.phase === 'done') {
       chip(ctx, screenMid, -56, 148, 24, '光屏上没有像 → 虚像', {
-        fill: '#EDE7F6', stroke: '#B39DDB', color: '#4527A0', fs: 9.8,
+        fill: 'rgba(20,14,36,0.88)', stroke: 'rgba(198,168,255,0.85)', color: '#D9C6FF', fs: 9.8,
       })
     }
 
     /* 顶部标签 */
-    drawTag(ctx, -282, -226, PHASE_TITLE[s.phase], {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    drawTag(ctx, -282, -222, PHASE_TITLE[s.phase], {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
     const readText = s.phase === 'build'
       ? `器材 ${cnt}/5`
       : `u = ${s.uA.toFixed(1)} cm   v = ${s.uA.toFixed(1)} cm   ${matched ? 'B 与像重合 ✓' : 'B 未重合'}`
     ctx.save()
     ctx.font = `800 10.5px ${FONT}`
-    const rw = ctx.measureText(readText).width + 22
+    const rw = ctx.measureText(readText).width + 24
     ctx.restore()
-    drawTag(ctx, 348 - rw, -226, readText, {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    drawTag(ctx, 322 - rw, -222, readText, {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
 
     /* 底部提示 */
     const cText = chipShort(s)
     ctx.save()
     ctx.font = `800 10.5px ${FONT}`
-    const cw = Math.min(688, ctx.measureText(cText).width + 30)
+    const cw = Math.min(690, ctx.measureText(cText).width + 32)
     ctx.restore()
-    chip(ctx, 0, 214, cw, 25, cText, {
-      fill: 'rgba(255,255,255,0.95)',
-      stroke: s.phase === 'done' ? 'rgba(46,125,50,0.6)' : 'rgba(120,144,156,0.45)',
-      color: s.phase === 'done' ? '#1B5E20' : '#37474F',
+    chip(ctx, 0, 216, cw, 26, cText, {
+      fill: 'rgba(12,18,23,0.88)',
+      stroke: s.phase === 'done' ? 'rgba(120,224,150,0.75)' : 'rgba(140,175,198,0.5)',
+      color: s.phase === 'done' ? '#9BEFB4' : '#E9F2F7',
       fs: 10.5,
     })
 
@@ -636,6 +581,10 @@ export default function NbPlaneMirrorLab() {
       return Math.abs(s.screenX - imageX(s)) <= 10
         ? '光屏上承接不到像——松开手看看'
         : `按住光屏，把它拖到玻璃板后 ${s.uA.toFixed(1)} cm 处像的位置（让屏面正对像）`
+    }
+    if (s.phase === 'done') {
+      if (s.drag) return s.drag.type === 'screen' ? '左右拖动光屏：光屏上始终没有像' : '仍可左右拖动蜡烛 A、蜡烛 B：像始终与物关于玻璃板对称'
+      return '光屏上承接不到像 → 平面镜所成的像是虚像（仍可拖动蜡烛 A / B / 光屏继续探究）'
     }
     return '光屏上承接不到像 → 平面镜所成的像是虚像'
   }
@@ -742,6 +691,12 @@ export default function NbPlaneMirrorLab() {
           >
             {recordLabel}
           </button>
+        )}
+
+        {s.phase !== 'build' && !compact && (
+          <div style={{ fontSize: 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
+            🖱 左边场景里<b>蜡烛 A、蜡烛 B、光屏都可以直接左右拖动</b>（完成后也能拖）。
+          </div>
         )}
 
         {s.phase !== 'build' && (

@@ -2,34 +2,37 @@ import { useRef } from 'react'
 import { useCompactUI } from '../utils/compactUI'
 import { chip } from './brownianRig'
 import {
-  FOCAL_CM, imageOf, zoneOf, isSharp, canRecord, snapU, snapVS,
+  FOCAL_CM, imageOf, zoneOf, isSharp, canRecord,
   ZONE_LABEL, ZONE_SHORT, CONVEX_CONCLUSION, recordRow,
 } from './convexLensModel'
 import {
-  FONT, BS, clamp, drawTag, drawOutlinedText, drawDeskBackdrop,
+  FONT, BS, clamp, drawTag, drawOutlinedText,
   useNbCanvas, usePortrait, PartThumb,
 } from './nbOpticsKit'
+import {
+  NB, drawNbBackdrop, drawBenchReal, drawRiderReal, drawCandleReal,
+  drawLensReal, drawScreenReal,
+} from './nbOpticsRealKit'
 
 /**
- * NbConvexLensLab — 凸透镜成像规律 · Tab2「自己动手」
+ * NbConvexLensLab — 凸透镜成像规律 · Tab2「自己动手」（NB 模式：深色实验台 + 1:1 写实光具座）
  * 左边实验场景（720×480 设计坐标，1 cm = 6 px，光具座 0~100 cm）+ 右边器材台。
  *
- * 实物 1:1（1 cm = 6 px）：光具座 100 cm 带刻度；凸透镜 f = 10 cm、直径 5 cm（光心在 50 cm 刻度）；
- * 蜡烛高约 5.8 cm；光屏 12×20 cm。流程：
- *   build（装 4 件：光具座→蜡烛→凸透镜→光屏）
- *   → align（上下拖蜡烛，把烛焰中心调到透镜光心同一高度「三心同高」）
- *   → measure（左右拖蜡烛改变物距 u、左右拖光屏找清晰的像，记录 u > 2f、u = 2f、f < u < 2f 三组）
- *   → special（把蜡烛拖到 u = f 观察「不成像」，再拖到 u < f 观察正立放大虚像）
- *   → done（归纳凸透镜成像规律）。
+ * 实物 1:1（1 cm = 6 px）：光具座 100 cm（黑色导轨 + 银刻度尺 + 滑块立柱）；
+ * 红色蜡烛高约 5.8 cm、凸透镜 f = 10 cm、Ø5 cm；光屏 12×22 cm。
+ * NB 物理逻辑：器材装好后（align / measure / special / done 任意阶段）都可以直接拖：
+ *   拖蜡烛左右改物距、上下调三心同高；拖凸透镜沿光具座滑动（物距 u、像距 v 同时按透镜位置重算）；
+ *   拖光屏左右找清晰的像。所有位置与光线/像实时联动。
+ * 流程：build → align → measure → special → done。
  */
 
 const CM = 6
-const AMBER = '#EF6C00'
-const GREEN = '#2E7D32'
+const AMBER = '#FFC857'
+const GREEN = '#7BE495'
 const F = FOCAL_CM
 
 const BENCH_Y = 92 /* 导轨上沿 */
-/* 烛焰中心距烛台底：蜡身 + 烛芯 + 火焰一半。烛焰中心落在主光轴上时蜡烛底座应抬升 LIFT_TARGET（-8 px，约 1.3 cm） */
+const BENCH_H = 28
 const CANDLE_W = 1.8 * CM /* 10.8 */
 const CANDLE_H = 4.2 * CM /* 25.2：蜡身 */
 const WICK = 1.8
@@ -37,20 +40,27 @@ const FLAME_H = 9.6 /* 1.6 cm */
 const FLAME_HALF = 4.8
 const FLAME_C_H = CANDLE_H + WICK + FLAME_HALF /* 烛焰中心距烛台底 31.8 */
 const LIFT_TARGET = -8
-const LENS_S = 50
+const LENS_S = 50 /* 默认 50 cm 刻度（设计坐标 x=0） */
 const LENS_HALF = 2.5 * CM /* 15：透镜半高 */
-const AXIS_Y = BENCH_Y + LIFT_TARGET - FLAME_C_H /* 52.2：主光轴（透镜光心 / 光屏中心） */
-const H_TIP = AXIS_Y - (BENCH_Y + LIFT_TARGET - (CANDLE_H + WICK + FLAME_H)) /* 火焰尖端到光轴距离：4.8 px */
-const LIFT_START = 0 /* 开始时蜡烛直接坐在光具座上（烛焰偏低 8 px） */
+const AXIS_Y = BENCH_Y + LIFT_TARGET - FLAME_C_H /* 52.2 */
+const H_TIP = AXIS_Y - (BENCH_Y + LIFT_TARGET - (CANDLE_H + WICK + FLAME_H)) /* 4.8 */
+const LIFT_START = 0
 const SCREEN_W = 12 * CM /* 72 */
 const SCREEN_HALF = 11 * CM /* 66：半高，屏高 22 cm */
+
+/* 位置范围（cm 刻度） */
+const CANDLE_MIN_S = 0
+const CANDLE_MAX_GAP = 45 /* u ≤ 45 */
+const CANDLE_MIN_GAP = 6 /* u ≥ 6 */
+const SCREEN_MIN_GAP = 2 /* v ≥ 2 */
+const SCREEN_MAX_GAP = 47 /* v ≤ 47 */
 
 const PART_ORDER = ['bench', 'candle', 'lens', 'screen']
 const PARTS = [
   { key: 'bench', name: '光具座', tip: '长 100 cm，带 0~100 cm 刻度的导轨' },
-  { key: 'candle', name: '蜡烛', tip: '点燃的蜡烛（约 5.8 cm），装在光具座的滑块上' },
-  { key: 'lens', name: '凸透镜', tip: '焦距 f = 10 cm、直径 5 cm，固定在 50 cm 刻度处' },
-  { key: 'screen', name: '光屏', tip: '12 cm × 20 cm 白色光屏，用来承接实像' },
+  { key: 'candle', name: '蜡烛', tip: '点燃的红色蜡烛（约 5.8 cm），装在光具座的滑块上' },
+  { key: 'lens', name: '凸透镜', tip: '焦距 f = 10 cm、直径 5 cm，可在光具座上左右滑动' },
+  { key: 'screen', name: '光屏', tip: '12 cm × 22 cm 白色光屏，可在光具座上左右滑动承接实像' },
 ]
 const PART_NAME = Object.fromEntries(PARTS.map(p => [p.key, p.name]))
 const INIT_MSG = '先把器材按顺序装到左边光具座上（光具座 → 蜡烛 → 凸透镜 → 光屏）。'
@@ -60,65 +70,46 @@ const PHASE_TITLE = {
   align: '② 调节烛焰、透镜光心、光屏同高',
   measure: '③ 改变物距 u，找清晰的像并记录',
   special: '④ 观察 u = f 与 u < f',
-  done: '✓ 凸透镜成像规律',
+  done: '✓ 凸透镜成像规律（仍可拖动器材继续探究）',
 }
 
-const sToX = s => (s - LENS_S) * CM
+const sToX = cm => (cm - LENS_S) * CM
+const snapHalf = v => Math.round(v * 2) / 2
+
+const uOf = s => Math.round((s.lensS - s.candleS) * 10) / 10
+const vOf = s => Math.round((s.screenS - s.lensS) * 10) / 10
 
 function instCount(s) { return PART_ORDER.reduce((n, k) => n + (s.installed[k] ? 1 : 0), 0) }
 
 /* ================= 场景绘制 ================= */
 
-function drawRail(ctx) {
+function lbl(ctx, text, x, y, color, fs = 10, extra = {}) {
+  drawOutlinedText(ctx, text, x, y, color, { fs, stroke: 'rgba(6,10,14,0.88)', lw: 3, ...extra })
+}
+
+function drawAxis(ctx, lensX) {
   ctx.save()
-  ctx.fillStyle = 'rgba(40,60,80,0.14)'
-  ctx.beginPath(); ctx.roundRect(-304, BENCH_Y + 18, 608, 4, 2); ctx.fill()
-  const g = ctx.createLinearGradient(0, BENCH_Y, 0, BENCH_Y + 18)
-  g.addColorStop(0, '#DDE4E9'); g.addColorStop(0.42, '#B0BCC5'); g.addColorStop(1, '#7E8B96')
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(-300, BENCH_Y, 600, 18, 4); ctx.fill()
-  ctx.strokeStyle = 'rgba(62,76,88,0.85)'; ctx.lineWidth = 1.2; ctx.stroke()
-  /* 刻度 0~100 cm */
-  ctx.strokeStyle = 'rgba(40,54,66,0.82)'
-  for (let cm = 0; cm <= 100; cm++) {
-    const x = sToX(cm)
-    const big = cm % 10 === 0
-    const mid = cm % 5 === 0
-    ctx.lineWidth = big ? 1.3 : 1
-    ctx.beginPath(); ctx.moveTo(x, BENCH_Y + 17); ctx.lineTo(x, BENCH_Y + 17 - (big ? 8 : mid ? 5.5 : 3.2)); ctx.stroke()
-    if (big && cm % 10 === 0) {
-      ctx.fillStyle = 'rgba(34,46,58,0.88)'
-      ctx.font = `700 7px ${FONT}`
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(String(cm), x, BENCH_Y + 4.6)
-    }
-  }
-  /* 主光轴虚线 */
-  ctx.strokeStyle = 'rgba(90,110,128,0.5)'; ctx.lineWidth = 1.1; ctx.setLineDash([7, 5])
-  ctx.beginPath(); ctx.moveTo(-304, AXIS_Y); ctx.lineTo(304, AXIS_Y); ctx.stroke()
+  ctx.strokeStyle = 'rgba(150,192,218,0.52)'; ctx.lineWidth = 1.1; ctx.setLineDash([7, 5])
+  ctx.beginPath(); ctx.moveTo(-324, AXIS_Y); ctx.lineTo(324, AXIS_Y); ctx.stroke()
   ctx.setLineDash([])
-  /* F 与 2F 标记 */
-  const marks = [[LENS_S - 2 * F, '2F'], [LENS_S - F, 'F'], [LENS_S + F, 'F′'], [LENS_S + 2 * F, '2F′']]
-  for (const [ms, label] of marks) {
-    const x = sToX(ms)
-    ctx.fillStyle = 'rgba(84,110,130,0.9)'
-    ctx.beginPath(); ctx.arc(x, AXIS_Y, 2.2, 0, Math.PI * 2); ctx.fill()
-    ctx.font = `800 8px ${FONT}`
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(label, x, AXIS_Y + 11)
+  const marks = [[-2 * F, '2F'], [-F, 'F'], [F, 'F′'], [2 * F, '2F′']]
+  for (const [dm, label] of marks) {
+    const x = lensX + dm * CM
+    ctx.fillStyle = NB.cyan
+    ctx.beginPath(); ctx.arc(x, AXIS_Y, 2.4, 0, Math.PI * 2); ctx.fill()
+    lbl(ctx, label, x, AXIS_Y + 12, '#BFE0F2', 8.4)
   }
   ctx.restore()
 }
 
-function flameShape(ctx, x, yBase, fh, hw) {
-  ctx.beginPath()
-  ctx.moveTo(x, yBase)
-  ctx.bezierCurveTo(x + hw, yBase - fh * 0.36, x + hw * 0.7, yBase - fh * 0.82, x, yBase - fh)
-  ctx.bezierCurveTo(x - hw * 0.7, yBase - fh * 0.82, x - hw, yBase - fh * 0.36, x, yBase)
-  ctx.closePath()
+function chipW(ctx, text, fs, minW) {
+  ctx.save(); ctx.font = `700 ${fs}px ${FONT}`
+  const w = ctx.measureText(text).width + 28
+  ctx.restore()
+  return Math.max(minW, w)
 }
 
-/** 写实蜡烛：x 中心；restY 为烛台底面 y；
+/** 写实蜡烛（红蜡）：x 中心；restY 为烛台底面 y；
  * mode='obj' 实物；'real' 倒立实像（绕主光轴上下翻转并放大 m 倍）；'virtual' 正立虚像（放大 m 倍、同侧、虚线轮廓） */
 function drawCandle(ctx, x, restY, { mode = 'obj', m = 1, alpha = 1, clock = 0 } = {}) {
   if (alpha <= 0.02) return
@@ -135,217 +126,107 @@ function drawCandle(ctx, x, restY, { mode = 'obj', m = 1, alpha = 1, clock = 0 }
     ctx.scale(m, m)
     ctx.translate(-x, -AXIS_Y)
   }
-  /* 滑块底座（夹在导轨上）——只有实物带底座 */
-  if (mode === 'obj') {
-    const bg = ctx.createLinearGradient(0, restY, 0, restY + 14)
-    bg.addColorStop(0, '#5A636C'); bg.addColorStop(0.5, '#2D3339'); bg.addColorStop(1, '#161A1E')
-    ctx.fillStyle = bg
-    ctx.beginPath(); ctx.roundRect(x - 14, restY, 28, 13, 3); ctx.fill()
-    ctx.strokeStyle = 'rgba(8,10,12,0.9)'; ctx.lineWidth = 1; ctx.stroke()
-    ctx.fillStyle = '#9AA5AE'
-    ctx.beginPath(); ctx.arc(x - 8, restY + 6.5, 1.6, 0, Math.PI * 2); ctx.fill()
-    ctx.beginPath(); ctx.arc(x + 8, restY + 6.5, 1.6, 0, Math.PI * 2); ctx.fill()
-  }
-  /* 蜡身 */
-  const g = ctx.createLinearGradient(x - hw, 0, x + hw, 0)
-  g.addColorStop(0, '#DCC79F'); g.addColorStop(0.3, '#FFF7E4'); g.addColorStop(0.64, '#F5E7CA'); g.addColorStop(1, '#C7AF84')
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(x - hw, restY - CANDLE_H, hw * 2, CANDLE_H, 3); ctx.fill()
-  ctx.strokeStyle = 'rgba(146,122,84,0.65)'; ctx.lineWidth = 1.1; ctx.stroke()
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.beginPath(); ctx.roundRect(x - hw + 3.6, restY - CANDLE_H + 5, 2.6, CANDLE_H - 12, 1.3); ctx.fill()
-  /* 顶面 */
-  ctx.fillStyle = '#FFFBF0'
-  ctx.beginPath(); ctx.ellipse(x, restY - CANDLE_H + 1, hw, 2.6, 0, 0, Math.PI * 2); ctx.fill()
-  ctx.strokeStyle = 'rgba(150,126,88,0.62)'; ctx.lineWidth = 1; ctx.stroke()
-  /* 蜡泪 */
-  ctx.strokeStyle = 'rgba(255,250,235,0.9)'; ctx.lineWidth = 2
-  ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(x - 3.2, restY - CANDLE_H + 3); ctx.lineTo(x - 3.2, restY - CANDLE_H + 10); ctx.stroke()
-  /* 烛芯 */
-  const wickTop = restY - CANDLE_H - WICK
-  ctx.strokeStyle = '#3A2F26'; ctx.lineWidth = 1.6
-  ctx.beginPath(); ctx.moveTo(x, restY - CANDLE_H); ctx.lineTo(x, wickTop); ctx.stroke()
-  /* 火焰（虚像也画火焰，只是整体半透明并带虚线轮廓） */
-  {
-    const cx = x + Math.sin(clock * 6 + x * 0.07) * 0.6
-    const gl = ctx.createRadialGradient(cx, wickTop - FLAME_HALF, 0, cx, wickTop - FLAME_HALF, 26)
-    gl.addColorStop(0, 'rgba(255,178,66,0.34)'); gl.addColorStop(1, 'rgba(255,178,66,0)')
-    ctx.fillStyle = gl
-    ctx.beginPath(); ctx.arc(cx, wickTop - FLAME_HALF, 26, 0, Math.PI * 2); ctx.fill()
-    flameShape(ctx, cx, wickTop + 1.4, FLAME_H, FLAME_HALF * 0.98)
-    const fg = ctx.createRadialGradient(cx, wickTop - FLAME_HALF * 0.6, 1, cx, wickTop - FLAME_HALF, FLAME_H)
-    fg.addColorStop(0, '#FFF9D6'); fg.addColorStop(0.34, '#FFD54F'); fg.addColorStop(0.72, '#FF9800'); fg.addColorStop(1, '#FF6F3C')
-    ctx.fillStyle = fg; ctx.fill()
-    flameShape(ctx, cx, wickTop, FLAME_H * 0.5, FLAME_HALF * 0.5)
-    ctx.fillStyle = 'rgba(255,252,230,0.92)'; ctx.fill()
-  }
+  drawCandleReal(ctx, x, restY, {
+    w: CANDLE_W, h: CANDLE_H, lit: true, clock, wax: 'red', flameH: FLAME_H, wick: WICK,
+    holder: mode === 'obj', shadow: mode === 'obj',
+  })
   if (ghost) {
+    const wickTop = restY - CANDLE_H - WICK
     ctx.setLineDash([4.5, 3.2])
-    ctx.strokeStyle = 'rgba(84,116,138,0.9)'; ctx.lineWidth = 1.3
+    ctx.strokeStyle = 'rgba(220,190,255,0.95)'; ctx.lineWidth = 1.4
     ctx.beginPath(); ctx.roundRect(x - hw - 3, wickTop - FLAME_H - 3, hw * 2 + 6, CANDLE_H + WICK + FLAME_H + 6, 5); ctx.stroke()
     ctx.setLineDash([])
   }
   ctx.restore()
 }
 
-function drawLens(ctx) {
-  ctx.save()
-  /* 支架与滑块 */
-  const bg = ctx.createLinearGradient(0, BENCH_Y, 0, BENCH_Y + 14)
-  bg.addColorStop(0, '#5A636C'); bg.addColorStop(0.5, '#2D3339'); bg.addColorStop(1, '#161A1E')
-  ctx.fillStyle = bg
-  ctx.beginPath(); ctx.roundRect(-14, BENCH_Y, 28, 13, 3); ctx.fill()
-  ctx.strokeStyle = 'rgba(8,10,12,0.9)'; ctx.lineWidth = 1; ctx.stroke()
-  ctx.fillStyle = '#48525B'
-  ctx.fillRect(-2, AXIS_Y + LENS_HALF + 4, 4, BENCH_Y - (AXIS_Y + LENS_HALF + 4))
-  /* 透镜框（黑色细环） */
-  ctx.beginPath()
-  ctx.moveTo(0, AXIS_Y - LENS_HALF - 1.5)
-  ctx.quadraticCurveTo(LENS_HALF * 0.66 + 2.5, AXIS_Y, 0, AXIS_Y + LENS_HALF + 1.5)
-  ctx.quadraticCurveTo(-LENS_HALF * 0.66 - 2.5, AXIS_Y, 0, AXIS_Y - LENS_HALF - 1.5)
-  ctx.closePath()
-  ctx.strokeStyle = '#2C353C'; ctx.lineWidth = 3; ctx.stroke()
-  /* 镜片 */
-  ctx.beginPath()
-  ctx.moveTo(0, AXIS_Y - LENS_HALF + 1)
-  ctx.quadraticCurveTo(LENS_HALF * 0.66 - 0.5, AXIS_Y, 0, AXIS_Y + LENS_HALF - 1)
-  ctx.quadraticCurveTo(-LENS_HALF * 0.66 + 0.5, AXIS_Y, 0, AXIS_Y - LENS_HALF + 1)
-  ctx.closePath()
-  const g = ctx.createLinearGradient(-LENS_HALF * 0.4, 0, LENS_HALF * 0.4, 0)
-  g.addColorStop(0, 'rgba(176,220,242,0.85)'); g.addColorStop(0.42, 'rgba(242,251,255,0.86)')
-  g.addColorStop(0.7, 'rgba(198,230,246,0.80)'); g.addColorStop(1, 'rgba(142,198,226,0.86)')
-  ctx.fillStyle = g; ctx.fill()
-  ctx.strokeStyle = 'rgba(62,116,146,0.95)'; ctx.lineWidth = 1.4; ctx.stroke()
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.4
-  ctx.beginPath(); ctx.moveTo(-3.2, AXIS_Y - 8); ctx.lineTo(-3.2, AXIS_Y - 1); ctx.stroke()
-  ctx.restore()
-}
-
-/** 光屏：x 为屏中心，屏面 12×22 cm，中心在主光轴上；blur 时屏上只有一片没对准的模糊光斑 */
-function drawScreen(ctx, x, { alpha = 1, sharp = false, blur = false } = {}) {
-  if (alpha <= 0.02) return
-  const hw = SCREEN_W / 2
-  ctx.save()
-  ctx.globalAlpha *= alpha
-  ctx.fillStyle = '#48525B'
-  ctx.fillRect(x - 2, AXIS_Y + SCREEN_HALF - 1, 4, Math.max(0, BENCH_Y - (AXIS_Y + SCREEN_HALF)))
-  /* 屏面 */
-  const g = ctx.createLinearGradient(0, AXIS_Y - SCREEN_HALF, 0, AXIS_Y + SCREEN_HALF)
-  g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.55, '#F5F8FA'); g.addColorStop(1, '#DEE6EC')
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(x - hw, AXIS_Y - SCREEN_HALF, SCREEN_W, SCREEN_HALF * 2, 3.5); ctx.fill()
-  ctx.strokeStyle = '#8E9DA9'; ctx.lineWidth = 1.7; ctx.stroke()
-  ctx.strokeStyle = 'rgba(148,162,174,0.45)'; ctx.lineWidth = 1
-  ctx.beginPath(); ctx.roundRect(x - hw + 4, AXIS_Y - SCREEN_HALF + 4, SCREEN_W - 8, SCREEN_HALF * 2 - 8, 2); ctx.stroke()
-  /* 底脚（屏面下方可见的黑色夹座） */
-  const by = Math.max(AXIS_Y + SCREEN_HALF, BENCH_Y) + 1
-  if (by < BENCH_Y + 14) {
-    const bg = ctx.createLinearGradient(0, by, 0, by + 12)
-    bg.addColorStop(0, '#5A636C'); bg.addColorStop(0.5, '#2D3339'); bg.addColorStop(1, '#161A1E')
-    ctx.fillStyle = bg
-    ctx.beginPath(); ctx.roundRect(x - 14, by, 28, 12, 3); ctx.fill()
-  }
-  if (blur && !sharp) {
-    /* 没有对准：屏上只有一片模糊光斑 */
-    const gl = ctx.createRadialGradient(x, AXIS_Y, 0, x, AXIS_Y, 30)
-    gl.addColorStop(0, 'rgba(255,176,96,0.30)'); gl.addColorStop(1, 'rgba(255,176,96,0)')
-    ctx.fillStyle = gl
-    ctx.beginPath(); ctx.arc(x, AXIS_Y, 30, 0, Math.PI * 2); ctx.fill()
-  }
-  ctx.restore()
-}
-
-function chipW(ctx, text, fs, minW) {
-  ctx.save(); ctx.font = `700 ${fs}px ${FONT}`
-  const w = ctx.measureText(text).width + 28
-  ctx.restore()
-  return Math.max(minW, w)
-}
-
-/** 光线：平行主光轴的光线（经焦點 F′）、过光心的光线（方向不变） */
-function drawRays(ctx, s, u) {
+/** 光线：平行主光轴的光线（经焦点 F′）、过光心的光线（方向不变）；透镜中心在 lx（px） */
+function drawRays(ctx, s, u, lx) {
   const tipY = AXIS_Y - H_TIP
-  const xo = -u * CM
+  const xo = lx - u * CM
   const im = imageOf(u)
   if (im.kind === 'real') {
-    const xi = im.v * CM
+    const xi = lx + im.v * CM
     const iy = AXIS_Y + im.m * H_TIP
     ctx.save()
-    const seg = (pts, color, alpha = 1) => {
-      ctx.save(); ctx.globalAlpha *= alpha
-      ctx.strokeStyle = color; ctx.lineWidth = 1.7; ctx.lineCap = 'round'
-      ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke()
-      /* 外晕 */
-      ctx.lineWidth = 5; ctx.globalAlpha *= 0.14
-      ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke()
+    const seg = (pts, color, alpha = 1, width = 1.8) => {
+      ctx.save(); ctx.globalAlpha *= alpha; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+      const path = () => { ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke() }
+      ctx.strokeStyle = color; ctx.lineWidth = width + 5; ctx.globalAlpha *= 0.16; path()
+      ctx.globalAlpha /= 0.16
+      ctx.lineWidth = width; path()
+      ctx.strokeStyle = 'rgba(255,248,240,0.55)'; ctx.lineWidth = width * 0.4; path()
       ctx.restore()
     }
-    seg([[xo, tipY], [0, tipY]], '#FF7A1A')
-    seg([[0, tipY], [xi, iy]], '#FF7A1A')
-    seg([[xo, tipY], [0, AXIS_Y]], '#1E88E5')
-    seg([[0, AXIS_Y], [xi, iy]], '#1E88E5')
+    seg([[xo, tipY], [lx, tipY]], '#FF9A4D')
+    seg([[lx, tipY], [xi, iy]], '#FF9A4D')
+    seg([[xo, tipY], [lx, AXIS_Y]], '#4FB3FF')
+    seg([[lx, AXIS_Y], [xi, iy]], '#4FB3FF')
     ctx.restore()
-    /* xi 与 vS 位置可能不同：光线仍汇聚到理论像点 xi（学生拖光屏对准它） */
     return { xi, iy }
   }
   if (im.kind === 'virtual') {
-    const xi = im.v * CM /* 负：左侧 */
-    const iy = AXIS_Y - im.m * H_TIP /* 正立虚像：像尖在光轴上方 */
-    const xe = 320
+    const xi = lx + im.v * CM
+    const iy = AXIS_Y - im.m * H_TIP
+    const xe = lx + 320
     const k1 = (AXIS_Y - tipY) / (F * CM)
-    const k2 = (tipY - AXIS_Y) / xo
+    const k2 = (tipY - AXIS_Y) / (lx - xo)
     ctx.save()
-    const seg = (pts, color, { alpha = 1, dash = null, w = 1.7 } = {}) => {
+    const seg = (pts, color, { alpha = 1, dash = null, w = 1.8 } = {}) => {
       ctx.save(); ctx.globalAlpha *= alpha
-      ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'
+      ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
       if (dash) ctx.setLineDash(dash)
       ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke()
       ctx.restore()
     }
-    seg([[xo, tipY], [0, tipY]], '#FF7A1A')
-    seg([[xo, tipY], [0, AXIS_Y]], '#1E88E5')
-    seg([[0, tipY], [xe, tipY + k1 * xe]], '#FF7A1A')
-    seg([[0, AXIS_Y], [xe, AXIS_Y + k2 * xe]], '#1E88E5')
-    seg([[0, tipY], [xi, iy]], '#FF7A1A', { dash: [5, 4], w: 1.4, alpha: 0.85 })
-    seg([[xo, tipY], [xi, iy]], '#1E88E5', { dash: [5, 4], w: 1.4, alpha: 0.85 })
+    seg([[xo, tipY], [lx, tipY]], '#FF9A4D')
+    seg([[xo, tipY], [lx, AXIS_Y]], '#4FB3FF')
+    seg([[lx, tipY], [xe, tipY + k1 * (xe - lx)]], '#FF9A4D')
+    seg([[lx, AXIS_Y], [xe, AXIS_Y + k2 * (xe - lx)]], '#4FB3FF')
+    seg([[lx, tipY], [xi, iy]], '#FFB27A', { dash: [5, 4], w: 1.5, alpha: 0.9 })
+    seg([[xo, tipY], [xi, iy]], '#7FC8FF', { dash: [5, 4], w: 1.5, alpha: 0.9 })
     ctx.restore()
     return { xi, iy }
   }
-  /* u = f：折射光平行射出 */
-  const xe = 320
+  const xe = lx + 320
   const k1 = (AXIS_Y - tipY) / (F * CM)
-  const k2 = (tipY - AXIS_Y) / xo
+  const k2 = (tipY - AXIS_Y) / (lx - xo)
   ctx.save()
-  ctx.strokeStyle = '#FF7A1A'; ctx.lineWidth = 1.7; ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(xo, tipY); ctx.lineTo(0, tipY); ctx.lineTo(xe, tipY + k1 * xe); ctx.stroke()
-  ctx.strokeStyle = '#1E88E5'
-  ctx.beginPath(); ctx.moveTo(xo, tipY); ctx.lineTo(0, AXIS_Y); ctx.lineTo(xe, AXIS_Y + k2 * xe); ctx.stroke()
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round'
+  const seg = (pts, color) => {
+    ctx.strokeStyle = color; ctx.lineWidth = 6.5; ctx.globalAlpha = 0.16
+    ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke()
+    ctx.globalAlpha = 1; ctx.lineWidth = 1.8
+    ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke()
+  }
+  seg([[xo, tipY], [lx, tipY], [xe, tipY + k1 * (xe - lx)]], '#FF9A4D')
+  seg([[xo, tipY], [lx, AXIS_Y], [xe, AXIS_Y + k2 * (xe - lx)]], '#4FB3FF')
   ctx.restore()
   return null
 }
 
 function drawGhost(ctx, key, clock) {
   if (!key) return
-  const a = 0.44 + 0.28 * Math.abs(Math.sin(clock * 3.4))
+  const a = 0.55 + 0.25 * Math.abs(Math.sin(clock * 3.4))
   ctx.save()
-  ctx.strokeStyle = `rgba(230,126,20,${a})`
-  ctx.fillStyle = 'rgba(255,183,77,0.10)'
+  ctx.strokeStyle = `rgba(255,180,92,${a})`
+  ctx.fillStyle = 'rgba(255,180,92,0.10)'
   ctx.lineWidth = 1.8
   ctx.setLineDash([6, 4])
   if (key === 'bench') {
-    ctx.beginPath(); ctx.roundRect(-300, BENCH_Y, 600, 18, 4); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '光具座放这里（0~100 cm）', 0, BENCH_Y - 20, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    ctx.beginPath(); ctx.roundRect(-320, BENCH_Y - 4, 640, BENCH_H + 6, 5); ctx.fill(); ctx.stroke()
+    lbl(ctx, '光具座放这里（0~100 cm）', 0, BENCH_Y - 24, '#FFC27A', 11)
   } else if (key === 'candle') {
-    ctx.beginPath(); ctx.roundRect(-30 * CM - 12, AXIS_Y - 10, 24, BENCH_Y - AXIS_Y + 10, 4); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '蜡烛装在 20 cm 刻度处', -30 * CM, AXIS_Y - 30, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    const x = sToX(20)
+    ctx.beginPath(); ctx.roundRect(x - 16, AXIS_Y - 14, 32, BENCH_Y - AXIS_Y + 14, 4); ctx.fill(); ctx.stroke()
+    lbl(ctx, '蜡烛装在 20 cm 刻度处', x, AXIS_Y - 32, '#FFC27A', 11)
   } else if (key === 'lens') {
-    ctx.beginPath(); ctx.roundRect(-LENS_HALF, AXIS_Y - LENS_HALF, LENS_HALF * 2, LENS_HALF * 2, 6); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '凸透镜装在 50 cm 刻度处', 0, AXIS_Y - LENS_HALF - 16, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    ctx.beginPath(); ctx.arc(0, AXIS_Y, LENS_HALF + 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+    lbl(ctx, '凸透镜装在 50 cm 刻度处', 0, AXIS_Y - LENS_HALF - 18, '#FFC27A', 11)
   } else if (key === 'screen') {
     const x = sToX(58)
     ctx.beginPath(); ctx.roundRect(x - SCREEN_W / 2, AXIS_Y - SCREEN_HALF, SCREEN_W, SCREEN_HALF * 2, 5); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '光屏', x, AXIS_Y - SCREEN_HALF - 14, `rgba(180,96,10,${Math.min(1, a + 0.3)})`, { fs: 11 })
+    lbl(ctx, '光屏', x, AXIS_Y - SCREEN_HALF - 14, '#FFC27A', 11)
   }
   ctx.setLineDash([])
   ctx.restore()
@@ -354,13 +235,14 @@ function drawGhost(ctx, key, clock) {
 function drawVarDim(ctx, x1, x2, y, color, label) {
   if (Math.abs(x2 - x1) < 14) return
   ctx.save()
-  ctx.strokeStyle = color; ctx.lineWidth = 1.7
+  ctx.strokeStyle = color; ctx.lineWidth = 1.8
   ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke()
-  const tick = x => { ctx.beginPath(); ctx.moveTo(x, y - 4.5); ctx.lineTo(x, y + 4.5); ctx.stroke() }
+  const tick = x => { ctx.beginPath(); ctx.moveTo(x, y - 5); ctx.lineTo(x, y + 5); ctx.stroke() }
   tick(x1); tick(x2)
-  ctx.beginPath(); ctx.moveTo(x1 + 1, y); ctx.lineTo(x1 + 6.5, y - 3); ctx.lineTo(x1 + 6.5, y + 3); ctx.closePath(); ctx.fillStyle = color; ctx.fill()
-  ctx.beginPath(); ctx.moveTo(x2 - 1, y); ctx.lineTo(x2 - 6.5, y - 3); ctx.lineTo(x2 - 6.5, y + 3); ctx.closePath(); ctx.fill()
-  drawOutlinedText(ctx, label, (x1 + x2) / 2, y - 8, color, { fs: 9.6 })
+  ctx.fillStyle = color
+  ctx.beginPath(); ctx.moveTo(x1 + 1, y); ctx.lineTo(x1 + 7, y - 3.2); ctx.lineTo(x1 + 7, y + 3.2); ctx.closePath(); ctx.fill()
+  ctx.beginPath(); ctx.moveTo(x2 - 1, y); ctx.lineTo(x2 - 7, y - 3.2); ctx.lineTo(x2 - 7, y + 3.2); ctx.closePath(); ctx.fill()
+  lbl(ctx, label, (x1 + x2) / 2, y - 9, color, 9.8)
   ctx.restore()
 }
 
@@ -374,8 +256,9 @@ export default function NbConvexLensLab() {
     installed: { bench: false, candle: false, lens: false, screen: false },
     buildMsg: INIT_MSG,
     lift: LIFT_START, /* 蜡烛底座相对导轨的抬升量（px） */
-    u: 30, /* 物距 cm */
-    vS: 8, /* 光屏位置（透镜右侧 cm） */
+    candleS: 20, /* 蜡烛所在刻度（cm） */
+    lensS: LENS_S, /* 凸透镜所在刻度（cm） */
+    screenS: 58, /* 光屏所在刻度（cm） */
     rows: [],
     atFSeen: false,
     insideSeen: false,
@@ -383,12 +266,10 @@ export default function NbConvexLensLab() {
     clock: 0,
   })
 
-  const keyFn = s => `${s.phase}|${Math.round(s.u * 10)}|${Math.round(s.vS * 10)}|${Math.round(s.lift * 10)}|${s.rows.length}|${s.atFSeen ? 1 : 0}|${s.insideSeen ? 1 : 0}|${PART_ORDER.map(k => (s.installed[k] ? 1 : 0)).join('')}|${s.buildMsg}`
+  const keyFn = s => `${s.phase}|${Math.round(s.candleS * 10)}|${Math.round(s.lensS * 10)}|${Math.round(s.screenS * 10)}|${Math.round(s.lift * 10)}|${s.rows.length}|${s.atFSeen ? 1 : 0}|${s.insideSeen ? 1 : 0}|${PART_ORDER.map(k => (s.installed[k] ? 1 : 0)).join('')}|${s.buildMsg}`
   const { canvasRef, bump, toDesign } = useNbCanvas(S_, draw, keyFn)
 
-  const zoneOfU = s => zoneOf(s.u)
-  const sharpOf = s => isSharp(s.u, s.vS)
-  const alignOff = s => (BENCH_Y + s.lift - FLAME_C_H) - AXIS_Y /* 烛焰中心相对光轴：正=偏低（在光轴下方） */
+  const alignOff = s => (BENCH_Y + s.lift - FLAME_C_H) - AXIS_Y
 
   function install(key) {
     const s = S_.current
@@ -400,21 +281,23 @@ export default function NbConvexLensLab() {
     }
     s.installed[key] = true
     if (key === 'bench') s.buildMsg = '光具座放好了（0~100 cm 刻度）。接着把点燃的蜡烛装到 20 cm 刻度处（u = 30 cm）。'
-    else if (key === 'candle') s.buildMsg = '蜡烛装好了。接着把凸透镜（f = 10 cm）固定在 50 cm 刻度处。'
+    else if (key === 'candle') s.buildMsg = '蜡烛装好了。接着把凸透镜（f = 10 cm）装在 50 cm 刻度处。'
     else if (key === 'lens') s.buildMsg = '凸透镜装好了。再把光屏装到导轨上。'
     else if (key === 'screen') s.buildMsg = '器材装齐了！现在烛焰偏低——按住蜡烛上下拖动，把烛焰中心调到与透镜光心同一高度（三心同高）。'
     if (PART_ORDER.every(k => s.installed[k])) {
       s.phase = 'align'
       s.lift = LIFT_START
-      s.u = 30
-      s.vS = 8
+      s.candleS = 20
+      s.lensS = LENS_S
+      s.screenS = 58
       s.buildMsg = '器材装齐了！现在烛焰偏低——按住蜡烛上下拖动，把烛焰中心调到与透镜光心同一高度（三心同高）。'
     }
     bump()
   }
 
   function observeUpdate(s) {
-    const z = zoneOf(s.u)
+    const u = uOf(s)
+    const z = zoneOf(u)
     if (z === 'atF' && !s.atFSeen) {
       s.atFSeen = true
       if (s.phase === 'measure' || s.phase === 'special') {
@@ -424,8 +307,8 @@ export default function NbConvexLensLab() {
     if (z === 'inside' && !s.insideSeen) {
       s.insideSeen = true
       if (s.phase === 'measure' || s.phase === 'special') {
-        const im = imageOf(s.u)
-        s.buildMsg = `u < f（u = ${s.u.toFixed(1)} cm）：透过透镜看到正立、放大的虚像（放大 ${im.m.toFixed(1)} 倍），像与物同侧，光屏上承接不到——放大镜。`
+        const im = imageOf(u)
+        s.buildMsg = `u < f（u = ${u.toFixed(1)} cm）：透过透镜看到正立、放大的虚像（放大 ${im.m.toFixed(1)} 倍），像与物同侧，光屏上承接不到——放大镜。`
       }
     }
     if (s.phase === 'measure' && s.rows.length >= 3) {
@@ -440,9 +323,11 @@ export default function NbConvexLensLab() {
 
   function record() {
     const s = S_.current
+    const u = uOf(s)
+    const v = vOf(s)
     if (s.phase !== 'measure' || s.drag) return
-    if (!canRecord(s.u, s.vS, s.rows)) return
-    const row = recordRow(s.rows.length + 1, s.u)
+    if (!canRecord(u, v, s.rows)) return
+    const row = recordRow(s.rows.length + 1, u)
     s.rows.push(row)
     if (s.rows.length >= 3) {
       if (s.atFSeen && s.insideSeen) {
@@ -470,8 +355,9 @@ export default function NbConvexLensLab() {
     s.installed = { bench: false, candle: false, lens: false, screen: false }
     s.buildMsg = INIT_MSG
     s.lift = LIFT_START
-    s.u = 30
-    s.vS = 8
+    s.candleS = 20
+    s.lensS = LENS_S
+    s.screenS = 58
     s.rows = []
     s.atFSeen = false
     s.insideSeen = false
@@ -479,27 +365,56 @@ export default function NbConvexLensLab() {
     bump()
   }
 
-  /* ---------- 交互 ---------- */
-  const candleXOf = s => -s.u * CM
-  const screenXOf = s => s.vS * CM
+  /* ---------- 交互（NB：装好后任意阶段可拖） ---------- */
+  const candleXOf = s => (s.candleS - LENS_S) * CM
+  const lensXOf = s => (s.lensS - LENS_S) * CM
+  const screenXOf = s => (s.screenS - LENS_S) * CM
 
   function hitCandle(p, s) {
-    return Math.abs(p.x - candleXOf(s)) < 22 && p.y > AXIS_Y - 26 && p.y < BENCH_Y + 8
+    return Math.abs(p.x - candleXOf(s)) < 24 && p.y > AXIS_Y - 28 && p.y < BENCH_Y + 22
+  }
+  function hitLens(p, s) {
+    return Math.abs(p.x - lensXOf(s)) < LENS_HALF + 10 && p.y > AXIS_Y - LENS_HALF - 8 && p.y < BENCH_Y + 22
   }
   function hitScreen(p, s) {
-    return Math.abs(p.x - screenXOf(s)) < SCREEN_W / 2 + 4 && p.y > AXIS_Y - SCREEN_HALF - 6 && p.y < BENCH_Y + 8
+    return Math.abs(p.x - screenXOf(s)) < SCREEN_W / 2 + 5 && p.y > AXIS_Y - SCREEN_HALF - 8 && p.y < AXIS_Y + SCREEN_HALF + 8
   }
+
+  const canDrag = s => s.phase !== 'build'
 
   function onDown(ev) {
     const s = S_.current
+    if (!canDrag(s)) return
     const p = toDesign(ev)
-    if (s.phase === 'align' && hitCandle(p, s)) {
-      s.drag = { type: 'lift', gy: p.y - s.lift }
+    if (hitCandle(p, s) && s.installed.candle) {
+      s.drag = { type: s.phase === 'align' ? 'lift' : 'candle', gy: p.y - s.lift, gx: p.x - candleXOf(s) }
       ev.preventDefault()
-    } else if (s.phase === 'measure' || s.phase === 'special') {
-      if (hitCandle(p, s)) { s.drag = { type: 'u' }; ev.preventDefault() }
-      else if (hitScreen(p, s)) { s.drag = { type: 'vS' }; ev.preventDefault() }
+    } else if (hitScreen(p, s) && s.installed.screen) {
+      s.drag = { type: 'screen', gx: p.x - screenXOf(s) }
+      ev.preventDefault()
+    } else if (hitLens(p, s) && s.installed.lens) {
+      s.drag = { type: 'lens', gx: p.x - lensXOf(s) }
+      ev.preventDefault()
     }
+  }
+
+  function moveCandleTo(s, xPx) {
+    const cm = LENS_S + xPx / CM
+    const lo = Math.max(CANDLE_MIN_S, s.lensS - CANDLE_MAX_GAP)
+    const hi = s.lensS - CANDLE_MIN_GAP
+    s.candleS = clamp(snapHalf(cm), lo, hi)
+  }
+  function moveLensTo(s, xPx) {
+    const cm = LENS_S + xPx / CM
+    const lo = Math.max(s.candleS + CANDLE_MIN_GAP, s.screenS - SCREEN_MAX_GAP)
+    const hi = Math.min(s.candleS + CANDLE_MAX_GAP, s.screenS - SCREEN_MIN_GAP)
+    s.lensS = clamp(snapHalf(cm), lo, hi)
+  }
+  function moveScreenTo(s, xPx) {
+    const cm = LENS_S + xPx / CM
+    const lo = s.lensS + SCREEN_MIN_GAP
+    const hi = Math.min(100, s.lensS + SCREEN_MAX_GAP)
+    s.screenS = clamp(snapHalf(cm), lo, hi)
   }
 
   function onMove(ev) {
@@ -509,21 +424,32 @@ export default function NbConvexLensLab() {
       const c = canvasRef.current
       if (c) {
         let cur = 'default'
-        if (s.phase === 'align' && hitCandle(p, s)) cur = 'ns-resize'
-        if ((s.phase === 'measure' || s.phase === 'special') && (hitCandle(p, s) || hitScreen(p, s))) cur = 'grab'
+        if (canDrag(s)) {
+          if (s.phase === 'align' && hitCandle(p, s)) cur = 'ns-resize'
+          else if (hitCandle(p, s) && s.installed.candle) cur = 'ew-resize'
+          else if (hitLens(p, s) && s.installed.lens) cur = 'ew-resize'
+          else if (hitScreen(p, s) && s.installed.screen) cur = 'ew-resize'
+        }
         c.style.cursor = cur
       }
       return
     }
     if (s.drag.type === 'lift') {
       s.lift = clamp(p.y - s.drag.gy, LIFT_TARGET - 14, LIFT_TARGET + 30)
+      /* 同一次拖动里也允许左右微调蜡烛位置 */
+      if (Math.abs(p.x - s.drag.gx - candleXOf(s)) > 3) moveCandleTo(s, p.x - s.drag.gx)
       ev.preventDefault()
-    } else if (s.drag.type === 'u') {
-      s.u = snapU(Math.abs(p.x) / CM)
+    } else if (s.drag.type === 'candle') {
+      moveCandleTo(s, p.x - (s.drag.gx || 0))
       observeUpdate(s)
       ev.preventDefault()
-    } else if (s.drag.type === 'vS') {
-      s.vS = snapVS(p.x / CM)
+    } else if (s.drag.type === 'lens') {
+      moveLensTo(s, p.x - (s.drag.gx || 0))
+      observeUpdate(s)
+      ev.preventDefault()
+    } else if (s.drag.type === 'screen') {
+      moveScreenTo(s, p.x - (s.drag.gx || 0))
+      observeUpdate(s)
       ev.preventDefault()
     }
   }
@@ -533,34 +459,39 @@ export default function NbConvexLensLab() {
     if (!s.drag) return
     const type = s.drag.type
     s.drag = null
+    const u = uOf(s)
+    const v = vOf(s)
+    const z = zoneOf(u)
+    const sharp = isSharp(u, v)
     if (type === 'lift') {
       if (Math.abs(alignOff(s)) <= 2.6) {
         s.lift = LIFT_TARGET
         s.phase = 'measure'
-        s.u = 30
-        s.vS = 8
+        s.candleS = 20
+        s.screenS = 58
         s.buildMsg = '三心同高 ✓ 烛焰中心、透镜光心、光屏中心在同一高度。拖动蜡烛改变物距 u，再拖动光屏找到最清晰的像。'
       } else {
         const off = alignOff(s)
         s.buildMsg = `还没同高：烛焰中心比透镜光心${off > 0 ? '低' : '高'} ${(Math.abs(off) / CM).toFixed(1)} cm。继续上下拖动蜡烛，让烛焰中心落在虚线（主光轴）上。`
       }
-    } else if (type === 'u' || type === 'vS') {
+    } else if (type === 'candle' || type === 'lens' || type === 'screen') {
       observeUpdate(s)
       if (s.phase !== 'done') {
-        const z = zoneOf(s.u)
         if (z === 'atF') {
           s.buildMsg = 'u = f = 10.0 cm：折射后的光平行射出，不能会聚成像——光屏上找不到像（不成像）。再把蜡烛移到 u < f 处看看。'
         } else if (z === 'inside') {
-          const im = imageOf(s.u)
-          s.buildMsg = `u = ${s.u.toFixed(1)} cm < f：透过透镜看到正立、放大的虚像（放大 ${im.m.toFixed(1)} 倍，像与物同侧），光屏上承接不到——放大镜。`
-        } else if (type === 'vS' && sharpOf(s)) {
-          s.buildMsg = `光屏上的像最清晰了！倒立、${ZONE_LABEL[z].replace('倒立、', '')}，v = ${s.vS.toFixed(1)} cm。${s.rows.some(r => r.zone === z) ? `这一区域（${ZONE_SHORT[z]}）已经记过了——换个物距范围再找。` : '点「记录这一组数据」把它记下来。'}`
-        } else if (type === 'vS' && !sharpOf(s)) {
+          const im = imageOf(u)
+          s.buildMsg = `u = ${u.toFixed(1)} cm < f：透过透镜看到正立、放大的虚像（放大 ${im.m.toFixed(1)} 倍，像与物同侧），光屏上承接不到——放大镜。`
+        } else if (type === 'screen' && sharp) {
+          s.buildMsg = `光屏上的像最清晰了！倒立、${ZONE_LABEL[z].replace('倒立、', '')}，v = ${v.toFixed(1)} cm。${s.rows.some(r => r.zone === z) ? `这一区域（${ZONE_SHORT[z]}）已经记过了——换个物距范围再找。` : '点「记录这一组数据」把它记下来。'}`
+        } else if (type === 'screen' && !sharp) {
           s.buildMsg = '光屏上还是模糊的光斑——继续左右拖动光屏，直到屏上的像最清晰。'
-        } else if (type === 'u' && sharpOf(s)) {
+        } else if (type === 'lens') {
+          s.buildMsg = `凸透镜移到了 ${s.lensS.toFixed(1)} cm 刻度处：物距 u = ${u.toFixed(1)} cm，像的位置也变了——再拖光屏找到最清晰的像。`
+        } else if (type === 'candle' && sharp) {
           s.buildMsg = '像还是清晰的——点「记录这一组数据」，或者换个物距范围再找像。'
         } else {
-          s.buildMsg = `蜡烛移到了 u = ${s.u.toFixed(1)} cm。左右拖动光屏，直到光屏上出现最清晰的像。`
+          s.buildMsg = `蜡烛移到了 u = ${u.toFixed(1)} cm。左右拖动光屏，直到光屏上出现最清晰的像。`
         }
       }
     }
@@ -576,95 +507,131 @@ export default function NbConvexLensLab() {
   function draw(ctx, R, s) {
     const W = R.W
     const H = R.H
-    ctx.fillStyle = '#F5F9FC'
-    ctx.fillRect(0, 0, W, H)
+    drawNbBackdrop(ctx, W, H, { spotY: H * 0.42, floorY: H * 0.74 })
     ctx.save()
     ctx.translate(W / 2, H / 2)
 
-    drawDeskBackdrop(ctx, W, H, BENCH_Y + 18)
-
     const inst = s.installed
     const cnt = instCount(s)
+    const u = uOf(s)
+    const vS = vOf(s)
+    const xo = candleXOf(s)
+    const lx = lensXOf(s)
+    const xs = screenXOf(s)
+    const im = imageOf(u)
+    const z = zoneOf(u)
+    const sharp = isSharp(u, vS)
+    const explore = s.phase === 'measure' || s.phase === 'special' || s.phase === 'done'
+    const restY = BENCH_Y + s.lift
+    const candleRest = s.phase === 'build' || s.phase === 'align' ? restY : BENCH_Y + LIFT_TARGET
 
     if (s.phase === 'build' && cnt === 0) {
       ctx.save()
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#607D8B'
-      ctx.fillText('光具座上还没有器材', 0, -56)
-      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#90A4AE'
-      ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, -32)
+      ctx.font = `800 16px ${FONT}`; ctx.fillStyle = '#C9DCE8'
+      ctx.fillText('光具座上还没有器材', 0, -64)
+      ctx.font = `600 11.5px ${FONT}`; ctx.fillStyle = '#8EA8B8'
+      ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, -38)
       ctx.restore()
     }
 
-    if (inst.bench) drawRail(ctx)
+    if (inst.bench) {
+      drawBenchReal(ctx, {
+        x0: -300, x1: 300, topY: BENCH_Y, h: BENCH_H,
+        zeroX: -300, pxPerCm: CM, cmFrom: 0, cmTo: 100, tag: '光具座',
+      })
+      drawAxis(ctx, lx)
+    }
 
-    const xo = -s.u * CM
-    const xs = s.vS * CM
-    const im = imageOf(s.u)
-    const z = zoneOf(s.u)
-    const sharp = isSharp(s.u, s.vS)
-    const explore = s.phase === 'measure' || s.phase === 'special' || s.phase === 'done'
-    const restY = BENCH_Y + s.lift
+    /* 立柱 / 滑块（在器件后面） */
+    if (inst.candle) {
+      drawRiderReal(ctx, xo, { railTop: BENCH_Y, railH: BENCH_H, postTop: candleRest - 1, postW: 5, w: 28 })
+    }
+    if (inst.lens) {
+      drawRiderReal(ctx, lx, { railTop: BENCH_Y, railH: BENCH_H, postTop: AXIS_Y + LENS_HALF - 1, postW: 5, w: 28 })
+    }
+    if (inst.screen) {
+      drawRiderReal(ctx, xs, { railTop: BENCH_Y, railH: BENCH_H, postTop: AXIS_Y + SCREEN_HALF - 6, postW: 5, w: 28 })
+    }
 
-    /* 光屏：只有 u > f 的实像、且还没对准时，屏上才是一片模糊光斑；u = f / u < f 屏上没有像 */
-    if (inst.screen) drawScreen(ctx, xs, { sharp: explore && sharp, blur: explore && im.kind === 'real' && !sharp })
+    /* 光屏 */
+    if (inst.screen) {
+      drawScreenReal(ctx, {
+        x: xs, top: AXIS_Y - SCREEN_HALF, bottom: AXIS_Y + SCREEN_HALF,
+        w: SCREEN_W, postBottom: BENCH_Y + 4,
+      })
+    }
 
-    /* 蜡烛（align 阶段用 lift，其它阶段固定在 LIFT_TARGET） */
-    const candleRest = s.phase === 'build' || s.phase === 'align' ? restY : BENCH_Y + LIFT_TARGET
-    if (inst.candle) drawCandle(ctx, xo, candleRest, { clock: s.clock })
-    /* 透镜 */
-    if (inst.lens) drawLens(ctx)
-
-    /* 光路与像（三心同高以后） */
+    /* 光路与像（三心同高以后；先画虚像光线，再画蜡烛/透镜，避免压住透镜） */
     if (explore && inst.candle && inst.lens) {
-      /* 先画光屏上的清晰像（若有） */
-      if (sharp && im.kind === 'real') {
-        drawCandle(ctx, xs, BENCH_Y + LIFT_TARGET, { mode: 'real', m: im.m, alpha: 0.96, clock: s.clock })
-      }
       if (im.kind === 'virtual') {
-        drawCandle(ctx, im.v * CM, BENCH_Y + LIFT_TARGET, { mode: 'virtual', m: im.m, alpha: 0.6, clock: s.clock })
+        drawCandle(ctx, lx + im.v * CM, BENCH_Y + LIFT_TARGET, { mode: 'virtual', m: im.m, alpha: 0.62, clock: s.clock })
       }
-      drawRays(ctx, s, s.u)
+      drawRays(ctx, s, u, lx)
       if (im.kind === 'real' && !sharp) {
-        /* 光线汇聚点（还没有屏对准时的亮点） */
-        drawOutlinedText(ctx, '光线会聚在这里', im.v * CM, AXIS_Y + im.m * H_TIP + 16, '#1E88E5', { fs: 9.5 })
+        lbl(ctx, '光线会聚在这里', lx + im.v * CM, AXIS_Y + im.m * H_TIP + 18, '#8FD0FF', 9.5)
+      }
+      /* 光屏上的清晰像（按屏面位置画出倒立的像） */
+      if (sharp && im.kind === 'real') {
+        ctx.save()
+        ctx.beginPath(); ctx.rect(xs - SCREEN_W / 2 + 3, AXIS_Y - SCREEN_HALF + 3, SCREEN_W - 6, SCREEN_HALF * 2 - 6); ctx.clip()
+        drawCandle(ctx, xs, BENCH_Y + LIFT_TARGET, { mode: 'real', m: im.m, alpha: 0.95, clock: s.clock })
+        ctx.restore()
+        /* 屏面暖色亮光 */
+        const ig = ctx.createRadialGradient(xs, AXIS_Y, 2, xs, AXIS_Y, 52)
+        ig.addColorStop(0, 'rgba(255,214,140,0.22)'); ig.addColorStop(1, 'rgba(255,214,140,0)')
+        ctx.fillStyle = ig
+        ctx.beginPath(); ctx.arc(xs, AXIS_Y, 52, 0, Math.PI * 2); ctx.fill()
       }
     }
 
-    /* 物距/像距标注 */
+    /* 未对准时的模糊光斑 */
+    if (explore && inst.screen && im.kind === 'real' && !sharp) {
+      const gl = ctx.createRadialGradient(xs, AXIS_Y, 0, xs, AXIS_Y, 32)
+      gl.addColorStop(0, 'rgba(255,180,104,0.34)'); gl.addColorStop(1, 'rgba(255,180,104,0)')
+      ctx.fillStyle = gl
+      ctx.beginPath(); ctx.arc(xs, AXIS_Y, 32, 0, Math.PI * 2); ctx.fill()
+    }
+
+    /* 蜡烛 */
+    if (inst.candle) drawCandle(ctx, xo, candleRest, { clock: s.clock })
+    /* 凸透镜 */
+    if (inst.lens) {
+      drawLensReal(ctx, { x: lx, axisY: AXIS_Y, halfH: LENS_HALF, kind: 'convex', postBottom: AXIS_Y + LENS_HALF - 2 })
+    }
+
+    /* 物距/像距标注（光具座下方） */
     if (explore && inst.candle && inst.lens) {
-      const y = BENCH_Y + 42
-      drawVarDim(ctx, xo, 0, y, AMBER, `u = ${s.u.toFixed(1)} cm`)
-      if (sharp && im.kind === 'real') drawVarDim(ctx, 0, xs, y, GREEN, `v = ${s.vS.toFixed(1)} cm`)
+      const y = BENCH_Y + BENCH_H + 16
+      drawVarDim(ctx, xo, lx, y, AMBER, `u = ${u.toFixed(1)} cm`)
+      if (sharp && im.kind === 'real') drawVarDim(ctx, lx, xs, y, GREEN, `v = ${vS.toFixed(1)} cm`)
     }
 
     /* 标注文字 */
-    if (inst.candle) drawOutlinedText(ctx, 'A', xo - 15, (s.phase === 'build' || s.phase === 'align' ? restY : BENCH_Y + LIFT_TARGET) - 14, '#37474F', { fs: 11 })
-    if (inst.lens) drawOutlinedText(ctx, '凸透镜 f = 10 cm', -12, AXIS_Y - LENS_HALF - 12, '#3B5468', { fs: 10, align: 'right' })
-    if (inst.screen) drawOutlinedText(ctx, '光屏', xs, AXIS_Y - SCREEN_HALF - 12, '#3B5468', { fs: 10 })
+    if (inst.candle) lbl(ctx, 'A', xo - 17, candleRest - 16, '#FFD166', 11.5)
+    if (inst.lens) lbl(ctx, '凸透镜 f = 10 cm', lx - LENS_HALF - 8, AXIS_Y - LENS_HALF - 10, '#CFE6F5', 10, { align: 'right' })
+    if (inst.screen) lbl(ctx, '光屏', xs, AXIS_Y - SCREEN_HALF - 14, '#DCE8F0', 10)
 
-    /* align 阶段：主光轴对齐提示（烛焰中心与屏中心） */
+    /* align 阶段：三心同高提示 */
     if (s.phase === 'align' && inst.candle && inst.lens) {
       const fcY = restY - FLAME_C_H
       ctx.save()
-      ctx.strokeStyle = 'rgba(230,126,20,0.85)'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3])
-      ctx.beginPath(); ctx.moveTo(xo - 30, fcY); ctx.lineTo(60, fcY); ctx.stroke()
+      ctx.strokeStyle = 'rgba(255,180,92,0.88)'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 3])
+      ctx.beginPath(); ctx.moveTo(xo - 30, fcY); ctx.lineTo(76, fcY); ctx.stroke()
       ctx.setLineDash([])
-      ctx.fillStyle = '#E65100'
+      ctx.fillStyle = '#FFB45C'
       ctx.beginPath(); ctx.arc(xo, fcY, 3, 0, Math.PI * 2); ctx.fill()
-      ctx.beginPath(); ctx.arc(0, AXIS_Y, 3, 0, Math.PI * 2); ctx.fill()
+      ctx.beginPath(); ctx.arc(lx, AXIS_Y, 3, 0, Math.PI * 2); ctx.fill()
       ctx.restore()
       const off = alignOff(s)
       if (Math.abs(off) > 2.6) {
-        const offTip = alignOff(s)
-        const tipTxt = `烛焰${offTip > 0 ? '偏低' : '偏高'} ${(Math.abs(offTip) / CM).toFixed(1)} cm`
-        chip(ctx, xo, fcY - 28, chipW(ctx, tipTxt, 9.4, 80), 20, tipTxt, {
-          fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.4,
+        const tipTxt = `烛焰${off > 0 ? '偏低' : '偏高'} ${(Math.abs(off) / CM).toFixed(1)} cm`
+        chip(ctx, xo, fcY - 30, chipW(ctx, tipTxt, 9.4, 84), 21, tipTxt, {
+          fill: 'rgba(20,16,8,0.88)', stroke: 'rgba(255,196,110,0.85)', color: '#FFD591', fs: 9.4,
         })
-        /* 向上拖动箭头 */
-        const a = 0.5 + 0.4 * Math.abs(Math.sin(s.clock * 3.4))
+        const a = 0.55 + 0.4 * Math.abs(Math.sin(s.clock * 3.4))
         ctx.save()
-        ctx.strokeStyle = `rgba(230,126,20,${a})`; ctx.fillStyle = `rgba(230,126,20,${a})`
+        ctx.strokeStyle = `rgba(255,184,96,${a})`; ctx.fillStyle = `rgba(255,184,96,${a})`
         ctx.lineWidth = 2.6; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
         for (let i = 0; i < 2; i++) {
           const yy = fcY + 18 + i * 9 - (Math.sin(s.clock * 3.4) + 1) * 2
@@ -672,16 +639,15 @@ export default function NbConvexLensLab() {
         }
         ctx.restore()
       } else {
-        chip(ctx, xo, fcY - 28, 82, 20, '三心同高 ✓', {
-          fill: '#E8F5E9', stroke: '#81C784', color: '#1B5E20', fs: 9.4,
+        chip(ctx, xo, fcY - 30, 86, 21, '三心同高 ✓', {
+          fill: 'rgba(10,26,16,0.88)', stroke: 'rgba(120,224,150,0.85)', color: '#9BEFB4', fs: 9.4,
         })
       }
-      /* 光屏中心标记 */
       ctx.save()
-      ctx.strokeStyle = '#2E7D32'; ctx.lineWidth = 1.6
+      ctx.strokeStyle = '#7BE495'; ctx.lineWidth = 1.6
       ctx.beginPath(); ctx.moveTo(xs - 9, AXIS_Y); ctx.lineTo(xs + 9, AXIS_Y); ctx.stroke()
       ctx.beginPath(); ctx.moveTo(xs, AXIS_Y - 9); ctx.lineTo(xs, AXIS_Y + 9); ctx.stroke()
-      ctx.fillStyle = '#2E7D32'
+      ctx.fillStyle = '#7BE495'
       ctx.beginPath(); ctx.arc(xs, AXIS_Y, 3, 0, Math.PI * 2); ctx.fill()
       ctx.restore()
     }
@@ -696,67 +662,66 @@ export default function NbConvexLensLab() {
     if (explore) {
       if (z === 'atF') {
         const t1 = 'u = f：折射光平行射出，不成像'
-        chip(ctx, 0, AXIS_Y - 78, chipW(ctx, t1, 9.8, 190), 24, t1, {
-          fill: '#FFEBEE', stroke: '#EF9A9A', color: '#B71C1C', fs: 9.8,
+        chip(ctx, 0, AXIS_Y - 88, chipW(ctx, t1, 9.8, 190), 24, t1, {
+          fill: 'rgba(34,10,10,0.88)', stroke: 'rgba(255,138,128,0.85)', color: '#FFA79E', fs: 9.8,
         })
       } else if (z === 'inside' && im.kind === 'virtual') {
         const label = `u < f：正立、放大的虚像（放大 ${im.m.toFixed(1)} 倍）`
-        chip(ctx, 0, AXIS_Y - 78, chipW(ctx, label, 9.8, 190), 24, label, {
-          fill: '#EDE7F6', stroke: '#B39DDB', color: '#4527A0', fs: 9.8,
+        chip(ctx, 0, AXIS_Y - 88, chipW(ctx, label, 9.8, 190), 24, label, {
+          fill: 'rgba(24,16,36,0.88)', stroke: 'rgba(198,168,255,0.85)', color: '#D9C6FF', fs: 9.8,
         })
-        if (s.vS > 25) {
+        if (s.screenS - s.lensS > 25) {
           chip(ctx, xs, AXIS_Y - SCREEN_HALF - 30, 150, 22, '光屏上承接不到像', {
-            fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.6,
+            fill: 'rgba(20,14,8,0.88)', stroke: 'rgba(255,190,110,0.8)', color: '#FFD591', fs: 9.6,
           })
         }
       } else if (sharp && (s.phase === 'measure' || s.phase === 'special')) {
         const t2 = `像清晰 ✓ ${ZONE_LABEL[z]}`
-        chip(ctx, 0, AXIS_Y - 78, chipW(ctx, t2, 9.8, 154), 24, t2, {
-          fill: '#E8F5E9', stroke: '#81C784', color: '#1B5E20', fs: 9.8,
+        chip(ctx, 0, AXIS_Y - 88, chipW(ctx, t2, 9.8, 154), 24, t2, {
+          fill: 'rgba(10,26,16,0.88)', stroke: 'rgba(120,224,150,0.85)', color: '#9BEFB4', fs: 9.8,
         })
       } else if (im.kind === 'real' && (s.phase === 'measure' || s.phase === 'special')) {
         const t3 = '左右拖动光屏，直到屏上的像最清晰'
-        chip(ctx, 0, AXIS_Y - 78, chipW(ctx, t3, 9.8, 186), 24, t3, {
-          fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
+        chip(ctx, 0, AXIS_Y - 88, chipW(ctx, t3, 9.8, 186), 24, t3, {
+          fill: 'rgba(22,16,8,0.88)', stroke: 'rgba(255,196,110,0.8)', color: '#FFD591', fs: 9.8,
         })
       }
-      /* special 阶段检查清单 */
       if (s.phase === 'special') {
         const t4 = `${s.atFSeen ? '✓' : '○'} u = f 不成像    ${s.insideSeen ? '✓' : '○'} u < f 正立放大虚像`
-        chip(ctx, 0, AXIS_Y - 104, chipW(ctx, t4, 9.6, 240), 22, t4, {
-          fill: 'rgba(255,255,255,0.94)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 9.6,
+        chip(ctx, 0, AXIS_Y - 114, chipW(ctx, t4, 9.6, 240), 22, t4, {
+          fill: 'rgba(12,18,23,0.88)', stroke: 'rgba(150,180,200,0.55)', color: '#DCE8F0', fs: 9.6,
         })
       }
     }
 
-    /* 顶部标签 */
-    drawTag(ctx, -282, -226, PHASE_TITLE[s.phase], {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    /* 顶部标签（深色玻璃胶囊） */
+    drawTag(ctx, -322, -222, PHASE_TITLE[s.phase], {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
     let readText
     if (s.phase === 'build') readText = `器材 ${cnt}/4`
     else if (s.phase === 'align') {
       const off = alignOff(s)
       readText = Math.abs(off) <= 2.6 ? '三心同高 ✓' : `烛焰中心${off > 0 ? '偏低' : '偏高'} ${(Math.abs(off) / CM).toFixed(1)} cm`
-    } else if (z === 'atF') readText = `u = ${s.u.toFixed(1)} cm = f   不成像`
-    else if (z === 'inside') readText = `u = ${s.u.toFixed(1)} cm < f   正立放大虚像`
-    else readText = `u = ${s.u.toFixed(1)} cm   v = ${sharp ? `${s.vS.toFixed(1)} cm ✓` : '—'}   f = 10 cm`
+    } else if (z === 'atF') readText = `u = ${u.toFixed(1)} cm = f   不成像`
+    else if (z === 'inside') readText = `u = ${u.toFixed(1)} cm < f   正立放大虚像`
+    else readText = `u = ${u.toFixed(1)} cm   v = ${sharp ? `${vS.toFixed(1)} cm ✓` : '—'}   f = 10 cm`
     ctx.save(); ctx.font = `800 10.5px ${FONT}`
-    const rw = ctx.measureText(readText).width + 22
+    const rw = ctx.measureText(readText).width + 24
     ctx.restore()
-    drawTag(ctx, 348 - rw, -226, readText, {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    drawTag(ctx, 322 - rw, -222, readText, {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
 
-    /* 底部提示 */
+    /* 底部提示（深色玻璃胶囊） */
     const cText = chipShort(s)
     ctx.save(); ctx.font = `800 10.5px ${FONT}`
-    const cw = Math.min(688, ctx.measureText(cText).width + 30)
+    const cw = Math.min(690, ctx.measureText(cText).width + 32)
     ctx.restore()
-    chip(ctx, 0, 214, cw, 25, cText, {
-      fill: 'rgba(255,255,255,0.95)',
-      stroke: s.phase === 'done' ? 'rgba(46,125,50,0.6)' : 'rgba(120,144,156,0.45)',
-      color: s.phase === 'done' ? '#1B5E20' : '#37474F',
+    chip(ctx, 0, 216, cw, 26, cText, {
+      fill: 'rgba(12,18,23,0.88)',
+      stroke: s.phase === 'done' ? 'rgba(120,224,150,0.75)' : 'rgba(140,175,198,0.5)',
+      color: s.phase === 'done' ? '#9BEFB4' : '#E9F2F7',
       fs: 10.5,
     })
 
@@ -764,21 +729,24 @@ export default function NbConvexLensLab() {
   }
 
   function chipShort(s) {
+    const u = uOf(s)
+    const vS = vOf(s)
     if (s.phase === 'build') return s.buildMsg
     if (s.phase === 'align') {
       const off = alignOff(s)
       return Math.abs(off) <= 2.6 ? '三心同高了——松开手进入下一步' : '按住蜡烛上下拖动，直到烛焰中心落在虚线（主光轴）上'
     }
-    const z = zoneOf(s.u)
-    if (s.phase === 'done') return 'u > 2f 倒立缩小实像 · u = 2f 倒立等大实像 · f < u < 2f 倒立放大实像 · u = f 不成像 · u < f 正立放大虚像'
+    const z = zoneOf(u)
+    if (s.phase === 'done') return '仍可拖蜡烛 / 凸透镜 / 光屏继续探究：u > 2f 倒立缩小 · u = 2f 倒立等大 · f < u < 2f 倒立放大 · u = f 不成像 · u < f 正立放大虚像'
     if (z === 'atF') return 'u = f = 10.0 cm：折射光平行射出，不成像——再把蜡烛拖到 u < f 处看看'
     if (z === 'inside') return 'u < f：正立、放大的虚像（像与物同侧），光屏承接不到——放大镜'
-    if (s.drag && s.drag.type === 'vS') return '左右拖动光屏，直到屏上的像最清晰（倒立的像）'
-    if (s.drag && s.drag.type === 'u') return '左右拖动蜡烛改变物距 u（6~45 cm），再拖光屏找清晰的像'
-    if (isSharp(s.u, s.vS)) {
+    if (s.drag && s.drag.type === 'screen') return '左右拖动光屏，直到屏上的像最清晰（倒立的像）'
+    if (s.drag && s.drag.type === 'candle') return '左右拖动蜡烛改变物距 u（6~45 cm），再拖光屏找清晰的像'
+    if (s.drag && s.drag.type === 'lens') return '左右拖动凸透镜：物距 u 和像的位置一起变——再拖光屏重新找清晰的像'
+    if (isSharp(u, vS)) {
       return s.rows.some(r => r.zone === z)
         ? `这一区域（${ZONE_SHORT[z]}）已记录——把蜡烛拖到别的物距范围再找清晰的像`
-        : `像清晰了 ✓ 点右侧「记录这一组数据」记下 u = ${s.u.toFixed(1)} cm、v = ${s.vS.toFixed(1)} cm`
+        : `像清晰了 ✓ 点右侧「记录这一组数据」记下 u = ${u.toFixed(1)} cm、v = ${vS.toFixed(1)} cm`
     }
     if (s.phase === 'special') {
       const left = []
@@ -786,19 +754,21 @@ export default function NbConvexLensLab() {
       if (!s.insideSeen) left.push('u < f（如 6.0 cm）')
       return `把蜡烛拖到 ${left.join(' 和 ')} 处，观察像的变化`
     }
-    return '拖动蜡烛改变物距 → 拖动光屏找最清晰的像 → 记录数据'
+    return '拖动蜡烛 / 凸透镜 / 光屏：改变物距 → 拖光屏找最清晰的像 → 记录数据'
   }
 
   /* ================= 右侧器材台 ================= */
   const s = S_.current
   const inst = s.installed
   const nextPart = PART_ORDER.find(k => !inst[k])
-  const z = zoneOfU(s)
-  const sharp = sharpOf(s)
-  const recOk = s.phase === 'measure' && canRecord(s.u, s.vS, s.rows) && !s.drag
+  const uNow = uOf(s)
+  const vNow = vOf(s)
+  const z = zoneOf(uNow)
+  const sharp = isSharp(uNow, vNow)
+  const recOk = s.phase === 'measure' && canRecord(uNow, vNow, s.rows) && !s.drag
   const recordedZone = s.rows.some(r => r.zone === z)
 
-  const phaseColor = { build: AMBER, align: '#8A6D3B', measure: '#1565C0', special: '#6A1B9A', done: GREEN }[s.phase]
+  const phaseColor = { build: '#FFB04A', align: '#FFD166', measure: '#6EC6FF', special: '#C6A8FF', done: '#7BE495' }[s.phase]
   const statusHead = {
     build: `① 装配器材（${instCount(s)}/4）`,
     align: '② 调节三心同高',
@@ -813,20 +783,20 @@ export default function NbConvexLensLab() {
     else if (!sharp) recordLabel = compact ? '先拖光屏找到清晰的像' : '先左右拖光屏，找到最清晰的像'
     else if (recordedZone) recordLabel = compact ? `✓ ${ZONE_SHORT[z]} 已记录` : `✓ ${ZONE_SHORT[z]} 这一区域已记录`
     else recordLabel = compact
-      ? `📌 记录这一组（${s.u.toFixed(1)} / ${s.vS.toFixed(1)}）`
-      : `📌 记录这一组数据（u = ${s.u.toFixed(1)}，v = ${s.vS.toFixed(1)}）`
+      ? `📌 记录这一组（${uNow.toFixed(1)} / ${vNow.toFixed(1)}）`
+      : `📌 记录这一组数据（u = ${uNow.toFixed(1)}，v = ${vNow.toFixed(1)}）`
   }
 
   const explore = s.phase === 'measure' || s.phase === 'special' || s.phase === 'done'
   let propText = '—'
   let propColor = '#78909C'
-  if (z === 'atF') { propText = '不成像'; propColor = '#C62828' }
-  else if (z === 'inside') { propText = '正立放大虚像'; propColor = '#6A1B9A' }
-  else if (sharp) { propText = SHORT_PROP[z]; propColor = GREEN }
+  if (z === 'atF') { propText = '不成像'; propColor = '#EF5350' }
+  else if (z === 'inside') { propText = '正立放大虚像'; propColor = '#9575CD' }
+  else if (sharp) { propText = SHORT_PROP[z]; propColor = '#2E7D32' }
 
   const readCards = [
-    { label: '物距 u', value: `${s.u.toFixed(1)} cm`, color: AMBER },
-    { label: '像距 v', value: sharp ? `${s.vS.toFixed(1)} cm` : imLabel(s), color: GREEN },
+    { label: '物距 u', value: `${uNow.toFixed(1)} cm`, color: AMBER },
+    { label: '像距 v', value: sharp ? `${vNow.toFixed(1)} cm` : imLabel(s), color: GREEN },
     { label: compact ? '像' : '像的性质', value: propText, color: propColor },
   ]
 
@@ -919,6 +889,12 @@ export default function NbConvexLensLab() {
         )}
 
         {explore && (
+          <div style={{ fontSize: compact ? 9.5 : 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
+            🖱 左边场景里<b>蜡烛、凸透镜、光屏都可以直接左右拖动</b>（完成后也能拖）；拖透镜时物距 u 与像的位置会一起变化。
+          </div>
+        )}
+
+        {explore && (
           <div style={BS.readRow}>
             {readCards.map(c => (
               <div key={c.label} style={{ ...BS.readCard, ...(compact ? { padding: '3px 4px', fontSize: 8.5 } : null) }}>
@@ -959,13 +935,12 @@ export default function NbConvexLensLab() {
                   <tr key={r.no}>
                     <td style={BS.td}>{r.no}</td>
                     <td style={{ ...BS.td, color: AMBER, fontWeight: 700 }}>{r.u.toFixed(1)}</td>
-                    <td style={{ ...BS.td, color: GREEN, fontWeight: 700 }}>{r.v.toFixed(1)}</td>
+                    <td style={{ ...BS.td, color: '#2E7D32', fontWeight: 700 }}>{r.v.toFixed(1)}</td>
                     {!compact && <td style={{ ...BS.td, color: '#6A1B9A', fontWeight: 700, fontSize: 9.2, whiteSpace: 'normal', lineHeight: 1.25 }}>{r.label}</td>}
                   </tr>
                 ))}
               </tbody>
             </table>
-            {/* 五个区域的观察清单 */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
               {zonesCheck.map(([zz, ok]) => (
                 <span
@@ -987,7 +962,7 @@ export default function NbConvexLensLab() {
 
         {s.phase === 'done' && (
           <div style={BS.conclusion} data-role="conclusion">
-            <b style={{ color: GREEN }}>结论：</b>{CONVEX_CONCLUSION}
+            <b style={{ color: '#2E7D32' }}>结论：</b>{CONVEX_CONCLUSION}
           </div>
         )}
 
@@ -1000,9 +975,10 @@ export default function NbConvexLensLab() {
 const SHORT_PROP = { far: '倒立缩小实像', twoF: '倒立等大实像', near: '倒立放大实像', atF: '不成像', inside: '正立放大虚像' }
 
 function imLabel(s) {
-  if (zoneOf(s.u) === 'atF') return '—'
-  if (zoneOf(s.u) === 'inside') {
-    const im = imageOf(s.u)
+  const u = uOf(s)
+  if (zoneOf(u) === 'atF') return '—'
+  if (zoneOf(u) === 'inside') {
+    const im = imageOf(u)
     return `虚像 ${Math.abs(im.v).toFixed(1)}`
   }
   return '—'
@@ -1012,48 +988,69 @@ function imLabel(s) {
 function drawThumb(ctx, kind) {
   ctx.save()
   if (kind === 'bench') {
-    const g = ctx.createLinearGradient(0, 26, 0, 38)
-    g.addColorStop(0, '#DDE4E9'); g.addColorStop(1, '#7E8B96')
+    ctx.fillStyle = '#2D353C'
+    ctx.beginPath(); ctx.roundRect(6, 24, 84, 14, 3); ctx.fill()
+    ctx.strokeStyle = '#0B0F12'; ctx.lineWidth = 1; ctx.stroke()
+    const g = ctx.createLinearGradient(0, 29, 0, 38)
+    g.addColorStop(0, '#E9EEF2'); g.addColorStop(1, '#9AA7B1')
     ctx.fillStyle = g
-    ctx.beginPath(); ctx.roundRect(6, 26, 84, 12, 2.5); ctx.fill()
-    ctx.strokeStyle = 'rgba(62,76,88,0.85)'; ctx.lineWidth = 1.1; ctx.stroke()
-    ctx.strokeStyle = 'rgba(40,54,66,0.8)'; ctx.lineWidth = 1
+    ctx.beginPath(); ctx.roundRect(9, 29, 78, 8.5, 1.5); ctx.fill()
+    ctx.strokeStyle = 'rgba(30,40,48,0.8)'; ctx.lineWidth = 0.9
     for (let i = 0; i <= 20; i++) {
-      const x = 8 + i * 4
-      ctx.beginPath(); ctx.moveTo(x, 37); ctx.lineTo(x, 37 - (i % 5 === 0 ? 5 : 2.5)); ctx.stroke()
+      const x = 11 + i * 3.7
+      ctx.beginPath(); ctx.moveTo(x, 37.2); ctx.lineTo(x, 37.2 - (i % 5 === 0 ? 5 : 2.6)); ctx.stroke()
     }
+    ctx.fillStyle = '#1A2127'
+    ctx.beginPath(); ctx.roundRect(3, 21, 8, 19, 2); ctx.fill()
+    ctx.beginPath(); ctx.roundRect(85, 21, 8, 19, 2); ctx.fill()
   } else if (kind === 'candle') {
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'
+    ctx.beginPath(); ctx.ellipse(48, 38, 10, 2.4, 0, 0, Math.PI * 2); ctx.fill()
     const g = ctx.createLinearGradient(43, 0, 53, 0)
-    g.addColorStop(0, '#DCC79F'); g.addColorStop(0.35, '#FFF7E4'); g.addColorStop(1, '#C7AF84')
+    g.addColorStop(0, '#8C180C'); g.addColorStop(0.45, '#E23A1E'); g.addColorStop(0.65, '#FF7A4F'); g.addColorStop(1, '#6E1208')
     ctx.fillStyle = g
-    ctx.beginPath(); ctx.roundRect(43, 20, 10, 17, 2); ctx.fill()
-    ctx.strokeStyle = 'rgba(146,122,84,0.7)'; ctx.lineWidth = 1; ctx.stroke()
-    ctx.strokeStyle = '#3A2F26'; ctx.lineWidth = 1.4
+    ctx.beginPath(); ctx.roundRect(43, 20, 10, 17, 2.4); ctx.fill()
+    ctx.fillStyle = '#FF9674'
+    ctx.beginPath(); ctx.ellipse(48, 20.6, 5, 1.6, 0, 0, Math.PI * 2); ctx.fill()
+    ctx.strokeStyle = '#2A1D14'; ctx.lineWidth = 1.4
     ctx.beginPath(); ctx.moveTo(48, 20); ctx.lineTo(48, 16); ctx.stroke()
+    const gg = ctx.createRadialGradient(48, 10, 0.5, 48, 9, 12)
+    gg.addColorStop(0, 'rgba(255,180,70,0.6)'); gg.addColorStop(1, 'rgba(255,180,70,0)')
+    ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(48, 9, 12, 0, Math.PI * 2); ctx.fill()
     const fg = ctx.createRadialGradient(48, 10, 0.5, 48, 9, 9)
     fg.addColorStop(0, '#FFF9D6'); fg.addColorStop(0.45, '#FFD54F'); fg.addColorStop(1, '#FF7043')
     ctx.fillStyle = fg
     ctx.beginPath(); ctx.moveTo(48, 16); ctx.bezierCurveTo(54, 13, 52, 5, 48, 3); ctx.bezierCurveTo(44, 5, 42, 13, 48, 16); ctx.closePath(); ctx.fill()
-    ctx.fillStyle = '#2D3339'
-    ctx.beginPath(); ctx.roundRect(41, 36, 14, 5, 1.5); ctx.fill()
+    ctx.fillStyle = '#1A2127'
+    ctx.beginPath(); ctx.roundRect(40, 36, 16, 6, 2); ctx.fill()
   } else if (kind === 'lens') {
-    ctx.fillStyle = '#2D3339'
-    ctx.beginPath(); ctx.roundRect(40, 36, 16, 5, 1.5); ctx.fill()
-    ctx.fillRect(46.5, 32, 3, 4)
+    ctx.fillStyle = '#1A2127'
+    ctx.beginPath(); ctx.roundRect(40, 36, 16, 6, 2); ctx.fill()
+    ctx.fillRect(46.2, 31, 3.6, 5)
+    const rg = ctx.createLinearGradient(38, 4, 58, 36)
+    rg.addColorStop(0, '#5B6771'); rg.addColorStop(0.5, '#0E1216'); rg.addColorStop(1, '#3A444D')
+    ctx.fillStyle = rg
+    ctx.beginPath(); ctx.arc(48, 18, 15, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#0D1216'; ctx.beginPath(); ctx.arc(48, 18, 11.5, 0, Math.PI * 2); ctx.fill()
     ctx.beginPath()
-    ctx.moveTo(48, 4); ctx.quadraticCurveTo(58, 20, 48, 34); ctx.quadraticCurveTo(38, 20, 48, 4); ctx.closePath()
-    ctx.fillStyle = 'rgba(190,228,246,0.9)'; ctx.fill()
-    ctx.strokeStyle = 'rgba(62,116,146,0.95)'; ctx.lineWidth = 1.6; ctx.stroke()
-    ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.4
-    ctx.beginPath(); ctx.moveTo(45, 12); ctx.lineTo(45, 18); ctx.stroke()
+    ctx.moveTo(48, 6); ctx.bezierCurveTo(58, 12, 58, 24, 48, 30)
+    ctx.bezierCurveTo(38, 24, 38, 12, 48, 6); ctx.closePath()
+    const g = ctx.createLinearGradient(39, 0, 57, 0)
+    g.addColorStop(0, 'rgba(96,165,205,0.92)'); g.addColorStop(0.5, 'rgba(240,252,255,0.95)'); g.addColorStop(1, 'rgba(76,140,180,0.92)')
+    ctx.fillStyle = g; ctx.fill()
+    ctx.strokeStyle = 'rgba(225,248,255,0.95)'; ctx.lineWidth = 1.2; ctx.stroke()
   } else if (kind === 'screen') {
-    ctx.fillStyle = '#2D3339'
-    ctx.beginPath(); ctx.roundRect(42, 36, 12, 5, 1.5); ctx.fill()
-    const g = ctx.createLinearGradient(0, 6, 0, 36)
-    g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#DEE6EC')
+    ctx.fillStyle = '#1A2127'
+    ctx.beginPath(); ctx.roundRect(43, 36, 10, 6, 2); ctx.fill()
+    ctx.fillRect(46.3, 30, 3.4, 7)
+    const fg = ctx.createLinearGradient(34, 0, 62, 0)
+    fg.addColorStop(0, '#8D9AA5'); fg.addColorStop(0.15, '#E6ECF0'); fg.addColorStop(0.85, '#E6ECF0'); fg.addColorStop(1, '#7C8994')
+    ctx.fillStyle = fg
+    ctx.beginPath(); ctx.roundRect(33, 4, 30, 30, 2.5); ctx.fill()
+    const g = ctx.createLinearGradient(0, 6, 0, 32)
+    g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#DCE4EA')
     ctx.fillStyle = g
-    ctx.beginPath(); ctx.roundRect(34, 5, 28, 32, 2.5); ctx.fill()
-    ctx.strokeStyle = '#8E9DA9'; ctx.lineWidth = 1.3; ctx.stroke()
+    ctx.beginPath(); ctx.roundRect(36, 7, 24, 24, 1.5); ctx.fill()
   }
   ctx.restore()
 }

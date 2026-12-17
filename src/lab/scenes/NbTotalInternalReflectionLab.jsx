@@ -6,9 +6,14 @@ import {
   TIR_CONCLUSION, TIR_SHORT, rad,
 } from './totalInternalReflectionModel'
 import {
-  FONT, BS, drawTag, drawReadTag, drawOutlinedText, drawDeskBackdrop,
+  FONT, BS, drawTag, drawReadTag, drawOutlinedText,
   useNbCanvas, usePortrait, PartThumb,
 } from './nbOpticsKit'
+import { drawNbBackdrop, drawLaserPenReal } from './nbOpticsRealKit'
+
+function lbl(ctx, text, x, y, color, fs = 10, extra = {}) {
+  drawOutlinedText(ctx, text, x, y, color, { fs, stroke: 'rgba(6,10,14,0.88)', lw: 3, ...extra })
+}
 
 /**
  * NbTotalInternalReflectionLab — 光的全反射（临界角）· Tab2「自己动手」
@@ -30,7 +35,6 @@ const R_GLASS = 100
 const R_LASER = 134
 const R_TIP = 122
 const R_BEAM_END = 126
-const DESK_Y = 204
 
 const AMBER = '#EF6C00'
 const GREEN = '#1B7A2F'
@@ -64,31 +68,47 @@ function descOf(o) {
 function drawStand(ctx, alpha = 1) {
   ctx.save()
   ctx.globalAlpha *= alpha
-  ctx.fillStyle = 'rgba(40,60,80,0.16)'
-  ctx.beginPath(); ctx.ellipse(0, 178, 60, 6, 0, 0, Math.PI * 2); ctx.fill()
-  const g = ctx.createLinearGradient(0, 148, 0, 176)
-  g.addColorStop(0, '#CFD8DC'); g.addColorStop(0.45, '#90A4AE'); g.addColorStop(1, '#607D8B')
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(-58, 148, 116, 26, 9); ctx.fill()
-  ctx.strokeStyle = '#455A64'; ctx.lineWidth = 1.6; ctx.stroke()
+  /* 接触阴影 */
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'
+  ctx.beginPath(); ctx.ellipse(0, 176, 70, 7, 0, 0, Math.PI * 2); ctx.fill()
   /* 立柱（被光具盘挡住大半） */
-  ctx.fillStyle = '#78909C'
-  ctx.beginPath(); ctx.roundRect(-13, 136, 26, 16, 4); ctx.fill()
-  ctx.strokeStyle = '#455A64'; ctx.lineWidth = 1.2; ctx.stroke()
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  ctx.beginPath(); ctx.roundRect(-48, 152, 96, 3.4, 1.7); ctx.fill()
+  const pg = ctx.createLinearGradient(-13, 0, 13, 0)
+  pg.addColorStop(0, '#9FB0BC'); pg.addColorStop(0.45, '#4C5862'); pg.addColorStop(1, '#161C22')
+  ctx.fillStyle = pg
+  ctx.beginPath(); ctx.roundRect(-13, 132, 26, 20, 4); ctx.fill()
+  ctx.strokeStyle = 'rgba(4,7,10,0.9)'; ctx.lineWidth = 1.2; ctx.stroke()
+  /* 铸造底座 */
+  const g = ctx.createLinearGradient(0, 146, 0, 176)
+  g.addColorStop(0, '#8B98A3'); g.addColorStop(0.28, '#505B65'); g.addColorStop(0.72, '#272F36'); g.addColorStop(1, '#0A0E12')
+  ctx.fillStyle = g
+  ctx.beginPath(); ctx.roundRect(-62, 146, 124, 28, 8); ctx.fill()
+  ctx.strokeStyle = 'rgba(4,7,10,0.95)'; ctx.lineWidth = 1.5; ctx.stroke()
+  ctx.strokeStyle = 'rgba(230,242,250,0.35)'; ctx.lineWidth = 1.2
+  ctx.beginPath(); ctx.moveTo(-54, 148.6); ctx.lineTo(54, 148.6); ctx.stroke()
+  ctx.fillStyle = '#D8A94A'
+  ctx.beginPath(); ctx.arc(44, 162, 3.8, 0, Math.PI * 2); ctx.fill()
+  ctx.strokeStyle = 'rgba(50,30,5,0.9)'; ctx.lineWidth = 1; ctx.stroke()
   ctx.restore()
 }
 
 function drawDisc(ctx, alpha = 1) {
   ctx.save()
   ctx.globalAlpha *= alpha
+  /* 盘底阴影 */
+  ctx.fillStyle = 'rgba(0,0,0,0.45)'
+  ctx.beginPath(); ctx.arc(0, 4, R_DISC + 2, 0, Math.PI * 2); ctx.fill()
+  /* 镀铬外圈 */
+  const rim = ctx.createLinearGradient(-R_DISC, -R_DISC, R_DISC, R_DISC)
+  rim.addColorStop(0, '#E8EEF2'); rim.addColorStop(0.3, '#8A97A2'); rim.addColorStop(0.55, '#D6DEE4'); rim.addColorStop(0.8, '#5D6973'); rim.addColorStop(1, '#C9D3DA')
+  ctx.fillStyle = rim
+  ctx.beginPath(); ctx.arc(0, 0, R_DISC + 3.5, 0, Math.PI * 2); ctx.fill()
+  /* 盘面 */
   const g = ctx.createRadialGradient(-46, -54, 12, 0, 0, R_DISC)
-  g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#E9F0F5')
-  ctx.beginPath(); ctx.arc(0, 0, R_DISC, 0, Math.PI * 2)
+  g.addColorStop(0, '#FFFFFF'); g.addColorStop(0.75, '#F1F5F8'); g.addColorStop(1, '#DCE5EC')
+  ctx.beginPath(); ctx.arc(0, 0, R_DISC - 1.5, 0, Math.PI * 2)
   ctx.fillStyle = g; ctx.fill()
-  ctx.strokeStyle = '#90A4AE'; ctx.lineWidth = 2.6; ctx.stroke()
-  ctx.strokeStyle = 'rgba(120,144,156,0.55)'; ctx.lineWidth = 1
+  ctx.strokeStyle = 'rgba(52,70,84,0.75)'; ctx.lineWidth = 1.4; ctx.stroke()
+  ctx.strokeStyle = 'rgba(110,130,148,0.55)'; ctx.lineWidth = 1
   ctx.beginPath(); ctx.arc(0, 0, R_DISC - 6, 0, Math.PI * 2); ctx.stroke()
   /* 水平 / 竖直十字参考线 */
   ctx.strokeStyle = 'rgba(144,164,174,0.32)'; ctx.lineWidth = 0.9
@@ -151,37 +171,14 @@ function drawHalfGlass(ctx, alpha = 1) {
   ctx.restore()
 }
 
-function drawLaser(ctx, iDeg, on) {
-  const L = laserPos(iDeg)
+function drawLaser(ctx, iDeg, on, clock = 0) {
+  /* 用 NB 写实激光笔：笔尖落在半径 R_TIP 的入射点，整支笔沿半径朝外 */
   const ang = Math.PI - rad(iDeg) /* 局部 +x 指向 O */
-  ctx.save()
-  ctx.translate(L.x, L.y)
-  ctx.rotate(ang)
-  /* 阴影 */
-  ctx.fillStyle = 'rgba(20,35,50,0.2)'
-  ctx.beginPath(); ctx.roundRect(-19, -5.5, 33, 13, 4); ctx.fill()
-  /* 笔身 */
-  const g = ctx.createLinearGradient(0, -6.5, 0, 6.5)
-  g.addColorStop(0, '#5D6D7E'); g.addColorStop(0.45, '#2C3E50'); g.addColorStop(1, '#1B2631')
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(-20, -6.5, 32, 13, 3.5); ctx.fill()
-  ctx.strokeStyle = '#17202A'; ctx.lineWidth = 1.1; ctx.stroke()
-  /* 前端金属头 */
-  ctx.fillStyle = '#95A5A6'
-  ctx.beginPath(); ctx.roundRect(8, -5, 6, 10, 1.6); ctx.fill()
-  ctx.strokeStyle = '#566573'; ctx.lineWidth = 0.8; ctx.stroke()
-  /* 发射孔 */
-  ctx.beginPath(); ctx.arc(14.6, 0, 2.2, 0, Math.PI * 2)
-  ctx.fillStyle = on ? '#FF5252' : '#7F8C8D'; ctx.fill()
-  /* 按钮开关 + 指示灯 */
-  if (on) {
-    ctx.beginPath(); ctx.arc(-9, 0, 6.5, 0, Math.PI * 2)
-    ctx.fillStyle = 'rgba(255,23,68,0.28)'; ctx.fill()
-  }
-  ctx.beginPath(); ctx.arc(-9, 0, 3.6, 0, Math.PI * 2)
-  ctx.fillStyle = on ? '#FF1744' : '#90A4AE'; ctx.fill()
-  ctx.strokeStyle = '#ECEFF1'; ctx.lineWidth = 1.1; ctx.stroke()
-  ctx.restore()
+  const L = 92
+  const tip = { x: R_TIP * Math.cos(rad(iDeg)), y: -R_TIP * Math.sin(rad(iDeg)) }
+  const cx = tip.x - (L / 2) * Math.cos(ang)
+  const cy = tip.y - (L / 2) * Math.sin(ang)
+  drawLaserPenReal(ctx, { x: cx, y: cy, angle: ang, len: L, w: 16, on, clock, label: 'LASER', shadow: true })
 }
 
 /** 激光束 + 界面处光路（折射 / 反射 / 全反射）与角度标注 */
@@ -267,25 +264,25 @@ function drawOptics(ctx, s, o) {
 function drawGhost(ctx, key, clock) {
   if (!key) return
   const a = 0.42 + 0.3 * Math.abs(Math.sin(clock * 3.4))
-  const col = `rgba(196,112,24,${Math.min(1, a + 0.35)})`
+  const col = `rgba(255,208,130,${Math.min(1, a + 0.35)})`
   ctx.save()
-  ctx.strokeStyle = `rgba(230,126,20,${a})`
+  ctx.strokeStyle = `rgba(255,190,96,${a})`
   ctx.fillStyle = 'rgba(255,183,77,0.10)'
   ctx.lineWidth = 1.9
   ctx.setLineDash([7, 5])
   if (key === 'stand') {
     ctx.beginPath(); ctx.roundRect(-58, 148, 116, 26, 9); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '底座支架放这里', 0, 190, col, { fs: 11 })
+    lbl(ctx, '底座支架放这里', 0, 190, col, 11)
   } else if (key === 'disc') {
     ctx.beginPath(); ctx.arc(0, 0, R_DISC, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '光具盘放这里（Ø30 cm，刻度从法线 0° 起）', 0, -184, col, { fs: 11 })
+    lbl(ctx, '光具盘放这里（Ø30 cm，刻度从法线 0° 起）', 0, -184, col, 11)
   } else if (key === 'glass') {
     glassPath(ctx); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '半圆形玻璃砖放这里（半径 10 cm，平直面竖直过 O，弧面朝右）', 0, 132, col, { fs: 11 })
+    lbl(ctx, '半圆形玻璃砖放这里（半径 10 cm，平直面竖直过 O，弧面朝右）', 0, 132, col, 11)
   } else if (key === 'laser') {
     const L = laserPos(30)
     ctx.beginPath(); ctx.arc(L.x, L.y, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '激光笔放这里（可沿盘边拖动，绕 O 转动）', 20, -180, col, { fs: 11 })
+    lbl(ctx, '激光笔放这里（可沿盘边拖动，绕 O 转动）', 20, -180, col, 11)
   }
   ctx.setLineDash([])
   ctx.restore()
@@ -427,20 +424,18 @@ export default function NbTotalInternalReflectionLab() {
   function draw(ctx, R, s) {
     const W = R.W
     const H = R.H
-    ctx.fillStyle = '#F5F9FC'
-    ctx.fillRect(0, 0, W, H)
+    drawNbBackdrop(ctx, W, H, { spotY: H * 0.44, floorY: H * 0.9 })
     ctx.save()
     ctx.translate(W / 2, H / 2)
-    drawDeskBackdrop(ctx, W, H, DESK_Y)
 
     const inst = s.installed
     const cnt = instCount(s)
     if (s.phase === 'build' && cnt === 0) {
       ctx.save()
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#607D8B'
+      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#D6E4EE'
       ctx.fillText('实验台上还没有器材', 0, -86)
-      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#90A4AE'
+      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#8EA8B8'
       ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, -62)
       ctx.restore()
     }
@@ -456,8 +451,8 @@ export default function NbTotalInternalReflectionLab() {
     }
 
     if (inst.glass) {
-      drawOutlinedText(ctx, '半圆形玻璃砖 n = 1.50（平直面 = 玻璃→空气 界面）', 0, -168, '#0D47A1', { fs: 9.4, lw: 2.6 })
-      drawOutlinedText(ctx, '空气', -114, 122, '#546E7A', { fs: 9.6 })
+      lbl(ctx, '半圆形玻璃砖 n = 1.50（平直面 = 玻璃→空气 界面）', 0, -168, '#CFE6F5', 9.4)
+      lbl(ctx, '空气', -150, 122, '#B9CCD9', 9.6)
     }
 
     if (s.phase === 'build') drawGhost(ctx, PART_ORDER.find(k => !inst[k]), s.clock)
@@ -468,8 +463,8 @@ export default function NbTotalInternalReflectionLab() {
       explore: '② 打开开关，拖激光笔找临界角',
       done: '✓ 光的全反射',
     }
-    drawTag(ctx, -282, -226, PHASE_TITLE[s.phase], {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    drawTag(ctx, -282, -222, PHASE_TITLE[s.phase], {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
     let readText
     if (s.phase === 'build') readText = `器材 ${cnt}/4`
@@ -477,19 +472,19 @@ export default function NbTotalInternalReflectionLab() {
     else if (o.tir) readText = `i = ${s.i}°   r：无折射光（全反射）`
     else if (o.grazing) readText = `i = ${s.i}°   r = 90°（沿界面）`
     else readText = `i = ${s.i}°   r = ${o.r.toFixed(1)}°`
-    drawReadTag(ctx, 342, -226, readText, {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: o.tir && s.laserOn ? '#BF360C' : '#37474F', fs: 10.5, h: 24,
+    drawReadTag(ctx, 342, -222, readText, {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: o.tir && s.laserOn ? '#FFB37A' : '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
 
     /* 底部提示 */
     const cText = chipShort(s, o)
     ctx.save(); ctx.font = `800 10.5px ${FONT}`
-    const cw = Math.min(694, ctx.measureText(cText).width + 30)
+    const cw = Math.min(694, ctx.measureText(cText).width + 32)
     ctx.restore()
-    chip(ctx, 0, 219, cw, 25, cText, {
-      fill: 'rgba(255,255,255,0.95)',
-      stroke: s.phase === 'done' ? 'rgba(46,125,50,0.6)' : 'rgba(120,144,156,0.45)',
-      color: s.phase === 'done' ? '#1B5E20' : '#37474F',
+    chip(ctx, 0, 219, cw, 26, cText, {
+      fill: 'rgba(12,18,23,0.88)',
+      stroke: s.phase === 'done' ? 'rgba(120,224,150,0.75)' : 'rgba(140,175,198,0.5)',
+      color: s.phase === 'done' ? '#9BEFB4' : '#E9F2F7',
       fs: 10.5,
     })
 
@@ -628,6 +623,11 @@ export default function NbTotalInternalReflectionLab() {
             {s.laserOn && (
               <div style={{ fontSize: compact ? 9.5 : 10.5, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
                 🎯 记录三种现象（各 1 组）：<b>折射+反射</b>（i 较小）→ <b>临界·全反射</b>（折射光刚消失，约 42°）→ <b>全反射</b>（再增大）。
+              </div>
+            )}
+            {!compact && (
+              <div style={{ fontSize: 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
+                🖱 盘边上的<b>激光笔随时可以拖动</b>绕 O 转动（完成后也能拖）。
               </div>
             )}
 

@@ -6,9 +6,14 @@ import {
   prismVertsRot, PRISM_CONCLUSION, PRISM_SHORT,
 } from './prismDispersionModel'
 import {
-  FONT, BS, clamp, drawTag, drawReadTag, drawOutlinedText, drawDeskBackdrop,
+  FONT, BS, clamp, drawTag, drawReadTag, drawOutlinedText,
   useNbCanvas, usePortrait, PartThumb,
 } from './nbOpticsKit'
+import { drawNbBackdrop, drawPrismReal } from './nbOpticsRealKit'
+
+function lbl(ctx, text, x, y, color, fs = 10, extra = {}) {
+  drawOutlinedText(ctx, text, x, y, color, { fs, stroke: 'rgba(6,10,14,0.88)', lw: 3, ...extra })
+}
 
 /**
  * NbPrismDispersionLab — 三棱镜色散 · Tab2「自己动手」
@@ -26,7 +31,6 @@ import {
  *   `.pds-record` 在不同入射角各记录一组（共 3 组），记满 → done 出结论。
  */
 
-const DESK_Y = 204
 const RED = '#C62828'
 const NAVY = '#1565C0'
 const PURPLE = '#6A1B9A'
@@ -80,59 +84,38 @@ function pointInPrism(p, rot) {
 
 function drawPaper(ctx) {
   ctx.save()
-  ctx.fillStyle = 'rgba(30,50,70,0.10)'
-  ctx.beginPath(); ctx.roundRect(-304, -126, 612, 322, 10); ctx.fill()
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'
+  ctx.beginPath(); ctx.roundRect(-303, -123, 612, 322, 10); ctx.fill()
   const g = ctx.createLinearGradient(0, -132, 0, 194)
-  g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#F4F7F9')
+  g.addColorStop(0, '#FDFBF4'); g.addColorStop(0.5, '#F6F1E4'); g.addColorStop(1, '#EAE2D0')
   ctx.fillStyle = g
   ctx.beginPath(); ctx.roundRect(-308, -132, 612, 326, 10); ctx.fill()
-  ctx.strokeStyle = 'rgba(144,164,174,0.65)'; ctx.lineWidth = 1.3; ctx.stroke()
+  ctx.strokeStyle = 'rgba(150,138,116,0.85)'; ctx.lineWidth = 1.3; ctx.stroke()
+  /* 上沿高光 */
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.2
+  ctx.beginPath(); ctx.moveTo(-298, -129.6); ctx.lineTo(294, -129.6); ctx.stroke()
   /* 1 cm 淡网格（20 px） */
-  ctx.strokeStyle = 'rgba(176,190,197,0.22)'; ctx.lineWidth = 0.7
+  ctx.strokeStyle = 'rgba(150,140,120,0.22)'; ctx.lineWidth = 0.7
   for (let x = -300; x <= 300; x += 20) {
     ctx.beginPath(); ctx.moveTo(x, -128); ctx.lineTo(x, 190); ctx.stroke()
   }
   for (let y = -120; y <= 190; y += 20) {
     ctx.beginPath(); ctx.moveTo(-304, y); ctx.lineTo(300, y); ctx.stroke()
   }
-  drawOutlinedText(ctx, '白纸（实验底纸）', -298, 182, '#78909C', { fs: 9.2, align: 'left', weight: 700 })
+  ctx.fillStyle = '#7A6F5C'
+  ctx.font = `700 9.2px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+  ctx.fillText('白纸（实验底纸）', -298, 182)
   ctx.restore()
 }
 
 function drawPrismBody(ctx, rot, alpha = 1) {
-  const { A, B, C } = prismPoints(rot)
-  ctx.save()
-  ctx.globalAlpha *= alpha
-  /* 桌面投影 */
-  ctx.save()
-  ctx.translate(5, 7)
-  ctx.fillStyle = 'rgba(24,48,68,0.16)'
-  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.closePath(); ctx.fill()
-  ctx.restore()
-  /* 玻璃体：左上亮、右下青 */
-  const g = ctx.createLinearGradient(A.x, A.y, C.x, C.y)
-  g.addColorStop(0, 'rgba(232,247,253,0.95)')
-  g.addColorStop(0.45, 'rgba(176,222,242,0.72)')
-  g.addColorStop(1, 'rgba(126,194,228,0.90)')
-  ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.closePath()
-  ctx.fillStyle = g; ctx.fill()
-  ctx.lineJoin = 'round'
-  ctx.strokeStyle = 'rgba(18,96,134,0.95)'; ctx.lineWidth = 2.2; ctx.stroke()
-  /* 内侧棱边高光（玻璃厚度感） */
-  const k = 0.90
-  const A2 = { x: LAB.cx + (A.x - LAB.cx) * k, y: LAB.cy + (A.y - LAB.cy) * k }
-  const B2 = { x: LAB.cx + (B.x - LAB.cx) * k, y: LAB.cy + (B.y - LAB.cy) * k }
-  const C2 = { x: LAB.cx + (C.x - LAB.cx) * k, y: LAB.cy + (C.y - LAB.cy) * k }
-  ctx.beginPath(); ctx.moveTo(A2.x, A2.y); ctx.lineTo(B2.x, B2.y); ctx.lineTo(C2.x, C2.y); ctx.closePath()
-  ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.lineWidth = 1.3; ctx.stroke()
-  /* 左斜面反光条 */
-  const mx = (A.x + B.x) / 2
-  const my = (A.y + B.y) / 2
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2.6; ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(mx + 7, my - 10); ctx.lineTo(mx + 12, my + 2); ctx.stroke()
-  /* 顶点 A 处小角标 60° */
-  drawOutlinedText(ctx, '60°', LAB.cx + (A.x - LAB.cx) * 0.80 + 1, LAB.cy + (A.y - LAB.cy) * 0.80 + 10, 'rgba(13,71,101,0.85)', { fs: 7.4, lw: 2.2 })
-  ctx.restore()
+  if (alpha <= 0.02) return
+  /* NB 写实玻璃三棱镜（玻璃体 + 内侧棱边高光 + 斜向反光 + 投影） */
+  drawPrismReal(ctx, { cx: LAB.cx, cy: LAB.cy, side: LAB.sidePx, rotDeg: rot, alpha })
+  const { A } = prismPoints(rot)
+  drawOutlinedText(ctx, '60°', LAB.cx + (A.x - LAB.cx) * 0.68 + 1, LAB.cy + (A.y - LAB.cy) * 0.68 + 12, '#0D3F5C', {
+    fs: 7.6, lw: 2.6, stroke: 'rgba(240,250,255,0.9)',
+  })
 }
 
 function drawSource(ctx, on, clock) {
@@ -186,8 +169,8 @@ function drawSource(ctx, on, clock) {
   ctx.beginPath(); ctx.arc(KNOB.x, KNOB.y, KNOB_R, -0.35, Math.PI + 0.35, false)
   ctx.strokeStyle = 'rgba(20,30,40,0.35)'; ctx.lineWidth = 1; ctx.stroke()
   ctx.restore()
-  drawOutlinedText(ctx, '白光光源', -236, 78, '#37474F', { fs: 9.4 })
-  drawOutlinedText(ctx, on ? '开关：开' : '点此开关', KNOB.x, KNOB.y + 25, on ? '#C62828' : '#607D8B', { fs: 8.2, lw: 2.4 })
+  lbl(ctx, '白光光源', -236, 78, '#CFE0EC', 9.4)
+  lbl(ctx, on ? '开关：开' : '点此开关', KNOB.x, KNOB.y + 26, on ? '#FF9A8A' : '#D8B676', 8.4)
 }
 
 /** 光源开关按钮（画在光源上层，方便看清颜色变化） */
@@ -239,29 +222,29 @@ function drawScreen(ctx) {
 function drawGhost(ctx, key, clock) {
   if (!key) return
   const a = 0.45 + 0.3 * Math.abs(Math.sin(clock * 3.4))
-  const col = `rgba(196,112,24,${Math.min(1, a + 0.35)})`
+  const col = `rgba(255,208,130,${Math.min(1, a + 0.35)})`
   ctx.save()
-  ctx.strokeStyle = `rgba(230,126,20,${a})`
+  ctx.strokeStyle = `rgba(255,190,96,${a})`
   ctx.fillStyle = 'rgba(255,183,77,0.10)'
   ctx.lineWidth = 1.9
   ctx.setLineDash([7, 5])
   if (key === 'paper') {
     ctx.beginPath(); ctx.roundRect(-308, -132, 612, 326, 10); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '白纸铺这里（实验底纸 30.6 × 16.3 cm）', 0, -148, col, { fs: 11 })
+    lbl(ctx, '白纸铺这里（实验底纸 30.6 × 16.3 cm）', 0, -148, col, 11)
   } else if (key === 'prism') {
     const { A, B, C } = prismPoints(0)
     ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.lineTo(C.x, C.y); ctx.closePath()
     ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '三棱镜放这里（边长 5 cm，顶角 60°）', LAB.cx, 24, col, { fs: 11 })
+    lbl(ctx, '三棱镜放这里（边长 5 cm，顶角 60°）', LAB.cx, 42, col, 11)
   } else if (key === 'source') {
     ctx.save()
     ctx.translate(LAB.srcX, LAB.srcY); ctx.rotate(Math.atan2(d.y, d.x))
     ctx.beginPath(); ctx.roundRect(-72, -15, 74, 30, 6); ctx.fill(); ctx.stroke()
     ctx.restore()
-    drawOutlinedText(ctx, '白光光源放这里（出光缝对准棱镜左斜面）', -206, 70, col, { fs: 11 })
+    lbl(ctx, '白光光源放这里（出光缝对准棱镜左斜面）', -206, 70, col, 11)
   } else if (key === 'screen') {
     ctx.beginPath(); ctx.roundRect(SCR.x - 4, SCR.top - 6, SCR.w + 8, SCR.bot - SCR.top + 12, 5); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '光屏立这里', SCR.x + 10, SCR.top - 22, col, { fs: 11 })
+    lbl(ctx, '光屏立这里', SCR.x + 10, SCR.top - 22, col, 11)
   }
   ctx.setLineDash([])
   ctx.restore()
@@ -559,20 +542,20 @@ export default function NbPrismDispersionLab() {
   function draw(ctx, R, s) {
     const W = R.W
     const H = R.H
-    ctx.fillStyle = '#F5F9FC'
+    ctx.fillStyle = '#141A20'
     ctx.fillRect(0, 0, W, H)
+    drawNbBackdrop(ctx, W, H, { spotY: H * 0.42, floorY: H * 0.72 })
     ctx.save()
     ctx.translate(W / 2, H / 2)
-    drawDeskBackdrop(ctx, W, H, DESK_Y)
 
     const inst = s.installed
     const cnt = instCount(s)
     if (s.phase === 'build' && cnt === 0) {
       ctx.save()
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#607D8B'
+      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#B9CBD8'
       ctx.fillText('实验台上还没有器材', 0, -74)
-      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#90A4AE'
+      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#7E93A3'
       ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, -50)
       ctx.restore()
     }
@@ -591,12 +574,12 @@ export default function NbPrismDispersionLab() {
     }
     if (inst.prism && !lit) drawOutlinedText(ctx, '三棱镜', LAB.cx, 22, '#0D47A1', { fs: 9.4 })
     if (inst.source) drawKnob(ctx, s.lightOn && s.phase !== 'build')
-    if (inst.screen) drawOutlinedText(ctx, '光屏', SCR.x + SCR.w / 2, SCR.top - 22, '#455A64', { fs: 9.4 })
+    if (inst.screen) lbl(ctx, '光屏', SCR.x + SCR.w / 2, SCR.top - 22, '#DCE9F2', 9.6)
 
     /* 操作提示（完成 0 组且光源亮时，在棱镜上方轻闪） */
     if (s.phase === 'explore' && lit && s.rows.length === 0 && !s.drag) {
       const a = 0.62 + 0.38 * Math.abs(Math.sin(s.clock * 3))
-      drawOutlinedText(ctx, '↻ 按住三棱镜拖动，改变入射角', LAB.cx, LAB.cy - 76, `rgba(180,83,9,${a})`, { fs: 10.2 })
+      lbl(ctx, '↻ 按住三棱镜拖动，改变入射角', LAB.cx, LAB.cy - 100, `rgba(255,206,120,${a})`, 10.6)
     }
 
     if (s.phase === 'build') drawGhost(ctx, PART_ORDER.find(k => !inst[k]), s.clock)
@@ -608,7 +591,7 @@ export default function NbPrismDispersionLab() {
       done: '✓ 三棱镜色散 · 实验完成',
     }
     drawTag(ctx, -282, -226, PHASE_TITLE[s.phase], {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24,
     })
     const g = labSpectrum(s.rot)[3]
     let readText
@@ -616,7 +599,7 @@ export default function NbPrismDispersionLab() {
     else if (!s.lightOn) readText = '白光光源：关'
     else readText = `i₁ = ${g.i1.toFixed(0)}°   δ绿 = ${g.dev.toFixed(1)}°`
     drawReadTag(ctx, 342, -226, readText, {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: s.lightOn ? '#37474F' : '#607D8B', fs: 10.5, h: 24,
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: s.lightOn && s.phase !== 'build' ? '#FFD166' : '#9FB4C4', fs: 10.5, h: 24,
     })
 
     /* 底部提示 */
@@ -625,9 +608,9 @@ export default function NbPrismDispersionLab() {
     const cw = Math.min(694, ctx.measureText(cText).width + 30)
     ctx.restore()
     chip(ctx, 0, 219, cw, 25, cText, {
-      fill: 'rgba(255,255,255,0.95)',
-      stroke: s.phase === 'done' ? 'rgba(46,125,50,0.6)' : 'rgba(120,144,156,0.45)',
-      color: s.phase === 'done' ? '#1B5E20' : '#37474F',
+      fill: 'rgba(12,18,23,0.86)',
+      stroke: s.phase === 'done' ? 'rgba(120,224,150,0.75)' : 'rgba(140,175,198,0.5)',
+      color: s.phase === 'done' ? '#9BEFB4' : '#E9F2F7',
       fs: 10.5,
     })
 
@@ -767,6 +750,11 @@ export default function NbPrismDispersionLab() {
               {st.lightOn ? (compact ? '白光光源：已打开（点此关闭）' : '白光光源开关：● 已打开（点此关闭）') : (compact ? '白光光源：已关闭（点此打开）' : '白光光源开关：○ 已关闭（点此打开）')}
             </button>
 
+            {st.phase === 'explore' && (
+              <div style={{ fontSize: compact ? 9.5 : 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
+                ✋ 装好后<b>三棱镜随时可以按住拖动</b>（红色开关可开/关激光，完成后也能拖）。
+              </div>
+            )}
             {!st.lightOn && (
               <div style={{ fontSize: compact ? 9.5 : 10.5, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
                 💡 先打开白光光源开关；再在左边<b>按住三棱镜拖动</b>，让它绕重心转动，改变入射角 i₁。

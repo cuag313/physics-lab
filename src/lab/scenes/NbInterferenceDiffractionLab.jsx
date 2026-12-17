@@ -7,9 +7,14 @@ import {
   INTERF_CONCLUSION, INTERF_SHORT,
 } from './interferenceDiffractionModel'
 import {
-  FONT, BS, drawTag, drawReadTag, drawOutlinedText, drawDeskBackdrop, drawLaserReal, drawBeam,
+  FONT, BS, drawTag, drawReadTag, drawOutlinedText, drawLaserReal, drawBeam,
   useNbCanvas, usePortrait, PartThumb,
 } from './nbOpticsKit'
+import { drawNbBackdrop } from './nbOpticsRealKit'
+
+function lbl(ctx, text, x, y, color, fs = 10, extra = {}) {
+  drawOutlinedText(ctx, text, x, y, color, { fs, stroke: 'rgba(6,10,14,0.88)', lw: 3, ...extra })
+}
 
 /**
  * NbInterferenceDiffractionLab — 光的干涉与衍射 · Tab2「自己动手」：用双缝干涉测光的波长
@@ -62,10 +67,10 @@ function drawBench(ctx) {
   const { benchLeft, benchRight, benchTop, benchBottom, slitX } = LAB
   ctx.save()
   /* 投影 */
-  ctx.fillStyle = 'rgba(28,48,64,0.14)'
-  ctx.beginPath(); ctx.roundRect(benchLeft + 2, benchTop + 5, benchRight - benchLeft, benchBottom - benchTop, 6); ctx.fill()
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'
+  ctx.beginPath(); ctx.roundRect(benchLeft + 3, benchTop + 6, benchRight - benchLeft, benchBottom - benchTop, 6); ctx.fill()
   const g = ctx.createLinearGradient(0, benchTop, 0, benchBottom)
-  g.addColorStop(0, '#F2F6F9'); g.addColorStop(0.35, '#D7E0E7'); g.addColorStop(1, '#B4C0C9')
+  g.addColorStop(0, '#E7EEF3'); g.addColorStop(0.3, '#BECBD4'); g.addColorStop(0.55, '#DDE7EC'); g.addColorStop(1, '#8695A1')
   ctx.fillStyle = g
   ctx.beginPath(); ctx.roundRect(benchLeft, benchTop, benchRight - benchLeft, benchBottom - benchTop, 6); ctx.fill()
   ctx.strokeStyle = '#7A8B97'; ctx.lineWidth = 1.4; ctx.stroke()
@@ -140,8 +145,8 @@ function drawLaser(ctx, on, clock) {
     ctx.beginPath(); ctx.arc(TIP.x + 2, TIP.y, 16, 0, Math.PI * 2); ctx.fill()
   }
   ctx.restore()
-  drawOutlinedText(ctx, on ? '开关：开' : '点此开关', KNOB.x, KNOB.y + 24, on ? '#C62828' : '#607D8B', { fs: 8.2, lw: 2.4 })
-  drawOutlinedText(ctx, '激光器', -158, LAB.axisY + 40, '#37474F', { fs: 9.2 })
+  lbl(ctx, on ? '开关：开' : '点此开关', KNOB.x, KNOB.y + 25, on ? '#FF9A8A' : '#D8B676', 8.4)
+  lbl(ctx, '激光器', -158, LAB.axisY + 40, '#CFE0EC', 9.4)
 }
 
 function drawSlitMountAndCard(ctx, on, clock) {
@@ -173,7 +178,7 @@ function drawSlitMountAndCard(ctx, on, clock) {
     ctx.restore()
   }
   ctx.restore()
-  drawOutlinedText(ctx, `双缝 d = ${D_DOUBLE.toFixed(2)} mm`, slitX, axisY - 64, '#0D47A1', { fs: 9.2 })
+  lbl(ctx, `双缝 d = ${D_DOUBLE.toFixed(2)} mm`, slitX, axisY - 66, '#DCE9F2', 9.4)
 }
 
 function drawScreenBox(ctx, screenX, showPattern, L, on, s) {
@@ -263,32 +268,32 @@ function drawScreenBox(ctx, screenX, showPattern, L, on, s) {
     })
   }
   ctx.restore()
-  drawOutlinedText(ctx, '光屏 · 刻度尺 1 mm/格', screenX + 27, top - 18, '#37474F', { fs: 9.2 })
+  lbl(ctx, '光屏 · 刻度尺 1 mm/格', screenX + 27, top - 18, '#DCE9F2', 9.4)
 }
 
 function drawGhost(ctx, key, clock) {
   if (!key) return
   const a = 0.45 + 0.3 * Math.abs(Math.sin(clock * 3.4))
-  const col = `rgba(196,112,24,${Math.min(1, a + 0.35)})`
+  const col = `rgba(255,208,130,${Math.min(1, a + 0.35)})`
   ctx.save()
-  ctx.strokeStyle = `rgba(230,126,20,${a})`
+  ctx.strokeStyle = `rgba(255,190,96,${a})`
   ctx.fillStyle = 'rgba(255,183,77,0.10)'
   ctx.lineWidth = 1.9
   ctx.setLineDash([7, 5])
   const { benchLeft, benchRight, benchTop, benchBottom, slitX, axisY } = LAB
   if (key === 'bench') {
     ctx.beginPath(); ctx.roundRect(benchLeft, benchTop, benchRight - benchLeft, benchBottom - benchTop, 6); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '光具座放这里（带 cm 刻度尺，双缝片在 0 cm 处）', 0, benchBottom + 18, col, { fs: 11 })
+    lbl(ctx, '光具座放这里（带 cm 刻度尺，双缝片在 0 cm 处）', 0, benchBottom + 24, col, 11)
   } else if (key === 'laser') {
     ctx.beginPath(); ctx.roundRect(KNOB.x - 26, axisY - 9, 158, 18, 7); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '激光器放这里（红光，出光口对准双缝）', -178, axisY - 26, col, { fs: 11 })
+    lbl(ctx, '激光器放这里（红光，出光口对准双缝）', -178, axisY - 28, col, 11)
   } else if (key === 'slits') {
     ctx.beginPath(); ctx.roundRect(slitX - 5, axisY - 52, 10, 104, 3); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '双缝片插这里（0 cm 处，双缝竖直）', slitX + 10, axisY - 68, col, { fs: 11 })
+    lbl(ctx, '双缝片插这里（0 cm 处，双缝竖直）', slitX + 10, axisY - 70, col, 11)
   } else if (key === 'screen') {
     const sx = screenXOfL(LAB.Ldefault)
     ctx.beginPath(); ctx.roundRect(sx - 5, axisY - 126, 65, 252, 5); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '光屏放这里（可沿光具座左右拖动）', sx + 26, axisY - 142, col, { fs: 11 })
+    lbl(ctx, '光屏放这里（可沿光具座左右拖动）', sx + 26, axisY - 144, col, 11)
   }
   ctx.setLineDash([])
   ctx.restore()
@@ -511,20 +516,20 @@ export default function NbInterferenceDiffractionLab() {
   function draw(ctx, R, s) {
     const W = R.W
     const H = R.H
-    ctx.fillStyle = '#F5F9FC'
+    ctx.fillStyle = '#141A20'
     ctx.fillRect(0, 0, W, H)
+    drawNbBackdrop(ctx, W, H, { spotY: H * 0.42, floorY: H * 0.72 })
     ctx.save()
     ctx.translate(W / 2, H / 2)
-    drawDeskBackdrop(ctx, W, H, LAB.benchTop)
 
     const inst = s.installed
     const cnt = instCount(s)
     if (s.phase === 'build' && cnt === 0) {
       ctx.save()
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#607D8B'
+      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#B9CBD8'
       ctx.fillText('实验台上还没有器材', 0, 30)
-      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#90A4AE'
+      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#7E93A3'
       ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, 54)
       ctx.restore()
     }
@@ -578,7 +583,7 @@ export default function NbInterferenceDiffractionLab() {
       done: '✓ 用双缝干涉测光的波长',
     }
     drawTag(ctx, -282, -226, PHASE_TITLE[s.phase], {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24,
     })
     const dy = labSpacing(s.L)
     let readText
@@ -586,7 +591,7 @@ export default function NbInterferenceDiffractionLab() {
     else if (!s.laserOn) readText = `L = ${s.L.toFixed(2)} m   激光器：关`
     else readText = `L = ${s.L.toFixed(2)} m   Δy = ${dy.toFixed(2)} mm`
     drawReadTag(ctx, 342, -226, readText, {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: s.laserOn ? '#37474F' : '#607D8B', fs: 10.5, h: 24,
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: s.laserOn && s.phase !== 'build' ? '#FFD166' : '#9FB4C4', fs: 10.5, h: 24,
     })
 
     /* 底部提示 */
@@ -595,9 +600,9 @@ export default function NbInterferenceDiffractionLab() {
     const cw = Math.min(694, ctx.measureText(cText).width + 30)
     ctx.restore()
     chip(ctx, 0, 219, cw, 25, cText, {
-      fill: 'rgba(255,255,255,0.95)',
-      stroke: s.phase === 'done' ? 'rgba(46,125,50,0.6)' : 'rgba(120,144,156,0.45)',
-      color: s.phase === 'done' ? '#1B5E20' : '#37474F',
+      fill: 'rgba(12,18,23,0.86)',
+      stroke: s.phase === 'done' ? 'rgba(120,224,150,0.75)' : 'rgba(140,175,198,0.5)',
+      color: s.phase === 'done' ? '#9BEFB4' : '#E9F2F7',
       fs: 10.5,
     })
 
@@ -749,6 +754,11 @@ export default function NbInterferenceDiffractionLab() {
               {st.laserOn ? (compact ? '激光器：已打开（点此关闭）' : '激光器开关：● 已打开（点此关闭）') : (compact ? '激光器：已关闭（点此打开）' : '激光器开关：○ 已关闭（点此打开）')}
             </button>
 
+            {st.phase === 'explore' && (
+              <div style={{ fontSize: compact ? 9.5 : 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
+                ✋ 光屏沿光具座<b>随时可拖</b>（完成后也能拖），刻度尺旁的游标 A、B 也可上下拖（红色开关控制激光）。
+              </div>
+            )}
             {!st.laserOn && (
               <div style={{ fontSize: compact ? 9.5 : 10.5, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
                 💡 先打开激光器开关；再在左边<b>拖光屏</b>改变屏距 L，<b>拖游标 A、B</b>对准两条亮纹中心（相隔 ≥ 3 个间距）。

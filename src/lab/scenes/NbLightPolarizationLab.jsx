@@ -6,9 +6,10 @@ import {
   canRecordPol, recordPolRow, polDone, POL_CONCLUSION, POL_SHORT,
 } from './lightPolarizationModel'
 import {
-  FONT, BS, drawTag, drawReadTag, drawOutlinedText, drawDeskBackdrop, drawBeam,
+  FONT, BS, drawTag, drawReadTag, drawOutlinedText, drawBeam,
   useNbCanvas, usePortrait, PartThumb,
 } from './nbOpticsKit'
+import { drawNbBackdrop } from './nbOpticsRealKit'
 
 /**
  * NbLightPolarizationLab — 光的偏振 · Tab2「自己动手」：用起偏器 + 检偏器验证马吕斯定律
@@ -45,7 +46,7 @@ const AXIS_X = (LAB.polX + LAB.anaX) / 2 /* 两盘中间：光束上竖直振动
 /* ================= 绘图小工具 ================= */
 
 function outlined(ctx, text, x, y, color, fs = 9.6) {
-  drawOutlinedText(ctx, text, x, y, color, { fs, lw: 2.8 })
+  drawOutlinedText(ctx, text, x, y, color, { fs, lw: 3, stroke: 'rgba(6,10,14,0.88)' })
 }
 
 function doubleArrow(ctx, x, y, dx, dy, half, color, lw = 2.4, head = 5) {
@@ -68,10 +69,10 @@ function doubleArrow(ctx, x, y, dx, dy, half, color, lw = 2.4, head = 5) {
 function drawRail(ctx) {
   const L = -318, R = 318, top = LAB.railTop, bot = LAB.railBottom
   ctx.save()
-  ctx.fillStyle = 'rgba(28,48,64,0.13)'
-  ctx.beginPath(); ctx.roundRect(L + 2, top + 4, R - L, bot - top, 6); ctx.fill()
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'
+  ctx.beginPath(); ctx.roundRect(L + 3, top + 5, R - L, bot - top, 6); ctx.fill()
   const g = ctx.createLinearGradient(0, top, 0, bot)
-  g.addColorStop(0, '#F2F6F9'); g.addColorStop(0.35, '#D7E0E7'); g.addColorStop(1, '#B4C0C9')
+  g.addColorStop(0, '#E7EEF3'); g.addColorStop(0.3, '#BECBD4'); g.addColorStop(0.55, '#DDE7EC'); g.addColorStop(1, '#8695A1')
   ctx.fillStyle = g
   ctx.beginPath(); ctx.roundRect(L, top, R - L, bot - top, 6); ctx.fill()
   ctx.strokeStyle = '#7A8B97'; ctx.lineWidth = 1.4; ctx.stroke()
@@ -122,7 +123,7 @@ function drawDiscLab(ctx, cx, cy, R, thetaDeg, scheme) {
       const r0 = R + 6, r1 = R + (a % 45 === 0 ? 12 : 9)
       ctx.beginPath(); ctx.moveTo(cx + ux * r0, cy + uy * r0); ctx.lineTo(cx + ux * r1, cy + uy * r1); ctx.stroke()
     }
-    ctx.fillStyle = '#607D8B'; ctx.font = `800 7.4px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.fillStyle = '#C9D8E2'; ctx.font = `800 7.4px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     ctx.fillText('0°', cx, cy - R - 13)
     ctx.fillText('90°', cx + R + 15, cy + 13)
   }
@@ -214,8 +215,8 @@ function drawLampLab(ctx, on, clock) {
   ctx.beginPath(); ctx.arc(KNOB.x, KNOB.y + 0.5, 3.2, -Math.PI * 0.72, Math.PI * 1.72, false); ctx.stroke()
   ctx.beginPath(); ctx.moveTo(KNOB.x, KNOB.y - 4.2); ctx.lineTo(KNOB.x, KNOB.y - 0.6); ctx.stroke()
   ctx.restore()
-  outlined(ctx, on ? '开关：开' : '点此开关', KNOB.x, KNOB.y + 24, on ? '#C62828' : '#607D8B', 8.2)
-  outlined(ctx, '白光光源', -170, 36, '#37474F', 9.4)
+  outlined(ctx, on ? '开关：开' : '点此开关', KNOB.x, KNOB.y + 25, on ? '#FF9A8A' : '#D8B676', 8.4)
+  outlined(ctx, '白光光源', -170, 36, '#CFE0EC', 9.4)
 }
 
 function drawMeterLab(ctx, on, I) {
@@ -425,11 +426,11 @@ export default function NbLightPolarizationLab() {
   function draw(ctx, R, s) {
     const W = R.W
     const H = R.H
-    ctx.fillStyle = '#F5F9FC'
+    ctx.fillStyle = '#141A20'
     ctx.fillRect(0, 0, W, H)
+    drawNbBackdrop(ctx, W, H, { spotY: H * 0.42, floorY: H * 0.72 })
     ctx.save()
     ctx.translate(W / 2, H / 2)
-    drawDeskBackdrop(ctx, W, H, LAB.railBottom)
 
     const inst = s.installed
     const cnt = instCount(s)
@@ -439,9 +440,9 @@ export default function NbLightPolarizationLab() {
     if (s.phase === 'build' && cnt === 0) {
       ctx.save()
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#607D8B'
+      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#B9CBD8'
       ctx.fillText('光具座上还没有器材', 0, 16)
-      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#90A4AE'
+      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#7E93A3'
       ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, 40)
       ctx.restore()
     }
@@ -484,11 +485,11 @@ export default function NbLightPolarizationLab() {
     if (inst.lamp) drawLampLab(ctx, lit, s.clock)
     if (inst.pol) {
       drawDiscLab(ctx, LAB.polX, AX, LAB.discR, 0, 'P')
-      if (s.phase !== 'build') outlined(ctx, '起偏器 P · 透振竖直', LAB.polX, AX - LAB.ringR - 18, '#0D47A1', 9.4)
+      if (s.phase !== 'build') outlined(ctx, '起偏器 P · 透振竖直', LAB.polX, AX - LAB.ringR - 18, '#8FC2FF', 9.4)
     }
     if (inst.ana) {
       drawDiscLab(ctx, LAB.anaX, AX, LAB.discR, s.theta, 'A')
-      if (s.phase !== 'build') outlined(ctx, `检偏器 A · θ = ${s.theta}°`, LAB.anaX, AX - LAB.ringR - 30, '#1B5E20', 9.6)
+      if (s.phase !== 'build') outlined(ctx, `检偏器 A · θ = ${s.theta}°`, LAB.anaX, AX - LAB.ringR - 30, '#9BEFB4', 9.6)
     }
 
     /* 阶段 ghost 虚位 */
@@ -504,7 +505,7 @@ export default function NbLightPolarizationLab() {
       done: '✓ 验证马吕斯定律：光是横波',
     }
     drawTag(ctx, -282, -226, PHASE_TITLE[s.phase], {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24,
     })
     const pct = meterPct(s.theta)
     const readText = s.phase === 'build'
@@ -513,7 +514,7 @@ export default function NbLightPolarizationLab() {
         ? `θ = ${s.theta}°   I = ${pct.toFixed(1)}% I₁`
         : `θ = ${s.theta}°   光源：关`
     drawReadTag(ctx, 342, -226, readText, {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: lit ? '#37474F' : '#607D8B', fs: 10.5, h: 24,
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: lit ? '#FFD166' : '#9FB4C4', fs: 10.5, h: 24,
     })
 
     /* 底部提示 */
@@ -522,9 +523,9 @@ export default function NbLightPolarizationLab() {
     const cw = Math.min(694, ctx.measureText(cText).width + 30)
     ctx.restore()
     chip(ctx, 0, 219, cw, 25, cText, {
-      fill: 'rgba(255,255,255,0.95)',
-      stroke: s.phase === 'done' ? 'rgba(46,125,50,0.6)' : 'rgba(120,144,156,0.45)',
-      color: s.phase === 'done' ? '#1B5E20' : '#37474F',
+      fill: 'rgba(12,18,23,0.86)',
+      stroke: s.phase === 'done' ? 'rgba(120,224,150,0.75)' : 'rgba(140,175,198,0.5)',
+      color: s.phase === 'done' ? '#9BEFB4' : '#E9F2F7',
       fs: 10.5,
     })
 
@@ -662,6 +663,11 @@ export default function NbLightPolarizationLab() {
               {st.lightOn ? (compact ? '光源：已打开（点此关闭）' : '光源开关：● 已打开（点此关闭）') : (compact ? '光源：已关闭（点此打开）' : '光源开关：○ 已关闭（点此打开）')}
             </button>
 
+            {st.phase === 'explore' && (
+              <div style={{ fontSize: compact ? 9.5 : 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
+                ✋ 装好后<b>检偏器 A 圆盘随时可以拖动旋转</b>（完成后也能转），光源红色按钮可开/关。
+              </div>
+            )}
             {!st.lightOn ? (
               <div style={{ fontSize: compact ? 9.5 : 10.5, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
                 💡 先打开光源开关；再在左边<b>拖动检偏器 A 的圆盘</b>改变夹角 θ（0°~90°，每档 5°），看光强计读数。
@@ -753,26 +759,26 @@ export default function NbLightPolarizationLab() {
 /* ================= 装配虚位 ================= */
 function drawGhostLab(ctx, key, clock) {
   const a = 0.45 + 0.3 * Math.abs(Math.sin(clock * 3.4))
-  const col = `rgba(196,112,24,${Math.min(1, a + 0.35)})`
+  const col = `rgba(255,208,130,${Math.min(1, a + 0.35)})`
   ctx.save()
-  ctx.strokeStyle = `rgba(230,126,20,${a})`
+  ctx.strokeStyle = `rgba(255,190,96,${a})`
   ctx.fillStyle = 'rgba(255,183,77,0.10)'
   ctx.lineWidth = 1.9
   ctx.setLineDash([7, 5])
   if (key === 'lamp') {
     ctx.beginPath(); ctx.roundRect(-274, AX - 11, 140, 22, 6); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '白光光源放这里（出光口朝右）', -204, AX - 30, col, { fs: 10.5 })
+    outlined(ctx, '白光光源放这里（出光口朝右）', -204, AX - 30, col, 10.5)
   } else if (key === 'pol') {
     ctx.beginPath(); ctx.arc(LAB.polX, AX, LAB.ringR, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '起偏器 P 放这里（透振方向竖直）', LAB.polX, AX - LAB.ringR - 24, col, { fs: 10.5 })
+    outlined(ctx, '起偏器 P 放这里（透振方向竖直）', LAB.polX, AX - LAB.ringR - 24, col, 10.5)
   } else if (key === 'ana') {
     ctx.beginPath(); ctx.arc(LAB.anaX, AX, LAB.ringR, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '检偏器 A 放这里（可拖动旋转）', LAB.anaX, AX - LAB.ringR - 24, col, { fs: 10.5 })
+    outlined(ctx, '检偏器 A 放这里（可拖动旋转）', LAB.anaX, AX - LAB.ringR - 24, col, 10.5)
   } else if (key === 'meter') {
     const m = LAB.meter
     ctx.beginPath(); ctx.roundRect(m.left, m.top, m.w, m.h, 9); ctx.fill(); ctx.stroke()
     ctx.beginPath(); ctx.arc(m.probeX, AX, 11, 0, Math.PI * 2); ctx.stroke()
-    drawOutlinedText(ctx, '光强计放这里（显示相对光强）', m.left + m.w / 2, m.top - 20, col, { fs: 10.5 })
+    outlined(ctx, '光强计放这里（显示相对光强）', m.left + m.w / 2, m.top - 20, col, 10.5)
   }
   ctx.setLineDash([])
   ctx.restore()

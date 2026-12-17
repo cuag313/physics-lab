@@ -7,9 +7,14 @@ import {
   GLASS_CONCLUSION, GLASS_SHORT,
 } from './glassRefractionModel'
 import {
-  FONT, BS, drawTag, drawReadTag, drawOutlinedText, drawDeskBackdrop,
+  FONT, BS, drawTag, drawReadTag, drawOutlinedText,
   useNbCanvas, usePortrait, PartThumb,
 } from './nbOpticsKit'
+import { drawNbBackdrop, drawGlassSlabReal } from './nbOpticsRealKit'
+
+function lbl(ctx, text, x, y, color, fs = 10, extra = {}) {
+  drawOutlinedText(ctx, text, x, y, color, { fs, stroke: 'rgba(6,10,14,0.88)', lw: 3, ...extra })
+}
 
 /**
  * NbGlassRefractionLab — 测定玻璃折射率（插针法）· Tab2「自己动手」
@@ -30,7 +35,6 @@ const BRICK_HALF = (SLAB_L / 2) * CM /* 80 */
 const HOME3 = { x: 190, y: 138 }
 const HOME4 = { x: 244, y: 138 }
 const PAPER = { x: -297, y: -200, w: 594, h: 400 }
-const DESK_Y = 204
 
 const AMBER = '#EF6C00'
 const GREEN = '#1B7A2F'
@@ -60,20 +64,23 @@ function pinPos(s, which) {
 
 function drawPaper(ctx) {
   ctx.save()
-  ctx.fillStyle = 'rgba(40,60,80,0.14)'
-  ctx.beginPath(); ctx.roundRect(PAPER.x + 3, PAPER.y + 5, PAPER.w, PAPER.h, 6); ctx.fill()
+  ctx.fillStyle = 'rgba(0,0,0,0.5)'
+  ctx.beginPath(); ctx.roundRect(PAPER.x + 4, PAPER.y + 6, PAPER.w, PAPER.h, 6); ctx.fill()
   const g = ctx.createLinearGradient(0, PAPER.y, 0, PAPER.y + PAPER.h)
-  g.addColorStop(0, '#FFFFFF'); g.addColorStop(1, '#F1F5F8')
+  g.addColorStop(0, '#FDFBF4'); g.addColorStop(0.5, '#F6F1E4'); g.addColorStop(1, '#EAE2D0')
   ctx.fillStyle = g
   ctx.beginPath(); ctx.roundRect(PAPER.x, PAPER.y, PAPER.w, PAPER.h, 5); ctx.fill()
-  ctx.strokeStyle = '#C9D4DC'; ctx.lineWidth = 1.2; ctx.stroke()
+  ctx.strokeStyle = 'rgba(150,138,116,0.85)'; ctx.lineWidth = 1.3; ctx.stroke()
+  /* 纸张上沿高光 */
+  ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1.2
+  ctx.beginPath(); ctx.moveTo(PAPER.x + 8, PAPER.y + 2); ctx.lineTo(PAPER.x + PAPER.w - 8, PAPER.y + 2); ctx.stroke()
   /* 纸上印的 aa′、bb′ 两条平行线（相距 4 cm） */
-  ctx.strokeStyle = 'rgba(66,110,140,0.62)'; ctx.lineWidth = 1.3; ctx.setLineDash([8, 5])
+  ctx.strokeStyle = 'rgba(52,96,128,0.7)'; ctx.lineWidth = 1.4; ctx.setLineDash([8, 5])
   ctx.beginPath(); ctx.moveTo(-252, YA); ctx.lineTo(252, YA); ctx.stroke()
   ctx.beginPath(); ctx.moveTo(-252, YB); ctx.lineTo(252, YB); ctx.stroke()
   ctx.restore()
-  drawOutlinedText(ctx, 'aa′', 260, YA, '#3D6B8A', { fs: 10, align: 'left' })
-  drawOutlinedText(ctx, 'bb′', 260, YB, '#3D6B8A', { fs: 10, align: 'left' })
+  drawOutlinedText(ctx, 'aa′', 260, YA, '#2F5F80', { fs: 10, align: 'left', stroke: 'rgba(252,248,238,0.92)', lw: 2.8 })
+  drawOutlinedText(ctx, 'bb′', 260, YB, '#2F5F80', { fs: 10, align: 'left', stroke: 'rgba(252,248,238,0.92)', lw: 2.8 })
 }
 
 function drawGlassBrick(ctx, alpha = 1) {
@@ -83,24 +90,20 @@ function drawGlassBrick(ctx, alpha = 1) {
   const top = YA
   const w = BRICK_HALF * 2
   const h = YB - YA
-  /* 立体边（右侧砖厚示意） */
-  ctx.fillStyle = 'rgba(120,186,216,0.55)'
-  ctx.beginPath(); ctx.roundRect(x, top, w, h, 5); ctx.fill()
-  const g = ctx.createLinearGradient(0, top, 0, top + h)
-  g.addColorStop(0, 'rgba(196,234,249,0.58)'); g.addColorStop(0.5, 'rgba(160,216,240,0.36)'); g.addColorStop(1, 'rgba(130,198,230,0.55)')
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(x, top, w, h, 5); ctx.fill()
-  ctx.strokeStyle = 'rgba(40,116,152,0.95)'; ctx.lineWidth = 1.9; ctx.stroke()
-  /* 上表面亮边（光从这条边入射） */
-  ctx.strokeStyle = 'rgba(246,253,255,0.96)'; ctx.lineWidth = 3
-  ctx.beginPath(); ctx.moveTo(x + 4, top + 1.6); ctx.lineTo(x + w - 4, top + 1.6); ctx.stroke()
-  ctx.strokeStyle = 'rgba(120,200,235,0.9)'; ctx.lineWidth = 1; ctx.stroke()
-  /* 玻璃反光条 */
-  ctx.fillStyle = 'rgba(255,255,255,0.42)'
-  ctx.beginPath(); ctx.roundRect(x + 8, top + 8, 46, 3.4, 1.7); ctx.fill()
-  ctx.beginPath(); ctx.roundRect(x + w - 62, top + h - 12, 50, 3.4, 1.7); ctx.fill()
+  /* 写实玻璃砖：投影 + 玻璃体 + 斜边高光 + 反光带 */
+  ctx.save()
+  ctx.fillStyle = 'rgba(0,0,0,0.30)'
+  ctx.beginPath(); ctx.roundRect(x + 5, top - 2, w, h + 3, 6); ctx.fill()
   ctx.restore()
-  drawOutlinedText(ctx, '玻璃砖 n = 1.50', OX2 - BRICK_HALF + 8, YB - 12, '#0D47A1', { fs: 9, align: 'left', lw: 2.4 })
+  drawGlassSlabReal(ctx, { x, y: top, w, h, rx: 5 })
+  /* 在纸上略微加深玻璃边缘（让玻璃砖边界清晰） */
+  ctx.strokeStyle = 'rgba(34,104,142,0.92)'; ctx.lineWidth = 1.8
+  ctx.beginPath(); ctx.roundRect(x, top, w, h, 5); ctx.stroke()
+  /* 上表面亮边（光从这条边入射） */
+  ctx.strokeStyle = 'rgba(246,253,255,0.98)'; ctx.lineWidth = 2.6
+  ctx.beginPath(); ctx.moveTo(x + 6, top + 1.8); ctx.lineTo(x + w - 6, top + 1.8); ctx.stroke()
+  ctx.restore()
+  drawOutlinedText(ctx, '玻璃砖 n = 1.50', OX2 - BRICK_HALF + 8, YB - 12, '#0D47A1', { fs: 9, align: 'left', lw: 2.6, stroke: 'rgba(244,252,255,0.85)' })
 }
 
 function drawPinTop(ctx, p, label, { color = '#263238', ok = false, lx = 0, ly = 16 } = {}) {
@@ -225,18 +228,18 @@ function drawLightPath(ctx, s) {
 function drawGhost(ctx, key, clock) {
   if (!key) return
   const a = 0.46 + 0.28 * Math.abs(Math.sin(clock * 3.4))
-  const col = `rgba(200,110,20,${Math.min(1, a + 0.3)})`
+  const col = `rgba(255,208,130,${Math.min(1, a + 0.35)})`
   ctx.save()
-  ctx.strokeStyle = `rgba(230,126,20,${a})`
+  ctx.strokeStyle = `rgba(255,190,96,${a})`
   ctx.fillStyle = 'rgba(255,183,77,0.10)'
   ctx.lineWidth = 1.8
   ctx.setLineDash([6, 4])
   if (key === 'paper') {
     ctx.beginPath(); ctx.roundRect(PAPER.x, PAPER.y, PAPER.w, PAPER.h, 5); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '白纸放这里（印有 aa′、bb′ 两条平行线）', 0, 0, col, { fs: 11 })
+    lbl(ctx, '白纸放这里（印有 aa′、bb′ 两条平行线）', 0, 0, col, 11)
   } else if (key === 'slab') {
     ctx.beginPath(); ctx.roundRect(OX2 - BRICK_HALF, YA, BRICK_HALF * 2, YB - YA, 5); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '玻璃砖放这里（长 8 cm、宽 4 cm，上表面沿 aa′）', 30, 70, col, { fs: 11 })
+    lbl(ctx, '玻璃砖放这里（长 8 cm、宽 4 cm，上表面沿 aa′）', 30, 70, col, 11)
   } else if (key === 'pins') {
     const { P1, P2 } = entryPins(30, N_GLASS)
     const sp = slabPath(30, N_GLASS)
@@ -246,10 +249,10 @@ function drawGhost(ctx, key, clock) {
       { p: cmToDesign({ x: sp.O2.x + 5.2 * sp.dirOut.x, y: sp.O2.y + 5.2 * sp.dirOut.y }), l: 'P4' },
     ]
     for (const it of pts) { ctx.beginPath(); ctx.arc(it.p.x, it.p.y, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke() }
-    drawOutlinedText(ctx, '大头针 4 枚（P1、P2 插入射光线，P3、P4 插出射光线）', 60, 150, col, { fs: 11 })
+    lbl(ctx, '大头针 4 枚（P1、P2 插入射光线，P3、P4 插出射光线）', 60, 170, col, 11)
   } else if (key === 'protractor') {
     ctx.beginPath(); ctx.arc(OX2, YA, 64, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
-    drawOutlinedText(ctx, '量角器放这里（圆心对 O，0° 线沿法线）', 110, 142, col, { fs: 11 })
+    lbl(ctx, '量角器放这里（圆心对 O，0° 线沿法线）', 110, 142, col, 11)
   }
   ctx.setLineDash([])
   ctx.restore()
@@ -458,21 +461,18 @@ export default function NbGlassRefractionLab() {
   function draw(ctx, R, s) {
     const W = R.W
     const H = R.H
-    ctx.fillStyle = '#F5F9FC'
-    ctx.fillRect(0, 0, W, H)
+    drawNbBackdrop(ctx, W, H, { spotY: H * 0.44, floorY: H * 0.92 })
     ctx.save()
     ctx.translate(W / 2, H / 2)
-
-    drawDeskBackdrop(ctx, W, H, DESK_Y)
 
     const inst = s.installed
     const cnt = instCount(s)
     if (s.phase === 'build' && cnt === 0) {
       ctx.save()
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#607D8B'
+      ctx.font = `800 15px ${FONT}`; ctx.fillStyle = '#D6E4EE'
       ctx.fillText('实验台上还没有器材', 0, -70)
-      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#90A4AE'
+      ctx.font = `600 11px ${FONT}`; ctx.fillStyle = '#8EA8B8'
       ctx.fillText('点右侧「器材台」的卡片，把器材一件件放到左边场景', 0, -46)
       ctx.restore()
     }
@@ -501,13 +501,13 @@ export default function NbGlassRefractionLab() {
             ctx.beginPath(); ctx.arc(q.x, q.y, 12, 0, Math.PI * 2); ctx.stroke(); ctx.restore()
           }
         }
-        drawOutlinedText(ctx, '透过玻璃砖看：出射光线在右下方', 168, 86, '#607D8B', { fs: 9.4 })
+        drawOutlinedText(ctx, '透过玻璃砖看：出射光线在右下方', 168, 86, '#34495A', { fs: 9.4, stroke: 'rgba(252,248,238,0.92)', lw: 2.8 })
       }
     }
 
     /* 玻璃砖标签（未移走时） */
     if (inst.slab && !s.removed && inst.paper) {
-      drawOutlinedText(ctx, 'aa′（玻璃砖上表面）', OX2 - BRICK_HALF, YA - 12, '#3D6B8A', { fs: 9.2, align: 'left' })
+      drawOutlinedText(ctx, 'aa′（玻璃砖上表面）', OX2 - BRICK_HALF, YA - 12, '#1F4E6C', { fs: 9.2, align: 'left', stroke: 'rgba(252,248,238,0.92)', lw: 2.8 })
     }
 
     if (s.phase === 'build') drawGhost(ctx, PART_ORDER.find(k => !inst[k]), s.clock)
@@ -519,8 +519,8 @@ export default function NbGlassRefractionLab() {
       measure: s.removed ? `③ 量角并记录（${s.rows.length}/3）` : '③ 移去玻璃砖，连针孔定光路',
       done: '✓ 测定玻璃砖的折射率',
     }
-    drawTag(ctx, -282, -226, PHASE_TITLE[s.phase], {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    drawTag(ctx, -282, -222, PHASE_TITLE[s.phase], {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
     let readText
     const o = refractAt(s.i, N_GLASS)
@@ -528,19 +528,19 @@ export default function NbGlassRefractionLab() {
     else if (s.phase === 'sight') readText = `i = ${s.i}°   P3 ${s.p3.placed ? '✓' : '待插'}   P4 ${s.p4.placed ? '✓' : '待插'}`
     else if (!s.removed) readText = `i = ${s.i}°   插针完成，玻璃砖未移走`
     else readText = `i = ${s.i}°   r = ${o.r.toFixed(1)}°   n = ${o.ratio.toFixed(2)}`
-    drawReadTag(ctx, 342, -226, readText, {
-      bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
+    drawReadTag(ctx, 342, -222, readText, {
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
 
     /* 底部提示 */
     const cText = chipShort(s)
     ctx.save(); ctx.font = `800 10.5px ${FONT}`
-    const cw = Math.min(690, ctx.measureText(cText).width + 30)
+    const cw = Math.min(690, ctx.measureText(cText).width + 32)
     ctx.restore()
-    chip(ctx, 0, 217, cw, 25, cText, {
-      fill: 'rgba(255,255,255,0.95)',
-      stroke: s.phase === 'done' ? 'rgba(46,125,50,0.6)' : 'rgba(120,144,156,0.45)',
-      color: s.phase === 'done' ? '#1B5E20' : '#37474F',
+    chip(ctx, 0, 217, cw, 26, cText, {
+      fill: 'rgba(12,18,23,0.88)',
+      stroke: s.phase === 'done' ? 'rgba(120,224,150,0.75)' : 'rgba(140,175,198,0.5)',
+      color: s.phase === 'done' ? '#9BEFB4' : '#E9F2F7',
       fs: 10.5,
     })
 
