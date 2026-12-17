@@ -9,20 +9,23 @@ import {
 /**
  * NbReflectionLab — 「光的反射定律」Tab2 自己动手 · 写实器材实验台（720×480 设计画布）
  *
+ * 布局：左边 = 实验场景（实验桌 + 装好的器材 + 光路），右边 = 器材台（点卡片把器材一件件装到左边）。
+ *
  * 器材 1:1（1 cm = 12 px）：
- *  - 可折转白色硬纸板 E/F：合起来 32 cm × 22 cm（每半 16 cm × 22 cm），绕中缝 ON 折转；
+ *  - 平面镜：放在纸板底边 O 点前的桌面上的银色镜片（镜面约 10 cm × 2 cm 透视）；
+ *  - 可折转白色硬纸板 E/F：合起来 32 cm × 22 cm（每半 16 cm × 22 cm），F 绕中缝 ON 折转；
  *  - 量角器印在纸板上：半径 6.5 cm（0~180°，每 5° 一小格、每 30° 标数字，90° 在法线顶端）；
- *  - 平面镜：放在纸板底边 O 点前的桌面上的银色镜片（约 10 cm × 2 cm 透视）；
  *  - 红色激光笔：15 cm × 1.5 cm，带金属头、红色按键、黄色警示标、支架与旋钮；
  *  - 黑色塑料支脚一对，纸板立在桌面上。
  *
- * 学生动手流程：
- *  ① 测三组：拖动激光笔（或点「转一档」）改变入射角（15°~65°，每 5° 一档，停靠 30°/45°/60°），
- *     点「记录数据」至少记 3 组（i 与 r 由同一状态量给出，r = i）；
- *  ② 折转纸板 F：按住纸板 F 向左拖动（或点主按钮），绕 ON 向后折转 ≥ 40° → F 上看不到反射光线；
- *     折回原平面，反射光线重新出现 → 三线共面；
- *  ③ 光路可逆：点主按钮把激光笔移到 B 侧沿原反射光线射入 → 反射光沿原入射光线射出；
- *  ④ 归纳结论，展示光的反射定律。
+ * 学生动手流程（没有自动演示按钮，全部靠拖拽/点选完成）：
+ *  ① 装器材：按顺序点右侧器材台的卡片——平面镜 → 纸板 E → 纸板 F → 激光笔；
+ *  ② 测三组：拖动左边场景里的激光笔改变入射角（15°~65°，每 5° 一档），每次点「记录这一组数据」，
+ *     记满 3 组不同角度（i 与 r 由同一状态量给出，r = i）；
+ *  ③ 折转纸板 F：按住纸板 F 向左拖，绕 ON 向后折转 ≥ 40° → F 上看不到反射光线；
+ *     再向右拖回原平面，反射光线重新出现 → 三线共面；
+ *  ④ 光路可逆：把激光笔拖过法线到右侧 B 侧，沿原反射光线方向射入 O 点 → 反射光沿原入射方向射出；
+ *  ⑤ 归纳光的反射定律。
  */
 
 const DESIGN_W = 720
@@ -31,7 +34,7 @@ const FONT = '"PingFang SC","Microsoft YaHei",system-ui'
 const CM = 12 /* 1 cm = 12 px */
 
 const O = { x: 0, y: 132 }
-const BOARD = { e: -16 * CM, f: 16 * CM, top: -22 * CM, bot: 132 } /* 32×22 cm */
+const BOARD = { e: -16 * CM, f: 16 * CM, top: O.y - 22 * CM, bot: 132 } /* 32×22 cm：上沿在 O 点上方 22 cm */
 const RAY_LEN = 17 * CM /* 17 cm = 204 px */
 const PROTO_R = 6.5 * CM /* 量角器半径 78 px */
 const LASER_LEN = 15 * CM /* 激光笔 180 px */
@@ -41,40 +44,27 @@ const ARC_R = 54
 const AMBER = '#EF6C00'
 const GREEN = '#2E7D32'
 
-const PHASE_TITLE = {
-  measure: '① 拖动激光笔，测三组数据',
-  fold: '② 拖动纸板 F 绕 ON 向后折',
-  reverse: '③ 让光沿原反射方向射入（光路可逆）',
-  done: '④ 归纳光的反射定律',
-}
+const PART_ORDER = ['mirror', 'boardE', 'boardF', 'laser']
+const PART_NAME = { mirror: '平面镜', boardE: '纸板 E', boardF: '纸板 F', laser: '激光笔' }
+const PARTS = [
+  { key: 'mirror', name: '平面镜', tip: '放到实验桌中央，镜面朝上' },
+  { key: 'boardE', name: '纸板 E', tip: '立在镜面上，在法线左侧（印有量角器刻度）' },
+  { key: 'boardF', name: '纸板 F', tip: '沿 ON 中缝与 E 拼合，可绕 ON 折转' },
+  { key: 'laser', name: '激光笔', tip: '红色激光贴着纸板射向 O 点' },
+]
 
-const OBSERVE = {
-  measure: [
-    '入射角 i、反射角 r 都是光线与法线 ON 的夹角，不是与镜面的夹角。',
-    '激光紧贴粗糙纸板射出，光在纸板上发生漫反射，才能在板上看到红色光路。',
-    '改变入射角多测几组（至少 3 组），寻找普遍规律；只测一组有偶然性。',
-    '反射角随入射角增大而增大，且每次 r = i；两束光分居法线两侧。',
-  ],
-  fold: [
-    '纸板必须与镜面垂直放置，ON 垂直于镜面，折转轴 ON 就是法线。',
-    '只把纸板 F 沿 ON 向后折转；镜面、入射光线、入射点 O 都保持不动。',
-    '折转后 F 上看不到反射光线，但反射并没有消失——反射光线仍在 E 板所在平面内。',
-    '折回原平面，反射光线重新出现在 F 上 → 三线共面。',
-  ],
-  reverse: [
-    '先让光沿 AO 射入、沿 OB 射出；再把激光移到 B 侧，沿 BO 射向 O 点。',
-    '第二次的入射光线是第一次的反射光线，第二次的反射光线是第一次的入射光线。',
-    '两次反射都满足 r = i；光路可逆对所有反射现象都成立。',
-  ],
-  done: [],
+const INIT_MSG = '先点「平面镜」，把它放到左边实验桌的中央。'
+
+const PHASE_TITLE = {
+  build: '① 装器材：点右侧器材台的卡片',
+  measure: '② 拖动激光笔，测三组数据',
+  fold: '③ 拖动纸板 F 绕 ON 向后折',
+  reverse: '④ 把激光笔移到 B 侧（光路可逆）',
+  done: '⑤ 光的反射定律',
 }
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const lerp = (a, b, t) => a + (b - a) * t
-const ease = t => {
-  const u = clamp(t, 0, 1)
-  return u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2
-}
 
 function distSeg(px, py, a, b) {
   const dx = b.x - a.x
@@ -293,6 +283,21 @@ function drawAngleArc(ctx, side, angleDeg, color, label, alpha = 1) {
   ctx.restore()
 }
 
+function drawTextLabel(ctx, text, x, y, color, alpha = 1) {
+  if (alpha <= 0.02) return
+  ctx.save()
+  ctx.globalAlpha *= alpha
+  ctx.font = `800 10.5px ${FONT}`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineWidth = 3.2
+  ctx.strokeStyle = 'rgba(255,255,255,0.88)'
+  ctx.strokeText(text, x, y)
+  ctx.fillStyle = color
+  ctx.fillText(text, x, y)
+  ctx.restore()
+}
+
 /** 印在纸板一半上的量角器（side = -1 左半 E 板 / +1 右半 F 板；F 板随折角投影） */
 function drawProtoHalf(ctx, side, foldDeg) {
   const R = PROTO_R
@@ -342,42 +347,41 @@ function drawProtoHalf(ctx, side, foldDeg) {
   ctx.restore()
 }
 
-function drawFeet(ctx) {
+function drawFoot(ctx, side) {
   ctx.save()
-  for (const side of [-1, 1]) {
-    ctx.beginPath()
-    if (side < 0) {
-      ctx.moveTo(-184, 130); ctx.lineTo(-150, 130); ctx.lineTo(-142, 158); ctx.lineTo(-180, 160)
-    } else {
-      ctx.moveTo(184, 130); ctx.lineTo(150, 130); ctx.lineTo(142, 158); ctx.lineTo(180, 160)
-    }
-    ctx.closePath()
-    const g = ctx.createLinearGradient(0, 130, 0, 160)
-    g.addColorStop(0, '#454D55'); g.addColorStop(0.4, '#262B30'); g.addColorStop(1, '#14181C')
-    ctx.fillStyle = g
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(8,10,12,0.9)'; ctx.lineWidth = 1.3; ctx.stroke()
-    /* 顶面高光 */
-    ctx.strokeStyle = 'rgba(255,255,255,0.20)'; ctx.lineWidth = 1.4
-    ctx.beginPath(); ctx.moveTo(side * 150, 133); ctx.lineTo(side * 181, 133); ctx.stroke()
-    /* 银色螺栓 */
-    const kg = ctx.createRadialGradient(side * 164 - 1, 143, 0.5, side * 164, 144, 4)
-    kg.addColorStop(0, '#F0F3F5'); kg.addColorStop(1, '#7E8A94')
-    ctx.fillStyle = kg
-    ctx.beginPath(); ctx.arc(side * 164, 144, 3.4, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = '#58646E'; ctx.lineWidth = 0.9; ctx.stroke()
+  ctx.beginPath()
+  if (side < 0) {
+    ctx.moveTo(-184, 130); ctx.lineTo(-150, 130); ctx.lineTo(-142, 158); ctx.lineTo(-180, 160)
+  } else {
+    ctx.moveTo(184, 130); ctx.lineTo(150, 130); ctx.lineTo(142, 158); ctx.lineTo(180, 160)
   }
+  ctx.closePath()
+  const g = ctx.createLinearGradient(0, 130, 0, 160)
+  g.addColorStop(0, '#454D55'); g.addColorStop(0.4, '#262B30'); g.addColorStop(1, '#14181C')
+  ctx.fillStyle = g
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(8,10,12,0.9)'; ctx.lineWidth = 1.3; ctx.stroke()
+  /* 顶面高光 */
+  ctx.strokeStyle = 'rgba(255,255,255,0.20)'; ctx.lineWidth = 1.4
+  ctx.beginPath(); ctx.moveTo(side * 150, 133); ctx.lineTo(side * 181, 133); ctx.stroke()
+  /* 银色螺栓 */
+  const kg = ctx.createRadialGradient(side * 164 - 1, 143, 0.5, side * 164, 144, 4)
+  kg.addColorStop(0, '#F0F3F5'); kg.addColorStop(1, '#7E8A94')
+  ctx.fillStyle = kg
+  ctx.beginPath(); ctx.arc(side * 164, 144, 3.4, 0, Math.PI * 2); ctx.fill()
+  ctx.strokeStyle = '#58646E'; ctx.lineWidth = 0.9; ctx.stroke()
   ctx.restore()
 }
 
-function drawBoardReal(ctx, fold) {
-  /* 落在墙面上的浅影 */
+function drawBoardShadow(ctx) {
   ctx.save()
-  ctx.fillStyle = 'rgba(40,60,80,0.08)'
-  ctx.beginPath(); ctx.roundRect(-186, -122, 380, 262, 6); ctx.fill()
+  ctx.fillStyle = 'rgba(40,60,80,0.07)'
+  ctx.beginPath(); ctx.roundRect(-188, -130, 382, 272, 6); ctx.fill()
   ctx.restore()
+}
 
-  /* ---- 纸板 E（左半，固定） ---- */
+/* ---- 纸板 E（左半，固定） ---- */
+function drawBoardE(ctx) {
   ctx.save()
   const ge = ctx.createLinearGradient(0, BOARD.top, 0, BOARD.bot)
   ge.addColorStop(0, '#FCF9F1')
@@ -401,8 +405,10 @@ function drawBoardReal(ctx, fold) {
   ctx.textBaseline = 'middle'
   ctx.fillText('纸板 E', BOARD.e + 10, O.y - 20)
   ctx.restore()
+}
 
-  /* ---- 纸板 F（右半，绕 ON 折转） ---- */
+/* ---- 纸板 F（右半，绕 ON 折转） ---- */
+function drawBoardF(ctx, fold) {
   ctx.save()
   const shade = clamp(fold / 70, 0, 1)
   const p0 = foldProject(0, BOARD.top, fold)
@@ -429,8 +435,10 @@ function drawBoardReal(ctx, fold) {
   ctx.textBaseline = 'middle'
   ctx.fillText('纸板 F', fLab.x, fLab.y)
   ctx.restore()
+}
 
-  /* ---- 法线 ON（印在纸板上的中缝虚线） + 活页环 ---- */
+/* ---- 法线 ON（印在纸板上的中缝虚线） + 活页环 ---- */
+function drawCrease(ctx) {
   ctx.save()
   ctx.strokeStyle = '#3B5468'
   ctx.lineWidth = 1.8
@@ -521,59 +529,261 @@ function drawMirror(ctx) {
   ctx.restore()
 }
 
+/* ---- 装配阶段：还没装的下一件器材的虚位 ---- */
+function drawGhost(ctx, key, angle, clock) {
+  const a = 0.48 + 0.32 * Math.abs(Math.sin(clock * 2.6))
+  const stroke = `rgba(230,126,20,${a})`
+  const fill = `rgba(255,183,77,${0.10 * a})`
+  const label = (x, y, text) => {
+    ctx.save()
+    ctx.setLineDash([])
+    ctx.font = `800 11px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineWidth = 3.4
+    ctx.strokeStyle = 'rgba(255,250,242,0.9)'
+    ctx.strokeText(text, x, y)
+    ctx.fillStyle = 'rgba(190,100,10,0.95)'
+    ctx.fillText(text, x, y)
+    ctx.restore()
+  }
+  ctx.save()
+  ctx.setLineDash([7, 5])
+  ctx.lineWidth = 2
+  ctx.strokeStyle = stroke
+  ctx.fillStyle = fill
+  if (key === 'mirror') {
+    ctx.beginPath()
+    ctx.moveTo(-60, 128); ctx.lineTo(60, 128); ctx.lineTo(73, 151); ctx.lineTo(-73, 151)
+    ctx.closePath(); ctx.fill(); ctx.stroke()
+    label(0, 139, '平面镜')
+  } else if (key === 'boardE') {
+    ctx.beginPath()
+    ctx.rect(BOARD.e, BOARD.top, -BOARD.e, BOARD.bot - BOARD.top)
+    ctx.fill(); ctx.stroke()
+    label(-96, -12, '纸板 E')
+  } else if (key === 'boardF') {
+    ctx.beginPath()
+    ctx.rect(0, BOARD.top, BOARD.f, BOARD.bot - BOARD.top)
+    ctx.fill(); ctx.stroke()
+    label(96, -12, '纸板 F')
+  } else if (key === 'laser') {
+    const A = outerPoint(O, angle, -1, RAY_LEN)
+    const dir = { x: (O.x - A.x) / RAY_LEN, y: (O.y - A.y) / RAY_LEN }
+    const tail = { x: A.x - dir.x * LASER_LEN, y: A.y - dir.y * LASER_LEN }
+    ctx.lineWidth = 13
+    ctx.lineCap = 'round'
+    ctx.setLineDash([2, 10])
+    ctx.beginPath(); ctx.moveTo(tail.x, tail.y); ctx.lineTo(A.x, A.y); ctx.stroke()
+    ctx.setLineDash([])
+    ctx.lineWidth = 2
+    ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(O.x, O.y); ctx.stroke()
+    label((tail.x + A.x) / 2 + 4, (tail.y + A.y) / 2 + 26, '激光笔')
+  }
+  ctx.restore()
+}
+
+/* ---- 器材台缩略图（96×44 设计像素，透明底） ---- */
+function drawPartThumb(ctx, kind) {
+  ctx.clearRect(0, 0, 96, 44)
+  if (kind === 'mirror') {
+    ctx.fillStyle = 'rgba(30,52,72,0.14)'
+    ctx.beginPath(); ctx.ellipse(48, 39.5, 33, 3, 0, 0, Math.PI * 2); ctx.fill()
+    const mg = ctx.createLinearGradient(0, 15, 0, 38)
+    mg.addColorStop(0, '#F8FBFD'); mg.addColorStop(0.28, '#C3D0DA'); mg.addColorStop(0.55, '#E9F0F4')
+    mg.addColorStop(0.82, '#A8B6C1'); mg.addColorStop(1, '#77858F')
+    ctx.beginPath()
+    ctx.moveTo(26, 15); ctx.lineTo(70, 15); ctx.lineTo(82, 37); ctx.lineTo(14, 37)
+    ctx.closePath()
+    ctx.fillStyle = mg; ctx.fill()
+    ctx.strokeStyle = '#69767F'; ctx.lineWidth = 1.3; ctx.stroke()
+    ctx.save()
+    ctx.clip()
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.8
+    ctx.beginPath(); ctx.moveTo(33, 17); ctx.lineTo(45, 34); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(41, 17); ctx.lineTo(50, 28); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(60, 18); ctx.lineTo(69, 28); ctx.stroke()
+    ctx.restore()
+    ctx.strokeStyle = 'rgba(64,76,86,0.85)'; ctx.lineWidth = 1.6
+    ctx.beginPath(); ctx.moveTo(14, 37); ctx.lineTo(82, 37); ctx.stroke()
+    for (const bx of [30, 66]) {
+      ctx.fillStyle = '#2A3036'
+      ctx.beginPath(); ctx.roundRect(bx - 6, 18, 12, 10, 2.5); ctx.fill()
+      ctx.strokeStyle = 'rgba(10,12,14,0.9)'; ctx.lineWidth = 0.8; ctx.stroke()
+    }
+    return
+  }
+  if (kind === 'boardE' || kind === 'boardF') {
+    const isE = kind === 'boardE'
+    const x0 = isE ? 25 : 35
+    const hx = isE ? 61 : 35
+    const cx = hx
+    const cy = 38
+    const R = 30
+    const g = ctx.createLinearGradient(0, 3, 0, 38)
+    g.addColorStop(0, '#FCF9F1'); g.addColorStop(0.55, '#F5F0E4'); g.addColorStop(1, '#EDE5D6')
+    ctx.fillStyle = g
+    ctx.fillRect(x0, 3, 36, 35)
+    ctx.strokeStyle = '#B3A58C'; ctx.lineWidth = 1.4
+    ctx.strokeRect(x0, 3, 36, 35)
+    /* 半圆量角器刻度 */
+    ctx.save()
+    ctx.beginPath(); ctx.rect(x0, 3, 36, 35); ctx.clip()
+    ctx.strokeStyle = 'rgba(124,108,88,0.72)'
+    const a0 = isE ? Math.PI : 1.5 * Math.PI
+    for (let j = 0; j <= 6; j++) {
+      const a = a0 + (Math.PI / 2) * (j / 6)
+      const len = j % 3 === 0 ? 7 : 4
+      const ux = Math.cos(a)
+      const uy = Math.sin(a)
+      ctx.lineWidth = j % 3 === 0 ? 1.1 : 0.8
+      ctx.beginPath()
+      ctx.moveTo(cx + ux * R, cy + uy * R)
+      ctx.lineTo(cx + ux * (R - len), cy + uy * (R - len))
+      ctx.stroke()
+    }
+    ctx.lineWidth = 1.1
+    ctx.beginPath(); ctx.arc(cx, cy, R, a0, a0 + Math.PI / 2); ctx.stroke()
+    ctx.restore()
+    /* 活页环 */
+    for (const ry of [11, 21, 31]) {
+      const rg = ctx.createLinearGradient(cx - 3, 0, cx + 3, 0)
+      rg.addColorStop(0, '#F1F4F6'); rg.addColorStop(0.5, '#B4BEC6'); rg.addColorStop(1, '#76828C')
+      ctx.fillStyle = rg
+      ctx.beginPath(); ctx.roundRect(cx - 3, ry - 3, 6, 6, 2); ctx.fill()
+      ctx.strokeStyle = '#66727C'; ctx.lineWidth = 0.7; ctx.stroke()
+    }
+    /* 黑色支脚 */
+    ctx.fillStyle = '#262B30'
+    ctx.beginPath()
+    ctx.moveTo(x0 + 6, 38); ctx.lineTo(x0 + 30, 38); ctx.lineTo(x0 + 27, 42.5); ctx.lineTo(x0 + 9, 42.5)
+    ctx.closePath(); ctx.fill()
+    ctx.strokeStyle = 'rgba(8,10,12,0.9)'; ctx.lineWidth = 0.7; ctx.stroke()
+    /* E / F 字母 */
+    ctx.fillStyle = '#8B7C66'
+    ctx.font = `800 11px ${FONT}`
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(isE ? 'E' : 'F', x0 + 12, 15)
+    return
+  }
+  if (kind === 'laser') {
+    const ag = ctx.createRadialGradient(88, 23, 0, 88, 23, 12)
+    ag.addColorStop(0, 'rgba(255,82,64,0.72)'); ag.addColorStop(1, 'rgba(255,82,64,0)')
+    ctx.fillStyle = ag
+    ctx.beginPath(); ctx.arc(88, 23, 12, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = 'rgba(30,48,64,0.14)'
+    ctx.beginPath(); ctx.roundRect(10, 28, 70, 8, 4); ctx.fill()
+    /* 银色笔尾 */
+    const tg = ctx.createLinearGradient(0, 17, 0, 29)
+    tg.addColorStop(0, '#EFF3F5'); tg.addColorStop(0.5, '#A9B4BD'); tg.addColorStop(1, '#66717B')
+    ctx.fillStyle = tg
+    ctx.beginPath(); ctx.roundRect(8, 17.8, 10, 10.4, 2.5); ctx.fill()
+    ctx.strokeStyle = 'rgba(40,50,58,0.85)'; ctx.lineWidth = 0.8; ctx.stroke()
+    /* 黑色笔身 */
+    const g = ctx.createLinearGradient(0, 17, 0, 29)
+    g.addColorStop(0, '#727E89'); g.addColorStop(0.32, '#3B454E'); g.addColorStop(0.7, '#1E252B'); g.addColorStop(1, '#0C1115')
+    ctx.fillStyle = g
+    ctx.beginPath(); ctx.roundRect(14, 17, 58, 12, 4); ctx.fill()
+    ctx.strokeStyle = 'rgba(10,14,18,0.95)'; ctx.lineWidth = 1; ctx.stroke()
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1.6; ctx.lineCap = 'round'
+    ctx.beginPath(); ctx.moveTo(20, 19.6); ctx.lineTo(60, 19.6); ctx.stroke()
+    /* 红色装饰环 */
+    ctx.fillStyle = '#D32F2F'; ctx.fillRect(19, 18.4, 2.6, 9.2)
+    /* 黄色警示标 */
+    ctx.fillStyle = '#E9C34B'
+    ctx.beginPath(); ctx.roundRect(25, 20, 18, 6.4, 1.2); ctx.fill()
+    ctx.fillStyle = '#3A2F12'
+    ctx.font = `800 4px ${FONT}`
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+    ctx.fillText('LASER', 34, 23.4)
+    /* 红色按键 */
+    ctx.fillStyle = '#C62828'
+    ctx.beginPath(); ctx.roundRect(48, 13.6, 13, 3.6, 1.6); ctx.fill()
+    ctx.strokeStyle = 'rgba(70,16,16,0.85)'; ctx.lineWidth = 0.7; ctx.stroke()
+    /* 金属笔头 + 出光口 */
+    const hg = ctx.createLinearGradient(0, 17, 0, 29)
+    hg.addColorStop(0, '#F2F5F8'); hg.addColorStop(0.45, '#B2BCC5'); hg.addColorStop(1, '#5E6A74')
+    ctx.fillStyle = hg
+    ctx.beginPath()
+    ctx.moveTo(72, 18.2); ctx.lineTo(83, 20); ctx.lineTo(88, 21)
+    ctx.lineTo(88, 25); ctx.lineTo(83, 26); ctx.lineTo(72, 27.8)
+    ctx.closePath(); ctx.fill()
+    ctx.strokeStyle = 'rgba(30,38,46,0.88)'; ctx.lineWidth = 0.9; ctx.stroke()
+    ctx.fillStyle = '#262C32'
+    ctx.beginPath(); ctx.ellipse(88, 23, 1.6, 2.4, 0, 0, Math.PI * 2); ctx.fill()
+  }
+}
+
 /* ================= 状态辅助（纯函数） ================= */
 
 function isRecordedOf(s) {
   return s.rows.some(r => r.i === Math.round(s.angle))
 }
 
+function instCount(s) {
+  return PART_ORDER.filter(k => s.installed[k]).length
+}
+
 function watchFold(s) {
-  if (s.fold >= FOLD_SEEN_MIN) s.foldSeen = true
-  if (s.foldSeen && s.fold <= 4) s.unfoldSeen = true
+  if (s.fold >= FOLD_SEEN_MIN && !s.foldSeen) {
+    s.foldSeen = true
+    s.buildMsg = '纸板 F 上已经看不到反射光线了。把纸板 F 向右拖回原平面，看反射光线能不能回来。'
+  }
+  if (s.foldSeen && !s.unfoldSeen && s.fold <= 4) {
+    s.unfoldSeen = true
+    s.buildMsg = '反射光线又出现在纸板 F 上了！松开手指，下一步把激光笔拖到法线右侧（B 侧）。'
+  }
 }
 
 function chipShort(s) {
+  const cnt = instCount(s)
+  if (s.phase === 'build') {
+    if (cnt === 0) return '点右侧「器材台」的卡片，把器材一件件装到左边的实验场景'
+    const next = PART_ORDER.find(k => !s.installed[k])
+    return `已装 ${cnt}/4 件：继续点右侧「器材台」的卡片（${PART_NAME[next]}）`
+  }
   if (s.phase === 'measure') {
     if (isRecordedOf(s)) {
-      if (s.rows.length >= 3) return '三组数据都满足 r = i → 下一步：折转纸板 F，验证三线共面'
-      return `已记录第 ${s.rows.length} 组（i = r = ${Math.round(s.angle)}°）→ 再换一个入射角，测满 3 组`
+      return `已记录 ${s.rows.length}/3 组（i = r = ${Math.round(s.angle)}°）→ 把激光笔拖到另一个角度，再点「记录这一组数据」`
     }
-    return `拖动激光笔（或点「转一档」）改变入射角，现在 ${Math.round(s.angle)}° → 点「记录数据」`
+    return `拖动左边场景里的激光笔改变入射角，现在 i = ${Math.round(s.angle)}° → 点右侧「记录这一组数据」`
   }
   if (s.phase === 'fold') {
-    if (!s.foldSeen) return '按住纸板 F 向左拖动，绕 ON 向后折转（折角超过 40°）'
-    if (!s.unfoldSeen) return 'F 上看不到反射光线 → 折回纸板 F，反射光线重新出现'
-    return '折转看不到、折回又看到：只有 E、F 在同一平面，F 上才看得到反射光线 → 三线共面'
+    if (!s.foldSeen) return `按住纸板 F 向左拖，绕 ON 向后折转（超过 ${FOLD_SEEN_MIN}°），看 F 上还能不能看到反射光线`
+    if (!s.unfoldSeen) return 'F 上看不到反射光线 → 把纸板 F 向右拖回原平面，看反射光线能不能回来'
+    return '折转看不到、折回又看到 → 三线共面 ✓'
   }
-  if (s.phase === 'reverse') {
-    return s.revOn
-      ? '入射光沿 BO、反射光沿 OA → 两束光交换路径：在反射现象中光路可逆'
-      : '点「沿原反射方向射入」：激光笔移到 B 侧，沿 BO 射向 O 点'
-  }
+  if (s.phase === 'reverse') return '把激光笔拖过法线到右侧（B 侧），沿原反射光线方向 BO 射向 O 点'
   return '结论：三线共面 · 两线分居 · 反射角等于入射角（r = i）· 在反射现象中光路可逆'
 }
 
-function tipOf(s) {
-  if (s.phase === 'measure') {
-    if (!isRecordedOf(s)) {
-      return s.rows.length === 0
-        ? `拖动激光笔（或沿光线拖动）改变入射角：现在 i = ${Math.round(s.angle)}°。光贴着纸板 E 射到 O 点，点「记录第 1 组数据」。`
-        : `现在 i = ${Math.round(s.angle)}°。换一个还没测过的角度，记录第 ${s.rows.length + 1} 组（至少 3 组）。`
-    }
-    if (s.rows.length >= 3) return '3 组数据都满足 r = i，且两线分居法线两侧。下一步：把纸板 F 沿 ON 向后折转，验证三线是否共面。'
-    const nx = nextDockAngle(s.rows)
-    return `已记录第 ${s.rows.length} 组：i = r = ${Math.round(s.angle)}°。点「换个角度」转到 ${nx}°（也可直接拖激光笔），再记录下一组。`
-  }
+function statusHeadOf(s) {
+  if (s.phase === 'build') return `装配进度 ${instCount(s)}/4`
+  if (s.phase === 'measure') return `已记录 ${s.rows.length}/3 组数据`
   if (s.phase === 'fold') {
-    if (!s.foldSeen) return `按住纸板 F 向左拖（或点主按钮），使它绕 ON 向后折转超过 ${FOLD_SEEN_MIN}°：观察纸板 F 上还能不能看到反射光线。`
-    if (!s.unfoldSeen) return 'F 上看不到反射光线，说明反射光线并没有随 F 折走，它仍在 E 板所在平面内。把 F 折回原平面，反射光线又出现了。'
-    return '折转看不到、折回又看到 → 反射光线、入射光线和法线在同一平面内（三线共面）。继续验证光路是否可逆。'
+    if (!s.foldSeen) return '把纸板 F 绕 ON 向后折'
+    return s.unfoldSeen ? '已折回原平面 ✓ 三线共面' : 'F 上看不到反射光线'
   }
-  if (s.phase === 'reverse') {
-    if (!s.revOn) return '点主按钮：激光笔移到 B 侧，沿原来反射光线的方向（BO）射向 O 点，看反射光沿什么方向射出。'
-    return '沿 BO 射入的光，反射后沿 OA 射出——恰好沿原来入射光的反方向。两束光交换路径：在反射现象中光路可逆。'
-  }
-  return REFLECTION_LAW
+  if (s.phase === 'reverse') return '把激光笔移到 B 侧（光路可逆）'
+  return '结论 ✓ 光的反射定律'
+}
+
+/* ================= 子组件：器材台缩略图 ================= */
+
+function PartThumb({ kind, small }) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const cv = ref.current
+    if (!cv) return
+    const dpr = Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 2)
+    cv.width = Math.round(96 * dpr)
+    cv.height = Math.round(44 * dpr)
+    const ctx = cv.getContext('2d')
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    drawPartThumb(ctx, kind)
+  }, [kind])
+  return <canvas ref={ref} aria-hidden="true" style={small ? styles.thumbCanvasSmall : styles.thumbCanvas} />
 }
 
 /* ================= React 组件 ================= */
@@ -590,15 +800,15 @@ export default function NbReflectionLab() {
   const R_ = useRef({ k: 1, W: DESIGN_W, H: DESIGN_H, resize: null })
 
   const S_ = useRef({
-    phase: 'measure',      // measure | fold | reverse | done
-    angle: 30,             // 入射角（度），15~70，每 5° 一档
+    phase: 'build',        // build | measure | fold | reverse | done
+    installed: { mirror: false, boardE: false, boardF: false, laser: false },
+    buildMsg: INIT_MSG,
+    angle: 30,             // 入射角（度），15~65，每 5° 一档
+    side: -1,              // 激光笔所在侧：-1 法线左侧（E 板侧）/ +1 右侧（B 侧）
     fold: 0,               // 纸板 F 折角（度）
     foldSeen: false,       // 已折到 ≥40°（看到 F 上看不到光）
     unfoldSeen: false,     // 已折回原平面（反射光线重新出现）
     rows: [],              // { no, i, r }
-    anim: null,            // { type: 'angle'|'fold'|'rev', from?, to?, t, dur }
-    revOn: false,
-    revProg: 0,
     drag: null,            // { type: 'laser' } | { type: 'fold', startX, startFold }
     clock: 0,
   })
@@ -635,15 +845,12 @@ export default function NbReflectionLab() {
     R.current.resize = resize
     window.addEventListener('resize', resize)
 
-    let last = performance.now()
     const loop = (now) => {
-      const dt = Math.min((now - last) / 1000, 0.05)
-      last = now
       const s = S_.current
       s.clock = now / 1000
-      stepAnim(dt)
       draw(ctx, R.current)
-      const key = `${s.phase}|${Math.round(s.angle)}|${Math.round(s.fold)}|${s.rows.length}|${s.foldSeen ? 1 : 0}|${s.unfoldSeen ? 1 : 0}|${s.revOn ? 1 : 0}|${s.anim ? s.anim.type : ''}|${s.revProg.toFixed(2)}`
+      const iKey = PART_ORDER.map(k => (s.installed[k] ? 1 : 0)).join('')
+      const key = `${s.phase}|${Math.round(s.angle)}|${Math.round(s.fold)}|${s.side}|${s.rows.length}|${s.foldSeen ? 1 : 0}|${s.unfoldSeen ? 1 : 0}|${iKey}|${s.buildMsg}`
       if (key !== lastKey.current) {
         lastKey.current = key
         bump()
@@ -661,31 +868,53 @@ export default function NbReflectionLab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /* ---------------- 时间线 ---------------- */
-  function stepAnim(dt) {
+  /* ---------------- 器材装配 ---------------- */
+
+  function install(key) {
     const s = S_.current
-    const a = s.anim
-    if (!a) return
-    a.t += dt
-    const u = Math.min(1, a.t / a.dur)
-    const v = ease(u)
-    if (a.type === 'angle') {
-      s.angle = a.from + (a.to - a.from) * v
-    } else if (a.type === 'fold') {
-      s.fold = a.from + (a.to - a.from) * v
-      watchFold(s)
-    } else if (a.type === 'rev') {
-      s.revProg = v
+    if (s.phase !== 'build') return
+    if (s.installed[key]) {
+      s.buildMsg = `「${PART_NAME[key]}」已经装到左边场景了。`
+      bump()
+      return
     }
-    if (u >= 1) {
-      if (a.type === 'angle') s.angle = a.to
-      if (a.type === 'fold') { s.fold = a.to; watchFold(s) }
-      if (a.type === 'rev') { s.revProg = 1; s.revOn = true }
-      s.anim = null
+    const inst = s.installed
+    if (key !== 'mirror' && !inst.mirror) {
+      s.buildMsg = '先点「平面镜」，把它放到实验桌中央：纸板要立在镜面上，激光也要射到镜面的 O 点。'
+      bump()
+      return
     }
+    if (key !== 'mirror' && key !== 'boardE' && !inst.boardE) {
+      s.buildMsg = key === 'boardF'
+        ? '先装「纸板 E」：纸板 F 要沿着 ON 中缝连在 E 的右边。'
+        : '先装「纸板 E」和「纸板 F」：光贴着纸板才能显示光路。'
+      bump()
+      return
+    }
+    if (key === 'laser' && !inst.boardF) {
+      s.buildMsg = '先把「纸板 F」沿 ON 中缝拼到纸板 E 的右边，光屏完整了才能看到反射光线。'
+      bump()
+      return
+    }
+    inst[key] = true
+    if (key === 'mirror') {
+      s.buildMsg = '✓ 平面镜放好了。再点「纸板 E」，把它立在镜面上（左边）。'
+    } else if (key === 'boardE') {
+      s.buildMsg = '✓ 纸板 E 立好了。再点「纸板 F」，沿 ON 中缝拼到 E 的右边。'
+    } else if (key === 'boardF') {
+      s.buildMsg = '✓ 纸板 E、F 拼好了，中缝 ON 就是法线。最后装上「激光笔」。'
+    }
+    if (PART_ORDER.every(k => inst[k])) {
+      s.phase = 'measure'
+      s.angle = 30
+      s.side = -1
+      s.buildMsg = '装备齐了！拖动左边场景里的激光笔改变入射角（15°~65°），再点下面「记录这一组数据」。'
+    }
+    bump()
   }
 
   /* ---------------- 交互辅助 ---------------- */
+
   function toDesign(ev) {
     const canvas = canvasRef.current
     const rect = canvas.getBoundingClientRect()
@@ -696,120 +925,50 @@ export default function NbReflectionLab() {
     }
   }
 
-  const recorded = isRecordedOf(S_.current)
-  const nextAngle = nextDockAngle(S_.current.rows)
-
-  function animateAngleTo(to) {
-    const s = S_.current
-    if (to === undefined || s.anim) return
-    if (Math.abs(to - s.angle) < 0.01) return
-    s.anim = { type: 'angle', from: s.angle, to, t: 0, dur: 0.55 }
-    bump()
-  }
-
-  function animateFoldTo(to) {
-    const s = S_.current
-    if (s.anim) return
-    if (Math.abs(to - s.fold) < 0.01) return
-    s.anim = { type: 'fold', from: s.fold, to, t: 0, dur: 0.95 }
-    bump()
-  }
-
   function record() {
     const s = S_.current
-    if (s.phase !== 'measure' || s.anim || s.drag) return
+    if (s.phase !== 'measure' || s.drag) return
     if (isRecordedOf(s)) return
     const i = Math.round(s.angle)
     s.rows.push({ no: s.rows.length + 1, i, r: i })
-    bump()
-  }
-
-  function goFold() {
-    const s = S_.current
-    s.phase = 'fold'
-    s.fold = 0
-    s.foldSeen = false
-    s.unfoldSeen = false
-    s.anim = null
-    s.drag = null
-    bump()
-  }
-
-  function goReverse() {
-    const s = S_.current
-    s.phase = 'reverse'
-    s.fold = 0
-    s.anim = null
-    s.drag = null
-    s.revOn = false
-    s.revProg = 0
-    bump()
-  }
-
-  function goDone() {
-    const s = S_.current
-    s.phase = 'done'
+    if (s.rows.length >= 3) {
+      s.phase = 'fold'
+      s.fold = 0
+      s.foldSeen = false
+      s.unfoldSeen = false
+      s.buildMsg = '✓ 三组数据都满足 r = i。下一步：按住左边「纸板 F」向左拖，让它绕 ON 向后折转（超过 40°），看 F 上还能不能看到反射光线。'
+    } else {
+      const nx = nextDockAngle(s.rows)
+      s.buildMsg = `✓ 已记录第 ${s.rows.length} 组：i = r = ${i}°。把激光笔拖到另一个角度${nx !== undefined ? `（建议 ${nx}°）` : ''}，再记录下一组（至少 3 组）。`
+    }
     bump()
   }
 
   function reset() {
     const s = S_.current
-    s.phase = 'measure'
+    s.phase = 'build'
+    s.installed = { mirror: false, boardE: false, boardF: false, laser: false }
+    s.buildMsg = INIT_MSG
     s.angle = 30
+    s.side = -1
     s.fold = 0
     s.foldSeen = false
     s.unfoldSeen = false
     s.rows = []
-    s.anim = null
-    s.revOn = false
-    s.revProg = 0
     s.drag = null
     bump()
   }
 
-  /* 主按钮：记录 → 换角度 → 折转 → 折回 → 换向 → 归纳 → 重新做一次 */
-  function primary() {
-    const s = S_.current
-    if (s.anim) return
-    if (s.phase === 'measure') {
-      if (!isRecordedOf(s)) { record(); return }
-      if (s.rows.length < 3) {
-        const nx = nextDockAngle(s.rows)
-        if (nx !== undefined) animateAngleTo(nx)
-        return
-      }
-      goFold()
-      return
-    }
-    if (s.phase === 'fold') {
-      if (!s.foldSeen) { animateFoldTo(FOLD_MAX); return }
-      if (!s.unfoldSeen) { animateFoldTo(0); return }
-      goReverse()
-      return
-    }
-    if (s.phase === 'reverse') {
-      if (!s.revOn) {
-        s.revProg = 0
-        s.anim = { type: 'rev', t: 0, dur: 0.95 }
-        bump()
-        return
-      }
-      goDone()
-      return
-    }
-    reset()
-  }
-
   /* ---------------- 指针事件 ---------------- */
+
   function onDown(ev) {
     const s = S_.current
-    if (s.anim) return
     const p = toDesign(ev)
-    if (s.phase === 'measure') {
-      const A = outerPoint(O, s.angle, -1, RAY_LEN)
+    if (s.phase === 'measure' || s.phase === 'reverse') {
+      const A = outerPoint(O, s.angle, s.side, RAY_LEN)
       const dir = { x: (O.x - A.x) / RAY_LEN, y: (O.y - A.y) / RAY_LEN }
       const tail = { x: A.x - dir.x * LASER_LEN, y: A.y - dir.y * LASER_LEN }
-      const hitLaser = distSeg(p.x, p.y, tail, A) < 22 || Math.hypot(p.x - A.x, p.y - A.y) < 42
+      const hitLaser = distSeg(p.x, p.y, tail, A) < 24 || Math.hypot(p.x - A.x, p.y - A.y) < 44
       const hitBeam = distSeg(p.x, p.y, A, O) < 18
       if (hitLaser || hitBeam) {
         s.drag = { type: 'laser' }
@@ -819,7 +978,7 @@ export default function NbReflectionLab() {
       }
       return
     }
-    if (s.phase === 'fold') {
+    if (s.phase === 'fold' && s.installed.boardF) {
       if (p.x > 2 && p.x < 212 && p.y > BOARD.top - 8 && p.y < O.y + 6) {
         s.drag = { type: 'fold', startX: p.x, startFold: s.fold }
         try { canvasRef.current.setPointerCapture(ev.pointerId) } catch { /* 忽略 */ }
@@ -834,13 +993,16 @@ export default function NbReflectionLab() {
     if (!s.drag) return
     const p = toDesign(ev)
     if (s.drag.type === 'laser') {
-      const dx = O.x - p.x
+      const dx = p.x - O.x
       const dy = O.y - p.y
       if (dy < 8) return
-      const raw = (Math.atan2(dx, dy) * 180) / Math.PI
+      const raw = (Math.atan2(Math.abs(dx), dy) * 180) / Math.PI
       s.angle = clamp(Math.round(raw), ANGLE_MIN, ANGLE_MAX)
+      if (s.phase === 'reverse' && Math.abs(dx) > 4) {
+        s.side = dx > 0 ? 1 : -1
+      }
     } else if (s.drag.type === 'fold') {
-      const f = clamp(s.drag.startFold + (s.drag.startX - p.x) * 0.55, 0, 70)
+      const f = clamp(s.drag.startFold + (s.drag.startX - p.x) * 0.55, 0, FOLD_MAX)
       s.fold = Math.round(f)
       watchFold(s)
     }
@@ -849,12 +1011,24 @@ export default function NbReflectionLab() {
   function onUp() {
     const s = S_.current
     if (!s.drag) return
-    if (s.drag.type === 'laser') s.angle = clampAngle(s.angle, ANGLE_STEP)
+    if (s.drag.type === 'laser') {
+      s.angle = clampAngle(s.angle, ANGLE_STEP)
+      if (s.phase === 'reverse' && s.side === 1) {
+        s.phase = 'done'
+        s.buildMsg = '沿 BO 射入的光，反射后沿 OA 射出——恰好沿原来入射光的反方向。在反射现象中，光路可逆。'
+      }
+    }
     s.drag = null
+    if (s.phase === 'fold' && s.unfoldSeen) {
+      s.phase = 'reverse'
+      s.fold = 0
+      s.buildMsg = '✓ 折转看不到、折回又看到 → 三线共面。下一步：把激光笔拖过法线到右侧（B 侧），沿原反射光线方向射向 O 点。'
+    }
     bump()
   }
 
   /* ================= 画布渲染 ================= */
+
   function drawBackdrop(ctx, W, H) {
     const lx = -Math.max(360, W / 2 + 10)
     const rx = Math.max(360, W / 2 + 10)
@@ -877,6 +1051,25 @@ export default function NbReflectionLab() {
     ctx.stroke()
   }
 
+  function drawOptics(ctx, s) {
+    const side = s.side
+    const A = outerPoint(O, s.angle, side, RAY_LEN)
+    const B = outerPoint(O, s.angle, -side, RAY_LEN)
+    const vis = side === -1 ? foldVisibility(s.fold) : 1
+
+    drawBeam(ctx, A, O, 1, 1)
+    drawBeam(ctx, O, B, 1, vis)
+    drawLaserReal(ctx, A, O, 1)
+    drawSpot(ctx, O, 1)
+    drawAngleArc(ctx, side, s.angle, AMBER, `i = ${Math.round(s.angle)}°`, 1)
+    drawAngleArc(ctx, -side, s.angle, GREEN, `r = ${Math.round(s.angle)}°`, vis)
+
+    const IN = outerPoint(O, s.angle, side, RAY_LEN * 0.68)
+    const OUT = outerPoint(O, s.angle, -side, RAY_LEN * 0.68)
+    drawTextLabel(ctx, '入射光线', IN.x + side * 22, IN.y - 2, '#B71C1C', 1)
+    if (vis > 0.3) drawTextLabel(ctx, '反射光线', OUT.x - side * 22, OUT.y - 2, '#1B5E20', vis)
+  }
+
   function draw(ctx, R) {
     const s = S_.current
     const W = R.W
@@ -887,91 +1080,44 @@ export default function NbReflectionLab() {
     ctx.translate(W / 2, H / 2)
 
     drawBackdrop(ctx, W, H)
-    drawFeet(ctx)
-    drawBoardReal(ctx, s.fold)
-    drawMirror(ctx)
 
-    /* ---- 光路与激光笔：正常态 / 换向态 ---- */
-    const A = outerPoint(O, s.angle, -1, RAY_LEN)
-    const B = outerPoint(O, s.angle, 1, RAY_LEN)
-    const vis = foldVisibility(s.fold)
-    let reversed = false
-    let alphaOld = 1
-    let prog = 1
-    let revAlpha = 1
-    if (s.phase === 'reverse') {
-      if (s.revOn) {
-        reversed = true
-      } else if (s.anim && s.anim.type === 'rev') {
-        if (s.revProg < 0.4) alphaOld = 1 - s.revProg / 0.4
-        else {
-          reversed = true
-          revAlpha = clamp((s.revProg - 0.4) / 0.6, 0, 1)
-          prog = revAlpha
-        }
-      }
-    }
+    const inst = s.installed
+    const cnt = instCount(s)
 
-    if (!reversed) {
-      if (alphaOld > 0.01) {
-        drawBeam(ctx, A, O, 1, alphaOld)
-        drawBeam(ctx, O, B, 1, vis * alphaOld)
-        drawLaserReal(ctx, A, O, alphaOld)
-        drawSpot(ctx, O, alphaOld)
-        drawAngleArc(ctx, -1, s.angle, AMBER, `i = ${Math.round(s.angle)}°`, alphaOld)
-        drawAngleArc(ctx, 1, s.angle, GREEN, `r = ${Math.round(s.angle)}°`, vis * alphaOld)
-      }
-    } else {
-      drawBeam(ctx, B, O, prog, revAlpha)
-      drawBeam(ctx, O, A, prog, revAlpha)
-      drawLaserReal(ctx, B, O, revAlpha)
-      drawSpot(ctx, O, clamp(prog * 2, 0, 1) * revAlpha)
-      drawAngleArc(ctx, 1, s.angle, AMBER, `i = ${Math.round(s.angle)}°`, revAlpha)
-      drawAngleArc(ctx, -1, s.angle, GREEN, `r = ${Math.round(s.angle)}°`, revAlpha)
-    }
-
-    /* 光线文字标注 */
-    if (alphaOld > 0.3 && !reversed) {
-      const IN = outerPoint(O, s.angle, -1, RAY_LEN * 0.68)
+    /* 空桌面引导 */
+    if (s.phase === 'build' && cnt === 0) {
       ctx.save()
-      ctx.font = `800 10.5px ${FONT}`
       ctx.textAlign = 'center'
       ctx.textBaseline = 'middle'
-      ctx.lineWidth = 3.2
-      ctx.strokeStyle = 'rgba(255,255,255,0.88)'
-      ctx.globalAlpha = alphaOld
-      ctx.strokeText('入射光线', IN.x - 22, IN.y - 2)
-      ctx.fillStyle = '#B71C1C'
-      ctx.fillText('入射光线', IN.x - 22, IN.y - 2)
-      if (vis > 0.3) {
-        const OUT = outerPoint(O, s.angle, 1, RAY_LEN * 0.68)
-        ctx.globalAlpha = vis * alphaOld
-        ctx.strokeText('反射光线', OUT.x + 22, OUT.y - 2)
-        ctx.fillStyle = '#1B5E20'
-        ctx.fillText('反射光线', OUT.x + 22, OUT.y - 2)
-      }
+      ctx.font = `800 15px ${FONT}`
+      ctx.fillStyle = '#607D8B'
+      ctx.fillText('实验桌上还没有器材', 0, -46)
+      ctx.font = `600 11px ${FONT}`
+      ctx.fillStyle = '#90A4AE'
+      ctx.fillText('点右侧「器材台」的卡片，把器材一件件装到左边场景', 0, -22)
       ctx.restore()
-    } else if (reversed && revAlpha > 0.3) {
-      const IN = outerPoint(O, s.angle, 1, RAY_LEN * 0.68)
-      const OUT = outerPoint(O, s.angle, -1, RAY_LEN * 0.68)
-      ctx.save()
-      ctx.font = `800 10.5px ${FONT}`
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'middle'
-      ctx.lineWidth = 3.2
-      ctx.strokeStyle = 'rgba(255,255,255,0.88)'
-      ctx.globalAlpha = revAlpha
-      ctx.strokeText('入射光线', IN.x + 22, IN.y - 2)
-      ctx.fillStyle = '#B71C1C'
-      ctx.fillText('入射光线', IN.x + 22, IN.y - 2)
-      ctx.strokeText('反射光线', OUT.x - 22, OUT.y - 2)
-      ctx.fillStyle = '#1B5E20'
-      ctx.fillText('反射光线', OUT.x - 22, OUT.y - 2)
-      ctx.restore()
+    }
+
+    /* 逐件装上的器材 */
+    if (inst.boardE) drawFoot(ctx, -1)
+    if (inst.boardF && s.fold < 4) drawFoot(ctx, 1)
+    if (inst.boardE && inst.boardF) drawBoardShadow(ctx)
+    if (inst.boardE) drawBoardE(ctx)
+    if (inst.boardF) drawBoardF(ctx, s.fold)
+    if (inst.boardE && inst.boardF) drawCrease(ctx)
+    if (inst.mirror) drawMirror(ctx)
+
+    /* 光路与激光笔 */
+    if (inst.laser && s.phase !== 'build') drawOptics(ctx, s)
+
+    /* 装配阶段：下一件器材的虚位 */
+    if (s.phase === 'build') {
+      const nextPart = PART_ORDER.find(k => !inst[k])
+      if (nextPart) drawGhost(ctx, nextPart, s.angle, s.clock)
     }
 
     /* ---- 折转阶段的指示 ---- */
-    if (s.phase === 'fold') {
+    if (s.phase === 'fold' && inst.boardF) {
       if (s.fold < 6 && !s.foldSeen) {
         /* 纸板 F 右外侧的「向左拖」提示箭头（呼吸闪烁），避开板面光路与标注 */
         const a = 0.55 + 0.35 * Math.abs(Math.sin(s.clock * 3.2))
@@ -1006,7 +1152,9 @@ export default function NbReflectionLab() {
     tag(ctx, -282, -226, PHASE_TITLE[s.phase], {
       bg: 'rgba(255,255,255,0.95)', stroke: 'rgba(120,144,156,0.5)', color: '#37474F', fs: 10.5, h: 24,
     })
-    const readText = `i = ${Math.round(s.angle)}°   r = ${Math.round(s.angle)}°   F 折角 ${Math.round(s.fold)}°`
+    const readText = s.phase === 'build'
+      ? `器材 ${cnt}/4`
+      : `i = ${Math.round(s.angle)}°   r = ${Math.round(s.angle)}°   F 折角 ${Math.round(s.fold)}°`
     ctx.save()
     ctx.font = `800 10.5px ${FONT}`
     const rw = ctx.measureText(readText).width + 22
@@ -1031,39 +1179,30 @@ export default function NbReflectionLab() {
     ctx.restore()
   }
 
-  /* ================= 侧栏与按钮文案 ================= */
+  /* ================= 右侧器材台与按钮文案 ================= */
   const s = S_.current
-  const idleBusy = !!s.anim
+  const inst = s.installed
+  const nextPart = PART_ORDER.find(k => !inst[k])
+  const recorded = isRecordedOf(s)
+  const recordDisabled = !!s.drag || recorded
 
-  let primaryLabel
-  if (s.phase === 'measure') {
-    if (!recorded) primaryLabel = `📌 记录第 ${s.rows.length + 1} 组数据（i = r = ${Math.round(s.angle)}°）`
-    else if (s.rows.length < 3) primaryLabel = `➡ 换个角度（→ ${nextAngle}°）`
-    else primaryLabel = '➡ 折转纸板 F，验证三线共面'
-  } else if (s.phase === 'fold') {
-    if (idleBusy) primaryLabel = '纸板 F 折转中…'
-    else if (!s.foldSeen) primaryLabel = `📐 向后折转纸板 F（→ ${FOLD_MAX}°）`
-    else if (!s.unfoldSeen) primaryLabel = '↩ 折回纸板 F，看反射光线回来'
-    else primaryLabel = '➡ 继续：探究光路可逆'
-  } else if (s.phase === 'reverse') {
-    if (idleBusy) primaryLabel = '激光笔移到 B 侧…'
-    else if (!s.revOn) primaryLabel = '🔁 让光沿原反射方向射入 O 点'
-    else primaryLabel = '🏁 归纳光的反射定律'
-  } else {
-    primaryLabel = '↺ 重新做一次'
-  }
-
-  const ghostDisabled = idleBusy || nextAngle === undefined || nextAngle === Math.round(s.angle)
-  const ghostMeasure = `🔦 转一档${nextAngle !== undefined ? `（→ ${nextAngle}°）` : ''}`
-  const ghostFold = !s.foldSeen ? `📐 自动折转 F 板（→ ${FOLD_MAX}°）` : '↩ 折回纸板 F'
+  const phaseColor = {
+    build: AMBER, measure: '#1565C0', fold: '#AD4E00', reverse: '#6A1B9A', done: GREEN,
+  }[s.phase]
+  const statusHead = statusHeadOf(s)
+  const recordLabel = recorded
+    ? (compact ? `✓ ${Math.round(s.angle)}° 已记录` : `✓ 这一组（i = r = ${Math.round(s.angle)}°）已记录`)
+    : (compact
+      ? `📌 记录这一组数据（${Math.round(s.angle)}°）`
+      : `📌 记录这一组数据（i = r = ${Math.round(s.angle)}°）`)
 
   const readCards = [
     { label: '入射角 i', value: `${Math.round(s.angle)}°`, color: AMBER },
     { label: '反射角 r', value: `${Math.round(s.angle)}°`, color: GREEN },
-    { label: '纸板 F 折角', value: `${Math.round(s.fold)}°`, color: '#8A6D3B' },
+    { label: compact ? 'F 折角' : '纸板 F 折角', value: `${Math.round(s.fold)}°`, color: '#8A6D3B' },
   ]
 
-  const obs = OBSERVE[s.phase] || []
+  const dragCursor = s.phase === 'measure' || s.phase === 'fold' || s.phase === 'reverse' ? 'grab' : 'default'
 
   return (
     <div className="nbrl" style={{ ...styles.wrap, ...(compact && portrait ? styles.wrapStack : null) }}>
@@ -1071,10 +1210,7 @@ export default function NbReflectionLab() {
         <div style={styles.canvasWrap}>
           <canvas
             ref={canvasRef}
-            style={{
-              ...styles.canvas,
-              cursor: (s.phase === 'measure' || s.phase === 'fold') && !s.anim ? 'grab' : 'default',
-            }}
+            style={{ ...styles.canvas, cursor: dragCursor }}
             onPointerDown={onDown}
             onPointerMove={onMove}
             onPointerUp={onUp}
@@ -1083,90 +1219,95 @@ export default function NbReflectionLab() {
         </div>
       </div>
 
-      <aside style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-        <div style={styles.sideScroll}>
-          <div style={styles.head}>
-            <div>
-              <div style={{ ...styles.title, ...(compact ? { fontSize: 13.5 } : null) }}>
-                {compact ? '🔦 光的反射定律' : '🔦 光的反射定律 · 自己动手'}
-              </div>
-              <div style={{ ...styles.sub, ...(compact ? { fontSize: 10.5 } : null) }}>{PHASE_TITLE[s.phase]}</div>
-            </div>
-            <span style={styles.badge}>八年级上册</span>
-          </div>
+      <aside
+        className="nbrl-bench"
+        style={{
+          ...styles.bench,
+          ...(compact ? (portrait ? styles.benchStack : styles.benchCompact) : null),
+        }}
+      >
+        <div style={styles.benchHead}>
+          <span style={{ ...styles.benchTitle, ...(compact ? { fontSize: 12 } : null) }}>🧰 器材台</span>
+          <span style={{ ...styles.benchSub, ...(compact ? { fontSize: 9 } : null) }}>
+            {compact ? '点卡片装到左边' : '点卡片，装到左边场景'}
+          </span>
+        </div>
 
+        <div style={{ ...styles.palGrid, ...(compact ? { gap: 4 } : null) }}>
+          {PARTS.map(p => {
+            const on = !!inst[p.key]
+            const isNext = !on && p.key === nextPart && s.phase === 'build'
+            const base = compact
+              ? (on ? styles.palCardOnSmall : styles.palCardSmall)
+              : (on ? styles.palCardOn : styles.palCard)
+            return (
+              <button
+                key={p.key}
+                type="button"
+                data-part={p.key}
+                className={`nbrl-part${on ? ' is-on' : ''}${isNext ? ' is-next' : ''}`}
+                style={{ ...base, ...(isNext ? styles.palCardNext : null) }}
+                onClick={() => install(p.key)}
+                title={`${p.name}：${p.tip}`}
+              >
+                <PartThumb kind={p.key} small={compact && !portrait} />
+                <span style={styles.palName}>{p.name}{on ? ' ✓' : ''}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div
+          style={{
+            ...styles.buildStatus,
+            ...(compact ? { padding: '5px 7px', fontSize: 9.5, lineHeight: 1.5, gap: 1 } : null),
+          }}
+          data-role="status"
+        >
+          <b style={{ color: phaseColor, fontSize: compact ? 10.5 : 11 }}>{statusHead}</b>
+          <span style={{ color: '#546E7A', lineHeight: 1.55 }}>{s.buildMsg}</span>
+        </div>
+
+        {s.phase === 'measure' && (
+          <button
+            type="button"
+            className="nbrl-record"
+            style={{ ...styles.primary, ...(recordDisabled ? styles.primaryBusy : null), ...(compact ? { fontSize: 10.5, padding: '6px 3px' } : null) }}
+            disabled={recordDisabled}
+            onClick={record}
+          >
+            {recordLabel}
+          </button>
+        )}
+
+        {s.phase !== 'build' && (
           <div style={styles.readRow}>
             {readCards.map(c => (
-              <div key={c.label} style={styles.readCard}>
+              <div key={c.label} style={{ ...styles.readCard, ...(compact ? { padding: '3px 4px', fontSize: 8.5 } : null) }}>
                 <span>{c.label}</span>
-                <b style={{ color: c.color, fontSize: 13 }}>{c.value}</b>
+                <b style={{ color: c.color, fontSize: compact ? 10.5 : 13 }}>{c.value}</b>
               </div>
             ))}
           </div>
+        )}
 
-          <div style={styles.btnCol}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(idleBusy ? styles.primaryBusy : null) }}
-              disabled={idleBusy}
-              onClick={primary}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.btnRow}>
-              {(s.phase === 'measure' || s.phase === 'fold') && (
-                <button
-                  type="button"
-                  style={{
-                    ...styles.ghost,
-                    ...(s.phase === 'measure' && ghostDisabled ? styles.primaryBusy : null),
-                  }}
-                  disabled={s.phase === 'measure' ? ghostDisabled : idleBusy || (s.phase === 'fold' && s.unfoldSeen)}
-                  onClick={() => {
-                    if (s.phase === 'measure') animateAngleTo(nextAngle)
-                    else if (s.phase === 'fold') animateFoldTo(s.foldSeen ? 0 : FOLD_MAX)
-                  }}
-                >
-                  {s.phase === 'measure' ? ghostMeasure : ghostFold}
-                </button>
-              )}
-              <button type="button" style={{ ...styles.ghost, flex: '0 0 88px' }} onClick={reset}>
-                ↺ 重新开始
-              </button>
-            </div>
-          </div>
-
-          <div style={{
-            ...styles.tip,
-            ...(s.phase === 'done' ? styles.tipDone : null),
-          }}>
-            {s.phase === 'done' ? <b style={{ color: '#2E7D32' }}>结论：</b> : <b>当前：</b>}
-            {tipOf(s)}
-          </div>
-
-          {obs.length > 0 && (
-            <Section title="观察要点" color="#2E7D32">
-              <ul style={styles.ul}>
-                {obs.map((line, i) => <li key={i}>{line}</li>)}
-              </ul>
-            </Section>
-          )}
-
-          <Section title="数据记录（入射角与反射角）" color="#1565C0">
-            <table style={styles.table}>
+        {s.phase !== 'build' && (
+          <div style={styles.tableBox}>
+            <div style={styles.tableTitle}>📒 数据记录（至少 3 组）</div>
+            <table style={{ ...styles.table, ...(compact ? { fontSize: 9.5 } : null) }}>
               <thead>
                 <tr>
-                  <th style={{ ...styles.th, width: '15%' }}>序号</th>
-                  <th style={{ ...styles.th, width: '22%' }}>入射角 i</th>
-                  <th style={{ ...styles.th, width: '22%' }}>反射角 r</th>
-                  <th style={{ ...styles.th, width: '41%' }}>比较</th>
+                  <th style={styles.th}>#</th>
+                  <th style={styles.th}>入射角 i</th>
+                  <th style={styles.th}>反射角 r</th>
+                  {!compact && <th style={styles.th}>比较</th>}
                 </tr>
               </thead>
               <tbody>
                 {s.rows.length === 0 && (
                   <tr>
-                    <td colSpan={4} style={{ ...styles.td, whiteSpace: 'normal', lineHeight: 1.55, padding: '10px 8px', color: '#90A4AE', textAlign: 'center', fontSize: 10.5 }}>
-                      还没有数据：拖激光笔换入射角 → 点「记录第 1 组数据」（至少记 3 组）
+                    <td colSpan={compact ? 3 : 4} style={styles.tdEmpty}>
+                      还没有数据：拖激光笔换角度 → 点「记录这一组数据」
                     </td>
                   </tr>
                 )}
@@ -1175,29 +1316,23 @@ export default function NbReflectionLab() {
                     <td style={styles.td}>{r.no}</td>
                     <td style={{ ...styles.td, color: AMBER, fontWeight: 700 }}>{r.i}°</td>
                     <td style={{ ...styles.td, color: GREEN, fontWeight: 700 }}>{r.r}°</td>
-                    <td style={{ ...styles.td, color: '#2E7D32', fontWeight: 700 }}>
-                      {r.r === r.i ? 'r = i ✓' : 'r ≠ i ✗'}
-                    </td>
+                    {!compact && <td style={{ ...styles.td, color: GREEN, fontWeight: 700 }}>r = i ✓</td>}
                   </tr>
                 ))}
               </tbody>
             </table>
-            <div style={{ marginTop: 6, fontSize: 10.5, color: '#78909C' }}>
-              入射角 i、反射角 r 都是光线与法线 ON 的夹角，不是与镜面的夹角；逐行比较 r 与 i。
-            </div>
-          </Section>
-        </div>
+          </div>
+        )}
+
+        {s.phase === 'done' && (
+          <div style={styles.conclusion} data-role="conclusion">
+            <b style={{ color: GREEN }}>结论：</b>{REFLECTION_LAW}
+          </div>
+        )}
+
+        <button type="button" className="nbrl-reset" style={styles.resetBtn} onClick={reset}>↺ 重新开始</button>
       </aside>
     </div>
-  )
-}
-
-function Section({ title, color, children }) {
-  return (
-    <section style={styles.section}>
-      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
-      <div style={styles.sectionBody}>{children}</div>
-    </section>
   )
 }
 
@@ -1208,84 +1343,174 @@ const styles = {
   paneStack: { flex: '0 0 auto', height: '42vh', minHeight: 240 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvas: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F5F9FC', touchAction: 'none' },
-  side: {
-    width: 330,
-    flex: '0 0 330px',
+  /* 右侧器材台（对齐 BoilingWater 器材台样式） */
+  bench: {
+    width: 236,
+    flex: '0 0 236px',
     minHeight: 0,
     background: '#fff',
     borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)',
     display: 'flex',
     flexDirection: 'column',
+    padding: '10px 10px 8px',
+    boxSizing: 'border-box',
+    gap: 8,
+    overflowY: 'auto',
   },
-  sideCompact: { width: 268, flex: '0 0 268px' },
-  sideStack: {
+  benchCompact: {
+    width: 180,
+    flex: '0 0 180px',
+    padding: '6px 7px 42px',
+    gap: 5,
+  },
+  benchStack: {
     width: '100%',
     flex: '1 1 auto',
-    maxHeight: 'none',
     minHeight: 0,
     borderLeft: 'none',
     borderTop: '1px solid #DDE5ED',
-    boxShadow: '0 -6px 18px rgba(38,50,56,0.10)',
+    boxShadow: '0 -6px 18px rgba(38,50,56,0.06)',
   },
-  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 12px', boxSizing: 'border-box' },
-  head: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
-  title: { fontSize: 15, fontWeight: 800, color: '#263238' },
-  sub: { fontSize: 11, color: '#78909C', marginTop: 3 },
-  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
-  readRow: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5, marginBottom: 8 },
-  readCard: { display: 'flex', flexDirection: 'column', gap: 2, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '5px 8px', fontSize: 10, color: '#78909C', minWidth: 0 },
-  btnCol: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 },
+  benchHead: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 },
+  benchTitle: { fontSize: 13.5, fontWeight: 800, color: '#263238' },
+  benchSub: { fontSize: 10, color: '#90A4AE' },
+  palGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 },
+  palCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 1,
+    border: '1px solid #DDE5ED',
+    background: '#FAFCFE',
+    color: '#37474F',
+    borderRadius: 8,
+    padding: '5px 6px 4px',
+    fontSize: 11.5,
+    fontWeight: 700,
+    cursor: 'pointer',
+    position: 'relative',
+    fontFamily: 'inherit',
+  },
+  palCardOn: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 1,
+    border: '1px solid #A5D6A7',
+    background: '#F1F8E9',
+    color: '#2E7D32',
+    borderRadius: 8,
+    padding: '5px 6px 4px',
+    fontSize: 11.5,
+    fontWeight: 700,
+    cursor: 'pointer',
+    position: 'relative',
+    fontFamily: 'inherit',
+  },
+  palCardSmall: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0,
+    border: '1px solid #DDE5ED',
+    background: '#FAFCFE',
+    color: '#37474F',
+    borderRadius: 7,
+    padding: '2px 3px 1px',
+    fontSize: 9.5,
+    lineHeight: 1.15,
+    fontWeight: 700,
+    cursor: 'pointer',
+    position: 'relative',
+    fontFamily: 'inherit',
+  },
+  palCardOnSmall: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'stretch',
+    gap: 0,
+    border: '1px solid #A5D6A7',
+    background: '#F1F8E9',
+    color: '#2E7D32',
+    borderRadius: 7,
+    padding: '2px 3px 1px',
+    fontSize: 9.5,
+    lineHeight: 1.15,
+    fontWeight: 700,
+    cursor: 'pointer',
+    position: 'relative',
+    fontFamily: 'inherit',
+  },
+  palCardNext: {
+    border: '1px solid #FFB74D',
+    background: '#FFF8EF',
+    boxShadow: '0 0 0 2px rgba(255,152,0,0.16)',
+  },
+  palName: { textAlign: 'center', whiteSpace: 'nowrap' },
+  thumbCanvas: { width: '100%', height: 'auto', aspectRatio: '96 / 44', display: 'block', pointerEvents: 'none' },
+  thumbCanvasSmall: { width: 'auto', height: 24, aspectRatio: '96 / 44', display: 'block', margin: '0 auto', pointerEvents: 'none' },
+  buildStatus: {
+    background: '#F8FAFC',
+    border: '1px solid #E3EAF2',
+    borderRadius: 8,
+    padding: '7px 9px',
+    fontSize: 10.5,
+    lineHeight: 1.6,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 2,
+  },
   primary: {
     width: '100%',
     border: '1px solid #FB8C00',
     background: '#FFF3E0',
     color: '#E65100',
     borderRadius: 8,
-    padding: '9px 8px',
-    fontSize: 12.5,
+    padding: '8px 6px',
+    fontSize: 12,
     fontWeight: 800,
     cursor: 'pointer',
+    fontFamily: 'inherit',
   },
-  primaryBusy: { opacity: 0.55, cursor: 'default' },
-  btnRow: { display: 'flex', gap: 6 },
-  ghost: {
-    flex: '1 1 auto',
+  primaryBusy: { opacity: 0.55, cursor: 'not-allowed' },
+  readRow: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 5 },
+  readCard: { display: 'flex', flexDirection: 'column', gap: 2, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '5px 7px', fontSize: 10, color: '#78909C', minWidth: 0 },
+  tableBox: { display: 'flex', flexDirection: 'column', gap: 4 },
+  tableTitle: { fontSize: 11, fontWeight: 800, color: '#1565C0' },
+  table: { width: '100%', borderCollapse: 'collapse', fontSize: 10.5, tableLayout: 'fixed' },
+  th: {
+    background: '#EAF2FC',
+    color: '#1565C0',
+    fontWeight: 800,
+    padding: '4px 2px',
+    border: '1px solid #C9DAF0',
+    textAlign: 'center',
+    whiteSpace: 'nowrap',
+  },
+  td: { padding: '3px 2px', border: '1px solid #DDE6F0', textAlign: 'center', whiteSpace: 'nowrap' },
+  tdEmpty: { padding: '7px 6px', border: '1px solid #DDE6F0', textAlign: 'center', color: '#90A4AE', fontSize: 10, lineHeight: 1.5, whiteSpace: 'normal' },
+  conclusion: {
+    background: '#F1F8E9',
+    border: '1px solid #C5E1A5',
+    borderRadius: 8,
+    padding: '7px 9px',
+    fontSize: 10.5,
+    lineHeight: 1.6,
+    color: '#2E4A1A',
+  },
+  resetBtn: {
+    width: '100%',
+    marginTop: 'auto',
     border: '1px solid #CFD8DC',
     background: '#FAFCFE',
     color: '#455A64',
     borderRadius: 8,
     padding: '7px 6px',
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: 700,
     cursor: 'pointer',
-    whiteSpace: 'nowrap',
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
+    fontFamily: 'inherit',
+    flexShrink: 0,
   },
-  tip: {
-    marginTop: 8,
-    background: '#FFFBF2',
-    border: '1px solid #F3E2BE',
-    borderRadius: 8,
-    padding: '7px 9px',
-    fontSize: 11,
-    lineHeight: 1.6,
-    color: '#5D4037',
-  },
-  tipDone: { background: '#F1F8E9', border: '1px solid #C5E1A5', color: '#2E4A1A' },
-  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px', marginTop: 8 },
-  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
-  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64' },
-  ul: { margin: 0, paddingLeft: 16 },
-  table: { width: '100%', borderCollapse: 'collapse', fontSize: 11, marginTop: 2, tableLayout: 'fixed' },
-  th: {
-    background: '#EAF2FC',
-    color: '#1565C0',
-    fontWeight: 800,
-    padding: '5px 4px',
-    border: '1px solid #C9DAF0',
-    textAlign: 'center',
-    whiteSpace: 'nowrap',
-  },
-  td: { padding: '4px', border: '1px solid #DDE6F0', textAlign: 'center', whiteSpace: 'nowrap' },
 }

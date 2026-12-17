@@ -103,43 +103,76 @@ async function run(w, h, tag, mobile) {
   await sleep(3200)
   await pg.screenshot({ path: `_refl-${tag}-t1-s3done.png` })
 
-  /* ---- Tab2 自己动手 ---- */
+  /* ---- Tab2 自己动手：左实验场景 + 右器材台 ---- */
   console.log(tag, 'tab2', await clickTab(pg, 1))
   await sleep(700)
-  await pg.screenshot({ path: `_refl-${tag}-t2-0.png` })
+  await pg.screenshot({ path: `_refl-${tag}-t2-0-empty.png` })
   console.log(tag, 't2 btns0', await btnTexts(pg))
-  console.log(tag, 'rec1', await clickBtn(pg, '记录第 1 组数据'))
-  await pg.screenshot({ path: `_refl-${tag}-t2-1rec30.png` })
 
-  /* 拖激光笔：从 A(30°) 拖到 45° 附近（A45 = (-144.2, -12.2) 相对 O=(0,132)） */
-  await dragDesign(pg, '.nbrl-canvas canvas', [-102, -44.7], [-144, -12], 10)
-  console.log(tag, 'after drag laser:', await readouts(pg))
-  await pg.screenshot({ path: `_refl-${tag}-t2-2drag45.png` })
-  console.log(tag, 'rec2', await clickBtn(pg, '记录第 2 组数据'))
-  console.log(tag, 'next', await clickBtn(pg, '换个角度'))
-  await sleep(800)
-  console.log(tag, 'after turn:', await readouts(pg))
-  console.log(tag, 'rec3', await clickBtn(pg, '记录第 3 组数据'))
-  await pg.screenshot({ path: `_refl-${tag}-t2-3rec60.png` })
+  const clickPart = async key => {
+    const ok = await pg.evaluate(k => {
+      const el = document.querySelector(`.nbrl-bench .nbrl-part[data-part="${k}"]`)
+      if (!el) return false
+      el.click()
+      return true
+    }, key)
+    await sleep(260)
+    return ok
+  }
+  const benchMsg = async () => await pg.evaluate(() => {
+    const el = document.querySelector('.nbrl-bench [data-role="status"]')
+    return el ? el.innerText.replace(/\n/g, ' / ') : ''
+  })
 
-  console.log(tag, 'tofold', await clickBtn(pg, '折转纸板 F，验证三线共面'))
+  /* 乱序点纸板 F：应被拦下（先装平面镜） */
+  console.log(tag, 'out-of-order F', await clickPart('boardF'), '|', await benchMsg())
+  console.log(tag, 'part mirror', await clickPart('mirror'), '|', await benchMsg())
+  await pg.screenshot({ path: `_refl-${tag}-t2-1-mirror.png` })
+  console.log(tag, 'part boardE', await clickPart('boardE'), '|', await benchMsg())
+  /* 乱序点激光笔：应被拦下（先装纸板 F） */
+  console.log(tag, 'out-of-order laser', await clickPart('laser'), '|', await benchMsg())
+  await pg.screenshot({ path: `_refl-${tag}-t2-2-boardE.png` })
+  console.log(tag, 'part boardF', await clickPart('boardF'), '|', await benchMsg())
+  await pg.screenshot({ path: `_refl-${tag}-t2-3-boardF.png` })
+  console.log(tag, 'part laser', await clickPart('laser'), '|', await benchMsg())
   await sleep(300)
-  await pg.screenshot({ path: `_refl-${tag}-t2-4fold0.png` })
-  /* 拖纸板 F：从 F 板中部按住向左拖 */
+  await pg.screenshot({ path: `_refl-${tag}-t2-4-built.png` })
+
+  console.log(tag, 'rec1', await clickBtn(pg, '记录'))
+  console.log(tag, 'after rec1:', await benchMsg(), '|', await readouts(pg))
+  await pg.screenshot({ path: `_refl-${tag}-t2-5-rec30.png` })
+
+  /* 拖激光笔：从 A(30°) 拖到 45°（设计坐标 A30 = (-102, -44.7)，A45 = (-144.25, -12.25)） */
+  await dragDesign(pg, '.nbrl-canvas canvas', [-102, -44.7], [-144.25, -12.25], 10)
+  console.log(tag, 'after drag 45:', await readouts(pg))
+  console.log(tag, 'rec2', await clickBtn(pg, '记录'))
+  /* 再拖到 60°（A60 = (-176.67, 30)） */
+  await dragDesign(pg, '.nbrl-canvas canvas', [-144.25, -12.25], [-176.67, 30], 10)
+  console.log(tag, 'after drag 60:', await readouts(pg))
+  await pg.screenshot({ path: `_refl-${tag}-t2-6-angle60.png` })
+  console.log(tag, 'rec3', await clickBtn(pg, '记录'))
+  await sleep(300)
+  console.log(tag, 'after rec3:', await benchMsg())
+  await pg.screenshot({ path: `_refl-${tag}-t2-7-fold0.png` })
+
+  /* 拖纸板 F：从 F 板中部按住向左拖 → 绕 ON 折转 > 40° */
   await dragDesign(pg, '.nbrl-canvas canvas', [130, 10], [20, 10], 12)
-  console.log(tag, 'after drag fold:', await readouts(pg))
-  await pg.screenshot({ path: `_refl-${tag}-t2-5folddrag.png` })
-  console.log(tag, 'unfold auto', await clickBtn(pg, '折回纸板 F'))
-  await sleep(1300)
-  await pg.screenshot({ path: `_refl-${tag}-t2-6unfold.png` })
-  console.log(tag, 'torev', await clickBtn(pg, '继续：探究光路可逆'))
+  console.log(tag, 'after drag fold:', await benchMsg(), '|', await readouts(pg))
+  await pg.screenshot({ path: `_refl-${tag}-t2-8-folded.png` })
+  /* 向右拖回原平面 → 反射光线重新出现 → 进入光路可逆 */
+  await dragDesign(pg, '.nbrl-canvas canvas', [50, 10], [180, 10], 12)
+  console.log(tag, 'after unfold:', await benchMsg(), '|', await readouts(pg))
+  await pg.screenshot({ path: `_refl-${tag}-t2-9-unfolded.png` })
+  /* 把激光笔从左侧 A(60°) 拖到法线右侧（B 侧 45°）：设计坐标 (144.25, -12.25) */
+  await dragDesign(pg, '.nbrl-canvas canvas', [-176.67, 30], [144.25, -12.25], 16)
   await sleep(300)
-  console.log(tag, 'rev', await clickBtn(pg, '让光沿原反射方向射入 O 点'))
-  await sleep(1500)
-  await pg.screenshot({ path: `_refl-${tag}-t2-7reverse.png` })
-  console.log(tag, 'done', await clickBtn(pg, '归纳光的反射定律'))
-  await sleep(400)
-  await pg.screenshot({ path: `_refl-${tag}-t2-8done.png` })
+  console.log(tag, 'after reverse:', await benchMsg(), '|', await readouts(pg))
+  await pg.screenshot({ path: `_refl-${tag}-t2-10-reverse.png` })
+  /* 重置 → 回到空桌面 */
+  console.log(tag, 'reset', await clickBtn(pg, '重新开始'))
+  await sleep(300)
+  console.log(tag, 'after reset:', await benchMsg())
+  await pg.screenshot({ path: `_refl-${tag}-t2-11-reset.png` })
 
   const box = await pg.evaluate(() => {
     const q = s => {
