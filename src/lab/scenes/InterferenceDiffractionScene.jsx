@@ -1,587 +1,402 @@
-import { useRef, useEffect, useState } from 'react'
-import { SceneRenderer } from '../renderers/SceneRenderer'
+import OpticsStepDemo from './OpticsStepDemo'
+import NbInterferenceDiffractionLab from './NbInterferenceDiffractionLab'
+import { chip } from './brownianRig'
+import {
+  DEMO, LAMBDA_RED, D_DOUBLE, A_SINGLE, L_DEMO,
+  fringeSpacingMm, doubleIntensity, singleIntensity, centralWidthMm, wlColor,
+} from './interferenceDiffractionModel'
 
 /**
- * InterferenceDiffractionScene — 光的干涉与衍射实验
+ * InterferenceDiffractionScene — 光的干涉与衍射（人教版选择性必修一 第四章）
  *
- * 激光器（红色按钮）→ 双缝/单缝 → 观察屏
+ * Tab1 四步演示（620×380）：
+ *   ① 双缝干涉：相干光叠加 → 等间距明暗条纹，Δy = λL/d
+ *   ② 只改变波长：λ 越大（红→绿→紫 反向）条纹越疏
+ *   ③ 改变屏距 L 与双缝间距 d：Δy ∝ L、Δy ∝ 1/d
+ *   ④ 单缝衍射：中央亮纹又宽又亮（≈ 2λL/a），两侧亮纹宽度减半、亮度减弱；缝越窄衍射越明显
+ * Tab2 自己动手：NbInterferenceDiffractionLab（用双缝干涉测红光波长 λ = dΔy/L）。
+ * 光屏 / 光带均为按强度公式逐行绘制的真实计算值（无夸张放大）；Tab2 屏上 1 mm = 10 px。
  */
 
-const WAVELENGTH_COLOR = (wl) => {
-  if (wl < 420) return '#8B00FF'
-  if (wl < 460) return '#4400FF'
-  if (wl < 500) return '#0088FF'
-  if (wl < 540) return '#00CC66'
-  if (wl < 580) return '#88CC00'
-  if (wl < 620) return '#FFAA00'
-  if (wl < 660) return '#FF4400'
-  return '#CC0000'
+const FONT = '"PingFang SC","Microsoft YaHei",system-ui'
+const INK = '#2F2A26'
+const RED = '#C62828'
+const NAVY = '#39536B'
+const BLUE = '#1565C0'
+
+const DUR = [2.6, 3.4, 3.4, 3.4]
+const STEPS = [
+  { short: '① 双缝干涉', name: '① 双缝干涉：相干光叠加，屏上出现等间距明暗条纹' },
+  { short: '② 改变波长 λ', name: '② 只改变波长：λ 越大，相邻亮纹间距 Δy 越大' },
+  { short: '③ 改变 L 和 d', name: '③ 改变屏距 L 和双缝间距 d：Δy = λL/d' },
+  { short: '④ 单缝衍射', name: '④ 单缝衍射：中央亮纹又宽又亮，缝越窄越明显' },
+]
+
+const STEP_GUIDE = {
+  0: [
+    '激光器发出单一频率的光，照到双缝上，两缝成为频率相同、相位相同的相干光源。',
+    '两列光在屏上叠加：光程差等于波长整数倍处加强成亮纹，等于半波长奇数倍处减弱成暗纹。',
+    '屏上出现等间距、明暗相间的红色条纹，相邻亮纹间距 Δy = λL/d。',
+  ],
+  1: [
+    '只改变光的波长 λ：红 650 nm → 绿 532 nm → 蓝紫 405 nm，其余条件（L = 0.60 m、d = 0.20 mm）不变。',
+    'λ 越大，相邻亮纹间距 Δy 越大（1.95 mm → 1.60 mm → 1.22 mm）；λ 越小条纹越密。',
+    '公式 Δy = λL/d：Δy 与波长 λ 成正比。',
+  ],
+  2: [
+    '增大屏距 L（0.40 m → 0.80 m）：条纹间距 Δy 变大（1.30 mm → 2.60 mm），Δy 与 L 成正比。',
+    '增大双缝间距 d（0.20 mm → 0.36 mm）：Δy 变小（2.60 mm → 1.44 mm），Δy 与 d 成反比。',
+    '所以 Δy = λL/d：λ 越大、L 越大、d 越小，条纹越疏。',
+  ],
+  3: [
+    '把双缝换成单缝（缝宽 a = 0.12 mm）：屏上不再是等宽条纹，而是中央一条又宽又亮的亮纹。',
+    '中央亮纹宽度 ≈ 2λL/a（此处约 6.5 mm），两侧亮纹宽度约为中央的一半、亮度迅速减弱。',
+    '缝宽 a 越小（0.12 mm → 0.07 mm），中央亮纹越宽（6.5 mm → 11.1 mm），衍射越明显——光的衍射也证明光是一种波。',
+  ],
+}
+
+const STEP_NOTES = {
+  0: ['双缝必须是相干光源：频率相同、相位差恒定。', '条纹等间距、明暗相间，说明两列光波叠加。', 'Δy = λL/d 只适用于双缝干涉。'],
+  1: ['波长决定光的颜色，也决定条纹间距。', '红光波长最长 → 同一装置中红光的条纹最疏。', '图中 λ 连续变化，光屏条纹随之变疏/变密。'],
+  2: ['L：双缝到光屏的距离（0.40~0.80 m）。', 'd：双缝间距（0.20~0.36 mm）。', 'Δy ∝ L、Δy ∝ 1/d。'],
+  3: ['单缝衍射条纹不等间距、不等宽。', '中央亮纹最宽最亮，两侧对称、逐渐变暗。', 'a 越小或 λ 越大，衍射现象越明显。'],
+}
+
+const CONCLUSIONS = {
+  0: '两列相干光叠加，屏上出现等间距、明暗相间的条纹——这就是双缝干涉，相邻亮纹间距 Δy = λL/d。',
+  1: '同一装置中只改变波长：λ 越大条纹间距越大（Δy ∝ λ），红光 1.95 mm > 绿光 1.60 mm > 紫光 1.22 mm。',
+  2: '改变屏距与双缝间距：L 越大 Δy 越大，d 越大 Δy 越小，即 Δy = λL/d。',
+  3: '单缝衍射：中央亮纹又宽又亮（宽度 ≈ 2λL/a），两侧亮纹宽约为其一半、亮度递减；缝越窄、波长越大，衍射越明显。光的干涉和衍射证明光是一种波。',
+}
+
+const LESSON = {
+  purpose: '观察双缝干涉与单缝衍射图样，理解双缝干涉条纹间距的决定因素，认识光的波动性。',
+  principle: '相干光叠加产生干涉：光程差为波长整数倍处加强、半波长奇数倍处减弱，相邻亮纹间距 Δy = λL/d；光绕过障碍物偏离直线传播为衍射，单缝衍射中央亮纹最宽最亮，宽度 ≈ 2λL/a。',
+  apparatus: '红光半导体激光器（带开关，λ = 650 nm）、双缝片（d = 0.20 mm）、单缝片（a = 0.10 mm）、光屏、光具座（带刻度）、测量游标。',
+}
+
+const HANDS_ON = {
+  task: '点右侧器材台，按顺序把光具座、激光器、双缝片、光屏放到左边场景 → 打开激光器开关 → 光屏上出现等间距的红色干涉条纹（屏右侧刻度尺每小格 1 mm）→ 拖动光屏改变屏距 L，再拖刻度尺边的游标 A、B 分别对准两条亮纹中心（相隔 ≥ 3 个间距）→ 点「记录这一组」→ 换 3 个不同的屏距 L 各测一组 → 由 λ = d·Δy/L 算出波长，归纳结论。',
+  apparatus: '光具座（带厘米刻度）、红光半导体激光器（λ = 650 nm，带按钮开关）、双缝片（d = 0.20 mm）、光屏（屏上叠加 1 mm 刻度尺与 A/B 读数游标）。',
+  tips: '激光不要直射眼睛；双缝片要竖直放在光路中；屏距 L 以光具座刻度读数为准（0.40~0.90 m，每档 0.05 m）；两游标要对准亮纹中心（误差 ≤ 0.15 mm）；换不同 L 重复测量，3 组算出的 λ 在误差范围内相同。',
+}
+
+const clamp01 = v => Math.max(0, Math.min(1, v))
+const lerp = (a, b, t) => a + (b - a) * t
+
+function demoState(step, t, run) {
+  const dur = DUR[step]
+  const done = run && t >= dur
+  const running = run && t < dur
+  const tt = run ? t : dur
+  const st = {
+    done, running, step, tt,
+    lam: LAMBDA_RED, d: D_DOUBLE, L: L_DEMO, a: A_SINGLE, mode: 'double',
+    color: wlColor(LAMBDA_RED), chipText: '', chip2: '',
+  }
+  if (step === 0) {
+    if (tt >= 1.2) st.chipText = '两列相干光叠加 → 屏上出现等间距、明暗相间的条纹'
+    if (tt >= 1.8) st.chip2 = 'Δy = λL/d = 650 nm × 0.60 m ÷ 0.20 mm = 1.95 mm'
+  } else if (step === 1) {
+    if (tt < 0.7) st.lam = 650
+    else if (tt < 1.6) st.lam = lerp(650, 532, (tt - 0.7) / 0.9)
+    else st.lam = lerp(532, 405, clamp01((tt - 1.6) / 1.2))
+    st.color = wlColor(st.lam)
+    if (tt >= 1.0) st.chipText = '只改变波长：λ 越大条纹间距越大，λ 越小条纹间距越小'
+    if (tt >= 2.2) st.chip2 = '红光 650 nm → Δy = 1.95 mm    紫光 405 nm → Δy = 1.22 mm'
+  } else if (step === 2) {
+    st.lam = 650
+    if (tt < 0.8) { st.L = 0.6; st.d = 0.2 }
+    else if (tt < 1.8) { st.L = lerp(0.4, 0.8, (tt - 0.8) / 1.0); st.d = 0.2 }
+    else { st.L = 0.8; st.d = lerp(0.2, 0.36, clamp01((tt - 1.8) / 1.0)) }
+    if (tt >= 1.0) st.chipText = '屏距 L 越大 → 条纹间距 Δy 越大（Δy ∝ L）'
+    if (tt >= 2.2) st.chip2 = '双缝间距 d 越大 → 条纹越密（Δy ∝ 1/d）'
+  } else {
+    st.mode = 'single'
+    st.lam = 650
+    st.L = 0.6
+    st.a = tt < 1.8 ? 0.12 : lerp(0.12, 0.07, clamp01((tt - 1.8) / 1.1))
+    if (tt >= 1.0) st.chipText = '单缝衍射：中央亮纹又宽又亮 ≈ 2λL/a，两侧亮纹宽度减半、变暗'
+    if (tt >= 2.0) st.chip2 = '缝越窄（a 越小）→ 衍射越明显 —— 光的衍射也证明光是一种波'
+  }
+  return st
+}
+
+/* ================= 画布绘制 ================= */
+
+function tag(ctx, x, y, text) {
+  ctx.save()
+  ctx.font = `800 10.5px ${FONT}`
+  const w = ctx.measureText(text).width + 18
+  ctx.beginPath(); ctx.roundRect(x, y, w, 21, 10.5)
+  ctx.fillStyle = '#FFF8E7'; ctx.fill()
+  ctx.strokeStyle = '#E6C37A'; ctx.lineWidth = 1; ctx.stroke()
+  ctx.fillStyle = '#8A5A00'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+  ctx.fillText(text, x + 9, y + 11)
+  ctx.restore()
+}
+
+function outlined(ctx, text, x, y, color, fs = 10, align = 'center') {
+  ctx.save()
+  ctx.font = `800 ${fs}px ${FONT}`; ctx.textAlign = align; ctx.textBaseline = 'middle'
+  ctx.lineWidth = 3.2; ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+  ctx.strokeText(text, x, y); ctx.fillStyle = color; ctx.fillText(text, x, y)
+  ctx.restore()
+}
+
+function hexRgb(hex) {
+  const h = hex.replace('#', '')
+  return `${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)}`
+}
+
+function drawLaserBox(ctx, cx, cy, w, h, color) {
+  ctx.save()
+  const g = ctx.createLinearGradient(0, cy - h / 2, 0, cy + h / 2)
+  g.addColorStop(0, '#5B6B7A'); g.addColorStop(0.4, '#34424F'); g.addColorStop(1, '#1A232C')
+  ctx.fillStyle = g
+  ctx.beginPath(); ctx.roundRect(cx - w / 2, cy - h / 2, w, h, 6); ctx.fill()
+  ctx.strokeStyle = '#141C24'; ctx.lineWidth = 1.2; ctx.stroke()
+  /* 出光筒 */
+  const tg = ctx.createLinearGradient(0, cy - 9, 0, cy + 9)
+  tg.addColorStop(0, '#EEF2F5'); tg.addColorStop(0.5, '#A8B4BE'); tg.addColorStop(1, '#5E6A75')
+  ctx.fillStyle = tg
+  ctx.beginPath(); ctx.roundRect(cx + w / 2 - 16, cy - 9, 18, 18, 3); ctx.fill()
+  ctx.strokeStyle = '#2E3A44'; ctx.lineWidth = 1; ctx.stroke()
+  /* 出光孔亮斑 */
+  ctx.beginPath(); ctx.arc(cx + w / 2 + 1, cy, 3.4, 0, Math.PI * 2)
+  ctx.fillStyle = color; ctx.fill()
+  const ag = ctx.createRadialGradient(cx + w / 2 + 2, cy, 0, cx + w / 2 + 2, cy, 14)
+  ag.addColorStop(0, `rgba(${hexRgb(color)},0.7)`); ag.addColorStop(1, `rgba(${hexRgb(color)},0)`)
+  ctx.fillStyle = ag
+  ctx.beginPath(); ctx.arc(cx + w / 2 + 2, cy, 14, 0, Math.PI * 2); ctx.fill()
+  /* 面板文字 */
+  ctx.fillStyle = '#E9C34B'
+  ctx.beginPath(); ctx.roundRect(cx - w / 2 + 10, cy - 6.5, 40, 13, 2); ctx.fill()
+  ctx.fillStyle = '#2A2208'; ctx.font = `800 7px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  ctx.fillText('LASER', cx - w / 2 + 30, cy + 0.3)
+  ctx.restore()
+}
+
+function drawScene(ctx, R, st, step) {
+  const W = R.W
+  const H = R.H
+  ctx.fillStyle = '#F7FAFD'
+  ctx.fillRect(0, 0, W, H)
+  ctx.save()
+  ctx.translate(W / 2, H / 2)
+  const lx = -Math.max(310, W / 2 + 10)
+  const rx = Math.max(310, W / 2 + 10)
+  const top = -Math.max(190, H / 2 + 10)
+  const bot = Math.max(190, H / 2 + 10)
+  const bg = ctx.createLinearGradient(0, top, 0, bot)
+  bg.addColorStop(0, '#FAFCFE'); bg.addColorStop(1, '#EEF4F8')
+  ctx.fillStyle = bg; ctx.fillRect(lx, top, rx - lx, bot - top)
+
+  const { laserX, laserY, laserW, laserH, slitX, screenX, screenTop, screenH, pxPerMm } = DEMO
+  const color = st.color
+  const rgb = hexRgb(color)
+  const single = st.mode === 'single'
+  const dy = fringeSpacingMm(st.lam, st.L, st.d)
+  const faceX = screenX + 1
+  const faceW = 24
+  const yMin = -screenH / 2 + 1
+  const yMax = screenH / 2 - 1
+
+  /* 标题 + 步骤标签 */
+  ctx.fillStyle = INK; ctx.font = `800 15px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+  ctx.fillText('光的干涉与衍射 · 实验演示', -300, -177)
+  tag(ctx, -300, -166, STEPS[step].short)
+
+  /* 光束：激光器 → 双缝 */
+  ctx.save()
+  ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.lineCap = 'round'
+  ctx.shadowColor = color; ctx.shadowBlur = 8
+  ctx.beginPath(); ctx.moveTo(laserX + laserW / 2 + 2, laserY); ctx.lineTo(slitX - 5, 0); ctx.stroke()
+  ctx.restore()
+
+  /* 双缝 / 单缝 → 屏 之间的光扇 */
+  const sList = single ? [0] : [-6, 6]
+  const fan = ctx.createLinearGradient(slitX, 0, screenX, 0)
+  fan.addColorStop(0, `rgba(${rgb},0.26)`)
+  fan.addColorStop(0.5, `rgba(${rgb},0.11)`)
+  fan.addColorStop(1, `rgba(${rgb},0.07)`)
+  ctx.save()
+  ctx.fillStyle = fan
+  ctx.beginPath()
+  const halfSlit = single ? 2 : 8
+  ctx.moveTo(slitX + 5, -halfSlit); ctx.lineTo(faceX, yMin); ctx.lineTo(faceX, yMax); ctx.lineTo(slitX + 5, halfSlit)
+  ctx.closePath(); ctx.fill()
+  ctx.restore()
+
+  /* 波面（同心圆弧）：双缝两列相干波 / 单缝一列波 */
+  ctx.save()
+  ctx.strokeStyle = `rgba(${rgb},0.30)`; ctx.lineWidth = 1.1
+  sList.forEach((sy, idx) => {
+    for (let r = 16; r <= 190; r += 17) {
+      const a = Math.asin(Math.min(1, 112 / r))
+      const base = idx === 1 ? a * 0.85 : 0
+      ctx.beginPath(); ctx.arc(slitX + 5, sy, r, -base, base, false); ctx.stroke()
+    }
+  })
+  ctx.restore()
+
+  /* 光屏（深色屏面，条纹更清楚） */
+  ctx.save()
+  ctx.fillStyle = '#242E3A'
+  ctx.beginPath(); ctx.roundRect(screenX - 5, screenTop - 5, faceW + 10, screenH + 10, 6); ctx.fill()
+  ctx.strokeStyle = '#111A22'; ctx.lineWidth = 1.4; ctx.stroke()
+  ctx.fillStyle = '#0B0F14'
+  ctx.fillRect(faceX, screenTop, faceW, screenH)
+  /* 屏面：逐行按强度公式画条纹（真实值） */
+  for (let py = yMin; py <= yMax; py += 1) {
+    const ym = py / pxPerMm
+    const I = single ? singleIntensity(ym, st.lam, st.L, st.a) : doubleIntensity(ym, dy)
+    const a = 0.05 + 0.95 * I
+    ctx.fillStyle = `rgba(${rgb},${a.toFixed(3)})`
+    ctx.fillRect(faceX, screenTop + screenH / 2 + py, faceW, 1.3)
+  }
+  /* 支架小脚 */
+  ctx.fillStyle = '#78909C'
+  ctx.beginPath(); ctx.roundRect(screenX + 4, screenTop + screenH + 4, 12, 12, 2.5); ctx.fill()
+  ctx.restore()
+
+  /* 双缝片 / 单缝片 */
+  ctx.save()
+  const plateX = slitX
+  ctx.fillStyle = '#1F2933'
+  ctx.beginPath(); ctx.roundRect(plateX - 5, -74, 10, 148, 3); ctx.fill()
+  ctx.strokeStyle = '#0E151C'; ctx.lineWidth = 1.2; ctx.stroke()
+  const gaps = single ? [0] : [-6, 6]
+  gaps.forEach(gy => {
+    ctx.fillStyle = '#FFF6D8'
+    ctx.fillRect(plateX - 3.5, gy - (single ? 2.4 : 1.4), 7, single ? 4.8 : 2.8)
+    ctx.save()
+    ctx.shadowColor = color; ctx.shadowBlur = 6
+    ctx.fillStyle = color
+    ctx.fillRect(plateX - 2, gy - (single ? 1.6 : 1), 4, single ? 3.2 : 2)
+    ctx.restore()
+  })
+  ctx.restore()
+
+  /* 激光器 */
+  drawLaserBox(ctx, laserX, laserY, laserW, laserH, color)
+
+  /* 标注：器件名 */
+  outlined(ctx, single ? `单缝  a = ${st.a.toFixed(2)} mm` : `双缝  d = ${st.d.toFixed(2)} mm`, slitX, -88, '#37474F', 9.6)
+  outlined(ctx, '激光器', laserX, laserY + 34, '#37474F', 9.2)
+  outlined(ctx, '光屏', screenX + 12, screenTop - 16, '#37474F', 9.4)
+  const lamTxt = st.lam >= 600 ? '红光' : st.lam >= 560 ? '黄绿光' : st.lam >= 490 ? '绿光' : st.lam >= 450 ? '蓝光' : '紫光'
+  outlined(ctx, `${lamTxt} λ = ${Math.round(st.lam)} nm`, laserX, laserY - 30, color, 9.4)
+
+  /* 屏右侧：Δy 或 中央亮纹宽度 标注 */
+  const bx0 = screenX + faceW + 6
+  if (!single) {
+    const k1 = 2
+    const y1 = k1 * dy * pxPerMm
+    const y2 = (k1 + 1) * dy * pxPerMm
+    ctx.save()
+    ctx.strokeStyle = '#37474F'; ctx.lineWidth = 1.2
+    ctx.beginPath(); ctx.moveTo(faceX + faceW, y1); ctx.lineTo(bx0 + 8, y1); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(faceX + faceW, y2); ctx.lineTo(bx0 + 8, y2); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(bx0 + 4, y1); ctx.lineTo(bx0 + 4, y2); ctx.stroke()
+    const ah = 3.2
+    for (const [ay, sgn] of [[y1, 1], [y2, -1]]) {
+      ctx.beginPath(); ctx.moveTo(bx0 + 4, ay); ctx.lineTo(bx0 + 4 - ah, ay + sgn * ah); ctx.lineTo(bx0 + 4 + ah, ay + sgn * ah); ctx.closePath()
+      ctx.fillStyle = '#37474F'; ctx.fill()
+    }
+    ctx.restore()
+    outlined(ctx, `Δy = ${(Math.round(dy * 100 + 1e-6) / 100).toFixed(2)} mm`, bx0 + 10, (y1 + y2) / 2, '#C62828', 9.6, 'left')
+    outlined(ctx, `L = ${st.L.toFixed(2)} m`, bx0 + 10, y2 + 15, '#546E7A', 8.8, 'left')
+  } else {
+    const yh = (centralWidthMm(st.lam, st.L, st.a) / 2) * pxPerMm
+    ctx.save()
+    ctx.strokeStyle = '#37474F'; ctx.lineWidth = 1.2
+    ctx.beginPath(); ctx.moveTo(faceX + faceW, -yh); ctx.lineTo(bx0 + 8, -yh); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(faceX + faceW, yh); ctx.lineTo(bx0 + 8, yh); ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(bx0 + 4, -yh); ctx.lineTo(bx0 + 4, yh); ctx.stroke()
+    for (const [ay, sgn] of [[-yh, 1], [yh, -1]]) {
+      ctx.beginPath(); ctx.moveTo(bx0 + 4, ay); ctx.lineTo(bx0 + 4 - 3.2, ay + sgn * 3.2); ctx.lineTo(bx0 + 4 + 3.2, ay + sgn * 3.2); ctx.closePath()
+      ctx.fillStyle = '#37474F'; ctx.fill()
+    }
+    ctx.restore()
+    outlined(ctx, `中央宽 ${(2 * yh / pxPerMm).toFixed(1)} mm`, bx0 + 10, -yh - 13, '#C62828', 9.2, 'left')
+    outlined(ctx, '≈ 2λL/a', bx0 + 10, -yh + 2, '#C62828', 8.8, 'left')
+    outlined(ctx, `L = ${st.L.toFixed(2)} m`, bx0 + 10, yh + 14, '#546E7A', 8.8, 'left')
+  }
+
+  /* 说明 chip（下方空位）+ 底部结论条 */
+  if (st.chipText) {
+    ctx.save(); ctx.font = `800 10px ${FONT}`
+    const cw = Math.min(560, ctx.measureText(st.chipText).width + 28)
+    ctx.restore()
+    chip(ctx, -6, 104, cw, 23, st.chipText, {
+      fill: '#E8F5E9', stroke: '#81C784', color: '#1B5E20', fs: 10,
+    })
+  }
+  if (st.chip2) {
+    ctx.save(); ctx.font = `800 10px ${FONT}`
+    const cw = Math.min(560, ctx.measureText(st.chip2).width + 28)
+    ctx.restore()
+    chip(ctx, -6, 133, cw, 23, st.chip2, { fill: '#E3F2FD', stroke: '#90CAF9', color: '#0D47A1', fs: 10 })
+  }
+  let sum = ''
+  if (step === 0) sum = '双缝干涉：两列相干光叠加 → 等间距明暗条纹，相邻亮纹间距 Δy = λL/d'
+  else if (step === 1) sum = '只改变波长：λ 越大 → Δy 越大（Δy ∝ λ）'
+  else if (step === 2) sum = 'Δy = λL/d：L 越大、d 越小，条纹间距越大'
+  else sum = '单缝衍射：中央亮纹又宽又亮，缝越窄衍射越明显 —— 光是一种波'
+  ctx.save(); ctx.font = `800 10.5px ${FONT}`
+  const sumW = Math.min(592, ctx.measureText(sum).width + 28)
+  ctx.restore()
+  chip(ctx, 0, 174, sumW, 26, sum, {
+    fill: 'rgba(255,255,255,0.96)', stroke: 'rgba(120,144,156,0.45)', color: '#37474F', fs: 10.5,
+  })
+  ctx.restore()
+}
+
+const CFG = {
+  title: '光的干涉与衍射',
+  panelTitle: '🌈 光的干涉与衍射（双缝干涉 · 单缝衍射）',
+  panelSub: '双缝干涉：等间距明暗条纹 Δy = λL/d · 单缝衍射：中央亮纹又宽又亮 ≈ 2λL/a',
+  badge: '高中选修',
+  steps: STEPS,
+  dur: DUR,
+  demoState,
+  drawScene,
+  stateKey: st => `${Math.round(st.lam)}|${Math.round(st.d * 100)}|${Math.round(st.L * 100)}|${Math.round(st.a * 100)}|${st.mode}|${st.chipText ? 1 : 0}|${st.chip2 ? 1 : 0}`,
+  primaryIdle: [
+    '▶ 打开激光器，让光通过双缝射到屏上',
+    '▶ 改变波长：红 650 → 绿 532 → 紫 405 nm',
+    '▶ 改变屏距 L 和双缝间距 d',
+    '▶ 换成单缝：看单缝衍射图样',
+  ],
+  primaryRun: ['双缝干涉中…', '改变波长观察条纹…', '改变 L 和 d 观察条纹…', '单缝衍射观察中…'],
+  footNote: [
+    '双缝干涉：等间距、明暗相间',
+    'λ 越大 → Δy 越大',
+    'Δy = λL/d',
+    '单缝衍射：中央亮纹 ≈ 2λL/a',
+  ],
+  guides: STEP_GUIDE,
+  notes: STEP_NOTES,
+  conclusions: CONCLUSIONS,
+  lesson: LESSON,
+  handsOn: HANDS_ON,
+  liveItems: (step, st) => {
+    if (step === 3) {
+      return [
+        ['单缝 a', `${st.a.toFixed(2)} mm`, NAVY],
+        ['中央亮纹宽', `${centralWidthMm(st.lam, st.L, st.a).toFixed(1)} mm`, RED],
+        ['说明', '≈ 2λL/a', BLUE],
+      ]
+    }
+    return [
+      ['波长 λ', `${Math.round(st.lam)} nm`, st.color],
+      ['条纹间距 Δy', `${(Math.round(fringeSpacingMm(st.lam, st.L, st.d) * 100 + 1e-6) / 100).toFixed(2)} mm`, RED],
+      ['L / d', `${st.L.toFixed(2)} m / ${st.d.toFixed(2)} mm`, BLUE],
+    ]
+  },
 }
 
 export default function InterferenceDiffractionScene() {
-  const canvasRef = useRef(null)
-  const rendererRef = useRef(null)
-  const animRef = useRef(null)
-
-  // ===== 单一状态源 =====
-  const S = useRef({
-    laserOn: false,
-    laserX: -5,
-    laserY: 0,
-    mode: 'interference',  // 'interference' | 'diffraction' | 'both'
-    slitSep: 0.4,
-    slitWidth: 0.08,
-    wavelength: 550,
-    screenDist: 2.0,
-    // 鼠标交互
-    mouse: { mode: 'idle', target: null, startSx: 0, startSy: 0, offSx: 0, offSy: 0, moved: false },
-    cursor: 'default',
-    // 计算结果
-    pattern: null,
-    fringeSpacing: 0,
-  })
-
-  // tick 仅用于触发 React 重绘（UI 面板用）
-  const [_tick, setTick] = useState(0)
-  const rerender = () => setTick(t => t + 1)
-
-  // ===== 初始化渲染器 + 绑定事件 =====
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const renderer = new SceneRenderer(canvas)
-    rendererRef.current = renderer
-    renderer.resize()
-
-    // 渲染循环
-    const loop = () => {
-      renderFrame(renderer)
-      animRef.current = requestAnimationFrame(loop)
-    }
-    loop()
-
-    // ===== 鼠标事件（绑定一次，读写 S.current）=====
-    function getMousePos(e) {
-      const rect = canvas.getBoundingClientRect()
-      return [e.clientX - rect.left, e.clientY - rect.top]
-    }
-
-    function onDown(e) {
-      const st = S.current
-      const [sx, sy] = getMousePos(e)
-      const r = renderer
-
-      const [lSx, lSy] = r.worldToScreen(st.laserX, st.laserY)
-      const s = r.scale
-      const bw = 0.8 * s * 1.1   // 筒身宽
-      const bh = 0.4 * s          // 筒身高
-
-      // 按钮（筒身上方小圆）
-      const btnX = lSx - bw * 0.1
-      const btnY = lSy - bh * 0.5 - bh * 0.2 * 0.3
-      const btnR = bh * 0.2
-      const dBtn = Math.sqrt((sx - btnX) ** 2 + (sy - btnY) ** 2)
-
-      if (dBtn < btnR * 3.5) {
-        st.mouse = { mode: 'pressed', target: 'button', startSx: sx, startSy: sy, moved: false }
-        st.cursor = 'pointer'
-        rerender()
-        return
-      }
-      if (Math.abs(sx - lSx) < bw * 0.7 && Math.abs(sy - lSy) < bh) {
-        st.mouse = { mode: 'drag', target: 'laser', startSx: sx, startSy: sy, offSx: sx - lSx, offSy: sy - lSy, moved: false }
-        st.cursor = 'grabbing'
-        rerender()
-        return
-      }
-    }
-
-    function onMove(e) {
-      const st = S.current
-      const m = st.mouse
-      const [sx, sy] = getMousePos(e)
-
-      if (m.mode === 'drag' && m.target === 'laser') {
-        m.moved = true
-        const [newWx, newWy] = renderer.screenToWorld(sx - m.offSx, sy - m.offSy)
-        st.laserX = newWx
-        st.laserY = newWy
-        computePattern()
-        rerender()
-        return
-      }
-      if (m.mode === 'pressed') {
-        const dx = sx - m.startSx, dy = sy - m.startSy
-        if (Math.sqrt(dx * dx + dy * dy) > 5) {
-          m.moved = true
-          const [lSx, lSy] = renderer.worldToScreen(st.laserX, st.laserY)
-          m.mode = 'drag'
-          m.target = 'laser'
-          m.offSx = m.startSx - lSx
-          m.offSy = m.startSy - lSy
-          st.cursor = 'grabbing'
-          rerender()
-        }
-        return
-      }
-
-      // 悬停
-      const [lSx, lSy] = renderer.worldToScreen(st.laserX, st.laserY)
-      const s = renderer.scale
-      const bw = 0.8 * s * 1.1
-      const bh = 0.4 * s
-      const btnX = lSx - bw * 0.1
-      const btnY = lSy - bh * 0.5 - bh * 0.2 * 0.3
-      const btnR = bh * 0.2
-      const dBtn = Math.sqrt((sx - btnX) ** 2 + (sy - btnY) ** 2)
-
-      let newCursor = 'default'
-      if (dBtn < btnR * 3.5) newCursor = 'pointer'
-      else if (Math.abs(sx - lSx) < bw * 0.7 && Math.abs(sy - lSy) < bh) newCursor = 'grab'
-
-      if (newCursor !== st.cursor) {
-        st.cursor = newCursor
-        rerender()
-      }
-    }
-
-    function onUp() {
-      const st = S.current
-      const m = st.mouse
-      if (m.mode === 'pressed' && !m.moved) {
-        st.laserOn = !st.laserOn
-        computePattern()
-      }
-      st.mouse = { mode: 'idle', target: null, moved: false }
-      st.cursor = 'default'
-      rerender()
-    }
-
-    function onLeave() {
-      S.current.mouse = { mode: 'idle', target: null, moved: false }
-      S.current.cursor = 'default'
-      rerender()
-    }
-
-    function onCtx(e) { e.preventDefault() }
-
-    canvas.addEventListener('mousedown', onDown)
-    canvas.addEventListener('mousemove', onMove)
-    canvas.addEventListener('mouseup', onUp)
-    canvas.addEventListener('mouseleave', onLeave)
-    canvas.addEventListener('contextmenu', onCtx)
-
-    const onResize = () => renderer.resize()
-    window.addEventListener('resize', onResize)
-
-    // 初始计算
-    computePattern()
-
-    return () => {
-      canvas.removeEventListener('mousedown', onDown)
-      canvas.removeEventListener('mousemove', onMove)
-      canvas.removeEventListener('mouseup', onUp)
-      canvas.removeEventListener('mouseleave', onLeave)
-      canvas.removeEventListener('contextmenu', onCtx)
-      window.removeEventListener('resize', onResize)
-      if (animRef.current) cancelAnimationFrame(animRef.current)
-    }
-  }, [])  // 只运行一次
-
-  // ===== 物理计算 =====
-  function computePattern() {
-    const st = S.current
-    const d = st.slitSep * 1e-3
-    const a = st.slitWidth * 1e-3
-    const wl = st.wavelength * 1e-9
-    const L = st.screenDist
-    const screenH = 3.0
-    const N = 600
-
-    const pattern = []
-    for (let i = 0; i < N; i++) {
-      const y = -screenH / 2 + (screenH / (N - 1)) * i
-      const sinTheta = y / Math.sqrt(y * y + L * L)
-      const phaseI = Math.PI * d * sinTheta / wl
-      const I_interf = Math.cos(phaseI) ** 2
-      const phaseD = Math.PI * a * sinTheta / wl
-      const I_diff = Math.abs(phaseD) < 1e-10 ? 1 : (Math.sin(phaseD) / phaseD) ** 2
-      let I = 1
-      if (st.mode === 'interference') I = I_interf
-      else if (st.mode === 'diffraction') I = I_diff
-      else I = I_interf * I_diff
-      pattern.push({ y, I, I_interf, I_diff })
-    }
-    st.pattern = pattern
-    st.fringeSpacing = wl * L / d
-  }
-
-  // ===== 渲染 =====
-  function renderFrame(renderer) {
-    const ctx = renderer.ctx
-    const st = S.current
-    renderer.clear()
-    ctx.fillStyle = '#0a0e14'
-    ctx.fillRect(0, 0, renderer.screenW, renderer.screenH)
-
-    if (st.laserOn && st.pattern) drawLaserBeam(ctx, renderer, st)
-    drawSlits(ctx, renderer, st)
-    if (st.laserOn && st.pattern) drawScreen(ctx, renderer, st)
-    drawLaser(ctx, renderer, st)
-    if (st.pattern) drawDescription(ctx, renderer, st)
-  }
-
-  function drawLaserBeam(ctx, r, st) {
-    const [lx, ly] = r.worldToScreen(st.laserX, st.laserY)
-    const [sx, sy] = r.worldToScreen(0, 0)
-    const color = WAVELENGTH_COLOR(st.wavelength)
-    const beamW = Math.max(3, r.scale * 0.03)
-
-    ctx.strokeStyle = color
-    ctx.lineWidth = beamW * 4; ctx.globalAlpha = 0.06
-    ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(sx, sy); ctx.stroke()
-    ctx.lineWidth = beamW * 2; ctx.globalAlpha = 0.15
-    ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(sx, sy); ctx.stroke()
-    ctx.lineWidth = beamW; ctx.globalAlpha = 0.7
-    ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(sx, sy); ctx.stroke()
-    ctx.globalAlpha = 1
-
-    const [scrX] = r.worldToScreen(st.screenDist, 0)
-    const beamLen = scrX - sx
-    ctx.fillStyle = color
-    ctx.globalAlpha = 0.04
-    ctx.beginPath()
-    ctx.moveTo(sx, sy)
-    ctx.lineTo(sx + beamLen, sy - beamLen * 0.15)
-    ctx.lineTo(sx + beamLen, sy + beamLen * 0.15)
-    ctx.closePath(); ctx.fill()
-    ctx.globalAlpha = 1
-
-    ctx.fillStyle = color; ctx.globalAlpha = 0.8
-    ctx.beginPath(); ctx.arc(sx, sy, 4, 0, Math.PI * 2); ctx.fill()
-    ctx.globalAlpha = 1
-  }
-
-  function drawSlits(ctx, r, st) {
-    const [sx, sy] = r.worldToScreen(0, 0)
-    const boardH = 140, boardW = 10, slitGap = 40, slitOpen = 10
-    const color = WAVELENGTH_COLOR(st.wavelength)
-
-    ctx.fillStyle = '#1a2030'
-    ctx.fillRect(sx - boardW / 2, sy - boardH, boardW, boardH * 2)
-    ctx.strokeStyle = '#4a5568'; ctx.lineWidth = 1
-    ctx.strokeRect(sx - boardW / 2, sy - boardH, boardW, boardH * 2)
-
-    if (st.mode === 'diffraction') {
-      const slitH = slitOpen
-      ctx.fillStyle = '#0a0e14'
-      ctx.fillRect(sx - boardW / 2 - 1, sy - slitH / 2, boardW + 2, slitH)
-      ctx.shadowColor = color; ctx.shadowBlur = 12
-      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.globalAlpha = 0.7
-      ctx.beginPath(); ctx.moveTo(sx - boardW / 2, sy - slitH / 2); ctx.lineTo(sx + boardW / 2, sy - slitH / 2); ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(sx - boardW / 2, sy + slitH / 2); ctx.lineTo(sx + boardW / 2, sy + slitH / 2); ctx.stroke()
-      ctx.shadowBlur = 0; ctx.globalAlpha = 1
-      const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, slitH)
-      grad.addColorStop(0, color + '44'); grad.addColorStop(1, color + '00')
-      ctx.fillStyle = grad; ctx.fillRect(sx - boardW, sy - slitH, boardW * 2, slitH * 2)
-      ctx.fillStyle = '#FF9800'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'
-      ctx.fillText(`a=${(st.slitWidth * 1000).toFixed(0)}μm`, sx + boardW / 2 + 8, sy + 4)
-    } else {
-      const halfGap = slitGap / 2, slitH = slitOpen
-      ctx.fillStyle = '#0a0e14'
-      ctx.fillRect(sx - boardW / 2 - 1, sy - halfGap - slitH / 2, boardW + 2, slitH)
-      ctx.fillRect(sx - boardW / 2 - 1, sy + halfGap - slitH / 2, boardW + 2, slitH)
-      ctx.shadowColor = color; ctx.shadowBlur = 12
-      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.globalAlpha = 0.7
-      ctx.beginPath(); ctx.moveTo(sx - boardW / 2, sy - halfGap - slitH / 2); ctx.lineTo(sx + boardW / 2, sy - halfGap - slitH / 2); ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(sx - boardW / 2, sy - halfGap + slitH / 2); ctx.lineTo(sx + boardW / 2, sy - halfGap + slitH / 2); ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(sx - boardW / 2, sy + halfGap - slitH / 2); ctx.lineTo(sx + boardW / 2, sy + halfGap - slitH / 2); ctx.stroke()
-      ctx.beginPath(); ctx.moveTo(sx - boardW / 2, sy + halfGap + slitH / 2); ctx.lineTo(sx + boardW / 2, sy + halfGap + slitH / 2); ctx.stroke()
-      ctx.shadowBlur = 0; ctx.globalAlpha = 1
-      const g1 = ctx.createRadialGradient(sx, sy - halfGap, 0, sx, sy - halfGap, slitH)
-      g1.addColorStop(0, color + '44'); g1.addColorStop(1, color + '00')
-      ctx.fillStyle = g1; ctx.fillRect(sx - boardW, sy - halfGap - slitH, boardW * 2, slitH * 2)
-      const g2 = ctx.createRadialGradient(sx, sy + halfGap, 0, sx, sy + halfGap, slitH)
-      g2.addColorStop(0, color + '44'); g2.addColorStop(1, color + '00')
-      ctx.fillStyle = g2; ctx.fillRect(sx - boardW, sy + halfGap - slitH, boardW * 2, slitH * 2)
-      ctx.fillStyle = '#4FC3F7'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'
-      ctx.fillText('S₁', sx + boardW / 2 + 8, sy - halfGap + 4)
-      ctx.fillText('S₂', sx + boardW / 2 + 8, sy + halfGap + 4)
-      const arrowX = sx - boardW / 2 - 16
-      ctx.strokeStyle = 'rgba(79,195,247,0.5)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3])
-      ctx.beginPath(); ctx.moveTo(arrowX, sy - halfGap); ctx.lineTo(arrowX, sy + halfGap); ctx.stroke(); ctx.setLineDash([])
-      ctx.fillStyle = '#4FC3F7'
-      ctx.beginPath(); ctx.moveTo(arrowX, sy - halfGap); ctx.lineTo(arrowX - 3, sy - halfGap + 6); ctx.lineTo(arrowX + 3, sy - halfGap + 6); ctx.closePath(); ctx.fill()
-      ctx.beginPath(); ctx.moveTo(arrowX, sy + halfGap); ctx.lineTo(arrowX - 3, sy + halfGap - 6); ctx.lineTo(arrowX + 3, sy + halfGap - 6); ctx.closePath(); ctx.fill()
-      ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'right'
-      ctx.fillText(`d=${(st.slitSep * 1000).toFixed(1)}mm`, arrowX - 4, sy + 4)
-    }
-    ctx.fillStyle = '#8b949e'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText(st.mode === 'diffraction' ? '单缝' : '双缝', sx, sy - boardH - 10)
-  }
-
-  function drawScreen(ctx, r, st) {
-    const [sx] = r.worldToScreen(st.screenDist, 0)
-    const [_, cy] = r.worldToScreen(0, 0)
-    const scrHPx = 3.0 * r.scale
-    const color = WAVELENGTH_COLOR(st.wavelength)
-    const pattern = st.pattern
-
-    ctx.fillStyle = '#0d1117'
-    ctx.fillRect(sx - 4, cy - scrHPx / 2, 8, scrHPx)
-    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1
-    ctx.strokeRect(sx - 4, cy - scrHPx / 2, 8, scrHPx)
-    ctx.fillStyle = '#333'
-    ctx.fillRect(sx - 10, cy + scrHPx / 2, 20, 6)
-    ctx.fillRect(sx - 4, cy + scrHPx / 2, 8, 24)
-
-    for (let i = 0; i < pattern.length; i++) {
-      const p = pattern[i]
-      const [py] = r.worldToScreen(st.screenDist, p.y)
-      const nextY = i < pattern.length - 1 ? pattern[i + 1].y : p.y
-      const [npy] = r.worldToScreen(st.screenDist, nextY)
-      const h = Math.max(1, Math.abs(npy - py))
-      ctx.globalAlpha = Math.pow(Math.max(0, Math.min(1, p.I)), 0.6)
-      ctx.fillStyle = color
-      ctx.fillRect(sx - 14, py - h / 2, 28, h)
-    }
-    ctx.globalAlpha = 1
-
-    ctx.fillStyle = '#8b949e'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('观察屏', sx, cy + scrHPx / 2 + 36)
-
-    const [lx0] = r.worldToScreen(0, 0)
-    const ly = cy + scrHPx / 2 + 50
-    ctx.strokeStyle = 'rgba(79,195,247,0.3)'; ctx.lineWidth = 1; ctx.setLineDash([4, 4])
-    ctx.beginPath(); ctx.moveTo(lx0, ly); ctx.lineTo(sx, ly); ctx.stroke(); ctx.setLineDash([])
-    ctx.fillStyle = '#4FC3F7'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText(`L = ${st.screenDist.toFixed(1)}m`, (lx0 + sx) / 2, ly + 14)
-
-    if (st.mode !== 'diffraction' && st.fringeSpacing > 0) {
-      const fsPx = st.fringeSpacing * r.scale
-      if (fsPx > 4) {
-        const annotX = sx + 24
-        ctx.strokeStyle = 'rgba(255,215,0,0.4)'; ctx.lineWidth = 1
-        ctx.beginPath(); ctx.moveTo(annotX, cy); ctx.lineTo(annotX, cy + fsPx); ctx.stroke()
-        ctx.fillStyle = '#FFD700'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'
-        ctx.fillText(`Δy=${(st.fringeSpacing * 1000).toFixed(2)}mm`, annotX + 4, cy + fsPx / 2 + 3)
-      }
-    }
-
-    // 光强曲线
-    const curveW = 50
-    const curveX = sx - 30
-    ctx.strokeStyle = 'rgba(100,180,255,0.15)'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(curveW, cy - scrHPx / 2); ctx.lineTo(curveW, cy + scrHPx / 2); ctx.stroke()
-    ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.beginPath()
-    for (let i = 0; i < pattern.length; i++) {
-      const [py] = r.worldToScreen(st.screenDist, pattern[i].y)
-      const px = curveX - curveW + pattern[i].I * curveW
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
-    }
-    ctx.stroke()
-  }
-
-  function drawLaser(ctx, renderer, st) {
-    const [lx, ly] = renderer.worldToScreen(st.laserX, st.laserY)
-    const s = renderer.scale
-    const bodyW = 0.8 * s, bodyH = 0.4 * s
-    const color = WAVELENGTH_COLOR(st.wavelength)
-
-    ctx.save(); ctx.translate(lx, ly)
-
-    if (st.laserOn) {
-      const glow = ctx.createRadialGradient(bodyW * 0.4, 0, 0, bodyW * 0.4, 0, bodyW * 0.6)
-      glow.addColorStop(0, color + '88'); glow.addColorStop(0.5, color + '22'); glow.addColorStop(1, color + '00')
-      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(bodyW * 0.4, 0, bodyW * 0.6, 0, Math.PI * 2); ctx.fill()
-    }
-
-    const bw = bodyW * 1.1, bh = bodyH
-    const bodyGrad = ctx.createLinearGradient(0, -bh / 2, 0, bh / 2)
-    bodyGrad.addColorStop(0, '#882222'); bodyGrad.addColorStop(0.3, '#cc3333'); bodyGrad.addColorStop(0.5, '#dd4444'); bodyGrad.addColorStop(0.7, '#bb3333'); bodyGrad.addColorStop(1, '#772222')
-    ctx.fillStyle = bodyGrad
-    const r2 = bh * 0.2
-    ctx.beginPath()
-    ctx.moveTo(-bw * 0.5 + r2, -bh / 2); ctx.lineTo(bw * 0.3, -bh / 2)
-    ctx.arcTo(bw * 0.3 + r2, -bh / 2, bw * 0.3 + r2, -bh / 2 + r2, r2)
-    ctx.lineTo(bw * 0.3 + r2, bh / 2 - r2)
-    ctx.arcTo(bw * 0.3 + r2, bh / 2, bw * 0.3, bh / 2, r2)
-    ctx.lineTo(-bw * 0.5 + r2, bh / 2)
-    ctx.arcTo(-bw * 0.5, bh / 2, -bw * 0.5, bh / 2 - r2, r2)
-    ctx.lineTo(-bw * 0.5, -bh / 2 + r2)
-    ctx.arcTo(-bw * 0.5, -bh / 2, -bw * 0.5 + r2, -bh / 2, r2)
-    ctx.closePath(); ctx.fill()
-    ctx.strokeStyle = '#551111'; ctx.lineWidth = 1.5; ctx.stroke()
-
-    const lensX = bw * 0.3 + r2
-    ctx.fillStyle = st.laserOn ? color : '#333'
-    ctx.beginPath(); ctx.arc(lensX, 0, bh * 0.25, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = '#551111'; ctx.lineWidth = 1; ctx.stroke()
-
-    // 红色按钮
-    const btnR = bh * 0.2, btnX = -bw * 0.1, btnY = -bh / 2 - btnR * 0.3
-    ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(btnX, btnY, btnR * 1.3, 0, Math.PI * 2); ctx.fill()
-    const btnGrad = ctx.createRadialGradient(btnX - btnR * 0.2, btnY - btnR * 0.2, 0, btnX, btnY, btnR)
-    if (st.laserOn) { btnGrad.addColorStop(0, '#ff4444'); btnGrad.addColorStop(0.7, '#cc0000'); btnGrad.addColorStop(1, '#880000') }
-    else { btnGrad.addColorStop(0, '#ff6666'); btnGrad.addColorStop(0.7, '#dd2222'); btnGrad.addColorStop(1, '#aa0000') }
-    ctx.fillStyle = btnGrad; ctx.beginPath(); ctx.arc(btnX, btnY, btnR, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.beginPath(); ctx.ellipse(btnX - btnR * 0.15, btnY - btnR * 0.15, btnR * 0.4, btnR * 0.25, -0.5, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = st.laserOn ? '#ff4444' : '#666'; ctx.font = 'bold 7px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText(st.laserOn ? 'ON' : 'OFF', btnX, btnY + btnR * 1.8)
-
-    ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 1
-    for (let i = -bw * 0.35; i < bw * 0.1; i += bh * 0.25) {
-      ctx.beginPath(); ctx.moveTo(i, -bh / 2 + 2); ctx.lineTo(i, bh / 2 - 2); ctx.stroke()
-    }
-
-    ctx.restore()
-
-    ctx.fillStyle = st.laserOn ? color : '#8b949e'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('激光器', lx, ly + bodyH * 1.3)
-  }
-
-  function drawDescription(ctx, r, st) {
-    const x = 16; let y = 20
-    ctx.textBaseline = 'top'; ctx.textAlign = 'left'
-    const title = st.mode === 'interference' ? '双缝干涉' : st.mode === 'diffraction' ? '单缝衍射' : '干涉+衍射'
-    ctx.fillStyle = '#c9d1d9'; ctx.font = 'bold 16px sans-serif'
-    ctx.fillText(`🔬 ${title}`, x, y); y += 28
-    const color = WAVELENGTH_COLOR(st.wavelength)
-    ctx.fillStyle = color; ctx.font = 'bold 13px serif'
-    if (st.mode === 'interference' || st.mode === 'both') { ctx.fillText('明纹: d·sinθ = mλ', x, y); y += 20 }
-    if (st.mode === 'diffraction' || st.mode === 'both') { ctx.fillStyle = '#FF9800'; ctx.fillText('暗纹: a·sinθ = mλ', x, y); y += 20 }
-    if (st.laserOn) {
-      y += 6
-      ctx.fillStyle = '#8b949e'; ctx.font = '12px sans-serif'
-      ctx.fillText(`缝间距 d = ${(st.slitSep * 1000).toFixed(1)} mm`, x, y); y += 18
-      ctx.fillText(`缝宽 a = ${(st.slitWidth * 1000).toFixed(0)} μm`, x, y); y += 18
-      ctx.fillText(`屏距 L = ${st.screenDist.toFixed(1)} m`, x, y); y += 18
-      ctx.fillStyle = '#FFD700'; ctx.font = 'bold 12px sans-serif'
-      if (st.mode !== 'diffraction' && st.fringeSpacing > 0) { ctx.fillText(`条纹间距 Δy = ${(st.fringeSpacing * 1000).toFixed(3)} mm`, x, y); y += 18 }
-      ctx.fillStyle = '#8b949e'; ctx.font = '11px sans-serif'
-      ctx.fillText(`最大级数 m ≈ ${Math.floor(st.slitSep * 1e-3 / (st.wavelength * 1e-9))}`, x, y)
-    } else {
-      y += 10; ctx.fillStyle = '#484f58'; ctx.font = '12px sans-serif'
-      ctx.fillText('点击激光器红色按钮开灯', x, y)
-    }
-  }
-
-  // ===== UI 控件（React）=====
-  const st = S.current
-  const color = WAVELENGTH_COLOR(st.wavelength)
-
-  const ruleText = !st.laserOn ? { text: '点击激光器红色按钮开灯', color: '#484f58' }
-    : st.mode === 'interference' ? { text: `双缝干涉：Δy = λL/d = ${(st.fringeSpacing * 1000).toFixed(3)}mm`, color: '#4CAF50' }
-    : st.mode === 'diffraction' ? { text: `单缝衍射：中央明纹宽度 ∝ 2λL/a`, color: '#FF9800' }
-    : { text: `干涉×衍射：I = I₀·cos²·sinc²`, color: '#4FC3F7' }
-
-  return (
-    <div style={styles.container}>
-      <div style={styles.toolbar}>
-        <span style={styles.title}>🔬 光的干涉与衍射</span>
-        <div style={styles.toolbarActions}>
-          <div style={styles.modeGroup}>
-            {[{ key: 'interference', label: '双缝干涉' }, { key: 'diffraction', label: '单缝衍射' }, { key: 'both', label: '干涉+衍射' }].map(m => (
-              <button key={m.key} style={{
-                ...styles.modeBtn,
-                background: st.mode === m.key ? '#2196F3' : 'transparent',
-                color: st.mode === m.key ? '#fff' : '#8b949e',
-                borderColor: st.mode === m.key ? '#2196F3' : '#30363d',
-              }} onClick={() => { S.current.mode = m.key; computePattern(); rerender() }}>{m.label}</button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="scene-split" style={styles.main}>
-        <canvas ref={canvasRef} style={{ ...styles.canvas, cursor: st.cursor }} />
-
-        <div className="scene-side" style={styles.panel}>
-          <div style={styles.panelSection}>
-            <div style={styles.panelTitle}>📐 公式</div>
-            {(st.mode === 'interference' || st.mode === 'both') && <><div style={styles.formula}><span style={styles.formulaMain}>d·sinθ = mλ</span></div><div style={styles.formulaSub}>双缝干涉明纹条件</div></>}
-            {(st.mode === 'diffraction' || st.mode === 'both') && <><div style={{ ...styles.formula, marginTop: 8 }}><span style={{ ...styles.formulaMain, color: '#FF9800' }}>a·sinθ = mλ</span></div><div style={styles.formulaSub}>单缝衍射暗纹条件</div></>}
-          </div>
-
-          <div style={styles.panelSection}>
-            <div style={styles.panelTitle}>⚙️ 参数调节</div>
-            <label style={styles.sliderLabel}>缝间距 d =
-              <input type="range" min="0.1" max="1.0" step="0.01" value={st.slitSep} onChange={(e) => { S.current.slitSep = parseFloat(e.target.value); computePattern(); rerender() }} style={styles.slider} />
-              <span style={styles.sliderValue}>{st.slitSep.toFixed(2)} mm</span>
-            </label>
-            <label style={styles.sliderLabel}>缝宽 a =
-              <input type="range" min="0.01" max="0.5" step="0.01" value={st.slitWidth} onChange={(e) => { S.current.slitWidth = parseFloat(e.target.value); computePattern(); rerender() }} style={styles.slider} />
-              <span style={styles.sliderValue}>{(st.slitWidth * 1000).toFixed(0)} μm</span>
-            </label>
-            <label style={styles.sliderLabel}>波长 λ =
-              <input type="range" min="380" max="700" step="5" value={st.wavelength} onChange={(e) => { S.current.wavelength = parseFloat(e.target.value); computePattern(); rerender() }} style={{ ...styles.slider, accentColor: color }} />
-              <span style={{ ...styles.sliderValue, color }}>{st.wavelength} nm</span>
-            </label>
-            <label style={styles.sliderLabel}>屏距 L =
-              <input type="range" min="0.5" max="5.0" step="0.1" value={st.screenDist} onChange={(e) => { S.current.screenDist = parseFloat(e.target.value); computePattern(); rerender() }} style={styles.slider} />
-              <span style={styles.sliderValue}>{st.screenDist.toFixed(1)} m</span>
-            </label>
-          </div>
-
-          <div style={styles.panelSection}>
-            <div style={styles.panelTitle}>📊 实时数据</div>
-            <DataRow label="条纹间距 Δy" value={st.laserOn ? `${(st.fringeSpacing * 1000).toFixed(3)} mm` : '—'} color="#FFD700" />
-            <DataRow label="波长 λ" value={`${st.wavelength} nm`} color={color} />
-            <DataRow label="最大级数" value={`m ≈ ${Math.floor(st.slitSep * 1e-3 / (st.wavelength * 1e-9))}`} color="#4FC3F7" />
-          </div>
-
-          <div style={styles.panelSection}>
-            <div style={styles.panelTitle}>💡 物理要点</div>
-            {st.mode === 'interference' && <><div style={styles.rayDesc}><span style={{ color: '#FFD700' }}>①</span> 两束相干光叠加产生明暗条纹</div><div style={styles.rayDesc}><span style={{ color: '#4CAF50' }}>②</span> 明纹间距 Δy = λL/d</div><div style={styles.rayDesc}><span style={{ color: '#4FC3F7' }}>③</span> d越小、L越大 → 条纹越宽</div></>}
-            {st.mode === 'diffraction' && <><div style={styles.rayDesc}><span style={{ color: '#FF9800' }}>①</span> 光通过狭缝后偏离直线传播</div><div style={styles.rayDesc}><span style={{ color: '#4CAF50' }}>②</span> 中央明纹最宽最亮</div><div style={styles.rayDesc}><span style={{ color: '#4FC3F7' }}>③</span> a越小 → 衍射越明显</div></>}
-            {st.mode === 'both' && <><div style={styles.rayDesc}><span style={{ color: '#FFD700' }}>①</span> 双缝干涉受单缝衍射调制</div><div style={styles.rayDesc}><span style={{ color: '#4CAF50' }}>②</span> 合成光强 = 干涉 × 衍射</div><div style={styles.rayDesc}><span style={{ color: '#4FC3F7' }}>③</span> 缺级：d/a为整数时某些级消失</div></>}
-          </div>
-
-          <div style={styles.panelSection}>
-            <div style={styles.panelTitle}>🎯 操作</div>
-            <div style={styles.hint}>🔴 点击红色按钮开激光器</div>
-            <div style={styles.hint}>↔ 拖拽激光器调整位置</div>
-            <div style={styles.hint}>调节波长观察颜色变化</div>
-          </div>
-        </div>
-      </div>
-
-      <div style={styles.statusBar}>
-        <span style={{ color: ruleText.color }}>{ruleText.text}</span>
-        <span style={{ color: '#484f58', marginLeft: 'auto' }}>
-          {st.mode === 'interference' ? '双缝干涉' : st.mode === 'diffraction' ? '单缝衍射' : '干涉+衍射'} · λ={st.wavelength}nm
-        </span>
-      </div>
-    </div>
-  )
-}
-
-function DataRow({ label, value, color }) {
-  return <div style={styles.dataRow}><span style={styles.dataLabel}>{label}</span><span style={{ ...styles.dataValue, color }}>{value}</span></div>
-}
-
-const styles = {
-  container: { display: 'flex', flexDirection: 'column', height: '100vh', background: '#0d1117', color: '#c9d1d9', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
-  toolbar: { height: 44, background: '#161b22', borderBottom: '1px solid #30363d', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 16px', flexShrink: 0 },
-  title: { fontSize: 15, fontWeight: 600 },
-  toolbarActions: { display: 'flex', alignItems: 'center', gap: 12 },
-  modeGroup: { display: 'flex', gap: 4 },
-  modeBtn: { padding: '4px 12px', fontSize: 12, borderRadius: 4, border: '1px solid #30363d', cursor: 'pointer', fontFamily: 'inherit', transition: 'all 0.15s' },
-  main: { flex: 1, display: 'flex', overflow: 'hidden' },
-  canvas: { flex: 1, width: '100%' },
-  panel: { width: 260, background: '#161b22', borderLeft: '1px solid #30363d', overflowY: 'auto', flexShrink: 0 },
-  panelSection: { padding: '12px 14px', borderBottom: '1px solid #21262d' },
-  panelTitle: { fontSize: 13, fontWeight: 600, color: '#c9d1d9', marginBottom: 8 },
-  formula: { textAlign: 'center', margin: '6px 0' },
-  formulaMain: { fontSize: 18, fontWeight: 700, color: '#4FC3F7', fontFamily: 'Georgia, "Times New Roman", serif', letterSpacing: 1 },
-  formulaSub: { textAlign: 'center', fontSize: 11, color: '#8b949e', marginTop: 2 },
-  sliderLabel: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 12, color: '#8b949e', marginBottom: 8 },
-  slider: { width: '100%', accentColor: '#4FC3F7' },
-  sliderValue: { color: '#4FC3F7', fontWeight: 600, fontFamily: 'monospace', fontSize: 12 },
-  dataRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '3px 0', fontSize: 12 },
-  dataLabel: { color: '#8b949e' },
-  dataValue: { fontWeight: 600, fontFamily: 'monospace', fontSize: 13 },
-  rayDesc: { fontSize: 12, color: '#8b949e', padding: '2px 0' },
-  hint: { fontSize: 11, color: '#484f58', padding: '2px 0' },
-  statusBar: { height: 24, background: '#161b22', borderTop: '1px solid #30363d', display: 'flex', alignItems: 'center', gap: 20, padding: '0 14px', fontSize: 11, color: '#484f58', flexShrink: 0 },
+  return <OpticsStepDemo cfg={CFG} Lab={NbInterferenceDiffractionLab} />
 }
