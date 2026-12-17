@@ -103,20 +103,24 @@ async function run(w, h, tag, mobile) {
     await clickSelector(pg, '.tir-bench .tir-switch', 400)
     console.log(tag, 'switch on again:', (await msg()).slice(0, 46))
 
-    /* 拖激光笔：30° → 40°（仍是折射+反射，已记过 → 禁用）→ 42°（临界）→ 60°（全反射） */
+    /* 拖激光笔：30° → 40°（仍是折射+反射，已记过 → 禁用）→ 42°（自动吸附到精确临界角 C = 41.81°，r = 90° 沿界面）→ 60°（全反射） */
     await dragDesign(pg, CV, laserPos(30), laserPos(40), 12)
     console.log(tag, 'drag→40:', (await msg()).slice(0, 66))
     console.log(tag, 'record disabled (dup kind):', await disabled('.tir-record'))
     await shot('t2-5-i40')
 
-    await dragDesign(pg, CV, laserPos(40), laserPos(42), 10)
-    console.log(tag, 'drag→42:', (await msg()).slice(0, 70))
-    console.log(tag, 'record disabled (42):', await disabled('.tir-record'))
-    await shot('t2-6-i42')
+    await dragDesign(pg, CV, laserPos(40), laserPos(42), 14)
+    const m42 = await msg()
+    console.log(tag, 'drag→42 (snap C):', m42.slice(0, 110))
+    console.log(tag, 'exact critical shown:', /临界角/.test(m42) && /r = 90/.test(m42) && /沿界面/.test(m42))
+    console.log(tag, 'at-c marker:', await pg.evaluate(() => document.querySelector('.tir-bench .tir-crit')?.dataset.atC || ''))
+    console.log(tag, 'record disabled (at C):', await disabled('.tir-record'))
+    await shot('t2-6-crit')
     await clickSelector(pg, '.tir-bench .tir-record', 350)
     console.log(tag, 'rows after r2:', await rows())
 
-    await dragDesign(pg, CV, laserPos(42), laserPos(60), 12)
+    /* 临界角状态下拖到 60°：夹缝区（43° 起）应为全反射 */
+    await dragDesign(pg, CV, [134 * Math.cos(41.810314895778596 * Math.PI / 180), -134 * Math.sin(41.810314895778596 * Math.PI / 180)], laserPos(60), 14)
     console.log(tag, 'drag→60:', (await msg()).slice(0, 70))
     await shot('t2-7-i60')
     await clickSelector(pg, '.tir-bench .tir-record', 350)
@@ -124,6 +128,13 @@ async function run(w, h, tag, mobile) {
     console.log(tag, 'after 3 rec:', (await msg()).slice(0, 50))
     console.log(tag, 'conclusion shown:', await exists(pg, '.tir-bench [data-role="conclusion"]'))
     await shot('t2-8-done')
+
+    /* 完成阶段点「调到临界角」按钮：仍能显示恰好临界角 C 的状态（r = 90° 沿界面） */
+    console.log(tag, 'crit btn (done):', await clickSelector(pg, '.tir-bench .tir-crit', 400))
+    const mDoneC = await msg()
+    console.log(tag, 'done → crit msg:', mDoneC.slice(0, 96))
+    console.log(tag, 'crit btn at-c after click:', await pg.evaluate(() => document.querySelector('.tir-bench .tir-crit')?.dataset.atC || ''))
+    await shot('t2-9-done-crit')
     console.log(tag, 'bench:', JSON.stringify(await bench()))
     console.log(tag, 'overflow:', JSON.stringify(await overflow()))
 

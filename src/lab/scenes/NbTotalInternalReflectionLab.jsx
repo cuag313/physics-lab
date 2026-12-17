@@ -3,6 +3,7 @@ import { useCompactUI } from '../utils/compactUI'
 import { chip } from './brownianRig'
 import {
   N_GLASS, KIND_SHORT, KIND_TEXT, snapI, refractOut, canRecord, recordRow, isDone, fmt1,
+  criticalAngle, fmtIDeg, isAtCritical,
   TIR_CONCLUSION, TIR_SHORT, rad,
 } from './totalInternalReflectionModel'
 import {
@@ -58,9 +59,9 @@ const instCount = s => PART_ORDER.reduce((n, k) => n + (s.installed[k] ? 1 : 0),
 const laserPos = iDeg => ({ x: R_LASER * Math.cos(rad(iDeg)), y: -R_LASER * Math.sin(rad(iDeg)) })
 
 function descOf(o) {
+  if (o.grazing) return `恰在临界角 C = ${fmt1(o.C)}°：折射角 r = 90°，绿色折射光沿界面掠过（临界状态）`
   if (o.kind === 'refract') return `i < C：既有折射光，又有反射光（r = ${o.r.toFixed(1)}° > i，折射光靠近界面）`
-  if (o.kind === 'critical') return `i 刚到临界角附近（C ≈ ${fmt1(o.C)}°）：折射光消失，开始全反射`
-  return `i > C：折射光完全消失，只有反射光 —— 全反射`
+  return 'i > C：折射光完全消失，只有反射光 —— 全反射'
 }
 
 /* ================= 场景绘制 ================= */
@@ -215,14 +216,15 @@ function drawOptics(ctx, s, o) {
 
   /* 反射光（回到玻璃、从弧面射出到盘面；全反射时更粗更亮） */
   const Bref = { x: R_TIP * Math.cos(iRad), y: R_TIP * Math.sin(iRad) }
-  if (o.tir) beam(O, Bref, '#E65100', 3.4, 1, true)
+  if (o.tir || o.grazing) beam(O, Bref, '#E65100', 3.4, 1, true)
   else beam(O, Bref, '#F57C00', 2.2, 0.62, true)
 
-  /* 折射光（绿，射入左侧空气） */
+  /* 折射光（绿，射入左侧空气；恰在临界角 r = 90° 时沿界面向下掠过） */
   if (!o.tir) {
     if (o.grazing) {
-      beam(O, { x: -5, y: R_BEAM_END }, '#1B7A2F', 3, 0.95, true)
-      drawOutlinedText(ctx, 'r = 90°（沿界面）', -74, 16, GREEN, { fs: 10 })
+      beam(O, { x: -5, y: R_BEAM_END }, '#1B7A2F', 3.2, 1, true)
+      drawOutlinedText(ctx, 'r = 90°（折射光沿界面）', -84, 14, GREEN, { fs: 10 })
+      drawOutlinedText(ctx, `临界角 C = ${fmt1(o.C)}°（sin C = 1/n）`, -84, 30, '#AD1457', { fs: 10 })
     } else {
       const rRad = rad(o.r)
       const B = { x: -R_BEAM_END * Math.cos(rRad), y: R_BEAM_END * Math.sin(rRad) }
@@ -246,7 +248,7 @@ function drawOptics(ctx, s, o) {
     ctx.beginPath(); ctx.arc(0, 0, 46, -iRad, 0, false); ctx.stroke()
     ctx.restore()
     const im = iRad / 2
-    drawOutlinedText(ctx, `i = ${s.i}°`, 70 * Math.cos(im), -70 * Math.sin(im), '#C62828', { fs: 10.4 })
+    drawOutlinedText(ctx, `i = ${fmtIDeg(s.i)}°`, 70 * Math.cos(im), -70 * Math.sin(im), '#C62828', { fs: 10.4 })
   }
   /* 反射角 i′ 弧（从 +x 法线到反射光） */
   ctx.save()
@@ -336,8 +338,8 @@ export default function NbTotalInternalReflectionLab() {
     const o = refractOut(s.i, N_GLASS)
     if (s.laserOn) {
       s.msg = s.rows.length === 0
-        ? `激光笔亮了！光沿半径从弧面垂直射入玻璃砖（不偏折），在平直面 O 从玻璃射向空气。当前 i = ${s.i}°，${descOf(o)}。沿盘边拖动激光笔增大入射角，找一找临界角。`
-        : `激光笔重新打开：i = ${s.i}°，${descOf(o)}。`
+        ? `激光笔亮了！光沿半径从弧面垂直射入玻璃砖（不偏折），在平直面 O 从玻璃射向空气。当前 i = ${fmtIDeg(s.i)}°，${descOf(o)}。沿盘边拖动激光笔增大入射角（离临界角不到 0.5° 会自动吸附到 C），或点「调到临界角」看 r = 90°。`
+        : `激光笔重新打开：i = ${fmtIDeg(s.i)}°，${descOf(o)}。`
     } else {
       s.msg = '激光笔关掉了：光束消失，读数不显示。需要观察时再按一下开关打开。'
     }
@@ -400,7 +402,7 @@ export default function NbTotalInternalReflectionLab() {
     }
     if (Math.hypot(p.x, p.y) < 40) return
     const a = (Math.atan2(-p.y, p.x) * 180) / Math.PI
-    const ni = snapI(a)
+    const ni = snapI(a, N_GLASS)
     if (ni !== s.i) s.i = ni
     ev.preventDefault()
   }
@@ -410,8 +412,21 @@ export default function NbTotalInternalReflectionLab() {
     if (!s.drag) return
     s.drag = false
     const o = refractOut(s.i, N_GLASS)
-    if (!s.laserOn) s.msg = `入射角 i = ${s.i}°（激光笔还关着，读数不显示）。打开激光笔开关观察。`
-    else s.msg = `入射角 i = ${s.i}°：${descOf(o)}。${s.rows.some(r => r.kind === o.kind) ? '' : '可以点「记录这一组」。'}`
+    if (!s.laserOn) s.msg = `入射角 i = ${fmtIDeg(s.i)}°（激光笔还关着，读数不显示）。打开激光笔开关观察。`
+    else s.msg = `入射角 i = ${fmtIDeg(s.i)}°：${descOf(o)}。${s.rows.some(r => r.kind === o.kind) ? '' : '可以点「记录这一组」。'}`
+    bump()
+  }
+
+  /** 一键调到精确的临界角 C（r = 90°，折射光沿界面掠过） */
+  function goCritical() {
+    const s = S_.current
+    if (s.phase === 'build' || !s.installed.laser) return
+    s.i = criticalAngle(N_GLASS)
+    s.drag = false
+    const o = refractOut(s.i, N_GLASS)
+    s.msg = s.laserOn
+      ? `已调到临界角 C ≈ ${fmt1(o.C)}°（sin C = 1/n = 1/1.50）：折射角 r = 90°，绿色折射光沿界面掠过——这就是临界状态。入射角再大一点（如 43°），折射光完全消失，发生全反射。`
+      : `已调到临界角 C ≈ ${fmt1(o.C)}°。打开激光笔开关，看 r = 90°：绿色折射光沿界面掠过的临界状态。`
     bump()
   }
 
@@ -469,11 +484,11 @@ export default function NbTotalInternalReflectionLab() {
     let readText
     if (s.phase === 'build') readText = `器材 ${cnt}/4`
     else if (!s.laserOn) readText = '激光笔：关'
-    else if (o.tir) readText = `i = ${s.i}°   r：无折射光（全反射）`
-    else if (o.grazing) readText = `i = ${s.i}°   r = 90°（沿界面）`
-    else readText = `i = ${s.i}°   r = ${o.r.toFixed(1)}°`
+    else if (o.tir) readText = `i = ${fmtIDeg(s.i)}°   r：无折射光（全反射）`
+    else if (o.grazing) readText = `i = ${fmtIDeg(s.i)}° (= C)   r = 90°（沿界面）`
+    else readText = `i = ${fmtIDeg(s.i)}°   r = ${o.r.toFixed(1)}°`
     drawReadTag(ctx, 342, -222, readText, {
-      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: o.tir && s.laserOn ? '#FFB37A' : '#E9F2F7', fs: 10.5, h: 24, padX: 12,
+      bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: (o.tir || o.grazing) && s.laserOn ? '#FFB37A' : '#E9F2F7', fs: 10.5, h: 24, padX: 12,
     })
 
     /* 底部提示 */
@@ -493,12 +508,12 @@ export default function NbTotalInternalReflectionLab() {
 
   function chipShort(s, o) {
     if (s.phase === 'build') return s.msg
-    if (s.phase === 'done') return TIR_SHORT
+    if (s.phase === 'done' && !s.drag && !o.grazing) return TIR_SHORT
     if (!s.laserOn) return '激光笔关着：点右侧「激光笔开关」打开，才能看到光束和读数'
-    if (s.drag) return `拖动激光笔：i = ${s.i}°，${o.kind === 'refract' ? `r = ${o.r.toFixed(1)}°（r > i）` : o.kind === 'critical' ? '折射光刚好消失（临界角附近）' : '折射光消失 —— 全反射'}`
-    if (o.kind === 'refract') return `i = ${s.i}° < C：既有折射光（绿）又有反射光（橙），r = ${o.r.toFixed(1)}° > i → 可记录「折射+反射」`
-    if (o.kind === 'critical') return `i = ${s.i}° 刚到临界角 C ≈ ${fmt1(o.C)}°：折射光消失，发生全反射 → 可记录「临界·全反射」`
-    return `i = ${s.i}° > C：折射光完全消失，只剩反射光（反射角 = i）→ 可记录「全反射」`
+    if (s.drag) return `拖动激光笔：i = ${fmtIDeg(s.i)}°，${o.kind === 'refract' ? `r = ${o.r.toFixed(1)}°（r > i）` : o.kind === 'critical' ? '≈ 临界角 C，r = 90° 沿界面掠过' : '折射光消失 —— 全反射'}`
+    if (o.kind === 'refract') return `i = ${fmtIDeg(s.i)}° < C：既有折射光（绿）又有反射光（橙），r = ${o.r.toFixed(1)}° > i → 可记录「折射+反射」`
+    if (o.kind === 'critical') return `i = ${fmtIDeg(s.i)}° = C（临界角）：折射角 r = 90°，折射光沿界面掠过 → 可记录「临界角」`
+    return `i = ${fmtIDeg(s.i)}° > C：折射光完全消失，只剩反射光（反射角 = i）→ 可记录「全反射」`
   }
 
   /* ================= 右侧器材台 ================= */
@@ -522,12 +537,13 @@ export default function NbTotalInternalReflectionLab() {
     else if (s.rows.length >= 3) recordLabel = '三类现象已记满'
     else if (kindRecorded) recordLabel = compact ? `「${KIND_SHORT[o.kind]}」已记录，换个角度` : `「${KIND_SHORT[o.kind]}」这一类已记录，换个入射角`
     else recordLabel = compact
-      ? `📌 记录这一组（i=${s.i}°）`
-      : `📌 记录这一组（i = ${s.i}°，${KIND_SHORT[o.kind]}）`
+      ? `📌 记录这一组（i=${fmtIDeg(s.i)}°）`
+      : `📌 记录这一组（i = ${fmtIDeg(s.i)}°，${KIND_SHORT[o.kind]}）`
   }
 
+  const atC = isAtCritical(s.i, N_GLASS)
   const rVal = !s.laserOn ? '—' : o.tir ? (compact ? '无' : '无折射光') : o.grazing ? '90°（沿界面）' : `${o.r.toFixed(1)}°`
-  const phenVal = !s.laserOn ? '—' : KIND_SHORT[o.kind]
+  const phenVal = !s.laserOn ? '—' : (o.grazing ? '临界角 r=90°' : KIND_SHORT[o.kind])
 
   return (
     <div className="tir" style={{ ...BS.wrap, ...(compact && portrait ? BS.wrapStack : null) }}>
@@ -588,6 +604,27 @@ export default function NbTotalInternalReflectionLab() {
           <span style={{ color: '#546E7A', lineHeight: 1.55 }}>{s.msg}</span>
         </div>
 
+        {s.phase !== 'build' && inst.laser && (
+          <button
+            type="button"
+            className="tir-crit"
+            data-at-c={atC ? '1' : '0'}
+            style={{
+              width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+              border: atC ? '1px solid #F48FB1' : '1px solid #CE93D8',
+              background: atC ? '#FCE4EC' : '#F3E5F5',
+              color: atC ? '#AD1457' : '#6A1B9A',
+              borderRadius: 9, padding: compact ? '5px 4px' : '7px 6px',
+              fontSize: compact ? 10.5 : 11.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit',
+            }}
+            onClick={goCritical}
+          >
+            {atC
+              ? `✓ 已在临界角 C = ${fmt1(criticalAngle(N_GLASS))}°（r = 90° 沿界面）`
+              : (compact ? `🎯 调到临界角 C = ${fmt1(criticalAngle(N_GLASS))}°（看 r=90°）` : `🎯 调到临界角 C = ${fmt1(criticalAngle(N_GLASS))}°（看 r = 90° 折射光沿界面）`)}
+          </button>
+        )}
+
         {s.phase === 'explore' && (
           <>
             <button
@@ -622,7 +659,7 @@ export default function NbTotalInternalReflectionLab() {
             )}
             {s.laserOn && (
               <div style={{ fontSize: compact ? 9.5 : 10.5, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
-                🎯 记录三种现象（各 1 组）：<b>折射+反射</b>（i 较小）→ <b>临界·全反射</b>（折射光刚消失，约 42°）→ <b>全反射</b>（再增大）。
+                🎯 记录三种现象（各 1 组）：<b>折射+反射</b>（i 较小）→ <b>临界角</b>（i = C ≈ 41.8°，r = 90° 折射光沿界面；拖到 42° 会自动吸附，也可点「调到临界角」）→ <b>全反射</b>（再增大，如 43° 以上）。
               </div>
             )}
             {!compact && (
@@ -646,9 +683,9 @@ export default function NbTotalInternalReflectionLab() {
         {s.phase !== 'build' && (
           <div style={BS.readRow}>
             {[
-              { key: 'i', label: compact ? 'i' : '入射角 i', value: `${s.i}°`, color: RED },
+              { key: 'i', label: compact ? 'i' : '入射角 i', value: `${fmtIDeg(s.i)}°`, color: RED },
               { key: 'r', label: compact ? 'r' : '折射角 r', value: rVal, color: GREEN },
-              { key: 'p', label: compact ? '现象' : '界面现象', value: phenVal, color: o.tir && s.laserOn ? ORANGE : NAVY },
+              { key: 'p', label: compact ? '现象' : '界面现象', value: phenVal, color: (o.tir || o.grazing) && s.laserOn ? ORANGE : NAVY },
             ].map(c => (
               <div key={c.key} style={{ ...BS.readCard, ...(compact ? { padding: '3px 4px', fontSize: 8.5 } : null) }}>
                 <span>{c.label}</span>

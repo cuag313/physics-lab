@@ -82,7 +82,7 @@ const LESSON = {
 const HANDS_ON = {
   task: '点右侧器材台，按顺序把底座支架、光具盘、半圆形玻璃砖、激光笔装到左边场景 → 打开激光笔开关 → 沿盘边拖动激光笔改变入射角 i，观察折射光、反射光的强弱变化 → 找到折射光消失时的临界角 → 分别记录「小入射角」「临界角」「全反射」三种情况 → 归纳全反射的条件和临界角 sin C = 1/n。',
   apparatus: '光的全反射演示器：底座支架、光具盘（直径 30 cm，刻度从法线 0° 起）、半圆形玻璃砖（半径 10 cm，n = 1.50，平直面竖直放在盘心 O 左侧、弧面朝右）、激光笔（长约 10 cm，带按钮开关）。',
-  tips: '激光不要直射眼睛；实验时光要从玻璃（光密）射向空气（光疏），且从弧面沿半径射入才不会在弧面处偏折；入射角贴近法线附近读数，临界角约为 41.8°，所以精确到 1° 找到它。',
+  tips: '激光不要直射眼睛；实验时光要从玻璃（光密）射向空气（光疏），且从弧面沿半径射入才不会在弧面处偏折；临界角 C ≈ 41.8°（不是整数），拖动激光笔经过 42° 附近会自动吸附到临界角，也可点「调到临界角」按钮直接看 r = 90° 折射光沿界面掠过的临界状态。',
 }
 
 const clamp01 = v => Math.max(0, Math.min(1, v))
@@ -121,11 +121,11 @@ function demoState(step, t, run) {
     let i
     if (tt < 0.5) i = 38
     else if (tt < 1.3) i = lerp(38, C, ease((tt - 0.5) / 0.8))
-    else if (tt < 1.9) i = C
-    else if (tt < 2.5) i = lerp(C, 48, ease((tt - 1.9) / 0.6))
+    else if (tt < 2.1) i = C
+    else if (tt < 2.7) i = lerp(C, 48, ease((tt - 2.1) / 0.6))
     else i = 48
     st.i = Math.round(i * 100) / 100
-    st.chipText = tt >= 2.5
+    st.chipText = tt >= 2.7
       ? 'i > C（48°）：折射光消失，只剩反射光 —— 全反射！'
       : tt >= 1.25
         ? 'i = C ≈ 41.8°：折射角 r = 90°，折射光沿界面掠过'
@@ -278,13 +278,13 @@ function drawScene(ctx, R, st, step) {
   /* 入射光（红，从玻璃内部射向 O） */
   drawRay(ctx, A, O, RED, { prog: pIn, width: 3 })
 
-  /* 反射光（橙，回到玻璃中；i > C 全反射时更粗更亮） */
+  /* 反射光（橙，回到玻璃中；i ≥ C 全反射 / 恰在临界角时反射光接近最强） */
   if (pIn > 0.55) {
-    const strong = st.tir && step >= 2
+    const strong = (st.tir || st.grazing) && step >= 2
     drawRay(ctx, O, Bref, strong ? '#E65100' : ORANGE, {
       prog: clamp01((pIn - 0.55) / 0.45),
       width: strong ? 3.2 : 2.2,
-      alpha: st.tir ? 1 : 0.62,
+      alpha: st.tir || st.grazing ? 1 : 0.62,
     })
   }
 
@@ -379,7 +379,7 @@ const CFG = {
   dur: DUR,
   demoState,
   drawScene,
-  stateKey: st => `${Math.round(st.i * 10)}|${Math.round(st.r * 10)}|${Math.round(st.rayProg * 10)}|${Math.round(st.arcAlpha * 10)}|${st.tir ? 1 : 0}`,
+  stateKey: st => `${Math.round(st.i * 10)}|${Math.round(st.r * 10)}|${Math.round(st.rayProg * 10)}|${Math.round(st.arcAlpha * 10)}|${st.tir ? 1 : 0}|${st.grazing ? 1 : 0}`,
   primaryIdle: [
     '▶ 让光从玻璃射向空气（i = 30°）',
     '▶ 增大入射角：30° → 40°',
