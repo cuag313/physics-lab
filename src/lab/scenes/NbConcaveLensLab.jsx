@@ -507,7 +507,15 @@ export default function NbConcaveLensLab() {
 
     /* 标注文字 */
     if (inst.candle) lbl(ctx, 'A', xo - 17, candleRest - 16, '#FFD166', 11.5)
-    if (inst.lens) lbl(ctx, '凹透镜 f = 10 cm', lx - LENS_HALF - 8, AXIS_Y - LENS_HALF - 10, '#CFE6F5', 10, { align: 'right' })
+    if (inst.lens) {
+      /* 标注右边缘避开虚像圈与引线（引线在 xi 处竖直向下），避免虚线穿过文字 */
+      let lr = lx - LENS_HALF - 8
+      if (explore && inst.candle) {
+        const xiL = lx + im.v * CM
+        lr = Math.min(lr, xiL - Math.max(11, (CANDLE_W * im.m) / 2 + 7) - 8)
+      }
+      lbl(ctx, '凹透镜 f = 10 cm', lr, AXIS_Y - LENS_HALF - 10, '#CFE6F5', 10, { align: 'right' })
+    }
     if (inst.screen) lbl(ctx, '光屏', xs + SCREEN_W / 2 + 2, AXIS_Y - SCREEN_HALF - 12, '#DCE8F0', 10, { align: 'right' })
 
     /* align 阶段：主光轴对齐提示 */
