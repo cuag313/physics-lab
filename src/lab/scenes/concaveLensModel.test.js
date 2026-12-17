@@ -38,7 +38,7 @@ describe('concaveLensModel 凹透镜成像规律', () => {
     }
   })
 
-  it('物距减小 → 像距减小、像变小（物近像近像变小）', () => {
+  it('物距减小 → 像距减小、像变大但仍比物小（物近像近像变大）', () => {
     const a = imageOf(30)
     const b = imageOf(15)
     const c = imageOf(6)
@@ -46,6 +46,12 @@ describe('concaveLensModel 凹透镜成像规律', () => {
     expect(Math.abs(b.v)).toBeGreaterThan(Math.abs(c.v))
     expect(a.m).toBeLessThan(b.m)
     expect(b.m).toBeLessThan(c.m)
+    expect(c.m).toBeLessThan(1)
+  })
+
+  it('结论句写的是「物距减小，像距减小，像变大」而不是「像变小」', () => {
+    expect(CONCAVE_CONCLUSION).toContain('像变大')
+    expect(CONCAVE_CONCLUSION).not.toContain('像变小（物近')
   })
 
   it('u=15 → |v|=6.0 cm、m=0.40；u=6 → |v|=3.75 cm（读数 3.8）', () => {

@@ -8,7 +8,7 @@ import { FOCAL_CM, imageOf } from './concaveLensModel'
  * Tab1 四步演示（620×380，1 cm = 6 px，f = 10 cm）：
  *   ① 平行光经凹透镜发散，反向延长线会聚于虚焦点 F，f = 10 cm
  *   ② u = 30 cm：正立、缩小的虚像（v = −7.5 cm，m = 0.25），像在物与透镜之间、焦点以内
- *   ③ 改变物距（15 → 12）：像始终正立、缩小、在焦距内；物近像近像变小
+ *   ③ 改变物距（15 → 12）：像始终正立、缩小、在焦距内；物距减小，像距减小，像变大（仍比物小）
  *   ④ 光屏在透镜另一侧承接不到像 → 虚像（眼睛透过凹透镜看到）→ 近视眼镜
  * Tab2 自己动手：NbConcaveLensLab。
  */
@@ -33,7 +33,7 @@ const DUR = [2.4, 3.4, 4.6, 3.4]
 const STEPS = [
   { short: '① 虚焦点 F', name: '① 凹透镜使平行光发散，反向延长线交于虚焦点 F' },
   { short: '② u = 30 cm', name: '② 凹透镜成正立、缩小的虚像' },
-  { short: '③ 改变物距', name: '③ 改变物距：物近像近像变小' },
+  { short: '③ 改变物距', name: '③ 改变物距：物近像近，像变大（仍比物小）' },
   { short: '④ 光屏检验', name: '④ 光屏承接不到 → 虚像（近视眼镜）' },
 ]
 
@@ -51,7 +51,7 @@ const STEP_GUIDE = {
   2: [
     '把物体移到 u = 15 cm，像距 |v| = 6.0 cm、放大率 0.40：仍是正立、缩小的虚像。',
     '再把物体移到 u = 12 cm，像距 |v| = 5.5 cm、放大率 0.45：像变大了一点，但仍然是正立、缩小的虚像。',
-    '规律：凹透镜成的像总是在焦距以内、在物与透镜之间；物距减小，像距减小，像变小（物近像近像变小）。',
+    '规律：凹透镜成的像总是在焦距以内、在物与透镜之间；物距减小，像距减小，像变大（物近像近像变大），但总比物体小。',
   ],
   3: [
     '把光屏放到凹透镜的另一侧（右侧），前后移动光屏：光屏上始终看不到像——虚像不能成在光屏上。',
@@ -63,14 +63,14 @@ const STEP_GUIDE = {
 const STEP_NOTES = {
   0: ['凹透镜的焦点是虚焦点（折射光反向延长线的交点）。', '不要用眼睛直视强光。', '平行光要正对透镜射入。'],
   1: ['两条特殊光线：平行主光轴的光线（反向延长线过 F）、过光心的光线（方向不变）。', '虚像用虚线画出。', '像与物同侧，像比物小。'],
-  2: ['物距改变时，像始终是正立、缩小的虚像。', '像总在透镜与焦点之间（|v| < f）。', '物近像近像变小——与凸透镜成实像时相反。'],
+  2: ['物距改变时，像始终是正立、缩小的虚像。', '像总在透镜与焦点之间（|v| < f）。', '物近像近像变大（仍比物小）；物远像远像变小。'],
   3: ['光屏承接不到虚像。', '虚像不是实际光线会聚而成的。', '近视眼镜是凹透镜，使光线发散。'],
 }
 
 const CONCLUSIONS = {
   0: '凹透镜对光有发散作用，平行光折射后的反向延长线交于虚焦点 F，焦距 f = 10 cm。',
   1: 'u = 30 cm：成正立、缩小的虚像，像距 7.5 cm（像在透镜与焦点之间、物与透镜之间），放大 0.25 倍。',
-  2: '改变物距：凹透镜始终成正立、缩小的虚像，像在焦距以内；物近像近像变小。',
+  2: '改变物距：凹透镜始终成正立、缩小的虚像，像在焦距以内；物距减小，像距减小，像变大（仍比物小）。',
   3: '虚像不能用光屏承接；凹透镜使光发散，可做近视眼镜片。',
 }
 
@@ -123,7 +123,7 @@ function demoState(step, t, run) {
       ...(tt >= 1.3 ? [{ u: 15, v: 6, text: '正立缩小虚像', hot: true }] : []),
       ...(tt >= 3.3 ? [{ u: 12, v: 5.5, text: '正立缩小虚像', hot: true }] : []),
     ]
-    st.chipText = tt >= 3.4 ? '物近像近像变小：u 减小 → |v| 减小 → 像变小' : ''
+    st.chipText = tt >= 3.4 ? '物近像近像变大：u 减小 → |v| 减小 → 像变大（仍比物小）' : ''
   } else {
     st.u = 12
     st.v = 5.5
@@ -326,14 +326,14 @@ function drawFocusStep(ctx, st) {
 }
 
 /** 凹透镜成像光路（步骤②③④）：平行光反向延长过 F、过光心方向不变 */
-function drawRays(ctx, st, u) {
+function drawRays(ctx, st, u, stopX = null) {
   const prog = st.rayProg
   const xo = -u * CM
   const tipY = AXIS_Y - OBJ_H
   const im = imageOf(u)
   const xi = im.v * CM
   const iy = AXIS_Y - im.m * OBJ_H
-  const xe = 210
+  const xe = stopX != null ? stopX : 210
   /* 入射段（到透镜） */
   if (prog < 0.5) {
     const p = prog / 0.5
@@ -389,7 +389,7 @@ function drawRecordCard(ctx, st) {
 function summaryText(step, st) {
   if (step === 0) return '平行光经凹透镜折射后发散，反向延长线交于虚焦点 F，焦距 f = 10 cm'
   if (step === 1) return 'u = 30 cm：正立、缩小的虚像，|v| = 7.5 cm（在焦距以内、物与透镜之间），放大 0.25 倍'
-  if (step === 2) return `u = ${st.u.toFixed(0)} cm：仍是正立、缩小的虚像，|v| = ${st.v.toFixed(1)} cm —— 物近像近像变小`
+  if (step === 2) return `u = ${st.u.toFixed(0)} cm：仍是正立、缩小的虚像，|v| = ${st.v.toFixed(1)} cm —— 物近像近像变大（仍比物小）`
   return st.chipText || '光屏上承接不到像 → 凹透镜成的是虚像（眼睛透过凹透镜才能看到）→ 近视眼镜'
 }
 
@@ -428,7 +428,8 @@ function drawScene(ctx, R, st, step) {
     const xi = im.v * CM
     const ih = im.m * OBJ_H
     if (step === 3) drawScreen(ctx, st.screenX)
-    drawRays(ctx, st, u)
+    /* 步骤④：光屏挡住光，折射光只画到光屏左边缘 */
+    drawRays(ctx, st, u, step === 3 ? st.screenX - SCREEN_W / 2 : null)
     /* 物体箭头 */
     drawArrow(ctx, xo, OBJ_H, { color: '#D84315' })
     outlined(ctx, 'A', xo - 11, AXIS_Y - OBJ_H - 2, '#BF360C', 10.5)
@@ -449,7 +450,7 @@ function drawScene(ctx, R, st, step) {
     /* 距离标注 */
     if (step !== 3) {
       outlined(ctx, `u = ${u.toFixed(0)} cm`, xo, AXIS_Y + 30, AMBER, 10)
-      outlined(ctx, `|v| = ${Math.abs(im.v).toFixed(1)} cm`, xi - 4, AXIS_Y + 44, GREEN, 9.6)
+      outlined(ctx, `|v| = ${Math.abs(im.v).toFixed(1)} cm`, xi + 8, AXIS_Y + 30, GREEN, 9.6, 'left')
       /* 像距尺寸线（光轴下方） */
       ctx.save()
       ctx.strokeStyle = GREEN; ctx.lineWidth = 1.6
@@ -462,7 +463,7 @@ function drawScene(ctx, R, st, step) {
     if (step === 3) {
       outlined(ctx, '光屏上没有像', st.screenX, AXIS_Y - SCREEN_H / 2 - 9, '#C62828', 9.8)
       outlined(ctx, `u = ${u.toFixed(0)} cm`, xo, AXIS_Y + 30, AMBER, 10)
-      outlined(ctx, `|v| = 5.5 cm`, xi - 4, AXIS_Y + 44, GREEN, 9.6)
+      outlined(ctx, `|v| = 5.5 cm`, xi + 8, AXIS_Y + 30, GREEN, 9.6, 'left')
     }
     if (st.chipText && step === 2) {
       ctx.save(); ctx.font = `700 9.6px ${FONT}`
@@ -485,7 +486,7 @@ function drawScene(ctx, R, st, step) {
 const CFG = {
   title: '凹透镜成像规律',
   panelTitle: '🔍 凹透镜成像规律',
-  panelSub: '正立 · 缩小 · 虚像（物近像近像变小）',
+  panelSub: '正立 · 缩小 · 虚像（物近像近像变大）',
   badge: '八年级上册',
   steps: STEPS,
   dur: DUR,
@@ -502,7 +503,7 @@ const CFG = {
   footNote: [
     '凹透镜对光有发散作用，焦点是虚焦点，f = 10 cm',
     '凹透镜成正立、缩小的虚像，像与物同侧、在焦距以内',
-    '物距减小 → 像距减小 → 像变小',
+    '物距减小 → 像距减小 → 像变大（仍比物体小）',
     '虚像不能用光屏承接；应用：近视眼镜',
   ],
   guides: STEP_GUIDE,

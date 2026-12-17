@@ -125,7 +125,7 @@ function drawCandle(ctx, x, restY, { mode = 'obj', m = 1, alpha = 1, clock = 0 }
 }
 
 /** 凹透镜成像光路：平行主光轴的光线（反向延长过 F）、过光心的光线（方向不变），反向延长线交于虚像顶；透镜中心在 lx（px） */
-function drawRays(ctx, u, lx) {
+function drawRays(ctx, u, lx, xEnd) {
   const tipY = AXIS_Y - H_TIP
   const xo = lx - u * CM
   const im = imageOf(u)
@@ -133,7 +133,7 @@ function drawRays(ctx, u, lx) {
   const iy = AXIS_Y - im.m * H_TIP
   const s1 = (tipY - AXIS_Y) / FPX
   const s2 = (AXIS_Y - tipY) / (lx - xo)
-  const xe = lx + 300
+  const xe = xEnd
   ctx.save()
   const seg = (pts, color, { alpha = 1, dash = null, w = 1.8 } = {}) => {
     ctx.save(); ctx.globalAlpha *= alpha
@@ -390,7 +390,7 @@ export default function NbConcaveLensLab() {
     } else if (type === 'screen') {
       if (!s.screenTried) {
         s.screenTried = true
-        s.buildMsg = `光屏移到了 ${v.toFixed(1)} cm 处——屏上什么也没有！凹透镜所成的像不能用光屏承接，是虚像（与物同侧、正立、缩小）。继续移动光屏看看，再拖蜡烛改变物距 u，记录三组数据。`
+        s.buildMsg = `光屏移到了 ${v.toFixed(1)} cm 处——屏上接不到像！凹透镜所成的像是虚像（与物同侧、正立、缩小），不能用光屏承接。继续移动光屏看看，再拖蜡烛改变物距 u，记录三组数据。`
       } else {
         s.buildMsg = `光屏在 ${v.toFixed(1)} cm 处，屏上仍然没有像——虚像不能用光屏承接。拖动蜡烛改变物距 u，再点「记录这一组数据」。`
       }
@@ -461,17 +461,32 @@ export default function NbConcaveLensLab() {
       })
     }
 
-    /* 虚像 + 光路 */
+    /* 虚像 + 光路（折射光被光屏挡住：只画到光屏左边缘） */
     if (explore && inst.candle && inst.lens) {
       const xi = lx + im.v * CM
+      const rayEnd = inst.screen ? Math.max(lx + 3, xs - SCREEN_W / 2) : lx + 300
       drawCandle(ctx, xi, BENCH_Y + LIFT_TARGET, { mode: 'virtual', m: im.m, alpha: 0.85, clock: s.clock })
-      drawRays(ctx, u, lx)
-      const ilab = `虚像：正立、缩小（放大 ${im.m.toFixed(2)} 倍）`
+      drawRays(ctx, u, lx, rayEnd)
+      /* 虚像很小（0.25~0.62 倍），加紫色虚线圈 + 引线指明位置 */
+      const iyTop = AXIS_Y - im.m * H_TIP
+      const iyBot = AXIS_Y + im.m * (BENCH_Y + LIFT_TARGET - AXIS_Y)
+      const ecy = (iyTop + iyBot) / 2
+      const erx = Math.max(11, (CANDLE_W * im.m) / 2 + 7)
+      const ery = Math.max(9, (iyBot - iyTop) / 2 + 7)
+      const chipY = AXIS_Y - 84
+      ctx.save()
+      ctx.strokeStyle = 'rgba(214,186,255,0.92)'; ctx.lineWidth = 1.3; ctx.setLineDash([4, 3])
+      ctx.fillStyle = 'rgba(198,168,255,0.10)'
+      ctx.beginPath(); ctx.ellipse(xi, ecy, erx, ery, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+      ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(214,186,255,0.6)'; ctx.lineWidth = 1
+      ctx.beginPath(); ctx.moveTo(xi, chipY + 12); ctx.lineTo(xi, ecy - ery); ctx.stroke()
+      ctx.restore()
+      const ilab = `虚像 A′：正立、缩小（放大 ${im.m.toFixed(2)} 倍）`
       const iw = chipW(ctx, ilab, 9.4, 150)
-      chip(ctx, xi, AXIS_Y - 66, iw, 22, ilab, { fill: 'rgba(24,16,36,0.88)', stroke: 'rgba(198,168,255,0.85)', color: '#D9C6FF', fs: 9.4 })
+      chip(ctx, xi, chipY, iw, 22, ilab, { fill: 'rgba(24,16,36,0.88)', stroke: 'rgba(198,168,255,0.85)', color: '#D9C6FF', fs: 9.4 })
       if (s.screenTried) {
         const st2 = '光屏上没有像（虚像承接不到）'
-        chip(ctx, xs, AXIS_Y - SCREEN_HALF - 28, chipW(ctx, st2, 9.4, 150), 22, st2, {
+        chip(ctx, xs, AXIS_Y - SCREEN_HALF - 42, chipW(ctx, st2, 9.4, 150), 22, st2, {
           fill: 'rgba(34,10,10,0.88)', stroke: 'rgba(255,138,128,0.85)', color: '#FFA79E', fs: 9.4,
         })
       }
@@ -493,7 +508,7 @@ export default function NbConcaveLensLab() {
     /* 标注文字 */
     if (inst.candle) lbl(ctx, 'A', xo - 17, candleRest - 16, '#FFD166', 11.5)
     if (inst.lens) lbl(ctx, '凹透镜 f = 10 cm', lx - LENS_HALF - 8, AXIS_Y - LENS_HALF - 10, '#CFE6F5', 10, { align: 'right' })
-    if (inst.screen) lbl(ctx, '光屏', xs, AXIS_Y - SCREEN_HALF - 14, '#DCE8F0', 10)
+    if (inst.screen) lbl(ctx, '光屏', xs + SCREEN_W / 2 + 2, AXIS_Y - SCREEN_HALF - 12, '#DCE8F0', 10, { align: 'right' })
 
     /* align 阶段：主光轴对齐提示 */
     if (s.phase === 'align' && inst.candle && inst.lens) {
