@@ -33,8 +33,8 @@ const YA = -40
 const YB = YA + SLAB_D * CM /* 40 */
 const OX2 = -40 /* 入射点 O 的设计坐标 */
 const BRICK_HALF = (SLAB_L / 2) * CM /* 80 */
-const HOME3 = { x: 190, y: 138 }
-const HOME4 = { x: 244, y: 138 }
+const HOME3 = { x: -190, y: 160 }
+const HOME4 = { x: -120, y: 160 }
 const PARK = { x: 228, y: -132 } /* 插针阶段量角器先搁在纸右上角备用 */
 const PAPER = { x: -297, y: -200, w: 594, h: 400 }
 
@@ -89,51 +89,72 @@ function pinCheck(s, which) {
   return { ok: res.on, dist: res.dist, text, footD: cmToDesign(foot) }
 }
 
-/** 纸上画好的参考线：入射光线 P1→P2→O（红）、法线（虚线）、入射角弧与 O 点 */
+/**
+ * 纸上画好的参考线 + 完整光路：入射光线 P1→P2→O（红）→ 玻璃内折射光线 O→O′（橙，第一次折射，向法线偏折）
+ * → 出射光线 O′→纸边（红，第二次折射，与入射光线平行、侧移）；过 O / O′ 两次法线、入射角弧 i、折射角弧 r、O 与 O′ 点。
+ * labels=false 时只画线不写字（build 装好针后，避免文字和 ghost 文案打架）。
+ */
 function drawSightSetup(ctx, s, labels = true) {
   const ep = entryPins(s.i, N_GLASS)
   const d1 = cmToDesign(ep.P1)
   const d2 = cmToDesign(ep.P2)
   const O = { x: OX2, y: YA }
-  const iRad = (s.i * Math.PI) / 180
-  ctx.save()
-  ctx.strokeStyle = 'rgba(84,110,130,0.8)'; ctx.lineWidth = 1.4; ctx.setLineDash([6, 5])
-  ctx.beginPath(); ctx.moveTo(O.x, O.y - 88); ctx.lineTo(O.x, O.y + 78); ctx.stroke()
-  ctx.setLineDash([])
-  ctx.strokeStyle = '#E53935'; ctx.lineWidth = 2; ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(d1.x, d1.y); ctx.lineTo(d2.x, d2.y); ctx.lineTo(O.x, O.y); ctx.stroke()
-  /* 入射方向箭头（P2 与 O 之间） */
-  const ang = Math.atan2(O.y - d2.y, O.x - d2.x)
-  ctx.save()
-  ctx.translate((d2.x + O.x) / 2, (d2.y + O.y) / 2); ctx.rotate(ang)
-  ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-4.5, -4.6); ctx.lineTo(-1.8, 0); ctx.lineTo(-4.5, 4.6); ctx.closePath()
-  ctx.fillStyle = '#E53935'; ctx.fill()
-  ctx.restore()
-  ctx.strokeStyle = '#C62828'; ctx.lineWidth = 1.8
-  ctx.beginPath(); ctx.arc(O.x, O.y, 30, -Math.PI / 2 - iRad, -Math.PI / 2, false); ctx.stroke()
-  ctx.fillStyle = '#1B2A36'
-  ctx.beginPath(); ctx.arc(O.x, O.y, 3, 0, Math.PI * 2); ctx.fill()
-  ctx.restore()
-  if (!labels) return
-  drawOutlinedText(ctx, '法线', O.x + 7, O.y - 82, '#455A64', { fs: 9.2, align: 'left', stroke: 'rgba(252,248,238,0.92)', lw: 2.6 })
-  drawOutlinedText(ctx, `i = ${s.i.toFixed(0)}°`, O.x + 9, O.y - 42, '#C62828', { fs: 9.8, align: 'left', stroke: 'rgba(252,248,238,0.92)', lw: 2.8 })
-  drawOutlinedText(ctx, '入射光线', (d1.x + d2.x) / 2 - 14, (d1.y + d2.y) / 2, '#C62828', { fs: 9.2, align: 'right', stroke: 'rgba(252,248,238,0.92)', lw: 2.6 })
-  drawOutlinedText(ctx, 'O', O.x - 11, O.y + 12, '#263238', { fs: 9.6, stroke: 'rgba(252,248,238,0.92)', lw: 2.6 })
-}
-
-/** P3 插准后：从 O′ 沿出射方向画绿色虚线（给 P4 指路） */
-function drawExitSightLine(ctx, s) {
   const sp = slabPath(s.i, N_GLASS)
   const o2 = cmToDesign(sp.O2)
-  const end = { x: o2.x + PIN_MAX_T * CM * sp.dirOut.x, y: o2.y + PIN_MAX_T * CM * sp.dirOut.y }
+  const iRad = (s.i * Math.PI) / 180
+  const rRad = Math.asin(Math.sin(iRad) / N_GLASS)
+  const tEnd = Math.min(
+    (PAPER.x + PAPER.w - 8 - o2.x) / sp.dirOut.x,
+    (PAPER.y + PAPER.h - 8 - o2.y) / sp.dirOut.y,
+  )
+  const pe = { x: o2.x + tEnd * sp.dirOut.x, y: o2.y + tEnd * sp.dirOut.y }
+  const arrowAt = (x, y, ang, color, sc = 1) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(sc, sc)
+    ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-4.5, -4.6); ctx.lineTo(-1.8, 0); ctx.lineTo(-4.5, 4.6); ctx.closePath()
+    ctx.fillStyle = color; ctx.fill(); ctx.restore()
+  }
+  const halo = { stroke: 'rgba(252,248,238,0.92)', lw: 2.6 }
   ctx.save()
-  ctx.strokeStyle = 'rgba(40,150,95,0.9)'; ctx.lineWidth = 1.7; ctx.setLineDash([6, 5])
-  ctx.beginPath(); ctx.moveTo(o2.x, o2.y); ctx.lineTo(end.x, end.y); ctx.stroke()
+  /* 法线（虚线）：过 O 的入射面法线；过 O′ 的下表面法线（短） */
+  ctx.strokeStyle = 'rgba(84,110,130,0.8)'; ctx.lineWidth = 1.4; ctx.setLineDash([6, 5])
+  ctx.beginPath(); ctx.moveTo(O.x, O.y - 88); ctx.lineTo(O.x, O.y + 78); ctx.stroke()
+  ctx.strokeStyle = 'rgba(84,110,130,0.55)'
+  ctx.beginPath(); ctx.moveTo(o2.x, o2.y - 46); ctx.lineTo(o2.x, o2.y + 50); ctx.stroke()
   ctx.setLineDash([])
+  /* ① 入射光线 P1→P2→O（红） */
+  ctx.strokeStyle = '#E53935'; ctx.lineWidth = 2; ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.moveTo(d1.x, d1.y); ctx.lineTo(d2.x, d2.y); ctx.lineTo(O.x, O.y); ctx.stroke()
+  arrowAt((d2.x * 0.55 + O.x * 0.45), (d2.y * 0.55 + O.y * 0.45), Math.atan2(O.y - d2.y, O.x - d2.x), '#E53935')
+  /* ② 玻璃内折射光线 O→O′（橙，第一次折射：向法线偏折）；带米白衬边以便在深色玻璃砖上看得清 */
+  ctx.strokeStyle = 'rgba(255,243,224,0.6)'; ctx.lineWidth = 4.6
+  ctx.beginPath(); ctx.moveTo(O.x, O.y); ctx.lineTo(o2.x, o2.y); ctx.stroke()
+  ctx.strokeStyle = '#EF6C00'; ctx.lineWidth = 2
+  ctx.beginPath(); ctx.moveTo(O.x, O.y); ctx.lineTo(o2.x, o2.y); ctx.stroke()
+  arrowAt((O.x + o2.x) / 2, (O.y + o2.y) / 2, Math.atan2(o2.y - O.y, o2.x - O.x), '#EF6C00', 0.9)
+  /* ③ 出射光线 O′→纸边（红，第二次折射：与入射光线平行、侧移） */
+  ctx.strokeStyle = 'rgba(255,243,224,0.55)'; ctx.lineWidth = 4.4
+  ctx.beginPath(); ctx.moveTo(o2.x, o2.y); ctx.lineTo(pe.x, pe.y); ctx.stroke()
+  ctx.strokeStyle = '#E53935'; ctx.lineWidth = 2
+  ctx.beginPath(); ctx.moveTo(o2.x, o2.y); ctx.lineTo(pe.x, pe.y); ctx.stroke()
+  arrowAt(o2.x + tEnd * 0.58 * sp.dirOut.x, o2.y + tEnd * 0.58 * sp.dirOut.y, Math.atan2(sp.dirOut.y, sp.dirOut.x), '#E53935')
+  /* 入射角弧 / 折射角弧 */
+  ctx.strokeStyle = '#C62828'; ctx.lineWidth = 1.8
+  ctx.beginPath(); ctx.arc(O.x, O.y, 30, -Math.PI / 2 - iRad, -Math.PI / 2, false); ctx.stroke()
+  ctx.strokeStyle = '#B45309'; ctx.lineWidth = 1.6
+  ctx.beginPath(); ctx.arc(O.x, O.y, 20, Math.PI / 2 - rRad, Math.PI / 2, false); ctx.stroke()
   ctx.fillStyle = '#1B2A36'
-  ctx.beginPath(); ctx.arc(o2.x, o2.y, 2.8, 0, Math.PI * 2); ctx.fill()
+  ctx.beginPath(); ctx.arc(O.x, O.y, 3, 0, Math.PI * 2); ctx.fill()
+  ctx.beginPath(); ctx.arc(o2.x, o2.y, 3, 0, Math.PI * 2); ctx.fill()
   ctx.restore()
-  drawOutlinedText(ctx, 'O′', o2.x - 12, o2.y + 11, '#263238', { fs: 9.2, stroke: 'rgba(252,248,238,0.92)', lw: 2.6 })
+  if (!labels) return
+  drawOutlinedText(ctx, '法线', O.x + 7, O.y - 82, '#455A64', { fs: 9.2, align: 'left', ...halo })
+  drawOutlinedText(ctx, `i = ${s.i.toFixed(0)}°`, O.x + 9, O.y - 42, '#C62828', { fs: 9.8, align: 'left', ...halo })
+  drawOutlinedText(ctx, 'r', O.x - 7, O.y + 27, '#B45309', { fs: 9.4, align: 'right', ...halo })
+  drawOutlinedText(ctx, '入射光线', (d1.x + d2.x) / 2 - 14, (d1.y + d2.y) / 2, '#C62828', { fs: 9.2, align: 'right', ...halo })
+  drawOutlinedText(ctx, 'O', O.x - 11, O.y + 12, '#263238', { fs: 9.6, ...halo })
+  drawOutlinedText(ctx, 'O′', o2.x - 13, o2.y + 12, '#263238', { fs: 9.6, ...halo })
+  /* 出射光线标注：沿出射方向 2.2 cm 处、向右上侧（垂直于光线）偏开 */
+  drawOutlinedText(ctx, '出射光线', o2.x + 44 * sp.dirOut.x + 16 * Math.cos(iRad), o2.y + 44 * sp.dirOut.y - 16 * Math.sin(iRad), '#C62828', { fs: 9.2, align: 'left', ...halo })
 }
 
 function drawEyeIcon(ctx, x, y) {
@@ -413,8 +434,8 @@ export default function NbGlassRefractionLab() {
   }
 
   function sightMsg(s) {
-    if (s.p3.placed) return 'P3 插准了：它挡住了 P1、P2 的像 ✓ 画布上已画出绿色虚线（出射光线）——把 P4 拖到这条线上、P3 的外侧（右下方），让它挡住 P3 和像。'
-    return `i = ${s.i}°：纸上红线 P1→P2→O 是入射光线。眼睛在玻璃砖右下方（出射侧）透过玻璃砖看：按住 P3 拖到出射光线上，让它正好挡住 P1、P2 的像；插准后再把 P4 拖到 P3 外侧的同一直线上。`
+    if (s.p3.placed) return 'P3 插准了：它正好挡住 P1、P2 的像 ✓ 再把 P4 拖到红色出射光线上、P3 的外侧（右下方），让它挡住 P3 和像。'
+    return `i = ${s.i}°：红线 P1→P2→O 从 O 点射入玻璃，折射成橙线（偏折向法线），再从 O′ 射出——红色出射光线与入射光线平行、向侧边错开。眼睛在右下方透过玻璃看，P1、P2 的像就落在出射光线上：按住 P3 拖到出射光线上挡住像，再把 P4 拖到 P3 外侧的同一条线上。`
   }
 
   function install(key) {
@@ -428,7 +449,7 @@ export default function NbGlassRefractionLab() {
     s.installed[key] = true
     if (key === 'paper') s.msg = '白纸放好了（印有 aa′、bb′ 两条平行线，相距 4 cm）。接着把玻璃砖放在纸上，上表面沿 aa′。'
     else if (key === 'slab') s.msg = '玻璃砖放好了（8 cm × 4 cm，n = 1.50）。把入射光线上的两枚大头针 P1、P2 插上。'
-    else if (key === 'pins') s.msg = '大头针插好了：P1、P2 已插在入射光线（红线）上，P3、P4 先放在纸的右下角备用。接着把量角器放到纸上。'
+    else if (key === 'pins') s.msg = '大头针插好了：P1、P2 已插在入射光线（红线）上，P3、P4 先放在纸的左下角备用。接着把量角器放到纸上。'
     if (PART_ORDER.every(k => s.installed[k])) {
       s.phase = 'sight'
       s.i = 30
@@ -541,7 +562,7 @@ export default function NbGlassRefractionLab() {
     const type = s.drag.type
     s.drag = null
     if (type === 'i') {
-      s.msg = `入射角 i = ${s.i}°。纸上红线 P1→P2→O 已转到新的入射方向；眼睛在右下方透过玻璃砖看，按住 P3 拖到出射光线上挡住 P1、P2 的像。`
+      s.msg = `入射角 i = ${s.i}°。红线 P1→P2→O 已转到新的入射方向，玻璃内橙线和从 O′ 射出的红色出射光线跟着变；按住 P3 拖到出射光线上挡住 P1、P2 的像。`
     } else if (type === 'P3' || type === 'P4') {
       const q = type === 'P3' ? s.p3 : s.p4
       const ck = pinCheck(s, type)
@@ -551,7 +572,7 @@ export default function NbGlassRefractionLab() {
         const d = cmToDesign(res.point)
         q.placed = true; q.t = res.t; q.x = d.x; q.y = d.y
         if (type === 'P3') {
-          s.msg = 'P3 插准了：它挡住了 P1、P2 的像 ✓ 画布上已画出绿色虚线（出射光线）——把 P4 拖到这条线上、P3 的外侧（右下方），让它挡住 P3 和像。'
+          s.msg = 'P3 插准了：它正好挡住 P1、P2 的像 ✓ 再把 P4 拖到红色出射光线上、P3 的外侧（右下方），让它挡住 P3 和像。'
           if (s.p4.placed) finishSight(s)
         } else {
           if (s.p3.placed) finishSight(s)
@@ -629,11 +650,18 @@ export default function NbGlassRefractionLab() {
       drawPinTop(ctx, q3, 'P3', { color: q3.placed ? '#2E7D32' : '#0D47A1', ok: q3.placed })
       drawPinTop(ctx, q4, 'P4', { color: q4.placed ? '#2E7D32' : '#0D47A1', ok: q4.placed })
       if (s.phase === 'sight') {
-        /* P3 插准后画出射光线（绿色虚线），给 P4 指路 */
-        if (s.p3.placed) drawExitSightLine(ctx, s)
-        /* 观察方位：眼睛在出射侧 */
+        /* 观察方位：眼睛在出射侧（带米白底牌，避免被出射光线穿过时看不清） */
+        const eyeText = '眼睛在出射侧（右下方）透过玻璃砖看'
+        ctx.save(); ctx.font = `700 9.2px ${FONT}`
+        const eyeW = ctx.measureText(eyeText).width
+        ctx.restore()
+        ctx.save()
+        ctx.beginPath(); ctx.roundRect(266 - eyeW - 9, 180 - 11, eyeW + 9 + 14 + 14 + 4, 22, 11)
+        ctx.fillStyle = 'rgba(251,248,240,0.93)'; ctx.fill()
+        ctx.strokeStyle = 'rgba(47,75,92,0.35)'; ctx.lineWidth = 1; ctx.stroke()
+        ctx.restore()
         drawEyeIcon(ctx, 282, 180)
-        drawOutlinedText(ctx, '眼睛在出射侧（右下方）透过玻璃砖看', 266, 180, '#2F4B5C', { fs: 9.2, align: 'right', stroke: 'rgba(252,248,238,0.92)', lw: 2.8 })
+        drawOutlinedText(ctx, eyeText, 266, 180, '#2F4B5C', { fs: 9.2, align: 'right' })
         /* 未插的针：呼吸提示圈，提示可以按住拖动 */
         const pulse = 12 + 2.4 * Math.abs(Math.sin(s.clock * 3.2))
         for (const q of [q3, q4]) {
@@ -646,7 +674,7 @@ export default function NbGlassRefractionLab() {
         if (s.drag && (s.drag.type === 'P3' || s.drag.type === 'P4')) {
           drawPinDragHint(ctx, s, s.drag.type)
         } else {
-          const hint = !s.p3.placed ? '✋ 按住 P3 拖到出射光线上（挡住像）' : '✋ 按住 P4 拖到绿色虚线上（P3 外侧）'
+          const hint = !s.p3.placed ? '✋ 按住 P3 拖到红色出射光线上（挡住像）' : '✋ 按住 P4 拖到红色出射光线上（P3 外侧）'
           chip(ctx, 210, 110, chipW(ctx, hint, 9.4, 150), 21, hint, { fill: 'rgba(12,18,23,0.86)', stroke: 'rgba(255,206,120,0.75)', color: '#FFD591', fs: 9.4 })
         }
       }
@@ -701,9 +729,9 @@ export default function NbGlassRefractionLab() {
     if (s.phase === 'sight') {
       if (s.drag && s.drag.type === 'i') return `拖动 P1 改变入射角（15°~75°，当前 i = ${s.i}°），红线 P1→P2→O 跟着转`
       if (s.drag && (s.drag.type === 'P3' || s.drag.type === 'P4')) return `正在拖 ${s.drag.type}：看针旁胶囊提示，往提示方向挪到出射光线上`
-      if (s.p3.placed && !s.p4.placed) return 'P3 挡住 P1、P2 的像了 ✓ 再把 P4 拖到绿色虚线（出射光线）上、P3 的外侧'
+      if (s.p3.placed && !s.p4.placed) return 'P3 挡住 P1、P2 的像了 ✓ 再把 P4 拖到红色出射光线上、P3 的外侧'
       if (s.p4.placed && !s.p3.placed) return 'P4 已在出射光线上 ✓ 还要先插 P3：拖 P3 挡住 P1、P2 的像'
-      return '按住右下角的 P3 拖到出射光线上（挡住 P1、P2 的像），再拖 P4 到 P3 外侧的同一直线上'
+      return '按住左下角的 P3 拖到红色出射光线上（挡住 P1、P2 的像），再拖 P4 到 P3 外侧的同一直线上'
     }
     if (!s.removed) return 'P3、P4 已对准出射光线 → 点右侧「移去玻璃砖」，把针孔连起来找折射光线'
     if (s.rows.length >= 3) return '三组数据已记满'
@@ -799,10 +827,10 @@ export default function NbGlassRefractionLab() {
 
         {s.phase === 'sight' && (
           <div style={{ fontSize: compact ? 9.5 : 10.5, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.55 }}>
-            <b>插针三步：</b><br />
-            ① 按住右下角的 <b>P3</b> 拖到玻璃砖右下方，直到针旁出现绿色「✓ 挡住像了」；<br />
-            ② 再按住 <b>P4</b> 拖到画布上<b>绿色虚线</b>（出射光线）上、P3 的外侧；<br />
-            ③ 想换入射角：按住 <b>P1</b> 拖动，纸上红色入射光线跟着转。
+            <b>光路先看清：</b>红线 <b>P1→P2→O</b> 射入玻璃 → 橙线 <b>O→O′</b>（第一次折射，折向法线）→ 红色<b>出射光线</b>从 O′ 射出（第二次折射，与入射光平行、侧移）。<br />
+            ① 眼睛在右下方透过玻璃看，按住左下角 <b>P3</b> 拖到<b>出射光线（红线）</b>上挡住 P1、P2 的像，针旁变绿「✓」即对准；<br />
+            ② 再按住 <b>P4</b> 拖到同一条出射光线上、P3 的外侧；<br />
+            ③ 想换入射角：按住 <b>P1</b> 拖动，整条光路跟着转。
           </div>
         )}
 
