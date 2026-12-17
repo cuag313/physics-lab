@@ -55,6 +55,13 @@ async function dragDesign(pg, sel, from, to, steps = 12) {
   await sleep(320)
 }
 
+const clickDesign = async (pg, sel, x, y) => {
+  const pt = await mapPt(pg, sel, x, y)
+  if (!pt) throw new Error('mapPt failed ' + sel)
+  await pg.mouse.click(pt.x, pt.y)
+  await sleep(300)
+}
+
 const readouts = async pg => await pg.evaluate(() => {
   const out = []
   document.querySelectorAll('.nbrl aside div').forEach(d => {
@@ -136,7 +143,17 @@ async function run(w, h, tag, mobile) {
   await pg.screenshot({ path: `_refl-${tag}-t2-3-boardF.png` })
   console.log(tag, 'part laser', await clickPart('laser'), '|', await benchMsg())
   await sleep(300)
-  await pg.screenshot({ path: `_refl-${tag}-t2-4-built.png` })
+  await pg.screenshot({ path: `_refl-${tag}-t2-4-built-off.png` })
+  /* 激光笔红色开关按键（30° 初始位置，设计坐标约 (-149, -146)）：按一下开，再按一下关，再按一下开 */
+  console.log(tag, 'off rec blocked', await clickBtn(pg, '记录'), '|', await benchMsg())
+  await clickDesign(pg, '.nbrl-canvas canvas', -149, -146)
+  console.log(tag, 'switch on', '|', await benchMsg())
+  await pg.screenshot({ path: `_refl-${tag}-t2-4-built-on.png` })
+  await clickDesign(pg, '.nbrl-canvas canvas', -149, -146)
+  console.log(tag, 'switch off', '|', await benchMsg(), '| rec blocked', await clickBtn(pg, '记录'))
+  await pg.screenshot({ path: `_refl-${tag}-t2-4-laser-off.png` })
+  await clickDesign(pg, '.nbrl-canvas canvas', -149, -146)
+  console.log(tag, 'switch on again', '|', await benchMsg())
 
   console.log(tag, 'rec1', await clickBtn(pg, '记录'))
   console.log(tag, 'after rec1:', await benchMsg(), '|', await readouts(pg))

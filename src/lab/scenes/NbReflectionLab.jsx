@@ -156,8 +156,8 @@ function drawSpot(ctx, p, alpha = 1) {
   ctx.restore()
 }
 
-/** 写实激光笔：金属笔头 + 黑色笔身 + 红色按键 + 黄色警示标 + 支架旋钮 */
-function drawLaserReal(ctx, tip, target, alpha = 1) {
+/** 写实激光笔：金属笔头 + 黑色笔身 + 红色开关按键 + 黄色警示标 + 支架旋钮（on 控制按键灯与出光口亮不亮） */
+function drawLaserReal(ctx, tip, target, alpha = 1, on = true) {
   if (alpha <= 0.02) return
   const ang = Math.atan2(target.y - tip.y, target.x - tip.x)
   const L = LASER_LEN
@@ -195,10 +195,31 @@ function drawLaserReal(ctx, tip, target, alpha = 1) {
   /* 红色装饰环 */
   ctx.fillStyle = '#D32F2F'
   ctx.fillRect(-L + 15, -W / 2 + 2, 4, W - 4)
-  /* 红色按键 */
-  ctx.fillStyle = '#C62828'
+  /* 红色开关按键：开着时亮红发光，关着时暗红哑光 */
+  ctx.save()
+  if (on) {
+    ctx.shadowColor = 'rgba(255,70,50,0.95)'
+    ctx.shadowBlur = 9
+  }
+  const bg = ctx.createLinearGradient(0, -W / 2 - 3.2, 0, -W / 2 + 1.6)
+  if (on) {
+    bg.addColorStop(0, '#FF8A7A'); bg.addColorStop(0.45, '#F44336'); bg.addColorStop(1, '#C62828')
+  } else {
+    bg.addColorStop(0, '#B3564E'); bg.addColorStop(0.45, '#8E2F28'); bg.addColorStop(1, '#5E1A15')
+  }
+  ctx.fillStyle = bg
   ctx.beginPath(); ctx.roundRect(-L + 58, -W / 2 - 3.2, 22, 4.8, 2.4); ctx.fill()
-  ctx.strokeStyle = 'rgba(70,16,16,0.85)'; ctx.lineWidth = 0.9; ctx.stroke()
+  ctx.strokeStyle = on ? 'rgba(255,205,195,0.9)' : 'rgba(70,16,16,0.85)'
+  ctx.lineWidth = on ? 1.1 : 0.9
+  ctx.stroke()
+  ctx.restore()
+  /* 按键表面防滑小纹 / 指示点 */
+  ctx.fillStyle = on ? 'rgba(255,240,235,0.85)' : 'rgba(255,180,170,0.35)'
+  for (let k = 0; k < 3; k++) {
+    ctx.beginPath()
+    ctx.arc(-L + 64 + k * 5, -W / 2 - 0.8, 0.9, 0, Math.PI * 2)
+    ctx.fill()
+  }
   /* 黄色警示标 */
   ctx.fillStyle = '#E9C34B'
   ctx.beginPath(); ctx.roundRect(-L + 28, -5.4, 25, 10.8, 1.8); ctx.fill()
@@ -219,17 +240,22 @@ function drawLaserReal(ctx, tip, target, alpha = 1) {
   ctx.lineTo(-15, W / 2 - 1.2)
   ctx.closePath(); ctx.fill()
   ctx.strokeStyle = 'rgba(30,38,46,0.88)'; ctx.lineWidth = 1.1; ctx.stroke()
-  /* 出光口 */
+  /* 出光口：只有开着时才发红光 */
   ctx.fillStyle = '#262C32'
   ctx.beginPath(); ctx.ellipse(0, 0, 2.2, 4.8, 0, 0, Math.PI * 2); ctx.fill()
-  const ag = ctx.createRadialGradient(3, 0, 0, 3, 0, 17)
-  ag.addColorStop(0, 'rgba(255,92,72,0.92)')
-  ag.addColorStop(0.42, 'rgba(255,74,58,0.42)')
-  ag.addColorStop(1, 'rgba(255,74,58,0)')
-  ctx.fillStyle = ag
-  ctx.beginPath(); ctx.arc(3, 0, 17, 0, Math.PI * 2); ctx.fill()
-  ctx.fillStyle = '#FFF4F0'
-  ctx.beginPath(); ctx.arc(1.2, 0, 2.5, 0, Math.PI * 2); ctx.fill()
+  if (on) {
+    const ag = ctx.createRadialGradient(3, 0, 0, 3, 0, 17)
+    ag.addColorStop(0, 'rgba(255,92,72,0.92)')
+    ag.addColorStop(0.42, 'rgba(255,74,58,0.42)')
+    ag.addColorStop(1, 'rgba(255,74,58,0)')
+    ctx.fillStyle = ag
+    ctx.beginPath(); ctx.arc(3, 0, 17, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#FFF4F0'
+    ctx.beginPath(); ctx.arc(1.2, 0, 2.5, 0, Math.PI * 2); ctx.fill()
+  } else {
+    ctx.fillStyle = 'rgba(90,100,110,0.9)'
+    ctx.beginPath(); ctx.arc(1.2, 0, 1.5, 0, Math.PI * 2); ctx.fill()
+  }
   /* 支架卡箍 + 滚花旋钮（卡在笔身靠后 1/3 处） */
   const bx = -L + 84
   ctx.fillStyle = '#1A2025'
@@ -295,6 +321,46 @@ function drawTextLabel(ctx, text, x, y, color, alpha = 1) {
   ctx.strokeText(text, x, y)
   ctx.fillStyle = color
   ctx.fillText(text, x, y)
+  ctx.restore()
+}
+
+/** 激光笔红色开关按键在设计坐标里的中心（与 drawLaserReal 的本地坐标 roundRect(-L+58, -W/2-3.2, 22, 4.8) 一致） */
+function laserButtonPoint(angle, side) {
+  const A = outerPoint(O, angle, side, RAY_LEN)
+  const ang = Math.atan2(O.y - A.y, O.x - A.x)
+  const lx = -LASER_LEN + 69
+  const ly = -LASER_W / 2 - 0.8
+  return {
+    x: A.x + lx * Math.cos(ang) - ly * Math.sin(ang),
+    y: A.y + lx * Math.sin(ang) + ly * Math.cos(ang),
+  }
+}
+
+/** 激光笔关着时：在红色开关按键外画呼吸圈 +「按下红色开关」提示 */
+function drawSwitchHint(ctx, s) {
+  const b = laserButtonPoint(s.angle, s.side)
+  const A = outerPoint(O, s.angle, s.side, RAY_LEN)
+  const ang = Math.atan2(O.y - A.y, O.x - A.x)
+  const nx = Math.sin(ang)
+  const ny = -Math.cos(ang)
+  const a = 0.55 + 0.35 * Math.abs(Math.sin(s.clock * 3.4))
+  ctx.save()
+  ctx.strokeStyle = `rgba(230,126,20,${a})`
+  ctx.lineWidth = 2.6
+  ctx.setLineDash([4, 3])
+  ctx.beginPath(); ctx.arc(b.x, b.y, 17, 0, Math.PI * 2); ctx.stroke()
+  ctx.setLineDash([])
+  const lx = b.x + nx * 36
+  const ly = b.y + ny * 36
+  ctx.beginPath(); ctx.moveTo(b.x + nx * 17, b.y + ny * 17); ctx.lineTo(b.x + nx * 27, b.y + ny * 27); ctx.stroke()
+  ctx.font = `800 10.5px ${FONT}`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineWidth = 3.4
+  ctx.strokeStyle = 'rgba(255,250,242,0.92)'
+  ctx.strokeText('按下红色开关', lx, ly)
+  ctx.fillStyle = 'rgba(190,100,10,0.98)'
+  ctx.fillText('按下红色开关', lx, ly)
   ctx.restore()
 }
 
@@ -726,6 +792,7 @@ function instCount(s) {
 }
 
 function watchFold(s) {
+  if (!s.laserOn) return
   if (s.fold >= FOLD_SEEN_MIN && !s.foldSeen) {
     s.foldSeen = true
     s.buildMsg = '纸板 F 上已经看不到反射光线了。把纸板 F 向右拖回原平面，看反射光线能不能回来。'
@@ -744,17 +811,22 @@ function chipShort(s) {
     return `已装 ${cnt}/4 件：继续点右侧「器材台」的卡片（${PART_NAME[next]}）`
   }
   if (s.phase === 'measure') {
+    if (!s.laserOn) return '激光笔还没打开 → 点一下笔身上的红色开关按键，让红色激光贴着纸板射向 O 点'
     if (isRecordedOf(s)) {
       return `已记录 ${s.rows.length}/3 组（i = r = ${Math.round(s.angle)}°）→ 把激光笔拖到另一个角度，再点「记录这一组数据」`
     }
     return `拖动左边场景里的激光笔改变入射角，现在 i = ${Math.round(s.angle)}° → 点右侧「记录这一组数据」`
   }
   if (s.phase === 'fold') {
+    if (!s.laserOn) return '激光笔关着：点一下红色开关按键把它打开，才能看清 F 上还有没有反射光线'
     if (!s.foldSeen) return `按住纸板 F 向左拖，绕 ON 向后折转（超过 ${FOLD_SEEN_MIN}°），看 F 上还能不能看到反射光线`
     if (!s.unfoldSeen) return 'F 上看不到反射光线 → 把纸板 F 向右拖回原平面，看反射光线能不能回来'
     return '折转看不到、折回又看到 → 三线共面 ✓'
   }
-  if (s.phase === 'reverse') return '把激光笔拖过法线到右侧（B 侧），沿原反射光线方向 BO 射向 O 点'
+  if (s.phase === 'reverse') {
+    if (!s.laserOn) return '激光笔关着：点一下红色开关按键打开，再把它拖过法线到右侧（B 侧）'
+    return '把激光笔拖过法线到右侧（B 侧），沿原反射光线方向 BO 射向 O 点'
+  }
   return '结论：三线共面 · 两线分居 · 反射角等于入射角（r = i）· 在反射现象中光路可逆'
 }
 
@@ -803,6 +875,7 @@ export default function NbReflectionLab() {
     phase: 'build',        // build | measure | fold | reverse | done
     installed: { mirror: false, boardE: false, boardF: false, laser: false },
     buildMsg: INIT_MSG,
+    laserOn: false,        // 激光笔红色开关按键：装上后默认关着，按一下才发光
     angle: 30,             // 入射角（度），15~65，每 5° 一档
     side: -1,              // 激光笔所在侧：-1 法线左侧（E 板侧）/ +1 右侧（B 侧）
     fold: 0,               // 纸板 F 折角（度）
@@ -850,7 +923,7 @@ export default function NbReflectionLab() {
       s.clock = now / 1000
       draw(ctx, R.current)
       const iKey = PART_ORDER.map(k => (s.installed[k] ? 1 : 0)).join('')
-      const key = `${s.phase}|${Math.round(s.angle)}|${Math.round(s.fold)}|${s.side}|${s.rows.length}|${s.foldSeen ? 1 : 0}|${s.unfoldSeen ? 1 : 0}|${iKey}|${s.buildMsg}`
+      const key = `${s.phase}|${Math.round(s.angle)}|${Math.round(s.fold)}|${s.side}|${s.rows.length}|${s.foldSeen ? 1 : 0}|${s.unfoldSeen ? 1 : 0}|${iKey}|${s.laserOn ? 1 : 0}|${s.buildMsg}`
       if (key !== lastKey.current) {
         lastKey.current = key
         bump()
@@ -908,7 +981,47 @@ export default function NbReflectionLab() {
       s.phase = 'measure'
       s.angle = 30
       s.side = -1
-      s.buildMsg = '装备齐了！拖动左边场景里的激光笔改变入射角（15°~65°），再点下面「记录这一组数据」。'
+      s.laserOn = false
+      s.buildMsg = '装备齐了！先点一下激光笔上的红色开关按键把它打开，再拖动激光笔改变入射角。'
+    }
+    bump()
+  }
+
+  /* ---------------- 激光笔开关按键 ---------------- */
+
+  function toggleLaser() {
+    const s = S_.current
+    if (s.phase === 'build' || !s.installed.laser) return
+    s.laserOn = !s.laserOn
+    if (s.laserOn) {
+      if (s.phase === 'measure') {
+        s.buildMsg = '激光亮了！拖动激光笔改变入射角（15°~65°），再点下面「记录这一组数据」。'
+      } else if (s.phase === 'fold') {
+        s.buildMsg = '激光亮了：观察纸板 F 上还能不能看到反射光线。'
+        watchFold(s)
+        if (s.unfoldSeen) {
+          s.phase = 'reverse'
+          s.fold = 0
+          s.buildMsg = '✓ 折转看不到、折回又看到 → 三线共面。下一步：把激光笔拖过法线到右侧（B 侧），沿原反射光线方向射向 O 点。'
+        }
+      } else if (s.phase === 'reverse') {
+        if (s.side === 1) {
+          s.phase = 'done'
+          s.buildMsg = '沿 BO 射入的光，反射后沿 OA 射出——恰好沿原来入射光的反方向。在反射现象中，光路可逆。'
+        } else {
+          s.buildMsg = '激光亮了：把激光笔拖过法线到右侧（B 侧），沿原反射光线方向射向 O 点。'
+        }
+      } else {
+        s.buildMsg = '激光笔打开了，光路重新出现；实验结论不变。'
+      }
+    } else if (s.phase === 'measure') {
+      s.buildMsg = '激光笔关掉了，光路消失。再点一下红色开关按键可以重新打开。'
+    } else if (s.phase === 'fold') {
+      s.buildMsg = '激光笔关掉了——没有光就看不出 F 上有没有反射光线。再点一下红色开关按键打开。'
+    } else if (s.phase === 'reverse') {
+      s.buildMsg = '激光笔关掉了。再点一下红色开关按键打开，再继续拖到 B 侧。'
+    } else {
+      s.buildMsg = '激光笔关掉了，光路暂时不显示；实验结论不变。'
     }
     bump()
   }
@@ -927,7 +1040,7 @@ export default function NbReflectionLab() {
 
   function record() {
     const s = S_.current
-    if (s.phase !== 'measure' || s.drag) return
+    if (s.phase !== 'measure' || s.drag || !s.laserOn) return
     if (isRecordedOf(s)) return
     const i = Math.round(s.angle)
     s.rows.push({ no: s.rows.length + 1, i, r: i })
@@ -949,6 +1062,7 @@ export default function NbReflectionLab() {
     s.phase = 'build'
     s.installed = { mirror: false, boardE: false, boardF: false, laser: false }
     s.buildMsg = INIT_MSG
+    s.laserOn = false
     s.angle = 30
     s.side = -1
     s.fold = 0
@@ -964,6 +1078,15 @@ export default function NbReflectionLab() {
   function onDown(ev) {
     const s = S_.current
     const p = toDesign(ev)
+    /* 激光笔红色开关按键：任何时候（装好以后）点一下都能开 / 关激光 */
+    if (s.installed.laser && s.phase !== 'build') {
+      const btn = laserButtonPoint(s.angle, s.side)
+      if (Math.hypot(p.x - btn.x, p.y - btn.y) < 24) {
+        toggleLaser()
+        ev.preventDefault()
+        return
+      }
+    }
     if (s.phase === 'measure' || s.phase === 'reverse') {
       const A = outerPoint(O, s.angle, s.side, RAY_LEN)
       const dir = { x: (O.x - A.x) / RAY_LEN, y: (O.y - A.y) / RAY_LEN }
@@ -988,10 +1111,24 @@ export default function NbReflectionLab() {
     }
   }
 
+  function baseCursor(s) {
+    return s.phase === 'measure' || s.phase === 'fold' || s.phase === 'reverse' ? 'grab' : 'default'
+  }
+
   function onMove(ev) {
     const s = S_.current
-    if (!s.drag) return
     const p = toDesign(ev)
+    if (!s.drag) {
+      /* 悬停在激光笔红色按键上时变成手形指针 */
+      const canvas = canvasRef.current
+      if (canvas) {
+        const btn = laserButtonPoint(s.angle, s.side)
+        const overBtn = s.installed.laser && s.phase !== 'build'
+          && Math.hypot(p.x - btn.x, p.y - btn.y) < 24
+        canvas.style.cursor = overBtn ? 'pointer' : baseCursor(s)
+      }
+      return
+    }
     if (s.drag.type === 'laser') {
       const dx = p.x - O.x
       const dy = O.y - p.y
@@ -1013,7 +1150,7 @@ export default function NbReflectionLab() {
     if (!s.drag) return
     if (s.drag.type === 'laser') {
       s.angle = clampAngle(s.angle, ANGLE_STEP)
-      if (s.phase === 'reverse' && s.side === 1) {
+      if (s.phase === 'reverse' && s.side === 1 && s.laserOn) {
         s.phase = 'done'
         s.buildMsg = '沿 BO 射入的光，反射后沿 OA 射出——恰好沿原来入射光的反方向。在反射现象中，光路可逆。'
       }
@@ -1059,7 +1196,7 @@ export default function NbReflectionLab() {
 
     drawBeam(ctx, A, O, 1, 1)
     drawBeam(ctx, O, B, 1, vis)
-    drawLaserReal(ctx, A, O, 1)
+    drawLaserReal(ctx, A, O, 1, true)
     drawSpot(ctx, O, 1)
     drawAngleArc(ctx, side, s.angle, AMBER, `i = ${Math.round(s.angle)}°`, 1)
     drawAngleArc(ctx, -side, s.angle, GREEN, `r = ${Math.round(s.angle)}°`, vis)
@@ -1107,8 +1244,16 @@ export default function NbReflectionLab() {
     if (inst.boardE && inst.boardF) drawCrease(ctx)
     if (inst.mirror) drawMirror(ctx)
 
-    /* 光路与激光笔 */
-    if (inst.laser && s.phase !== 'build') drawOptics(ctx, s)
+    /* 光路与激光笔：激光笔关着时只画笔身（按键暗红、出光口不发光） */
+    if (inst.laser && s.phase !== 'build') {
+      if (s.laserOn) {
+        drawOptics(ctx, s)
+      } else {
+        const A = outerPoint(O, s.angle, s.side, RAY_LEN)
+        drawLaserReal(ctx, A, O, 1, false)
+        if (s.phase !== 'done') drawSwitchHint(ctx, s)
+      }
+    }
 
     /* 装配阶段：下一件器材的虚位 */
     if (s.phase === 'build') {
@@ -1141,8 +1286,12 @@ export default function NbReflectionLab() {
         ctx.fillText('按住向左拖', 212, 102)
         ctx.restore()
       }
-      if (s.fold > 18) {
+      if (s.fold > 18 && s.laserOn) {
         chip(ctx, 232, 22, 142, 24, 'F 上看不到反射光线', {
+          fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
+        })
+      } else if (s.fold > 18 && !s.laserOn) {
+        chip(ctx, 232, 22, 172, 24, '激光笔关着，点开关打开', {
           fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
         })
       }
@@ -1154,7 +1303,7 @@ export default function NbReflectionLab() {
     })
     const readText = s.phase === 'build'
       ? `器材 ${cnt}/4`
-      : `i = ${Math.round(s.angle)}°   r = ${Math.round(s.angle)}°   F 折角 ${Math.round(s.fold)}°`
+      : `${s.laserOn ? '' : '激光关 · '}i = ${Math.round(s.angle)}°   r = ${Math.round(s.angle)}°   F 折角 ${Math.round(s.fold)}°`
     ctx.save()
     ctx.font = `800 10.5px ${FONT}`
     const rw = ctx.measureText(readText).width + 22
@@ -1184,17 +1333,19 @@ export default function NbReflectionLab() {
   const inst = s.installed
   const nextPart = PART_ORDER.find(k => !inst[k])
   const recorded = isRecordedOf(s)
-  const recordDisabled = !!s.drag || recorded
+  const recordDisabled = !!s.drag || recorded || !s.laserOn
 
   const phaseColor = {
     build: AMBER, measure: '#1565C0', fold: '#AD4E00', reverse: '#6A1B9A', done: GREEN,
   }[s.phase]
   const statusHead = statusHeadOf(s)
-  const recordLabel = recorded
-    ? (compact ? `✓ ${Math.round(s.angle)}° 已记录` : `✓ 这一组（i = r = ${Math.round(s.angle)}°）已记录`)
-    : (compact
-      ? `📌 记录这一组数据（${Math.round(s.angle)}°）`
-      : `📌 记录这一组数据（i = r = ${Math.round(s.angle)}°）`)
+  const recordLabel = !s.laserOn
+    ? '🔌 先打开激光笔开关'
+    : recorded
+      ? (compact ? `✓ ${Math.round(s.angle)}° 已记录` : `✓ 这一组（i = r = ${Math.round(s.angle)}°）已记录`)
+      : (compact
+        ? `📌 记录这一组数据（${Math.round(s.angle)}°）`
+        : `📌 记录这一组数据（i = r = ${Math.round(s.angle)}°）`)
 
   const readCards = [
     { label: '入射角 i', value: `${Math.round(s.angle)}°`, color: AMBER },
@@ -1215,6 +1366,10 @@ export default function NbReflectionLab() {
             onPointerMove={onMove}
             onPointerUp={onUp}
             onPointerCancel={onUp}
+            onPointerLeave={() => {
+              const c = canvasRef.current
+              if (c) c.style.cursor = baseCursor(S_.current)
+            }}
           />
         </div>
       </div>
