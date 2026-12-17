@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useCompactUI } from '../utils/compactUI'
 import { chip } from './brownianRig'
 import {
-  ANGLE_MIN, ANGLE_MAX, ANGLE_STEP, FOLD_SEEN_MIN, FOLD_MAX, REFLECTION_LAW,
+  ANGLE_MIN, ANGLE_MAX, ANGLE_STEP, FOLD_SEEN_MIN, FOLD_MAX, FOLD_HIDE_DEG, REFLECTION_LAW,
   clampAngle, outerPoint, foldProject, foldVisibility, nextDockAngle,
 } from './reflectionLawModel'
 
@@ -336,6 +336,27 @@ function laserButtonPoint(angle, side) {
   }
 }
 
+/**
+ * 指针是否按在激光笔的红色开关按键上（不是整段笔身）：
+ * 把指针换算到笔身局部坐标（笔尖为原点、指向 O 为 +x），按键热区 lx∈[-128,-94]、ly∈[-26,-0.8]；
+ * 小画布（手机）上自动把热区放大到至少约 40 屏幕像素宽，方便手指点按。
+ */
+function hitLaserButton(px, py, angle, side, k = 1) {
+  const A = outerPoint(O, angle, side, RAY_LEN)
+  const ang = Math.atan2(O.y - A.y, O.x - A.x)
+  const dx = px - A.x
+  const dy = py - A.y
+  const cs = Math.cos(ang)
+  const sn = Math.sin(ang)
+  const lx = dx * cs + dy * sn
+  const ly = -dx * sn + dy * cs
+  const cx = -LASER_LEN + 69
+  const cy = -LASER_W / 2 - 0.8
+  const grow = Math.max(0, 40 / (k || 1) - 34) / 2
+  return lx > cx - 17 - grow && lx < cx + 17 + grow
+    && ly > cy - 16 - grow * 0.6 && ly < cy + 9
+}
+
 /** 激光笔关着时：在红色开关按键外画呼吸圈 +「按下红色开关」提示 */
 function drawSwitchHint(ctx, s) {
   const b = laserButtonPoint(s.angle, s.side)
@@ -439,10 +460,19 @@ function drawFoot(ctx, side) {
   ctx.restore()
 }
 
-function drawBoardShadow(ctx) {
+function drawBoardShadow(ctx, fold) {
   ctx.save()
   ctx.fillStyle = 'rgba(40,60,80,0.07)'
-  ctx.beginPath(); ctx.roundRect(-188, -130, 382, 272, 6); ctx.fill()
+  /* 左半（纸板 E）：固定不动 */
+  ctx.beginPath(); ctx.roundRect(-188, -130, 188, 272, 6); ctx.fill()
+  /* 右半（纸板 F）：随折角一起投影，fold = 0 时与左半无缝拼成整块；折转后不会在墙上留下一块“幽灵阴影” */
+  const p0 = foldProject(0, -130, fold)
+  const p1 = foldProject(194, -130, fold)
+  const p2 = foldProject(194, 142, fold)
+  const p3 = foldProject(0, 142, fold)
+  ctx.beginPath()
+  ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.lineTo(p3.x, p3.y)
+  ctx.closePath(); ctx.fill()
   ctx.restore()
 }
 
@@ -792,7 +822,12 @@ function instCount(s) {
 }
 
 function watchFold(s) {
-  if (!s.laserOn) return
+  if (!s.laserOn) {
+    if (s.fold >= FOLD_HIDE_DEG) {
+      s.buildMsg = '纸板 F 已折转，但激光笔关着——先点一下红色开关按键打开激光，才能看清 F 上还有没有反射光线。'
+    }
+    return
+  }
   if (s.fold >= FOLD_SEEN_MIN && !s.foldSeen) {
     s.foldSeen = true
     s.buildMsg = '纸板 F 上已经看不到反射光线了。把纸板 F 向右拖回原平面，看反射光线能不能回来。'
@@ -1078,14 +1113,12 @@ export default function NbReflectionLab() {
   function onDown(ev) {
     const s = S_.current
     const p = toDesign(ev)
-    /* 激光笔红色开关按键：任何时候（装好以后）点一下都能开 / 关激光 */
-    if (s.installed.laser && s.phase !== 'build') {
-      const btn = laserButtonPoint(s.angle, s.side)
-      if (Math.hypot(p.x - btn.x, p.y - btn.y) < 24) {
-        toggleLaser()
-        ev.preventDefault()
-        return
-      }
+    /* 激光笔红色开关按键：装好以后任何时候点一下都能开 / 关激光（只认按键，不抢笔身的拖动） */
+    if (s.installed.laser && s.phase !== 'build'
+      && hitLaserButton(p.x, p.y, s.angle, s.side, R_.current.k)) {
+      toggleLaser()
+      ev.preventDefault()
+      return
     }
     if (s.phase === 'measure' || s.phase === 'reverse') {
       const A = outerPoint(O, s.angle, s.side, RAY_LEN)
@@ -1122,9 +1155,8 @@ export default function NbReflectionLab() {
       /* 悬停在激光笔红色按键上时变成手形指针 */
       const canvas = canvasRef.current
       if (canvas) {
-        const btn = laserButtonPoint(s.angle, s.side)
         const overBtn = s.installed.laser && s.phase !== 'build'
-          && Math.hypot(p.x - btn.x, p.y - btn.y) < 24
+          && hitLaserButton(p.x, p.y, s.angle, s.side, R_.current.k)
         canvas.style.cursor = overBtn ? 'pointer' : baseCursor(s)
       }
       return
@@ -1238,7 +1270,7 @@ export default function NbReflectionLab() {
     /* 逐件装上的器材 */
     if (inst.boardE) drawFoot(ctx, -1)
     if (inst.boardF && s.fold < 4) drawFoot(ctx, 1)
-    if (inst.boardE && inst.boardF) drawBoardShadow(ctx)
+    if (inst.boardE && inst.boardF) drawBoardShadow(ctx, s.fold)
     if (inst.boardE) drawBoardE(ctx)
     if (inst.boardF) drawBoardF(ctx, s.fold)
     if (inst.boardE && inst.boardF) drawCrease(ctx)
@@ -1286,11 +1318,11 @@ export default function NbReflectionLab() {
         ctx.fillText('按住向左拖', 212, 102)
         ctx.restore()
       }
-      if (s.fold > 18 && s.laserOn) {
+      if (s.fold >= FOLD_HIDE_DEG && s.laserOn) {
         chip(ctx, 232, 22, 142, 24, 'F 上看不到反射光线', {
           fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
         })
-      } else if (s.fold > 18 && !s.laserOn) {
+      } else if (s.fold >= FOLD_HIDE_DEG && !s.laserOn) {
         chip(ctx, 232, 22, 172, 24, '激光笔关着，点开关打开', {
           fill: '#FFF3E0', stroke: '#F0A75A', color: '#AD4E00', fs: 9.8,
         })

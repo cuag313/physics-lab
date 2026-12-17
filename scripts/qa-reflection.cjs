@@ -155,6 +155,12 @@ async function run(w, h, tag, mobile) {
   await clickDesign(pg, '.nbrl-canvas canvas', -149, -146)
   console.log(tag, 'switch on again', '|', await benchMsg())
 
+  /* 抓笔身中段（按键右侧，设计坐标约 (-150,-127.8)）拖到 45°：只转笔、不误触开关；再拖回 30° */
+  await dragDesign(pg, '.nbrl-canvas canvas', [-150, -127.8], [-144.25, -12.25], 10)
+  console.log(tag, 'drag mid-body → 45:', await readouts(pg), '|', (await benchMsg()).slice(0, 40))
+  await dragDesign(pg, '.nbrl-canvas canvas', [-144.25, -12.25], [-102, -44.7], 10)
+  console.log(tag, 'drag back → 30:', await readouts(pg))
+
   console.log(tag, 'rec1', await clickBtn(pg, '记录'))
   console.log(tag, 'after rec1:', await benchMsg(), '|', await readouts(pg))
   await pg.screenshot({ path: `_refl-${tag}-t2-5-rec30.png` })
