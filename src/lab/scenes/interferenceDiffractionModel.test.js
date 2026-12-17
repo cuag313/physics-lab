@@ -4,6 +4,7 @@ import {
   fringeSpacingMm, doubleIntensity, singleIntensity, centralWidthMm, wlColor,
   LAB, screenXOfL, snapL, snapCursor, labSpacing, brightCenters, nearestBright, isOnBright,
   canRecordInterf, recordInterfRow, interfDone, INTERF_CONCLUSION, INTERF_SHORT,
+  singleFirstDarkMm, singleCentralWidthMm, isOnSingleDark, slitWidthFromCentralW,
 } from './interferenceDiffractionModel'
 
 describe('interferenceDiffractionModel — 光的干涉与衍射', () => {
@@ -127,5 +128,19 @@ describe('interferenceDiffractionModel — 光的干涉与衍射', () => {
     expect(interfDone(rows.slice(0, 3))).toBe(true)
     expect(INTERF_CONCLUSION).toContain('650 nm')
     expect(INTERF_SHORT).toContain('双缝干涉')
+  })
+
+  it('Tab2 单缝衍射观察：第一暗纹 |y| = λL/a（L=0.60 m、a=0.10 mm → 3.9 mm），中央亮纹宽 W = 2λL/a = 7.8 mm', () => {
+    expect(singleFirstDarkMm(0.6)).toBeCloseTo(3.9, 3)
+    expect(singleCentralWidthMm(0.6)).toBeCloseTo(7.8, 3)
+    expect(singleFirstDarkMm(0.9)).toBeCloseTo(5.85, 3)
+    /* 容差 0.15 mm：±3.9 以内都算对准，3.5 不算 */
+    expect(isOnSingleDark(-3.9, 0.6)).toBe(true)
+    expect(isOnSingleDark(3.8, 0.6)).toBe(true)
+    expect(isOnSingleDark(3.5, 0.6)).toBe(false)
+    expect(isOnSingleDark(0, 0.6)).toBe(false)
+    /* 由测得中央亮纹宽 W 反推缝宽 a = 2λL/W */
+    expect(slitWidthFromCentralW(0.6, 3.9 * 2)).toBeCloseTo(0.1, 3)
+    expect(slitWidthFromCentralW(0.6, 7.8)).toBeCloseTo(A_SINGLE, 4)
   })
 })

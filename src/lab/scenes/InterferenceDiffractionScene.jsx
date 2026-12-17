@@ -3,7 +3,7 @@ import NbInterferenceDiffractionLab from './NbInterferenceDiffractionLab'
 import { chip } from './brownianRig'
 import {
   DEMO, LAMBDA_RED, D_DOUBLE, A_SINGLE, L_DEMO,
-  fringeSpacingMm, doubleIntensity, singleIntensity, centralWidthMm, wlColor,
+  fringeSpacingMm, doubleIntensity, singleIntensity, centralWidthMm, wlColor, demoScreenX,
 } from './interferenceDiffractionModel'
 
 /**
@@ -177,6 +177,62 @@ function drawLaserBox(ctx, cx, cy, w, h, color) {
   ctx.restore()
 }
 
+/** 屏距 L 尺寸线：双缝片 → 光屏（画在上方，带两条虚线下引线和双向箭头） */
+function drawLDimLine(ctx, slitX, screenX, L) {
+  const y = -136
+  ctx.save()
+  ctx.strokeStyle = 'rgba(96,125,139,0.9)'; ctx.lineWidth = 1.1; ctx.setLineDash([4, 3])
+  ctx.beginPath(); ctx.moveTo(slitX, -78); ctx.lineTo(slitX, y); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(screenX, DEMO.screenTop - 8); ctx.lineTo(screenX, y); ctx.stroke()
+  ctx.setLineDash([])
+  ctx.strokeStyle = '#37474F'; ctx.lineWidth = 1.3
+  ctx.beginPath(); ctx.moveTo(slitX + 2, y); ctx.lineTo(screenX - 2, y); ctx.stroke()
+  for (const [x, sgn] of [[slitX, 1], [screenX, -1]]) {
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + sgn * 7, y - 3.2); ctx.lineTo(x + sgn * 7, y + 3.2); ctx.closePath()
+    ctx.fillStyle = '#37474F'; ctx.fill()
+  }
+  ctx.restore()
+  outlined(ctx, `L = ${L.toFixed(2)} m`, (slitX + screenX) / 2, y - 13, '#1A237E', 10.4)
+}
+
+/**
+ * 双缝片 / 单缝片正面小图（主视图）：黑色卡片上左右并排的竖直细缝（双缝两条、单缝一条），并标 d / a。
+ * 说明：主光路图是俯视图（光沿纸面向右传播），两条竖直细缝在俯视图里看成卡片边上的两个缺口（已放大示意）。
+ */
+function drawFrontInset(ctx, single, color) {
+  const cx = 251
+  ctx.save()
+  /* 标题 */
+  outlined(ctx, single ? '单缝片正面（主视图）' : '双缝片正面（主视图）', cx, -178, '#37474F', 9.2)
+  outlined(ctx, '光路图 = 俯视图', cx, -165, '#607D8B', 8.2)
+  /* 黑色卡片 */
+  ctx.fillStyle = '#1F2933'
+  ctx.beginPath(); ctx.roundRect(cx - 22, -157, 44, 55, 4); ctx.fill()
+  ctx.strokeStyle = '#0E151C'; ctx.lineWidth = 1.2; ctx.stroke()
+  /* 竖直细缝（正面看到的是并排的竖线） */
+  const xs = single ? [cx] : [cx - 6.5, cx + 6.5]
+  xs.forEach(x => {
+    ctx.save()
+    ctx.shadowColor = color; ctx.shadowBlur = 5
+    ctx.fillStyle = '#FFF6D8'
+    ctx.fillRect(x - 2.3, -150, 4.6, 29)
+    ctx.fillStyle = color
+    ctx.fillRect(x - 1.4, -148, 2.8, 25)
+    ctx.restore()
+  })
+  /* d / a 尺寸标注 */
+  ctx.strokeStyle = '#FFE082'; ctx.lineWidth = 1
+  const yb = -112
+  const x1 = single ? cx - 2.3 : cx - 6.5
+  const x2 = single ? cx + 2.3 : cx + 6.5
+  ctx.beginPath(); ctx.moveTo(x1, yb); ctx.lineTo(x2, yb); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(x1, yb - 3); ctx.lineTo(x1, yb + 3); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(x2, yb - 3); ctx.lineTo(x2, yb + 3); ctx.stroke()
+  ctx.fillStyle = '#FFE082'; ctx.font = `800 7.8px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  ctx.fillText(single ? 'a' : 'd', cx, yb + 8.5)
+  ctx.restore()
+}
+
 function drawScene(ctx, R, st, step) {
   const W = R.W
   const H = R.H
@@ -192,7 +248,8 @@ function drawScene(ctx, R, st, step) {
   bg.addColorStop(0, '#FAFCFE'); bg.addColorStop(1, '#EEF4F8')
   ctx.fillStyle = bg; ctx.fillRect(lx, top, rx - lx, bot - top)
 
-  const { laserX, laserY, laserW, laserH, slitX, screenX, screenTop, screenH, pxPerMm } = DEMO
+  const { laserX, laserY, laserW, laserH, slitX, screenTop, screenH, pxPerMm } = DEMO
+  const screenX = demoScreenX(st.L) /* 光屏随屏距 L 移动（屏距 L 就是双缝到光屏的距离） */
   const color = st.color
   const rgb = hexRgb(color)
   const single = st.mode === 'single'
@@ -201,6 +258,10 @@ function drawScene(ctx, R, st, step) {
   const faceW = 24
   const yMin = -screenH / 2 + 1
   const yMax = screenH / 2 - 1
+  /* 缝的图形按规格做放大示意：双缝间距 d、单缝宽度 a 随参数变化（否则改了 d / a 图上看不出来） */
+  const gapPx = 30 * st.d /* d = 0.20→6 px，0.36→10.8 px */
+  const aPx = 40 * st.a /* a = 0.12→4.8 px，0.07→2.8 px */
+  const sList = single ? [0] : [-gapPx, gapPx]
 
   /* 标题 + 步骤标签 */
   ctx.fillStyle = INK; ctx.font = `800 15px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
@@ -215,7 +276,6 @@ function drawScene(ctx, R, st, step) {
   ctx.restore()
 
   /* 双缝 / 单缝 → 屏 之间的光扇 */
-  const sList = single ? [0] : [-6, 6]
   const fan = ctx.createLinearGradient(slitX, 0, screenX, 0)
   fan.addColorStop(0, `rgba(${rgb},0.26)`)
   fan.addColorStop(0.5, `rgba(${rgb},0.11)`)
@@ -223,16 +283,17 @@ function drawScene(ctx, R, st, step) {
   ctx.save()
   ctx.fillStyle = fan
   ctx.beginPath()
-  const halfSlit = single ? 2 : 8
+  const halfSlit = single ? Math.max(2, aPx / 2 + 0.8) : gapPx + 2.6
   ctx.moveTo(slitX + 5, -halfSlit); ctx.lineTo(faceX, yMin); ctx.lineTo(faceX, yMax); ctx.lineTo(slitX + 5, halfSlit)
   ctx.closePath(); ctx.fill()
   ctx.restore()
 
-  /* 波面（同心圆弧）：双缝两列相干波 / 单缝一列波 */
+  /* 波面（同心圆弧）：双缝两列相干波 / 单缝一列波（画到光屏前为止） */
+  const maxR = screenX - slitX - 12
   ctx.save()
   ctx.strokeStyle = `rgba(${rgb},0.30)`; ctx.lineWidth = 1.1
   sList.forEach((sy, idx) => {
-    for (let r = 16; r <= 190; r += 17) {
+    for (let r = 16; r <= maxR; r += 17) {
       const a = Math.asin(Math.min(1, 112 / r))
       const base = idx === 1 ? a * 0.85 : 0
       ctx.beginPath(); ctx.arc(slitX + 5, sy, r, -base, base, false); ctx.stroke()
@@ -260,33 +321,57 @@ function drawScene(ctx, R, st, step) {
   ctx.beginPath(); ctx.roundRect(screenX + 4, screenTop + screenH + 4, 12, 12, 2.5); ctx.fill()
   ctx.restore()
 
-  /* 双缝片 / 单缝片 */
+  /* 双缝片 / 单缝片（俯视图：卡片沿光的传播方向看是边缘；缝宽 / 缝间距按比例放大示意） */
   ctx.save()
   const plateX = slitX
   ctx.fillStyle = '#1F2933'
   ctx.beginPath(); ctx.roundRect(plateX - 5, -74, 10, 148, 3); ctx.fill()
   ctx.strokeStyle = '#0E151C'; ctx.lineWidth = 1.2; ctx.stroke()
-  const gaps = single ? [0] : [-6, 6]
-  gaps.forEach(gy => {
+  if (single) {
+    const hh = Math.max(1.5, aPx / 2)
     ctx.fillStyle = '#FFF6D8'
-    ctx.fillRect(plateX - 3.5, gy - (single ? 2.4 : 1.4), 7, single ? 4.8 : 2.8)
+    ctx.fillRect(plateX - 3.5, -hh - 1, 7, hh * 2 + 2)
     ctx.save()
     ctx.shadowColor = color; ctx.shadowBlur = 6
     ctx.fillStyle = color
-    ctx.fillRect(plateX - 2, gy - (single ? 1.6 : 1), 4, single ? 3.2 : 2)
+    ctx.fillRect(plateX - 2, -hh, 4, hh * 2)
     ctx.restore()
-  })
+  } else {
+    for (const gy of [-gapPx, gapPx]) {
+      ctx.fillStyle = '#FFF6D8'
+      ctx.fillRect(plateX - 3.5, gy - 1.8, 7, 3.6)
+      ctx.save()
+      ctx.shadowColor = color; ctx.shadowBlur = 6
+      ctx.fillStyle = color
+      ctx.fillRect(plateX - 2, gy - 1.2, 4, 2.4)
+      ctx.restore()
+    }
+  }
+  /* 尺寸标注：双缝间距 d（两缝之间）/ 单缝宽 a（缝的宽度） */
+  ctx.strokeStyle = '#37474F'; ctx.lineWidth = 1.1
+  const bx = plateX - 12
+  const dim = single ? aPx / 2 : gapPx
+  ctx.beginPath(); ctx.moveTo(bx, -dim); ctx.lineTo(bx, dim); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(bx, -dim); ctx.lineTo(bx + 4, -dim); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(bx, dim); ctx.lineTo(bx + 4, dim); ctx.stroke()
   ctx.restore()
+  outlined(ctx, single ? 'a' : 'd', bx - 7, 0, '#37474F', 9.8)
 
   /* 激光器 */
   drawLaserBox(ctx, laserX, laserY, laserW, laserH, color)
 
-  /* 标注：器件名 */
-  outlined(ctx, single ? `单缝  a = ${st.a.toFixed(2)} mm` : `双缝  d = ${st.d.toFixed(2)} mm`, slitX, -88, '#37474F', 9.6)
-  outlined(ctx, '激光器', laserX, laserY + 34, '#37474F', 9.2)
-  outlined(ctx, '光屏', screenX + 12, screenTop - 16, '#37474F', 9.4)
+  /* 标注：器件名（d / a 用大一号字 + 尺寸线，且放在 plate 线右侧避开 L 的虚线） */
+  outlined(ctx, single ? `单缝  a = ${st.a.toFixed(2)} mm` : `双缝  d = ${st.d.toFixed(2)} mm`, slitX + 12, -90, '#37474F', 10.4, 'left')
+  outlined(ctx, '激光器', laserX, laserY + 34, '#37474F', 9.6)
+  outlined(ctx, '光屏', screenX + 15, screenTop - 22, '#37474F', 9.8)
   const lamTxt = st.lam >= 600 ? '红光' : st.lam >= 560 ? '黄绿光' : st.lam >= 490 ? '绿光' : st.lam >= 450 ? '蓝光' : '紫光'
-  outlined(ctx, `${lamTxt} λ = ${Math.round(st.lam)} nm`, laserX, laserY - 30, color, 9.4)
+  outlined(ctx, `${lamTxt} λ = ${Math.round(st.lam)} nm`, laserX, laserY - 30, color, 9.8)
+
+  /* 屏距 L 尺寸线（双缝片 → 光屏，画在上方；光屏随 L 真的移动） */
+  drawLDimLine(ctx, slitX, screenX, st.L)
+
+  /* 双缝片 / 单缝片正面小图（主视图）：光路图是俯视图，缝隙在俯视图里看成卡片边上的缺口 */
+  drawFrontInset(ctx, single, color)
 
   /* 屏右侧：Δy 或 中央亮纹宽度 标注 */
   const bx0 = screenX + faceW + 6
@@ -305,8 +390,7 @@ function drawScene(ctx, R, st, step) {
       ctx.fillStyle = '#37474F'; ctx.fill()
     }
     ctx.restore()
-    outlined(ctx, `Δy = ${(Math.round(dy * 100 + 1e-6) / 100).toFixed(2)} mm`, bx0 + 10, (y1 + y2) / 2, '#C62828', 9.6, 'left')
-    outlined(ctx, `L = ${st.L.toFixed(2)} m`, bx0 + 10, y2 + 15, '#546E7A', 8.8, 'left')
+    outlined(ctx, `Δy = ${(Math.round(dy * 100 + 1e-6) / 100).toFixed(2)} mm`, bx0 + 10, (y1 + y2) / 2, '#C62828', 10.2, 'left')
   } else {
     const yh = (centralWidthMm(st.lam, st.L, st.a) / 2) * pxPerMm
     ctx.save()
@@ -319,9 +403,8 @@ function drawScene(ctx, R, st, step) {
       ctx.fillStyle = '#37474F'; ctx.fill()
     }
     ctx.restore()
-    outlined(ctx, `中央宽 ${(2 * yh / pxPerMm).toFixed(1)} mm`, bx0 + 10, -yh - 13, '#C62828', 9.2, 'left')
-    outlined(ctx, '≈ 2λL/a', bx0 + 10, -yh + 2, '#C62828', 8.8, 'left')
-    outlined(ctx, `L = ${st.L.toFixed(2)} m`, bx0 + 10, yh + 14, '#546E7A', 8.8, 'left')
+    outlined(ctx, `中央宽 ${(2 * yh / pxPerMm).toFixed(1)} mm`, bx0 + 10, -yh - 14, '#C62828', 9.8, 'left')
+    outlined(ctx, '≈ 2λL/a', bx0 + 10, -yh + 1, '#C62828', 9.6, 'left')
   }
 
   /* 说明 chip（下方空位）+ 底部结论条 */

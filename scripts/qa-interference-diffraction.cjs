@@ -142,6 +142,33 @@ async function run(w, h, tag, mobile) {
     console.log(tag, 'bench:', JSON.stringify(await bench()))
     console.log(tag, 'overflow:', JSON.stringify(await overflow()))
 
+    /* ---- 单缝衍射模式：换成单缝片 a = 0.10 mm ---- */
+    const modeOf = () => pg.evaluate(() => document.querySelector('.idf-bench .idf-mode')?.dataset.mode || '')
+    console.log(tag, 'mode → single:', await clickSelector(pg, '.idf-bench .idf-mode', 400), '| data-mode=' + await modeOf())
+    console.log(tag, 'single msg:', (await msg()).slice(0, 90))
+    console.log(tag, 'record hidden in single:', !(await exists(pg, '.idf-bench .idf-record')))
+    console.log(tag, 'single notes:', (await text(pg, '.idf-bench [data-role="single-notes"]')).slice(0, 120))
+    await shot('t2-10-single-L060')
+
+    /* 此时 L = 0.45（上一组测量留下的屏距）。拖光屏 0.45 → 0.90：第一暗纹 ±5.85 mm，游标 -6.0/6.0 失准 → 拖到 -5.8/5.8（W=11.6 mm → a≈0.101 mm） */
+    await dragDesign(pg, CV, [sxOfL(0.45), 95], [sxOfL(0.9), 95], 10)
+    console.log(tag, 'single drag L→0.90:', (await msg()).slice(0, 90))
+    await dragDesign(pg, CV, [curX(0.9), curY(-6.0)], [curX(0.9), curY(-5.8)], 6)
+    await dragDesign(pg, CV, [curX(0.9), curY(6.0)], [curX(0.9), curY(5.8)], 6)
+    console.log(tag, 'single A/B @0.90:', (await msg()).slice(0, 130))
+    await shot('t2-11-single-L090-aligned')
+
+    /* L 0.90 → 0.60：第一暗纹 ±3.9 mm，拖到 -3.9/3.9（W=7.8 mm → a=0.100 mm） */
+    await dragDesign(pg, CV, [sxOfL(0.9), 95], [sxOfL(0.6), 95], 10)
+    await dragDesign(pg, CV, [curX(0.6), curY(-5.8)], [curX(0.6), curY(-3.9)], 8)
+    await dragDesign(pg, CV, [curX(0.6), curY(5.8)], [curX(0.6), curY(3.9)], 8)
+    console.log(tag, 'single A/B @0.60:', (await msg()).slice(0, 130))
+    await shot('t2-12-single-L060-aligned')
+
+    /* 换回双缝片：回到已完成状态 */
+    console.log(tag, 'mode → double:', await clickSelector(pg, '.idf-bench .idf-mode', 400), '| data-mode=' + await modeOf())
+    console.log(tag, 'conclusion back:', await exists(pg, '.idf-bench [data-role="conclusion"]'))
+
     /* 重新开始 */
     await clickSelector(pg, '.idf-bench .idf-reset', 350)
     console.log(tag, 'after reset:', (await msg()).slice(0, 34))

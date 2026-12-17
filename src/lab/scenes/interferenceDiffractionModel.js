@@ -57,12 +57,14 @@ export function wlColor(wlNm) {
   return '#8E24AA'
 }
 
-/* ---------- Tab1 演示（620×380，原点在画布中心） ---------- */
+/* ---------- Tab1 演示（620×380，原点在画布中心） ----------
+ * 光屏随屏距 L 真实移动：screenX = slitX + L·pxPerM（L=0.60 m → 102，L 0.40→0.80 时 18→186） */
 export const DEMO = {
   laserX: -254, laserY: 0, laserW: 104, laserH: 34,
-  slitX: -150, screenX: 170, screenW: 26, screenTop: -105, screenH: 220,
+  slitX: -150, pxPerM: 420, screenX: -150 + L_DEMO * 420, screenW: 26, screenTop: -105, screenH: 220,
   axisY: 0, pxPerMm: 10, /* 光屏：10 px = 1 mm，与 Tab2 一致 */
 }
+export const demoScreenX = L => DEMO.slitX + L * DEMO.pxPerM
 
 /* ---------- Tab2 自己动手实验台（720×480，1 cm = 20 px，原点在画布中心） ---------- */
 export const LAB = {
@@ -140,6 +142,25 @@ export function recordInterfRow(no, L, cA, cB) {
 
 export function interfDone(rows = []) {
   return rows.length >= LAB.MAX_ROWS
+}
+
+/* ---------- Tab2 单缝衍射观察（单缝片 a = 0.10 mm，λ = 650 nm） ---------- */
+/** 单缝衍射第一暗纹位置（mm）：|y₁| = λL/a（也是中央亮纹的半宽） */
+export function singleFirstDarkMm(L, aMm = A_SINGLE) {
+  return (LAMBDA_RED * 1e-9 * L) / (aMm * 1e-3) * 1000
+}
+/** 单缝衍射中央亮纹宽度（mm）：W = 2λL/a */
+export function singleCentralWidthMm(L, aMm = A_SINGLE) {
+  return 2 * singleFirstDarkMm(L, aMm)
+}
+/** 游标是否对准第一暗纹（中央亮纹边缘） */
+export function isOnSingleDark(yMm, L, aMm = A_SINGLE) {
+  return Math.abs(Math.abs(yMm) - singleFirstDarkMm(L, aMm)) <= LAB.toleranceMm + 1e-9
+}
+/** 由测得的中央亮纹宽 W 反推缝宽 a（mm）：a = 2λL/W */
+export function slitWidthFromCentralW(L, wMm) {
+  if (!(wMm > 0)) return NaN
+  return (2 * LAMBDA_RED * 1e-9 * L / (wMm * 1e-3)) * 1000
 }
 
 export const INTERF_CONCLUSION =

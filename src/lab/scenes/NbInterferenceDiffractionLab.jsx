@@ -2,8 +2,9 @@ import { useRef } from 'react'
 import { useCompactUI } from '../utils/compactUI'
 import { chip } from './brownianRig'
 import {
-  LAB, D_DOUBLE, labSpacing, doubleIntensity, isOnBright,
+  LAB, D_DOUBLE, A_SINGLE, LAMBDA_RED, labSpacing, doubleIntensity, singleIntensity, isOnBright,
   canRecordInterf, recordInterfRow, interfDone, screenXOfL, snapL, snapCursor,
+  singleFirstDarkMm, singleCentralWidthMm, isOnSingleDark, slitWidthFromCentralW,
   INTERF_CONCLUSION, INTERF_SHORT,
 } from './interferenceDiffractionModel'
 import {
@@ -42,7 +43,7 @@ const PARTS = [
   { key: 'screen', name: '光屏', tip: '光屏（屏面 ±12 mm，右侧 1 mm 刻度尺 + 游标 A/B）：可沿光具座拖动改变屏距 L，用游标读出亮纹位置' },
 ]
 const PART_NAME = Object.fromEntries(PARTS.map(p => [p.key, p.name]))
-const INIT_MSG = '先把器材按顺序放到左边实验台上（光具座 → 激光器 → 双缝片 → 光屏）。'
+const INIT_MSG = '先把器材按顺序放到左边实验台上（光具座 → 激光器 → 双缝片 → 光屏）；装好后可点「换成单缝片」观察单缝衍射。'
 
 const instCount = s => PART_ORDER.reduce((n, k) => n + (s.installed[k] ? 1 : 0), 0)
 
@@ -149,8 +150,9 @@ function drawLaser(ctx, on, clock) {
   lbl(ctx, '激光器', -158, LAB.axisY + 40, '#CFE0EC', 9.4)
 }
 
-function drawSlitMountAndCard(ctx, on, clock) {
+function drawSlitMountAndCard(ctx, on, clock, mode = 'double') {
   const { slitX, axisY, benchTop } = LAB
+  const single = mode === 'single'
   ctx.save()
   /* 立柱 + 底座 */
   const g = ctx.createLinearGradient(slitX - 10, 0, slitX + 10, 0)
@@ -167,18 +169,55 @@ function drawSlitMountAndCard(ctx, on, clock) {
   ctx.fillStyle = cg
   ctx.beginPath(); ctx.roundRect(slitX - 5, axisY - 52, 10, 104, 3); ctx.fill()
   ctx.strokeStyle = '#0E151C'; ctx.lineWidth = 1.2; ctx.stroke()
-  /* 双缝（示意放大）：上下两条细缝 */
-  for (const dy of [-5, 5]) {
+  /* 缝（俯视图，示意放大）：双缝 = 卡片边上上下两个缺口；单缝 = 中间一个缺口 */
+  const gaps = single ? [0] : [-5, 5]
+  for (const dy of gaps) {
+    const gw = single ? 4.4 : 4.4
+    const gh = single ? 4 : 3
     ctx.fillStyle = '#FFF6D8'
-    ctx.fillRect(slitX - 2.2, axisY + dy - 1.5, 4.4, 3)
+    ctx.fillRect(slitX - gw / 2, axisY + dy - gh / 2, gw, gh)
     ctx.save()
     if (on) { ctx.shadowColor = '#FF5252'; ctx.shadowBlur = 7 + 3 * Math.abs(Math.sin(clock * 4)) }
     ctx.fillStyle = on ? '#FF5252' : '#8D6E63'
-    ctx.fillRect(slitX - 1.4, axisY + dy - 1, 2.8, 2)
+    ctx.fillRect(slitX - 1.4, axisY + dy - gh / 2 + 0.5, 2.8, gh - 1)
     ctx.restore()
   }
   ctx.restore()
-  lbl(ctx, `双缝 d = ${D_DOUBLE.toFixed(2)} mm`, slitX, axisY - 66, '#DCE9F2', 9.4)
+  lbl(ctx, single ? `单缝 a = ${A_SINGLE.toFixed(2)} mm` : `双缝 d = ${D_DOUBLE.toFixed(2)} mm`, slitX, axisY - 66, '#DCE9F2', 10.2)
+}
+
+/**
+ * 缝隙卡片正面小图（主视图）：黑色卡片上左右并排的竖直细缝（双缝两条、单缝一条），标 d / a。
+ * 说明：主光路图是俯视图（光沿纸面向右传播），竖直细缝在俯视图里看成卡片边上的缺口（放大示意）。
+ */
+function drawFrontInset2(ctx, single) {
+  const cx = -262
+  lbl(ctx, single ? '单缝片正面（主视图）' : '双缝片正面（主视图）', cx, -172, '#DCE9F2', 9.4)
+  ctx.save()
+  ctx.fillStyle = '#1F2933'
+  ctx.beginPath(); ctx.roundRect(cx - 24, -162, 48, 62, 4); ctx.fill()
+  ctx.strokeStyle = '#8CA0AF'; ctx.lineWidth = 1.1; ctx.stroke()
+  const xs = single ? [cx] : [cx - 7, cx + 7]
+  xs.forEach(x => {
+    ctx.save()
+    ctx.shadowColor = '#FF5252'; ctx.shadowBlur = 5
+    ctx.fillStyle = '#FFF6D8'
+    ctx.fillRect(x - 2.4, -152, 4.8, 34)
+    ctx.fillStyle = '#FF5252'
+    ctx.fillRect(x - 1.4, -150, 2.8, 30)
+    ctx.restore()
+  })
+  ctx.strokeStyle = '#FFD591'; ctx.lineWidth = 1
+  const yb = -111
+  const x1 = single ? cx - 2.4 : cx - 7
+  const x2 = single ? cx + 2.4 : cx + 7
+  ctx.beginPath(); ctx.moveTo(x1, yb); ctx.lineTo(x2, yb); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(x1, yb - 3); ctx.lineTo(x1, yb + 3); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(x2, yb - 3); ctx.lineTo(x2, yb + 3); ctx.stroke()
+  ctx.fillStyle = '#FFD591'; ctx.font = `800 8px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  ctx.fillText(single ? 'a' : 'd', cx, yb + 9)
+  ctx.restore()
+  lbl(ctx, '光路图 = 俯视图（缝沿竖直方向）', cx, -90, '#9FB4C4', 8.6)
 }
 
 function drawScreenBox(ctx, screenX, showPattern, L, on, s) {
@@ -205,10 +244,11 @@ function drawScreenBox(ctx, screenX, showPattern, L, on, s) {
 
   if (showPattern) {
     const dy = labSpacing(L)
+    const single = s.mode === 'single'
     for (let py = 0; py < screenH; py += 1) {
       const ym = (py - screenH / 2) / LAB.pxPerMm
-      const I = doubleIntensity(ym, dy)
-      const a = 0.05 + 0.95 * I
+      const I = single ? singleIntensity(ym, LAMBDA_RED, L, A_SINGLE) : doubleIntensity(ym, dy)
+      const a = single ? 0.04 + 0.96 * I : 0.05 + 0.95 * I
       ctx.fillStyle = `rgba(214,32,32,${a.toFixed(3)})`
       ctx.fillRect(faceX + 1, top + py, faceW - 2, 1.3)
     }
@@ -244,7 +284,7 @@ function drawScreenBox(ctx, screenX, showPattern, L, on, s) {
     ]
     list.forEach(cu => {
       const y = axisY + cu.mm * LAB.pxPerMm
-      const ok = isOnBright(cu.mm, L)
+      const ok = s.mode === 'single' ? isOnSingleDark(cu.mm, L) : isOnBright(cu.mm, L)
       ctx.save()
       ctx.strokeStyle = cu.col; ctx.globalAlpha = 0.85; ctx.lineWidth = 1.1; ctx.setLineDash([4, 3])
       ctx.beginPath(); ctx.moveTo(faceX + 1, y); ctx.lineTo(r0 + 22, y); ctx.stroke()
@@ -311,7 +351,7 @@ function drawLDim(ctx, L) {
     ctx.fillStyle = '#37474F'; ctx.fill()
   }
   ctx.restore()
-  drawOutlinedText(ctx, `L = ${L.toFixed(2)} m`, (LAB.slitX + sx) / 2, y + 13, '#1A237E', { fs: 9.6 })
+  lbl(ctx, `L = ${L.toFixed(2)} m`, (LAB.slitX + sx) / 2, y + 14, '#DCE9F2', 10.2)
 }
 
 /* ================= 组件 ================= */
@@ -323,6 +363,7 @@ export default function NbInterferenceDiffractionLab() {
     phase: 'build',
     installed: { bench: false, laser: false, slits: false, screen: false },
     msg: INIT_MSG,
+    mode: 'double',
     laserOn: false,
     L: LAB.Ldefault,
     cA: -8.0,
@@ -334,7 +375,7 @@ export default function NbInterferenceDiffractionLab() {
     clock: 0,
   })
 
-  const keyFn = s => `${s.phase}|${s.L.toFixed(2)}|${s.cA.toFixed(1)}|${s.cB.toFixed(1)}|${s.laserOn ? 1 : 0}|${s.rows.length}|${s.dragScreen ? 1 : 0}|${s.dragCursor}|${PART_ORDER.map(k => (s.installed[k] ? 1 : 0)).join('')}|${s.msg}`
+  const keyFn = s => `${s.phase}|${s.mode}|${s.L.toFixed(2)}|${s.cA.toFixed(1)}|${s.cB.toFixed(1)}|${s.laserOn ? 1 : 0}|${s.rows.length}|${s.dragScreen ? 1 : 0}|${s.dragCursor}|${PART_ORDER.map(k => (s.installed[k] ? 1 : 0)).join('')}|${s.msg}`
   const { canvasRef, bump, toDesign } = useNbCanvas(S_, draw, keyFn)
 
   function install(key) {
@@ -356,9 +397,40 @@ export default function NbInterferenceDiffractionLab() {
       s.cA = -8.0
       s.cB = 8.0
       s.rows = []
-      s.msg = '器材装好了。先打开激光器开关（右侧按钮，或点左边激光器上的红色开关），再看光屏上的红色干涉条纹。'
+      s.msg = '器材装好了。先打开激光器开关（右侧按钮，或点左边激光器上的红色开关），再看光屏上的红色干涉条纹。想观察单缝衍射，点右侧「换成单缝片」。'
     }
     bump()
+  }
+
+  /** 双缝片 ⇄ 单缝片 */
+  function toggleMode() {
+    const s = S_.current
+    if (s.phase === 'build' || !s.installed.slits) return
+    s.mode = s.mode === 'single' ? 'double' : 'single'
+    s.phase = s.mode === 'single' ? 'explore' : (interfDone(s.rows) ? 'done' : 'explore')
+    s.dragScreen = false
+    s.dragCursor = ''
+    if (s.mode === 'single') {
+      s.cA = -6.0
+      s.cB = 6.0
+      const fd = singleFirstDarkMm(s.L)
+      const w = singleCentralWidthMm(s.L)
+      s.msg = s.laserOn
+        ? `已换成单缝片（a = ${A_SINGLE.toFixed(2)} mm）：光屏上出现「中央亮纹又宽又亮、两侧窄亮纹迅速变暗」的单缝衍射图样。L = ${s.L.toFixed(2)} m 时第一暗纹在 ±${fd.toFixed(2)} mm，中央亮纹宽 W = 2λL/a = ${w.toFixed(2)} mm。把游标 A、B 分别对准中央亮纹两侧最暗处（第一暗纹）。`
+        : `已换成单缝片（a = ${A_SINGLE.toFixed(2)} mm）。打开激光器开关，观察单缝衍射图样：中央亮纹又宽又亮。`
+    } else {
+      s.cA = -8.0
+      s.cB = 8.0
+      s.msg = s.laserOn
+        ? `已换回双缝片（d = ${D_DOUBLE.toFixed(2)} mm）：光屏上是等间距的明暗相间干涉条纹。拖游标 A、B 对准亮纹中心（相隔 ≥ 3 个间距）测波长。`
+        : `已换回双缝片（d = ${D_DOUBLE.toFixed(2)} mm）。打开激光器开关观察双缝干涉条纹。`
+    }
+    bump()
+  }
+
+  /** 单缝模式：两游标是否分别对准中央亮纹左、右两侧的第一暗纹 */
+  function singleMeasured(cA, cB, L) {
+    return cA < 0 && cB > 0 && isOnSingleDark(cA, L) && isOnSingleDark(cB, L)
   }
 
   function toggleLight() {
@@ -367,11 +439,19 @@ export default function NbInterferenceDiffractionLab() {
     s.laserOn = !s.laserOn
     if (s.laserOn) {
       const dy = labSpacing(s.L)
-      s.msg = s.rows.length === 0
-        ? `激光器亮了！红光通过双缝在光屏上形成等间距的明暗条纹（L = ${s.L.toFixed(2)} m 时相邻亮纹间距 Δy = ${dy.toFixed(2)} mm）。拖动光屏改变 L，再拖刻度尺边的游标 A、B 对准亮纹中心。`
-        : `激光器重新打开：L = ${s.L.toFixed(2)} m，Δy = ${dy.toFixed(2)} mm。`
+      if (s.mode === 'single') {
+        const fd = singleFirstDarkMm(s.L)
+        const w = singleCentralWidthMm(s.L)
+        s.msg = `激光器亮了！红光通过单缝在光屏上形成中间宽而亮、两侧窄而暗的衍射图样（L = ${s.L.toFixed(2)} m 时第一暗纹在 ±${fd.toFixed(2)} mm，中央亮纹宽 W = 2λL/a = ${w.toFixed(2)} mm）。拖动光屏改变 L，再把游标 A、B 分别对准中央亮纹两侧最暗处。`
+      } else {
+        s.msg = s.rows.length === 0
+          ? `激光器亮了！红光通过双缝在光屏上形成等间距的明暗条纹（L = ${s.L.toFixed(2)} m 时相邻亮纹间距 Δy = ${dy.toFixed(2)} mm）。拖动光屏改变 L，再拖刻度尺边的游标 A、B 对准亮纹中心。`
+          : `激光器重新打开：L = ${s.L.toFixed(2)} m，Δy = ${dy.toFixed(2)} mm。`
+      }
     } else {
-      s.msg = '激光器关掉了：红色光束和光屏上的干涉条纹都消失，读数不显示。需要观察时再按一下开关打开。'
+      s.msg = s.mode === 'single'
+        ? '激光器关掉了：红色光束和光屏上的衍射条纹都消失，读数不显示。需要观察时再按一下开关打开。'
+        : '激光器关掉了：红色光束和光屏上的干涉条纹都消失，读数不显示。需要观察时再按一下开关打开。'
     }
     bump()
   }
@@ -396,6 +476,7 @@ export default function NbInterferenceDiffractionLab() {
     s.phase = 'build'
     s.installed = { bench: false, laser: false, slits: false, screen: false }
     s.msg = INIT_MSG
+    s.mode = 'double'
     s.laserOn = false
     s.L = LAB.Ldefault
     s.cA = -8.0
@@ -482,6 +563,24 @@ export default function NbInterferenceDiffractionLab() {
     if (!wasScreen && !wasCursor) return
     s.dragScreen = false
     s.dragCursor = ''
+    if (s.mode === 'single') {
+      const fd = singleFirstDarkMm(s.L)
+      const W = singleCentralWidthMm(s.L)
+      if (wasScreen) {
+        if (!s.laserOn) s.msg = `屏距 L = ${s.L.toFixed(2)} m（激光器还关着）。打开激光器开关观察单缝衍射图样。`
+        else s.msg = `屏距 L = ${s.L.toFixed(2)} m：单缝衍射中央亮纹宽 W = 2λL/a = ${W.toFixed(2)} mm（L 越大中央亮纹越宽）。第一暗纹位置变了，把游标 A、B 重新对准中央亮纹两侧最暗处（±${fd.toFixed(2)} mm 附近）。`
+      } else if (!s.laserOn) {
+        s.msg = `游标读数：A = ${s.cA.toFixed(1)} mm，B = ${s.cB.toFixed(1)} mm（激光器还关着，读数不显示）。打开激光器开关观察单缝衍射图样。`
+      } else if (singleMeasured(s.cA, s.cB, s.L)) {
+        const w = s.cB - s.cA
+        const a = slitWidthFromCentralW(s.L, w)
+        s.msg = `✓ 两个游标分别对准了中央亮纹两侧的第一暗纹：中央亮纹宽 W = B − A = ${w.toFixed(2)} mm。由 W = 2λL/a（λ = 650 nm，L = ${s.L.toFixed(2)} m）算得缝宽 a = 2λL/W = ${a.toFixed(3)} mm，与单缝片标注的 ${A_SINGLE.toFixed(2)} mm 一致。`
+      } else {
+        s.msg = `游标位置 A = ${s.cA.toFixed(1)} mm，B = ${s.cB.toFixed(1)} mm。把 A 拖到中央亮纹左侧最暗处、B 拖到右侧最暗处（第一暗纹，L = ${s.L.toFixed(2)} m 时在 ±${fd.toFixed(2)} mm 附近，容差 0.15 mm）。`
+      }
+      bump()
+      return
+    }
     const dy = labSpacing(s.L)
     const okA = isOnBright(s.cA, s.L)
     const okB = isOnBright(s.cB, s.L)
@@ -559,7 +658,8 @@ export default function NbInterferenceDiffractionLab() {
       ctx.closePath(); ctx.fill()
       ctx.strokeStyle = 'rgba(229,57,53,0.26)'; ctx.lineWidth = 1
       const maxR = sx - LAB.slitX - 3
-      for (const dy of [-5, 5]) {
+      const waveOff = s.mode === 'single' ? [0] : [-5, 5]
+      for (const dy of waveOff) {
         for (let r = 15; r <= maxR; r += 15) {
           const ang = Math.asin(Math.min(1, 112 / r))
           ctx.beginPath(); ctx.arc(LAB.slitX + 5, LAB.axisY + dy, r, -ang, ang, false); ctx.stroke()
@@ -569,7 +669,10 @@ export default function NbInterferenceDiffractionLab() {
     }
 
     if (inst.screen) drawScreenBox(ctx, sx, lit && inst.screen, s.L, s.laserOn, s)
-    if (inst.slits) drawSlitMountAndCard(ctx, lit && s.laserOn, s.clock)
+    if (inst.slits) {
+      drawSlitMountAndCard(ctx, lit && s.laserOn, s.clock, s.mode)
+      if (s.phase !== 'build') drawFrontInset2(ctx, s.mode === 'single')
+    }
     if (inst.laser) drawLaser(ctx, s.laserOn && s.phase !== 'build', s.clock)
 
     if (inst.bench && inst.screen && s.phase !== 'build') drawLDim(ctx, s.L)
@@ -579,7 +682,7 @@ export default function NbInterferenceDiffractionLab() {
     /* 顶部标签 */
     const PHASE_TITLE = {
       build: `① 按顺序装配器材（${cnt}/4）`,
-      explore: '② 开激光器，拖光屏和游标测波长',
+      explore: s.mode === 'single' ? '② 单缝衍射：看中央亮纹宽，测缝宽' : '② 开激光器，拖光屏和游标测波长',
       done: '✓ 用双缝干涉测光的波长',
     }
     drawTag(ctx, -282, -226, PHASE_TITLE[s.phase], {
@@ -589,6 +692,7 @@ export default function NbInterferenceDiffractionLab() {
     let readText
     if (s.phase === 'build') readText = `器材 ${cnt}/4`
     else if (!s.laserOn) readText = `L = ${s.L.toFixed(2)} m   激光器：关`
+    else if (s.mode === 'single') readText = `L = ${s.L.toFixed(2)} m   W = ${singleCentralWidthMm(s.L).toFixed(2)} mm`
     else readText = `L = ${s.L.toFixed(2)} m   Δy = ${dy.toFixed(2)} mm`
     drawReadTag(ctx, 342, -226, readText, {
       bg: 'rgba(12,18,23,0.86)', stroke: 'rgba(140,175,198,0.5)', color: s.laserOn && s.phase !== 'build' ? '#FFD166' : '#9FB4C4', fs: 10.5, h: 24,
@@ -611,7 +715,24 @@ export default function NbInterferenceDiffractionLab() {
 
   function chipShort(s) {
     if (s.phase === 'build') return s.msg
-    if (s.phase === 'done') return INTERF_SHORT
+    if (s.phase === 'done' && s.mode === 'double') return INTERF_SHORT
+    if (s.mode === 'single') {
+      const fd = singleFirstDarkMm(s.L)
+      const W = singleCentralWidthMm(s.L)
+      if (!s.laserOn) return '激光器关着：点右侧「激光器开关」或左边激光器上的红色开关打开，才能看到单缝衍射图样'
+      if (s.dragScreen) return `拖动光屏：L = ${s.L.toFixed(2)} m，中央亮纹宽 W = 2λL/a = ${W.toFixed(2)} mm（L 越大，中央亮纹越宽）`
+      if (s.dragCursor) {
+        const v = s.dragCursor === 'A' ? s.cA : s.cB
+        const ok = isOnSingleDark(v, s.L)
+        return `拖游标 ${s.dragCursor}：${v.toFixed(1)} mm — ${ok ? '✓ 已对准第一暗纹' : '未对准（对准中央亮纹两侧最暗处）'}`
+      }
+      if (singleMeasured(s.cA, s.cB, s.L)) {
+        const w = s.cB - s.cA
+        const a = slitWidthFromCentralW(s.L, w)
+        return `✓ 已测出中央亮纹宽 W = ${w.toFixed(2)} mm → a = 2λL/W = ${a.toFixed(3)} mm ≈ ${A_SINGLE.toFixed(2)} mm（单缝越窄，衍射越明显）`
+      }
+      return `单缝衍射：拖游标 A（${s.cA.toFixed(1)} mm）、B（${s.cB.toFixed(1)} mm）到中央亮纹两侧最暗处（第一暗纹，±${fd.toFixed(2)} mm 附近）`
+    }
     const dy = labSpacing(s.L)
     if (!s.laserOn) return '激光器关着：点右侧「激光器开关」或左边激光器上的红色开关打开，才能看到干涉条纹'
     if (s.dragScreen) return `拖动光屏：L = ${s.L.toFixed(2)} m，条纹间距 Δy = ${dy.toFixed(2)} mm（L 越大，条纹越疏）`
@@ -636,25 +757,33 @@ export default function NbInterferenceDiffractionLab() {
   const inst = st.installed
   const nextPart = PART_ORDER.find(k => !inst[k])
   const dyNow = labSpacing(st.L)
-  const okA = isOnBright(st.cA, st.L)
-  const okB = isOnBright(st.cB, st.L)
+  const single = st.mode === 'single'
+  const okA = single ? isOnSingleDark(st.cA, st.L) : isOnBright(st.cA, st.L)
+  const okB = single ? isOnSingleDark(st.cB, st.L) : isOnBright(st.cB, st.L)
   const nNow = Math.round(Math.abs(st.cB - st.cA) / dyNow)
+  const singleOk = single && st.cA < 0 && st.cB > 0 && okA && okB
+  const wNow = singleOk ? st.cB - st.cA : null
+  const aNow = singleOk ? slitWidthFromCentralW(st.L, wNow) : null
+  const fdNow = singleFirstDarkMm(st.L)
+  const wTheo = singleCentralWidthMm(st.L)
   const measuredLam = (() => {
     if (!okA || !okB || nNow < 1) return null
     const row = recordInterfRow(st.rows.length + 1, st.L, st.cA, st.cB)
     return row.lam
   })()
-  const recOk = st.phase === 'explore' && !st.dragScreen && !st.dragCursor && canRecordInterf(st.L, st.cA, st.cB, st.rows, st.laserOn)
+  const recOk = st.phase === 'explore' && !single && !st.dragScreen && !st.dragCursor && canRecordInterf(st.L, st.cA, st.cB, st.rows, st.laserOn)
   const recordedL = st.rows.some(r => Math.abs(r.L - st.L) < 0.005)
   const phaseColor = { build: AMBER, explore: '#8A6D3B', done: '#2E7D32' }[st.phase]
   const statusHead = {
     build: `① 装配器材（${instCount(st)}/4）`,
-    explore: st.laserOn ? '② 观察条纹并测量（3 组不同 L）' : '② 打开激光器开关',
-    done: '✓ 实验完成',
+    explore: single
+      ? (st.laserOn ? '② 单缝衍射：测中央亮纹宽，验证 a = 2λL/W' : '② 打开激光器开关')
+      : (st.laserOn ? '② 观察条纹并测量（3 组不同 L）' : '② 打开激光器开关'),
+    done: single ? '✓ 单缝衍射观察' : '✓ 实验完成',
   }[st.phase]
 
   let recordLabel
-  if (st.phase === 'explore') {
+  if (st.phase === 'explore' && !single) {
     if (!st.laserOn) recordLabel = '先打开激光器开关'
     else if (st.rows.length >= 3) recordLabel = '3 组已记满'
     else if (recordedL) recordLabel = compact ? '这个屏距已测过，换个 L' : '这个屏距 L 已测过，拖光屏换一个 L'
@@ -664,9 +793,20 @@ export default function NbInterferenceDiffractionLab() {
   }
 
   const off = !st.laserOn
-  const lamVal = off ? '—' : measuredLam == null ? '—' : `${measuredLam.toFixed(1)} nm`
+  const lamVal = off ? '—' : single ? (aNow == null ? '—' : `${aNow.toFixed(3)} mm`) : measuredLam == null ? '—' : `${measuredLam.toFixed(1)} nm`
   const lVal = `${st.L.toFixed(2)} m`
-  const dyVal = off ? '—' : `${dyNow.toFixed(2)} mm`
+  const dyVal = off ? '—' : single ? (wNow == null ? '—' : `${wNow.toFixed(2)} mm`) : `${dyNow.toFixed(2)} mm`
+  const readCards = single
+    ? [
+      { key: 'l', label: compact ? 'L' : '屏距 L', value: lVal, color: NAVY },
+      { key: 'd', label: compact ? 'W 实测' : '中央亮纹宽 W（实测）', value: dyVal, color: RED },
+      { key: 'w', label: compact ? 'a 算得' : '缝宽 a = 2λL/W', value: lamVal, color: '#2E7D32' },
+    ]
+    : [
+      { key: 'l', label: compact ? 'L' : '屏距 L', value: lVal, color: NAVY },
+      { key: 'd', label: compact ? 'Δy' : '条纹间距 Δy', value: dyVal, color: RED },
+      { key: 'w', label: compact ? 'λ' : '测得波长 λ', value: lamVal, color: '#2E7D32' },
+    ]
 
   return (
     <div className="idf" style={{ ...BS.wrap, ...(compact && portrait ? BS.wrapStack : null) }}>
@@ -727,6 +867,25 @@ export default function NbInterferenceDiffractionLab() {
           <span style={{ color: '#546E7A', lineHeight: 1.55 }}>{st.msg}</span>
         </div>
 
+        {st.phase !== 'build' && inst.slits && (
+          <button
+            type="button"
+            className="idf-mode"
+            data-mode={st.mode}
+            style={{
+              width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6,
+              border: single ? '1px solid #90CAF9' : '1px solid #B0BEC5',
+              background: single ? '#E3F2FD' : '#F5F7F9',
+              color: single ? '#0D47A1' : '#37474F',
+              borderRadius: 9, padding: compact ? '5px 4px' : '7px 6px',
+              fontSize: compact ? 10.5 : 11.5, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit',
+            }}
+            onClick={toggleMode}
+          >
+            {single ? '🔁 换回双缝片（观察双缝干涉）' : '🔁 换成单缝片（观察单缝衍射）'}
+          </button>
+        )}
+
         {st.phase === 'explore' && (
           <>
             <button
@@ -754,41 +913,41 @@ export default function NbInterferenceDiffractionLab() {
               {st.laserOn ? (compact ? '激光器：已打开（点此关闭）' : '激光器开关：● 已打开（点此关闭）') : (compact ? '激光器：已关闭（点此打开）' : '激光器开关：○ 已关闭（点此打开）')}
             </button>
 
-            {st.phase === 'explore' && (
-              <div style={{ fontSize: compact ? 9.5 : 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
-                ✋ 光屏沿光具座<b>随时可拖</b>（完成后也能拖），刻度尺旁的游标 A、B 也可上下拖（红色开关控制激光）。
-              </div>
-            )}
+            <div style={{ fontSize: compact ? 9.5 : 10.2, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
+              ✋ 光屏沿光具座<b>随时可拖</b>（完成后也能拖），刻度尺旁的游标 A、B 也可上下拖（红色开关控制激光）。左上是缝片<b>正面（主视图）</b>小图，光路图是它的<b>俯视图</b>。
+            </div>
             {!st.laserOn && (
               <div style={{ fontSize: compact ? 9.5 : 10.5, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
-                💡 先打开激光器开关；再在左边<b>拖光屏</b>改变屏距 L，<b>拖游标 A、B</b>对准两条亮纹中心（相隔 ≥ 3 个间距）。
+                {single
+                  ? <>💡 先打开激光器开关；再在左边<b>拖光屏</b>改变屏距 L，<b>拖游标 A、B</b>对准中央亮纹两侧最暗处（第一暗纹），读出 W = B − A。</>
+                  : <>💡 先打开激光器开关；再在左边<b>拖光屏</b>改变屏距 L，<b>拖游标 A、B</b>对准两条亮纹中心（相隔 ≥ 3 个间距）。</>}
               </div>
             )}
             {st.laserOn && st.phase === 'explore' && (
               <div style={{ fontSize: compact ? 9.5 : 10.5, color: '#6A4A12', background: '#FFF8E1', border: '1px solid #FFE082', borderRadius: 8, padding: '5px 8px', lineHeight: 1.5 }}>
-                🎯 换 3 个不同屏距 L（0.40~0.90 m）各测一组：λ = d·Δy/L（d = 0.20 mm，Δy = Δx / n）→ 看算出的 λ 是否相同。
+                {single
+                  ? <>🎯 单缝衍射：看屏上<b>中央亮纹又宽又亮</b>。屏距 L = {st.L.toFixed(2)} m 时第一暗纹在 ±{fdNow.toFixed(2)} mm，中央亮纹宽 W ≈ {wTheo.toFixed(2)} mm。把 A、B 分别对准左右第一暗纹，验证 a = 2λL/W（标注 a = 0.10 mm）；再拖光屏看 L 变大时 W 的变化。</>
+                  : <>🎯 换 3 个不同屏距 L（0.40~0.90 m）各测一组：λ = d·Δy/L（d = 0.20 mm，Δy = Δx / n）→ 看算出的 λ 是否相同。</>}
               </div>
             )}
 
-            <button
-              type="button"
-              className="idf-record"
-              style={{ ...BS.primary, ...(recOk ? null : BS.primaryBusy), ...(compact ? { fontSize: 10.5, padding: '6px 3px' } : null) }}
-              disabled={!recOk}
-              onClick={record}
-            >
-              {recordLabel}
-            </button>
+            {!single && (
+              <button
+                type="button"
+                className="idf-record"
+                style={{ ...BS.primary, ...(recOk ? null : BS.primaryBusy), ...(compact ? { fontSize: 10.5, padding: '6px 3px' } : null) }}
+                disabled={!recOk}
+                onClick={record}
+              >
+                {recordLabel}
+              </button>
+            )}
           </>
         )}
 
         {st.phase !== 'build' && (
           <div style={BS.readRow}>
-            {[
-              { key: 'l', label: compact ? 'L' : '屏距 L', value: lVal, color: NAVY },
-              { key: 'd', label: compact ? 'Δy' : '条纹间距 Δy', value: dyVal, color: RED },
-              { key: 'w', label: compact ? 'λ' : '测得波长 λ', value: lamVal, color: '#2E7D32' },
-            ].map(c => (
+            {readCards.map(c => (
               <div key={c.key} style={{ ...BS.readCard, ...(compact ? { padding: '3px 4px', fontSize: 8.5 } : null) }}>
                 <span>{c.label}</span>
                 <b style={{ color: c.color, fontSize: compact ? 10.5 : 11.5, lineHeight: 1.3 }}>{c.value}</b>
@@ -797,7 +956,7 @@ export default function NbInterferenceDiffractionLab() {
           </div>
         )}
 
-        {st.phase !== 'build' && (
+        {st.phase !== 'build' && !single && (
           <div style={BS.tableBox}>
             <div style={BS.tableTitle}>{compact ? '📒 实验记录' : '📒 实验记录（3 组不同屏距 L）'}</div>
             <table style={{ ...BS.table, ...(compact ? { fontSize: 8.6 } : { fontSize: 9.8 }) }}>
@@ -836,6 +995,21 @@ export default function NbInterferenceDiffractionLab() {
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {st.phase !== 'build' && single && (
+          <div style={BS.tableBox} data-role="single-notes">
+            <div style={BS.tableTitle}>{compact ? '🔎 单缝衍射（观察 + 验证）' : '🔎 单缝衍射（观察 + 验证缝宽）'}</div>
+            <div style={{ fontSize: compact ? 9 : 9.8, color: '#37474F', lineHeight: 1.6, padding: '4px 6px' }}>
+              单缝片标注 a = {A_SINGLE.toFixed(2)} mm，红光 λ = 650 nm。屏上图案：<b>中央亮纹又宽又亮</b>，两侧亮纹约为中央的一半宽、亮度迅速变暗。
+              <br />拖光屏改 L（0.40~0.90 m）：L = 0.40 m 时 W ≈ {singleCentralWidthMm(0.40).toFixed(2)} mm，L = 0.90 m 时 W ≈ {singleCentralWidthMm(0.90).toFixed(2)} mm —— <b>L 越大、缝越窄，衍射越明显</b>。
+              <br />{!st.laserOn
+                ? '打开激光器开关后，屏上出现红色单缝衍射图样。'
+                : singleOk
+                  ? `✓ 实测中央亮纹宽 W = B − A = ${wNow.toFixed(2)} mm，算得 a = 2λL/W = ${aNow.toFixed(3)} mm，与标注的 ${A_SINGLE.toFixed(2)} mm 一致。`
+                  : `当前 L = ${st.L.toFixed(2)} m：把游标 A 拖到中央亮纹左侧最暗处、B 拖到右侧最暗处（第一暗纹在 ±${fdNow.toFixed(2)} mm 附近）。`}
+            </div>
           </div>
         )}
 
