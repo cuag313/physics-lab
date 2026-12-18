@@ -309,7 +309,7 @@ function drawRig(ctx, cx, yTop, {
   const massW = 20
   const massH = 22
   const eq = baseY - base.h - 46
-  const massCX = cx + 10
+  const massCX = cx // 振子与弹簧、挂钩同一竖直轴线（正挂在弹簧下端，不偏摆）
   const massCY = eq + ampPx
   const hookY = yTop + 8 + (withMotor ? Math.sin(motorAngle) * 2.2 : 0)
 
