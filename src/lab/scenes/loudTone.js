@@ -4,7 +4,7 @@
  * API：
  *   unlock()                                 —— 在用户手势里调用，创建/恢复 AudioContext
  *   tone(freq, level, { dur, delay })        —— 演示纯音（正弦 + 少量三角波），固定频率、不同电平 → 听响度变化
- *   fork(level)                              —— 敲击音叉（440 Hz 基频 + 2.76f、5.4f 泛音 + 敲击瞬态，指数衰减）
+ *   fork(level, { delay })                   —— 敲击音叉（440 Hz 基频 + 2.76f、5.4f 泛音 + 敲击瞬态，指数衰减）
  *   tick(level, { delay })                   —— 界面轻提示音
  *   stop()                                   —— 立即停止所有正在发声的节点
  *   close()                                  —— 释放 AudioContext
@@ -83,12 +83,12 @@ export function createLoudTone() {
     track(o1, o2)
   }
 
-  /** 敲击音叉：440 Hz 基频 + 2.76f / 5.4f 泛音（自由-自由杆振动模态），起音“叮”后指数衰减 */
-  function fork(level = 0.6) {
+  /** 敲击音叉：440 Hz 基频 + 2.76f / 5.4f 泛音（自由-自由杆振动模态），起音“叮”后指数衰减；delay 用于等敲击锤挥到叉臂 */
+  function fork(level = 0.6, { delay = 0 } = {}) {
     const c = ensure()
     if (!c) return
     const f = 440
-    const t0 = c.currentTime
+    const t0 = c.currentTime + Math.max(0, delay)
     const dur = 1.9
     const lv = Math.max(0.012, Math.min(1, level)) * 0.55
 

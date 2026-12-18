@@ -21,7 +21,7 @@ import { createLoudTone } from './loudTone'
  *     响度级 = 75 + 20·lg(A/0.75) → 61~75 dB；频率始终 440 Hz（音调不变）
  *   - 画面振动为高频慢放 + 放大示意；声音由 loudTone.fork 按真实频率 440 Hz 合成，电平按档位示意
  *
- * 装配顺序：音叉 → 铁架台与乒乓球 → 话筒 → 示波器；装齐后拖滑块选力度，点「▶ 敲击音叉」或直接点音叉。
+ * 装配顺序：音叉 → 铁架台与乒乓球 → 话筒 → 示波器；装齐后拖滑块选力度，点「▶ 敲击音叉」或点画布上的敲击锤。
  */
 
 const DESIGN_W = 720
@@ -30,35 +30,47 @@ const FONT = '"Microsoft YaHei", sans-serif'
 const MONO = '"Consolas","Courier New",monospace'
 
 const PX_PER_CM = 8 // 1 cm = 8 px
-const TABLE_Y = 120 // 桌面线（器材立足处）
-const DESK_BOTTOM = 158 // 桌面木板下缘
+const TABLE_Y = 124 // 桌面线（器材立足处）
+const DESK_BOTTOM = 162 // 桌面木板下缘
 const FORK_X = -20
-const FORK_TOP = -6 // 叉尖（圆头线帽会再向上延 3.5 px → 外缘约 −9.5）
-const FORK_UBOT = 49.5 // U 形底部中心线
-const FORK_STEM_BOT = TABLE_Y - 48 // 72：共鸣箱顶面
 const BOX_X = FORK_X - 80 // 共鸣箱 160 宽：−100..60
 const BOX_W = 20 * PX_PER_CM
-const BOX_TOP = TABLE_Y - 6 * PX_PER_CM // 72
 const BOX_H = 6 * PX_PER_CM // 48
-const TINE_HALF = 13.5 // 叉臂中心线到音叉中心
+const BOX_TOP = TABLE_Y - BOX_H // 76：共鸣箱顶面
+const FORK_STEM_BOT = BOX_TOP // 76：叉柄插入共鸣箱
+const FORK_TOP = BOX_TOP - 78 // −2：叉尖中心线（圆头线帽再向上 3.5 px → 外缘约 −5.5）
+const FORK_UBOT = FORK_TOP + 55.5 // 53.5：U 形底部中心线（音叉总高约 10.2 cm）
+const TINE_HALF = 13.5 // 叉臂中心线到音叉中心线
 const PIVOT_X = 13
-const PIVOT_Y = -40
+/* 细线长 12 cm = 96 px：把悬点抬到 y = −82，乒乓球静止时球心在 y = 14，
+ * 正好贴住右叉臂的上端（叉臂外缘 −5.5 ~ 57），被弹开时摆到叉臂上部。 */
+const PIVOT_Y = TABLE_Y - 206 // −82（顶卡下缘 −98，横杆在卡片下方 16 px）
+const POLE_CM = 25 // 立柱 25 cm = 200 px：底座顶 y = 110 → 立柱顶 y = −90
+const POLE_TOP = TABLE_Y - 14 - POLE_CM * PX_PER_CM // −90：立柱顶（在卡片下缘 −98 之下）
 const BALL_R = (BALL_DIAM_MM / 10) * PX_PER_CM / 2 // Ø4 cm → r = 16 px
 const THREAD_PX = THREAD_CM * PX_PER_CM // 96 px
 const STAND_X = -150
 const MIC_X = 165
 const MIC_HEAD_Y = 46
-const CYCLE_MS = 2200
+const IMPACT_S = 0.32 // 敲击锤从桌面挥到击中左叉臂所需时间
+const RETURN_S = 0.5 // 敲击后收回到桌面的时间
+const CYCLE_MS = 2550 // IMPACT_S + 振动/摆动 2.2 s
+/* 敲击锤：平放在共鸣箱右侧桌面上（REST），敲击时沿弧线挥到左叉臂外侧（HIT） */
+const MALLET_REST = { x: 82, y: 104, ang: 0 }
+const MALLET_HIT = { x: -56, y: 18, ang: 130 } // 锤头右缘约 −37 = 左叉臂外缘，正对叉臂上段
+const MALLET_PATH = [
+  { x: 82, y: 104 }, { x: 96, y: -44 }, { x: -90, y: -78 }, { x: -56, y: 18 },
+] // 三次贝塞尔：先提起、越过头顶、从左侧落下敲击
 
 const ORDER = ['fork', 'stand', 'mic', 'scope']
 const PART_INFO = {
-  fork: { name: '音叉', tip: '440 Hz 音叉（高约 10 cm、宽约 4.3 cm）+ 木质共鸣箱 20×6 cm，放大声音' },
-  stand: { name: '铁架台与乒乓球', tip: '底座 12×8 cm、立柱 20 cm、横杆约 20 cm；细线长 12 cm 悬挂 Ø40 mm 乒乓球' },
+  fork: { name: '音叉', tip: '440 Hz 音叉（高约 10 cm、宽约 4.3 cm）+ 木质共鸣箱 20×6 cm + 橡胶敲击锤，放大声音' },
+  stand: { name: '铁架台与乒乓球', tip: '底座 12×8 cm、立柱 25 cm、横杆约 20 cm；细线长 12 cm 悬挂 Ø40 mm 乒乓球，静止时贴在右叉臂上端' },
   mic: { name: '话筒', tip: '桌面话筒对准音叉拾音，把空气振动变成电信号' },
   scope: { name: '示波器', tip: '时基 2 ms/格（满屏 20 ms），纵向每格 0.15 mm；看波形峰高（振幅）' },
 }
 const INSTALL_MSG = {
-  fork: '✓ 音叉（440 Hz，高约 10 cm）和共鸣箱（20×6 cm）放到桌上了：敲击时叉臂振动，共鸣箱放大声音。',
+  fork: '✓ 音叉（440 Hz，高约 10 cm）、共鸣箱（20×6 cm）和敲击锤放到桌上了：敲击时用敲击锤敲叉臂，共鸣箱放大声音。',
   stand: '✓ 铁架台和乒乓球装好了：细线长 12 cm 悬挂 Ø40 mm 乒乓球，静止时正好贴住右叉臂。',
   mic: '✓ 话筒放好了：对准音叉拾音，把振动变成电信号送给示波器。',
   scope: '✓ 示波器接好了：时基 2 ms/格（满屏 20 ms）。器材齐了！拖滑块选力度，点「▶ 敲击音叉」。',
@@ -348,30 +360,31 @@ function drawStand(ctx) {
   ctx.beginPath()
   ctx.ellipse(STAND_X, TABLE_Y + 1, 52, 4.5, 0, 0, Math.PI * 2)
   ctx.fill()
-  const bg = ctx.createLinearGradient(0, 106, 0, 122)
+  const baseTop = TABLE_Y - 14 // 110
+  const bg = ctx.createLinearGradient(0, baseTop, 0, baseTop + 16)
   bg.addColorStop(0, '#4A5864')
   bg.addColorStop(0.45, '#2E3A44')
   bg.addColorStop(1, '#1B242C')
-  rr(ctx, STAND_X - 48, 106, 96, 16, 4)
+  rr(ctx, STAND_X - 48, baseTop, 96, 16, 4)
   ctx.fillStyle = bg
   ctx.fill()
   ctx.strokeStyle = '#0E151B'
   ctx.lineWidth = 1.2
   ctx.stroke()
-  rr(ctx, STAND_X - 46, 107, 92, 3, 1.5)
+  rr(ctx, STAND_X - 46, baseTop + 1, 92, 3, 1.5)
   ctx.fillStyle = 'rgba(190,215,230,0.28)'
   ctx.fill()
 
-  /* 立柱 Φ6 mm（5 px 宽）× 20 cm（160 px） */
+  /* 立柱 Φ6 mm（5 px 宽）× 25 cm（200 px）：从底座到 POLE_TOP = −90 */
   const pg = ctx.createLinearGradient(STAND_X - 2.5, 0, STAND_X + 2.5, 0)
   pg.addColorStop(0, '#5E6D78')
   pg.addColorStop(0.4, '#DCE5EA')
   pg.addColorStop(1, '#586771')
   ctx.fillStyle = pg
-  ctx.fillRect(STAND_X - 2.5, -52, 5, 160)
+  ctx.fillRect(STAND_X - 2.5, POLE_TOP, 5, baseTop - POLE_TOP)
   ctx.strokeStyle = '#26323A'
   ctx.lineWidth = 0.9
-  ctx.strokeRect(STAND_X - 2.5, -52, 5, 160)
+  ctx.strokeRect(STAND_X - 2.5, POLE_TOP, 5, baseTop - POLE_TOP)
 
   /* 十字夹 */
   rr(ctx, STAND_X - 9, PIVOT_Y - 8, 18, 15, 3)
@@ -562,12 +575,136 @@ function drawMic(ctx, clock, active) {
   ctx.restore()
 }
 
+/* ================= 敲击锤（橡胶锤头 + 木柄） ================= */
+function bezier3(t) {
+  const [p0, p1, p2, p3] = MALLET_PATH
+  const u = 1 - t
+  const a = u * u * u
+  const b = 3 * u * u * t
+  const c = 3 * u * t * t
+  const d = t * t * t
+  return {
+    x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+    y: a * p0.y + b * p1.y + c * p2.y + d * p3.y,
+  }
+}
+
+/** 敲击锤姿态：localT 为相对“点敲击”时刻的秒数；返回锤头中心 (x, y)、手柄方向角 ang（度） */
+function malletPose(localT) {
+  const smooth = u => u * u * (3 - 2 * u)
+  if (localT < 0 || localT >= IMPACT_S + RETURN_S) {
+    return { x: MALLET_REST.x, y: MALLET_REST.y, ang: MALLET_REST.ang, swinging: false, hit: false }
+  }
+  if (localT < IMPACT_S) {
+    const u = localT / IMPACT_S
+    const e = Math.pow(u, 1.5) // 加速挥下
+    const p = bezier3(e)
+    return { x: p.x, y: p.y, ang: MALLET_HIT.ang * e, swinging: true, hit: false }
+  }
+  const v = (localT - IMPACT_S) / RETURN_S
+  const e = 1 - smooth(v) // 从击中点沿原弧线收回桌面
+  const p = bezier3(e)
+  return { x: p.x, y: p.y, ang: MALLET_HIT.ang * e, swinging: true, hit: v < 0.14 }
+}
+
+function drawMallet(ctx, pose, clock) {
+  const { x, y, ang, swinging, hit } = pose
+  ctx.save()
+  /* 桌面接触阴影（静止放在桌上时） */
+  if (!swinging) {
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'
+    ctx.beginPath()
+    ctx.ellipse(MALLET_REST.x + 10, TABLE_Y + 1, 42, 3.4, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  /* 挥动轨迹虚线 */
+  if (swinging) {
+    ctx.strokeStyle = 'rgba(255,214,150,0.26)'
+    ctx.lineWidth = 1.8
+    ctx.setLineDash([4, 4])
+    ctx.beginPath()
+    for (let i = 0; i <= 12; i++) {
+      const p = bezier3(i / 12)
+      if (i === 0) ctx.moveTo(p.x, p.y)
+      else ctx.lineTo(p.x, p.y)
+    }
+    ctx.stroke()
+    ctx.setLineDash([])
+  }
+
+  ctx.translate(x, y)
+  ctx.rotate((ang * Math.PI) / 180)
+  /* 木柄（沿 +x 方向，长 62 px ≈ 7.8 cm） */
+  const hg = ctx.createLinearGradient(0, -4.5, 0, 4.5)
+  hg.addColorStop(0, '#E2B57C')
+  hg.addColorStop(0.5, '#C08A52')
+  hg.addColorStop(1, '#8A5A30')
+  rr(ctx, 5, -4.2, 62, 8.4, 4)
+  ctx.fillStyle = hg
+  ctx.fill()
+  ctx.strokeStyle = '#4A2C14'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  /* 柄尾握把圆头 */
+  ctx.beginPath()
+  ctx.arc(67, 0, 5.2, 0, Math.PI * 2)
+  ctx.fillStyle = '#B67E47'
+  ctx.fill()
+  ctx.stroke()
+  /* 金属箍 */
+  rr(ctx, 10, -5, 4.5, 10, 1.5)
+  ctx.fillStyle = '#9AA8B2'
+  ctx.fill()
+  ctx.strokeStyle = '#3A4852'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  /* 橡胶锤头（20 × 34 px，深灰橡胶 + 高光） */
+  const rg = ctx.createLinearGradient(-10, -17, 10, 17)
+  rg.addColorStop(0, '#5A6771')
+  rg.addColorStop(0.45, '#37434C')
+  rg.addColorStop(1, '#1B242B')
+  rr(ctx, -10, -17, 20, 34, 6)
+  ctx.fillStyle = rg
+  ctx.fill()
+  ctx.strokeStyle = '#0D1318'
+  ctx.lineWidth = 1.3
+  ctx.stroke()
+  /* 高光条 + 胶面凹槽 */
+  rr(ctx, -6.5, -13, 4, 26, 2)
+  ctx.fillStyle = 'rgba(210,230,245,0.28)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(10,15,20,0.55)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(-8, 0)
+  ctx.lineTo(8, 0)
+  ctx.stroke()
+  ctx.restore()
+
+  /* 击中瞬间：左叉臂外缘的小冲击线 */
+  if (hit) {
+    ctx.save()
+    const ax = FORK_X - TINE_HALF - 3.5 // 左叉臂外缘 x = −37
+    ctx.strokeStyle = 'rgba(255,213,79,0.95)'
+    ctx.lineWidth = 1.6
+    const k = 0.8 + 0.2 * Math.sin(clock * 40)
+    for (let i = 0; i < 5; i++) {
+      const a = ((-70 + i * 35) * Math.PI) / 180
+      ctx.beginPath()
+      ctx.moveTo(ax + Math.cos(a) * 3, MALLET_HIT.y + Math.sin(a) * 3)
+      ctx.lineTo(ax + Math.cos(a) * (7 + (i % 2) * 2.5) * k, MALLET_HIT.y + Math.sin(a) * (7 + (i % 2) * 2.5) * k)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+}
+
 /* ================= 顶部两张卡：示波器 + 响度计 ================= */
-function drawScopeCard(ctx, s) {
+function drawScopeCard(ctx, s, activeK) {
   const x0 = -344
-  const y0 = -160
+  const y0 = -180
   const cw = 324
-  const ch = 104
+  const ch = 82
   ctx.save()
   rr(ctx, x0, y0, cw, ch, 10)
   const pg = ctx.createLinearGradient(0, y0, 0, y0 + ch)
@@ -579,15 +716,17 @@ function drawScopeCard(ctx, s) {
   ctx.lineWidth = 1.2
   ctx.stroke()
 
-  txt(ctx, '📟 示波器（话筒拾音 · 波形）', x0 + 12, y0 + 15, '#CFE3F2', 10.2, 'left', 800)
-  const kShow = s.vib ? s.vib.k : (s.last ? s.last.k : null)
-  txt(ctx, kShow ? `峰高 A = ${kShow} 格` : '待机', x0 + cw - 12, y0 + 15, kShow ? '#FFD54F' : '#78909C', 8.8, 'right', 800)
+  txt(ctx, '📟 示波器（话筒拾音 · 波形）', x0 + 12, y0 + 12, '#CFE3F2', 9.8, 'left', 800)
+  const kShow = activeK != null ? activeK : (s.last ? s.last.k : null)
+  const live = activeK != null
+  txt(ctx, kShow ? `峰高 A = ${kShow} 格` : '待机', x0 + cw - 12, y0 + 12, live ? '#FFD54F' : (kShow ? '#B9F6CA' : '#78909C'), 8.6, 'right', 800)
 
   /* 屏幕 */
   const sx = x0 + 10
-  const sy = y0 + 25
+  const sy = y0 + 21
   const sw = cw - 20
-  const sh = 60
+  const sh = 48
+  const DY = 4.4 // 纵向每格 4.4 px（0.15 mm/格，峰高最大 5 格 = 22 px，屏半高 24 px）
   rr(ctx, sx, sy, sw, sh, 5)
   const sg = ctx.createLinearGradient(0, sy, 0, sy + sh)
   sg.addColorStop(0, '#0D231B')
@@ -602,7 +741,7 @@ function drawScopeCard(ctx, s) {
   ctx.save()
   rr(ctx, sx + 1, sy + 1, sw - 2, sh - 2, 4.5)
   ctx.clip()
-  /* 网格：横向 10 格（2 ms/格），纵向每 5 px 一格（0.15 mm/格） */
+  /* 网格：横向 10 格（2 ms/格），纵向每 4.4 px 一格（0.15 mm/格） */
   ctx.strokeStyle = 'rgba(110,220,160,0.13)'
   ctx.lineWidth = 0.8
   for (let i = 1; i < 10; i++) {
@@ -614,7 +753,7 @@ function drawScopeCard(ctx, s) {
   }
   for (let d = 1; d <= 5; d++) {
     for (const sgn of [-1, 1]) {
-      const gy = iy + sgn * d * 5
+      const gy = iy + sgn * d * DY
       if (gy > sy + 1 && gy < sy + sh - 1) {
         ctx.beginPath()
         ctx.moveTo(sx, gy)
@@ -630,8 +769,8 @@ function drawScopeCard(ctx, s) {
   ctx.lineTo(sx + sw, iy)
   ctx.stroke()
 
-  if (kShow) {
-    const amp = 5 * kShow
+  if (kShow && (live || !s.vib)) {
+    const amp = DY * kShow
     const wx = sx + 4
     const ww = sw - 8
     ctx.strokeStyle = '#7CFFB2'
@@ -674,22 +813,23 @@ function drawScopeCard(ctx, s) {
     ctx.moveTo(sx + 6, iy)
     ctx.lineTo(sx + sw - 6, iy)
     ctx.stroke()
-    txt(ctx, '点「▶ 敲击音叉」看波形', sx + sw / 2, iy - 14, 'rgba(170,210,190,0.8)', 8.2, 'center', 700)
+    txt(ctx, '点「▶ 敲击音叉」看波形', sx + sw / 2, iy - 11, 'rgba(170,210,190,0.8)', 8.0, 'center', 700)
   }
   ctx.restore()
 
-  txt(ctx, '时基 2 ms/格（满屏 20 ms）· 峰高看振幅，疏密看频率（440 Hz）', x0 + cw / 2, y0 + ch - 8, '#8AA4B5', 7.4, 'center', 600)
+  txt(ctx, '时基 2 ms/格（满屏 20 ms）· 峰高看振幅，疏密看频率（440 Hz）', x0 + cw / 2, y0 + ch - 7, '#8AA4B5', 7.4, 'center', 600)
   ctx.restore()
 }
 
 function drawLoudCard(ctx, s) {
   const x0 = 0
-  const y0 = -160
+  const y0 = -180
   const cw = 344
-  const ch = 104
+  const ch = 82
   const last = s.last
-  const kCur = s.vib ? s.vib.k : (last ? last.k : null)
+  const kCur = last ? last.k : null
   const dbNow = last ? Math.round(last.db) : null
+  const live = !!s.vib
   ctx.save()
   rr(ctx, x0, y0, cw, ch, 10)
   const pg = ctx.createLinearGradient(0, y0, 0, y0 + ch)
@@ -697,35 +837,35 @@ function drawLoudCard(ctx, s) {
   pg.addColorStop(1, '#0B1319')
   ctx.fillStyle = pg
   ctx.fill()
-  ctx.strokeStyle = s.vib ? 'rgba(255,183,77,0.75)' : 'rgba(120,160,185,0.45)'
-  ctx.lineWidth = s.vib ? 1.8 : 1.2
+  ctx.strokeStyle = live ? 'rgba(255,183,77,0.75)' : 'rgba(120,160,185,0.45)'
+  ctx.lineWidth = live ? 1.8 : 1.2
   ctx.stroke()
 
-  txt(ctx, '🔊 响度计：振幅 ↔ 响度', x0 + 12, y0 + 15, '#CFE3F2', 10.2, 'left', 800)
-  txt(ctx, `音叉 ${FORK_FREQ} Hz（音调不变）`, x0 + cw - 12, y0 + 15, '#90A4AE', 7.8, 'right', 700)
+  txt(ctx, '🔊 响度计：振幅 ↔ 响度', x0 + 12, y0 + 12, '#CFE3F2', 9.8, 'left', 800)
+  txt(ctx, `音叉 ${FORK_FREQ} Hz（音调不变）`, x0 + cw - 12, y0 + 12, '#90A4AE', 7.4, 'right', 700)
 
   if (kCur) {
-    txt(ctx, `敲击力度：${kCur} 档（${strengthWord(kCur)}）`, x0 + 12, y0 + 34, '#B0BEC5', 9.0, 'left', 700)
-    txt(ctx, `音叉振幅 A = ${ampOf(kCur)} mm（峰高 ${gridsOf(kCur)} 格）`, x0 + 12, y0 + 49, '#B0BEC5', 9.0, 'left', 700)
+    txt(ctx, `敲击力度：${kCur} 档（${strengthWord(kCur)}）`, x0 + 12, y0 + 28, '#B0BEC5', 8.4, 'left', 700)
+    txt(ctx, `音叉振幅 A = ${ampOf(kCur)} mm（峰高 ${gridsOf(kCur)} 格）`, x0 + 12, y0 + 41, '#B0BEC5', 8.4, 'left', 700)
   } else {
-    txt(ctx, `敲击力度：— 档（拖滑块选 ${STRENGTH_MIN}~${STRENGTH_MAX} 档）`, x0 + 12, y0 + 34, '#B0BEC5', 9.0, 'left', 700)
-    txt(ctx, '音叉振幅 A = — （峰高 — 格）', x0 + 12, y0 + 49, '#B0BEC5', 9.0, 'left', 700)
+    txt(ctx, `敲击力度：— 档（拖滑块选 ${STRENGTH_MIN}~${STRENGTH_MAX} 档）`, x0 + 12, y0 + 28, '#B0BEC5', 8.4, 'left', 700)
+    txt(ctx, '音叉振幅 A = — （峰高 — 格）', x0 + 12, y0 + 41, '#B0BEC5', 8.4, 'left', 700)
   }
 
   if (last) {
     ctx.save()
-    ctx.font = `800 21px ${MONO}`
+    ctx.font = `800 18.5px ${MONO}`
     const fw = ctx.measureText(`${dbNow}`).width
     ctx.restore()
-    txt(ctx, `${dbNow}`, x0 + 12, y0 + 72, '#69F0AE', 21, 'left', 800, MONO)
-    txt(ctx, 'dB', x0 + 12 + fw + 4, y0 + 75, '#69F0AE', 10.5, 'left', 800, MONO)
-    txt(ctx, '近似响度级', x0 + 12 + fw + 26, y0 + 76, '#78909C', 8.2, 'left', 700)
-    txt(ctx, `响度：${last.word} · 弹开 ${last.ball} cm`, x0 + cw - 12, y0 + 72, '#FFD54F', 9.4, 'right', 800)
+    txt(ctx, `${dbNow}`, x0 + 12, y0 + 60, '#69F0AE', 18.5, 'left', 800, MONO)
+    txt(ctx, 'dB', x0 + 12 + fw + 4, y0 + 62.5, '#69F0AE', 9.5, 'left', 800, MONO)
+    txt(ctx, '近似响度级', x0 + 12 + fw + 24, y0 + 63, '#78909C', 7.6, 'left', 700)
+    txt(ctx, `响度：${last.word} · 弹开 ${last.ball} cm`, x0 + cw - 12, y0 + 60, '#FFD54F', 8.8, 'right', 800)
   } else {
-    txt(ctx, '— —', x0 + 12, y0 + 72, '#78909C', 16, 'left', 800, MONO)
-    txt(ctx, '调好力度，点「▶ 敲击音叉」', x0 + 62, y0 + 73, '#90A4AE', 9.0, 'left', 700)
+    txt(ctx, '— —', x0 + 12, y0 + 60, '#78909C', 14, 'left', 800, MONO)
+    txt(ctx, '调好力度，点「▶ 敲击音叉」或点敲击锤', x0 + 56, y0 + 61, '#90A4AE', 8.4, 'left', 700)
   }
-  txt(ctx, '敲得越用力 → 振幅越大 → 响度越大（频率不变，音调不变）', x0 + 12, y0 + ch - 9, '#78909C', 7.9, 'left', 600)
+  txt(ctx, '敲得越用力 → 振幅越大 → 响度越大（频率不变，音调不变）', x0 + 12, y0 + ch - 7, '#78909C', 7.4, 'left', 600)
   ctx.restore()
 }
 
@@ -733,67 +873,76 @@ function drawLoudCard(ctx, s) {
 function summaryText(s) {
   if (s.phase === 'build') return '先把器材按顺序装好：音叉 → 铁架台与乒乓球 → 话筒 → 示波器'
   const vib = s.vib
-  if (vib) return `正在敲击 ${vib.k} 档：振幅 ${ampOf(vib.k)} mm → 乒乓球弹开 ${ballOf(vib.k)} cm → 约 ${loudnessDb(vib.k)} dB · 听一听响度`
+  if (vib) return `正在敲击 ${vib.k} 档：敲击锤敲音叉 → 振幅 ${ampOf(vib.k)} mm → 乒乓球弹开 ${ballOf(vib.k)} cm → 约 ${loudnessDb(vib.k)} dB · 听一听响度`
   if (s.last) return `${s.last.k} 档：A = ${s.last.A} mm，乒乓球弹开 ${s.last.ball} cm，约 ${s.last.db} dB（响度${s.last.word}）；敲得越重 → 振幅越大 → 响度越大`
-  return '拖动滑块选敲击力度（1~5 档），点「▶ 敲击音叉」听响度、看振幅 A 与乒乓球的弹开距离 s'
+  return '拖动滑块选敲击力度（1~5 档），点「▶ 敲击音叉」或点敲击锤：听响度、看振幅 A 与乒乓球的弹开距离 s'
 }
 
 function drawScene(ctx, s, W, clock) {
   const inst = s.installed
   const ox = W > 760 ? 110 : 0
   const vib = s.vib
+  /* 挥锤 → 击中（t0 + IMPACT_S）后音叉才开始振动、乒乓球才被弹开、示波器才出波 */
+  const sinceClick = vib ? clock - vib.t0 : -1
+  const vibT = vib ? sinceClick - IMPACT_S : -1
+  const vibrating = !!vib && vibT >= 0
+  const activeK = vibrating ? vib.k : null
 
   drawRoom(ctx, W, DESIGN_H)
   drawDesk(ctx)
 
-
   /* ---- 桌面器材（按安装顺序） ---- */
   if (inst.fork) {
-    const blur = vib ? 1.2 + vib.k * 0.62 * (0.75 + 0.25 * Math.sin(clock * 22)) : 0
-    drawResonator(ctx, vib ? 0.5 + 0.5 * Math.abs(Math.sin(clock * 14)) : 0)
+    const blur = vibrating ? 1.2 + vib.k * 0.62 * (0.75 + 0.25 * Math.sin(clock * 22)) : 0
+    drawResonator(ctx, vibrating ? 0.5 + 0.5 * Math.abs(Math.sin(clock * 14)) : 0)
     drawFork(ctx, blur, clock)
-    txt(ctx, `${FORK_FREQ} Hz 音叉`, -142, 8, '#FFE9C8', 8.4, 'left', 800)
-    txt(ctx, '高约 10 cm', -142, 22, '#90A4AE', 7.4, 'left', 600)
+    txt(ctx, `${FORK_FREQ} Hz 音叉`, -142, 6, '#FFE9C8', 8.4, 'left', 800)
+    txt(ctx, '高约 10 cm', -142, 20, '#90A4AE', 7.4, 'left', 600)
   }
   if (inst.stand) {
     drawStand(ctx)
-    const localT = vib ? clock - vib.t0 : -1
-    const theta = vib ? swingTheta(vib.k, localT) : 0
+    const theta = vibrating ? swingTheta(vib.k, vibT) : 0
     const kPeak = vib ? vib.k : (s.last ? s.last.k : null)
     drawBall(ctx, theta, true, kPeak)
   }
+  if (inst.fork) {
+    /* 敲击锤：放在共鸣箱右侧桌面，敲击时沿弧线挥上去敲左叉臂 */
+    const pose = malletPose(vib ? sinceClick : (s.last ? 99 : -1))
+    drawMallet(ctx, pose, clock)
+    txt(ctx, '敲击锤', MALLET_REST.x + 22, TABLE_Y + 16, '#FBE9D0', 8.2, 'center', 800)
+  }
   if (inst.mic) {
-    drawMic(ctx, clock, !!vib)
+    drawMic(ctx, clock, vibrating)
     txt(ctx, '话筒', MIC_X + 20, MIC_HEAD_Y, '#FFE0B2', 8.6, 'left', 800)
   }
 
   /* ---- 顶部两张卡：示波器 + 响度计 ---- */
   if (inst.scope) {
-    drawScopeCard(ctx, s)
+    drawScopeCard(ctx, s, activeK)
     drawLoudCard(ctx, s)
   } else {
-    drawGhostBox(ctx, -182, -108, 324, 100, '示波器（看波形）', clock)
-    drawGhostBox(ctx, 172, -108, 344, 100, '响度计（dB / 振幅）', clock)
+    drawGhostBox(ctx, -182, -139, 324, 82, '示波器（看波形）', clock)
+    drawGhostBox(ctx, 172, -139, 344, 82, '响度计（dB / 振幅）', clock)
   }
 
   /* ---- 未安装器材的幽灵框 ---- */
-  if (!inst.fork) drawGhostBox(ctx, FORK_X, 44, 80, 140, '音叉 440 Hz', clock)
-  if (!inst.stand) drawGhostBox(ctx, -142, 40, 112, 146, '铁架台 + 乒乓球', clock)
+  if (!inst.fork) drawGhostBox(ctx, FORK_X, 36, 80, 140, '音叉 440 Hz', clock)
+  if (!inst.stand) drawGhostBox(ctx, -122, 16, 156, 204, '铁架台 + 乒乓球', clock)
   if (!inst.mic) drawGhostBox(ctx, MIC_X + 2, 62, 56, 112, '话筒', clock)
 
   /* ---- 底部说明两行 ---- */
-  txt(ctx, `音叉 ${FORK_FREQ} Hz（标准音 A4）· 共鸣箱 20×6 cm · 乒乓球 Ø40 mm（细线长 ${THREAD_CM} cm）· 1 cm = ${PX_PER_CM} px（全程 1:1）`, 0, 181, '#CFD8DC', 9.2, 'center', 700)
-  txt(ctx, `拖动滑块选敲击力度 ${STRENGTH_MIN}~${STRENGTH_MAX} 档，点「▶ 敲击音叉」或直接点画布上的音叉 · 画面振动为放大慢放示意，声音为真实频率`, 0, 198, '#78909C', 8.1, 'center', 600)
+  txt(ctx, `音叉 ${FORK_FREQ} Hz（标准音 A4）· 共鸣箱 20×6 cm · 乒乓球 Ø40 mm（细线长 ${THREAD_CM} cm）· 1 cm = ${PX_PER_CM} px（全程 1:1）`, 0, 184, '#CFD8DC', 9.2, 'center', 700)
+  txt(ctx, `拖动滑块选敲击力度 ${STRENGTH_MIN}~${STRENGTH_MAX} 档，点「▶ 敲击音叉」或点击画布上的敲击锤 · 画面振动为放大慢放示意，声音为真实频率`, 0, 200, '#78909C', 8.1, 'center', 600)
 
   /* ---- 顶部阶段标题 ---- */
   const count = ORDER.filter(k => inst[k]).length
   const head = s.phase === 'build'
     ? `① 装器材（${count}/4）：按顺序点右侧器材台卡片`
     : vib
-      ? '② 敲击中：音叉振动 → 乒乓球被弹开 → 话筒拾音 → 示波器看振幅'
+      ? '② 敲击中：敲击锤敲叉臂 → 乒乓球被弹开 → 话筒拾音 → 示波器看振幅'
       : s.last
         ? '② 对比不同力度：拖滑块改力度，再敲击看振幅与 dB'
-        : '② 调好力度，点「▶ 敲击音叉」（或点画布上的音叉）：听响度、看振幅'
+        : '② 调好力度，点「▶ 敲击音叉」（或点画布上的敲击锤）：听响度、看振幅'
   txt(ctx, head, -344 + ox, -214, '#E8F1F6', 13, 'left', 800)
   txt(
     ctx,
@@ -943,13 +1092,14 @@ export default function NbSoundLoudnessLab() {
     const k = s.k
     const tone = getTone()
     tone.unlock()
-    tone.fork(k / STRENGTH_MAX)
+    tone.fork(k / STRENGTH_MAX, { delay: IMPACT_S })
     const A = ampOf(k)
     const sCm = ballOf(k)
     const db = loudnessDb(k)
     const word = loudWord(db)
     const sw = strengthWord(k)
-    s.vib = { t0: s.clock || performance.now() / 1000, k }
+    /* 用当前真实时刻作 t0（不用上一帧的 s.clock，避免低帧率下首帧就跳过挥锤过程） */
+    s.vib = { t0: performance.now() / 1000, k }
     s.last = { k, A, ball: sCm, db, word, sw }
     const row = {
       key: `k:${k}`, k: `${k} 档`, amp: `${A} mm`, ball: `${sCm} cm`, db: `${db} dB`,
@@ -1000,17 +1150,18 @@ export default function NbSoundLoudnessLab() {
     return { x: (e.clientX - r.left - r.width / 2) / k, y: (e.clientY - r.top - r.height / 2) / k }
   }
 
-  const inForkZone = (p) => {
-    const onTines = p.x >= FORK_X - 30 && p.x <= FORK_X + 30 && p.y >= -20 && p.y <= 72
+  const inStrikeZone = (p) => {
+    const onTines = p.x >= FORK_X - 30 && p.x <= FORK_X + 30 && p.y >= -16 && p.y <= 78
     const onBox = p.x >= BOX_X - 4 && p.x <= BOX_X + BOX_W + 4 && p.y >= BOX_TOP - 6 && p.y <= TABLE_Y + 4
     const onBall = Math.hypot(p.x - PIVOT_X, p.y - (PIVOT_Y + THREAD_PX)) <= BALL_R + 8
-    return onTines || onBox || onBall
+    const onMallet = p.x >= 64 && p.x <= 158 && p.y >= 78 && p.y <= TABLE_Y + 6
+    return onTines || onBox || onBall || onMallet
   }
 
   const onClick = (e) => {
     const s = S_.current
     if (s.phase !== 'run') return
-    if (inForkZone(toDesign(e))) strike()
+    if (inStrikeZone(toDesign(e))) strike()
   }
 
   const onMove = (e) => {
@@ -1021,7 +1172,7 @@ export default function NbSoundLoudnessLab() {
       c.style.cursor = 'default'
       return
     }
-    c.style.cursor = inForkZone(toDesign(e)) ? 'pointer' : 'default'
+    c.style.cursor = inStrikeZone(toDesign(e)) ? 'pointer' : 'default'
   }
 
   /* ---------------- 渲染 ---------------- */
