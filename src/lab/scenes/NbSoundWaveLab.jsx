@@ -45,7 +45,7 @@ const PART_INFO = {
   scope: { name: '示波器', tip: '260×116 mm，放右边，CH1 用来接话筒' },
   gen: { name: '信号发生器', tip: '100×80 mm，放左边，驱动扬声器' },
   speaker: { name: '扬声器', tip: '90×90 mm 声源，接信号发生器输出端' },
-  mic: { name: '话筒', tip: '高约 85 mm，拾音后接示波器 CH1' },
+  mic: { name: '话筒', tip: '高约 93 mm，拾音后接示波器 CH1' },
 }
 const INIT_MSG = '先把「示波器」放到实验台右边（第 1 个器材）。顺序：示波器 → 信号发生器 → 扬声器 → 话筒。'
 
@@ -341,7 +341,9 @@ function drawSpeaker(ctx, s, emitting) {
   }
 
   const amp = s.ampPct / 100
-  const dx = emitting ? amp * 2.8 * Math.sin(s.clock * Math.PI * 2 * 6.5) : 0
+  /* 扬声器纸盆沿轴向（朝听者方向）振动：正视画面里表现为纸盆/防尘帽的轻微“鼓动”（缩放），不是左右平移 */
+  const pulse = emitting ? amp * 1.5 * Math.sin(s.clock * Math.PI * 2 * 6.5) : 0
+  const coneR = 32 + pulse
   /* 折环（外圈） */
   ctx.beginPath()
   ctx.arc(cx, cy, 37, 0, Math.PI * 2)
@@ -353,29 +355,30 @@ function drawSpeaker(ctx, s, emitting) {
   ctx.strokeStyle = '#20160F'
   ctx.lineWidth = 1.6
   ctx.stroke()
-  /* 纸盆（随振幅前后“鼓动”用内圈偏移示意） */
-  const rg = ctx.createRadialGradient(cx - 6 + dx, cy - 6, 3, cx + dx, cy, 32)
+  /* 纸盆（中心固定，向外鼓动） */
+  const rg = ctx.createRadialGradient(cx - 6, cy - 6, 3, cx, cy, coneR)
   rg.addColorStop(0, '#9A8B7C')
   rg.addColorStop(0.55, '#5A4C41')
   rg.addColorStop(1, '#1E1712')
   ctx.beginPath()
-  ctx.arc(cx + dx, cy, 32, 0, Math.PI * 2)
+  ctx.arc(cx, cy, coneR, 0, Math.PI * 2)
   ctx.fillStyle = rg
   ctx.fill()
   ctx.strokeStyle = 'rgba(215,195,172,0.35)'
   ctx.lineWidth = 1
   ctx.beginPath()
-  ctx.arc(cx + dx, cy, 25, 0, Math.PI * 2)
+  ctx.arc(cx, cy, coneR * 0.78, 0, Math.PI * 2)
   ctx.stroke()
   ctx.beginPath()
-  ctx.arc(cx + dx, cy, 17, 0, Math.PI * 2)
+  ctx.arc(cx, cy, coneR * 0.53, 0, Math.PI * 2)
   ctx.stroke()
   /* 防尘帽 */
-  const dg = ctx.createRadialGradient(cx - 3 + dx, cy - 3, 1, cx + dx, cy, 10)
+  const capR = 9 + pulse * 0.35
+  const dg = ctx.createRadialGradient(cx - 3, cy - 3, 1, cx, cy, capR + 1)
   dg.addColorStop(0, '#D9CBB9')
   dg.addColorStop(1, '#5E5348')
   ctx.beginPath()
-  ctx.arc(cx + dx, cy, 9, 0, Math.PI * 2)
+  ctx.arc(cx, cy, capR, 0, Math.PI * 2)
   ctx.fillStyle = dg
   ctx.fill()
   ctx.strokeStyle = 'rgba(20,15,10,0.8)'
@@ -932,7 +935,7 @@ export default function NbSoundWaveLab() {
     } else if (key === 'speaker') {
       s.msg = '✓ 扬声器（90×90 mm）接到信号发生器输出端：它把电信号变成纸盆振动，推动空气发声——是声源。'
     } else {
-      s.msg = '✓ 话筒（高约 85 mm）接进示波器 CH1：它把声振动转成电信号。器材齐了！点「▶ 发声」或信号发生器的电源键。'
+      s.msg = '✓ 话筒（高约 93 mm）接进示波器 CH1：它把声振动转成电信号。器材齐了！点「▶ 发声」或信号发生器的电源键。'
     }
     if (!left.length) s.phase = 'run'
     bump()

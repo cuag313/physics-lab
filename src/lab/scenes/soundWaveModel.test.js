@@ -80,12 +80,12 @@ describe('soundWaveModel 声波可视化与发声口径', () => {
     expect(inHearingRange(20001)).toBe(false)
   })
 
-  it('定性音调词随频率升高不回头', () => {
+  it('定性音调词随频率升高不回头（110 低 / 261.6 中 / 440 中 / 523.3 高 / 880 高）', () => {
     expect(pitchWord(120)).toBe('低')
-    expect(pitchWord(440)).toBe('中')
-    expect(pitchWord(880)).toBe('高')
     expect(pitchWord(261.63)).toBe('中')
-    expect(pitchWord(523.25)).toBe('中')
+    expect(pitchWord(440)).toBe('中')
+    expect(pitchWord(523.25)).toBe('高')
+    expect(pitchWord(880)).toBe('高')
   })
 
   it('拍频：|f₁−f₂|，两列 440 与 444 Hz 叠加出现 4 Hz 强弱交替', () => {

@@ -105,7 +105,7 @@ export function inHearingRange(f) {
 /** 定性音调词（仅用于界面提示，不代替具体频率） */
 export function pitchWord(f) {
   if (f < 250) return '低'
-  if (f < 600) return '中'
+  if (f < 500) return '中'
   return '高'
 }
 
