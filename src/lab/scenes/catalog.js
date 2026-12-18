@@ -537,12 +537,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'soundEcho',
     name: '回声与声测距',
-    description: '改变声源到障碍物的距离，观察回声时间差，验证回声测距公式 s=vt/2',
+    description: '从回声的产生、0.1 s 与 17 m 的界限、回声测距 s=vt/2 到声呐测深与礼堂吸音逐层演示；动手用超声测距模块、刻度尺、挡板与示波器，实测 Echo 脉宽 Δt 并与刻度尺读数对照，探究坚硬与松软表面对回声的影响',
     category: 'sound',
     subCategory: '八年级基础',
     difficulty: 1,
     grade: '八年级',
-    tags: ['回声', '测距', '反射', '声速'],
+    tags: ['回声', '回声测距', '声测距', '反射', '声速', '声呐', '超声波', '混响', '吸音'],
     examLevel: '★',
   },
   {
