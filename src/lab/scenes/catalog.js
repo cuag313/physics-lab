@@ -582,12 +582,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'soundResonance',
     name: '共振实验',
-    description: '调节驱动频率扫描固有频率，观察振幅响应曲线，找到共振峰，理解共振条件与应用',
+    description: '受迫振动共振仪：装配铁架台、电动机偏心轮、可换弹簧振子（软/中/硬）与刻度尺，调节驱动频率 f_d 并自动扫频，描出共振曲线 A–f，探究共振条件（f_d = f₀ 时振幅最大）以及阻尼对共振峰高低与宽窄的影响，了解共振的利用与防止',
     category: 'sound',
     subCategory: '高中提高',
     difficulty: 2,
     grade: '高一',
-    tags: ['共振', '固有频率', '扫频', '振幅响应'],
+    tags: ['共振', '固有频率', '受迫振动', '共振曲线', '阻尼', '扫频'],
     examLevel: '★★',
   },
   {
