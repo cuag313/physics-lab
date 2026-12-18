@@ -20,8 +20,8 @@ import { createSoundFx } from './soundFx'
  *
  *  【🫙 真空铃】1 cm = 10 px
  *   - 玻璃钟罩外径 160 mm（半径 80 px）、高 200 mm（圆柱 110 + 半球顶 80 + 底座衔接），
- *     罩住直径约 52 mm 的电铃，扣在金属抽气盘上
- *   - 抽气机（面板 155×76 mm）用橡皮管接在抽气盘阀门上；电池开关在左侧用导线接电铃
+ *     罩住铃碗直径约 52 mm 的电铃，扣在金属抽气盘上
+ *   - 抽气机（机身 155×76 mm）用橡皮管接在抽气盘阀门上；电池开关在左侧用导线接电铃
  *   - 罩内初始空气 100%，抽气最多抽到约 2%（AIR_MIN，真实抽气机抽不成绝对真空）
  *   流程：装器材 → 接通电铃（清晰铃声）→ 开抽气机（空气减少、铃声减弱，电铃仍在振动）→
  *         抽到约 2%（几乎听不到）→ 推理：真空不能传声 → 打开阀门放气（铃声恢复）→ 结论
@@ -82,7 +82,7 @@ const PHASE_TITLE1 = {
   build: '① 装器材：点右侧器材台的卡片',
   strike: '② 敲击音叉：点橡皮锤或下方按钮',
   press: '③ 按住音叉叉股（按住不放）',
-  water: '④ 再敲响音叉，把叉股拖进右边水槽',
+  water: '④ 再敲响音叉，握住柄把叉股拖进右边水槽',
   done: '⑤ 声音的产生：振动发声，停振停声',
 }
 
@@ -530,6 +530,30 @@ function drawHandPress(ctx, fx, fy) {
   ctx.restore()
 }
 
+/* 握住音叉柄拖动的小手（局部坐标：柄中心在 (0,0)） */
+function drawGripHand(ctx, lx, ly) {
+  ctx.save()
+  ctx.translate(lx, ly)
+  const skin = ctx.createLinearGradient(0, -14, 0, 16)
+  skin.addColorStop(0, '#FFD8A8')
+  skin.addColorStop(1, '#E8A566')
+  ctx.fillStyle = skin
+  ctx.strokeStyle = '#B8763A'
+  ctx.lineWidth = 1.6
+  rr(ctx, -36, -15, 32, 30, 13)
+  ctx.fill()
+  ctx.stroke()
+  rr(ctx, 6, -15, 32, 30, 13)
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = 'rgba(255,244,230,0.88)'
+  rr(ctx, -16, -7, 12, 14, 5)
+  ctx.fill()
+  rr(ctx, 4, -7, 12, 14, 5)
+  ctx.fill()
+  ctx.restore()
+}
+
 /* ---------- 实验二：器件 ---------- */
 
 function drawEar(ctx, x, y, s = 1) {
@@ -966,7 +990,7 @@ function chipShort1(e1) {
   if (e1.phase === 'build') return '点右侧「器材台」的卡片，把器材一件件装到左边实验桌'
   if (e1.phase === 'strike') return '点橡皮锤（或下面按钮）敲一下音叉，看乒乓球有什么反应'
   if (e1.phase === 'press') return e1.pressed ? '按住中… 看音叉的振动和乒乓球' : '按住音叉叉股不放，看振动停止后乒乓球和声音怎样变化'
-  if (e1.phase === 'water') return e1.amp > 0.15 ? '按住音叉，把它拖进右边水槽的水里' : '先点橡皮锤再敲响音叉，然后按住音叉拖进右边水槽'
+  if (e1.phase === 'water') return e1.amp > 0.15 ? '握住音叉的柄（圆圈处），把叉股拖进右边水槽的水里' : '先点橡皮锤再敲响音叉，然后握住柄把叉股拖进右边水槽'
   return '声音由物体的振动产生：振动停止，发声也停止'
 }
 
@@ -1212,7 +1236,7 @@ export default function NbSoundPropagationLab() {
         if (!e1.rows.includes('press')) e1.rows.push('press')
         e1.pressed = false
         e1.phase = 'water'
-        e1.msg = '✓ 按住音叉：振动停止，乒乓球落下，声音也停止 → 振动停止，发声也停止。下一步：再敲一下音叉，趁它还响，按住音叉把它拖进右边水槽的水里。'
+        e1.msg = '✓ 按住音叉：振动停止，乒乓球落下，声音也停止 → 振动停止，发声也停止。下一步：再敲一下音叉，趁它还响，握住音叉的「柄」把它拖进右边水槽的水里。'
       }
 
       /* 音叉叉股浸入水中（拖到水槽里）：正在振动 → 水花四溅 */
@@ -1314,7 +1338,7 @@ export default function NbSoundPropagationLab() {
     } else if (e1.phase === 'press') {
       e1.msg = '音叉重新响起来了。请按住它的叉股不放，看振动和乒乓球怎样变化。'
     } else if (e1.phase === 'water') {
-      e1.msg = '音叉又响了！趁它还在振动，按住音叉把它拖进右边水槽的水里。'
+      e1.msg = '音叉又响了！趁它还在振动，握住它的「柄」（圆圈处）拖进右边水槽的水里——柄是振动很弱的地方，握着柄叉股照样能振动。'
     } else {
       e1.msg = '音叉又响了：还在振动、还在发声（振动停止才会停止发声）。'
     }
@@ -1534,6 +1558,13 @@ export default function NbSoundPropagationLab() {
     return Math.abs(p.x - cx) < 34 && p.y > e1.forkY - 10 && p.y < e1.forkY + 104
   }
 
+  /* 只能握住音叉的「柄」拖动：叉股是振动部位，按住叉股会停振（与实验一③"按住叉股"一致）；柄是振动节点，握着柄叉股仍能振动 */
+  function hitForkHandle(p, e1) {
+    if (!e1.installed.fork) return false
+    const cx = FORK_X + e1.forkX
+    return Math.abs(p.x - cx) < 40 && p.y > e1.forkY + 44 && p.y < e1.forkY + 112
+  }
+
   function hitSwitch(p) {
     return Math.hypot(p.x - SWITCH_BTN.x, p.y - SWITCH_BTN.y) < 22
   }
@@ -1558,10 +1589,13 @@ export default function NbSoundPropagationLab() {
         return
       }
       if (e1.phase === 'water' || e1.phase === 'done') {
-        if (hitFork(p, e1)) {
+        if (hitForkHandle(p, e1)) {
           e1.drag = { sx: p.x, sy: p.y, fx: e1.forkX, fy: e1.forkY }
           try { canvasRef.current.setPointerCapture(ev.pointerId) } catch (_e) { /* 忽略 */ }
           ev.preventDefault()
+          bump()
+        } else if (hitFork(p, e1)) {
+          e1.msg = '要握住音叉的「柄」再拖动（圆圈处）：叉股是振动的地方，按住叉股会让它停振，就溅不出水花了。'
           bump()
         }
       }
@@ -1581,7 +1615,7 @@ export default function NbSoundPropagationLab() {
       if (e1.phase === 'build') return 'default'
       if (hitMallet(p, e1)) return 'pointer'
       if (e1.phase === 'press' && hitFork(p, e1)) return 'pointer'
-      if ((e1.phase === 'water' || e1.phase === 'done') && hitFork(p, e1)) return 'grab'
+      if ((e1.phase === 'water' || e1.phase === 'done') && hitForkHandle(p, e1)) return 'grab'
       return 'default'
     }
     const e2 = s.e2
@@ -1660,6 +1694,16 @@ export default function NbSoundPropagationLab() {
       ctx.ellipse(FORK_X, HANDLE_BOTTOM + 2, 12, 4, 0, 0, Math.PI * 2)
       ctx.fill()
       drawForkReal(ctx, FORK_X, FORK_TOP, HANDLE_BOTTOM, off, amp)
+      /* 拖动阶段：在音叉柄上画可握提示圈；拖动时画握住柄的手指 */
+      if ((e1.phase === 'water' || e1.phase === 'done') && !e1.drag) {
+        const a = 0.5 + 0.35 * Math.sin(clock * 4)
+        ctx.strokeStyle = `rgba(255,196,110,${a.toFixed(3)})`
+        ctx.lineWidth = 2.2
+        ctx.beginPath()
+        ctx.ellipse(FORK_X, 82, 24, 22, 0, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      if (e1.drag) drawGripHand(ctx, FORK_X, 82)
       ctx.restore()
     }
 
@@ -1746,7 +1790,7 @@ export default function NbSoundPropagationLab() {
       lbl(ctx, '按住叉股', -196, -16, '#FFCF9A', 10)
     }
     if (e1.phase === 'water') {
-      lbl(ctx, '按住音叉 → 拖到右边水槽里', 120, -110, '#FFCF9A', 10.5)
+      lbl(ctx, '握住音叉柄（圆圈处）→ 拖到右边水槽里', 120, -110, '#FFCF9A', 10.5)
       if (e1.amp <= 0.15) lbl(ctx, '音叉不响了：先点橡皮锤再敲一下', -140, -150, '#FFD59A', 10)
     }
 
@@ -2095,13 +2139,13 @@ export default function NbSoundPropagationLab() {
             style={{ ...styles.primary, ...primarySmall }}
             onClick={strikeFork}
           >
-            {e1.amp > 0.15 ? '🔨 音叉正在发声：拖它进水槽' : '🔨 再敲一下音叉（然后拖进水槽）'}
+            {e1.amp > 0.15 ? '🔨 音叉正在发声：握住柄拖进水槽' : '🔨 再敲一下音叉（然后握住柄拖进水槽）'}
           </button>
         )}
 
         {!done && e1.phase !== 'build' && !compact && (
           <div style={styles.tipBox}>
-            💡 敲的是<b>音叉</b>（左叉股），不是乒乓球；按住叉股会停振 → 再敲才响；入水时只把<b>叉股</b>浸进水里。
+            💡 敲的是<b>音叉</b>（左叉股），不是乒乓球；按住<b>叉股</b>会停振 → 再敲才响；入水时握住音叉的<b>柄</b>（圆圈处）拖过去，只把叉股浸进水里。
           </div>
         )}
 

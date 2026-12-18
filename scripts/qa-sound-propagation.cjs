@@ -175,7 +175,7 @@ async function run(w, h, tag, mobile) {
   /* 再敲响（点按钮）→ 拖进右边水槽 */
   console.log(tag, 'p1 re-strike btn', await clickBtn(pg, '再敲一下音叉'))
   await sleep(150)
-  await dragDesign(pg, SEL, [-110, 40], [220, 100], 14)
+  await dragDesign(pg, SEL, [-110, 82], [220, 180], 16)
   await sleep(320)
   console.log(tag, 'p1 water', '|', await benchMsg(pg), '|', await conclusion(pg))
   await pg.screenshot({ path: `_snd-${tag}-t2-5-water.png` })
