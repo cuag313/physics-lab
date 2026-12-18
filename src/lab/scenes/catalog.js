@@ -559,12 +559,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'soundLoudness',
     name: '响度与振幅',
-    description: '固定频率只改变音量，观察波形振幅随响度变化，理解振幅决定响度、距离影响响度',
+    description: '轻敲与重敲 440 Hz 音叉，用悬挂乒乓球弹开的距离显示叉臂振幅（转换法）；在示波器上看波形波峰高低（振幅）与疏密（频率）的区别，听 1 m/2 m/4 m 处响度变化，认识分贝（0 dB 听觉下限、90 dB 以上伤听力）',
     category: 'sound',
     subCategory: '八年级基础',
     difficulty: 1,
     grade: '八年级',
-    tags: ['响度', '振幅', '音量', '波形'],
+    tags: ['响度', '振幅 A', '波形峰高', '转换法（音叉+乒乓球）', '示波器', '敲击力度', 'dB 分贝', '距离影响响度', '听力保护'],
     examLevel: '★',
   },
   {
