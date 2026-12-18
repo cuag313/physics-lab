@@ -4,8 +4,9 @@ import { useCompactUI } from '../utils/compactUI'
 import NbSoundPropagationLab from './NbSoundPropagationLab'
 import { chip } from './brownianRig'
 import {
-  AIR_MIN, SPEEDS, MEDIA, forkAmpFree, forkAmpPressed,
+  AIR_MIN, SPEEDS, MEDIA, forkAmpFree, forkAmpPressed, bellLevel,
 } from './soundPropagationModel'
+import { createSoundFx } from './soundFx'
 
 /**
  * SoundPropagationScene — 声音的产生与传播（人教版八年级上册 第二章第 1 节）
@@ -1119,7 +1120,12 @@ function drawScene(ctx, R, st, step) {
 export default function SoundPropagationScene() {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
+  const fxRef = useRef(null)
   const S = useRef({ tab: 1, step: 0, t: 0, run: false })
+  const getFx = () => {
+    if (!fxRef.current) fxRef.current = createSoundFx()
+    return fxRef.current
+  }
 
   const [tab, setTab] = useState(1)
   const compact = useCompactUI()
@@ -1137,6 +1143,14 @@ export default function SoundPropagationScene() {
     return () => {
       window.removeEventListener('resize', onResize)
       window.removeEventListener('orientationchange', onResize)
+    }
+  }, [])
+
+  /* 离开场景时关闭 AudioContext */
+  useEffect(() => () => {
+    if (fxRef.current) {
+      fxRef.current.close()
+      fxRef.current = null
     }
   }, [])
 
@@ -1174,6 +1188,33 @@ export default function SoundPropagationScene() {
       }
       const st = demoState(s.step, s.t, s.run)
       drawScene(ctx, R, st, s.step)
+      /*
+       * 与画面同步的音效（仅在用户点过「演示」按钮创建过 AudioContext 后才生效）：
+       *   ① 音叉 512 Hz：敲击后随振幅衰减，按住（st.amp 快速归零）→ 声音立刻消失
+       *   ② 扬声器 440 Hz：演示运行中响，播完停
+       *   ③ 电铃 + 抽气机：铃声大小 ∝ 罩内空气占比 bellLevel(air)，抽气机 hum 只在抽气段
+       */
+      const fx = fxRef.current
+      if (fx) {
+        if (s.step === 0) {
+          fx.setFork(st.done ? 0 : st.amp * 0.9)
+          fx.setBell(0)
+          fx.setPump(false)
+          fx.setSpeaker(0)
+        } else if (s.step === 1) {
+          fx.setFork(0)
+          fx.setBell(0)
+          fx.setPump(false)
+          fx.setSpeaker(st.running ? 0.9 : 0)
+        } else if (s.step === 2) {
+          fx.setFork(0)
+          fx.setSpeaker(0)
+          fx.setBell(st.powered ? bellLevel(st.air) : 0)
+          fx.setPump(st.pumping)
+        } else {
+          fx.stopAll()
+        }
+      }
       const phase = st.done ? 'd' : st.running ? 'r' : 'i'
       const key = `${s.step}|${phase}|${Math.round(st.amp * 20)}|${Math.round((st.air ?? 0) * 100)}|${Math.round((st.tNow ?? 0) * 1000)}|${st.pressed ? 1 : 0}`
       if (key !== lastKey.current) {
@@ -1189,6 +1230,7 @@ export default function SoundPropagationScene() {
       if (animRef.current) cancelAnimationFrame(animRef.current)
       window.removeEventListener('resize', resize)
       if (ro) ro.disconnect()
+      if (fxRef.current) fxRef.current.stopAll()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab])
@@ -1198,6 +1240,7 @@ export default function SoundPropagationScene() {
     s.step = i
     s.t = 0
     s.run = false
+    if (fxRef.current) fxRef.current.stopAll()
     lastKey.current = ''
     bump()
   }
@@ -1230,6 +1273,7 @@ export default function SoundPropagationScene() {
       cur.t = 0
       cur.run = true
     }
+    getFx().unlock()
     bump()
   }
 
