@@ -115,7 +115,7 @@ const LESSON = {
 }
 
 const HANDS_ON = {
-  task: '在右侧器材台按顺序点卡片装好「音色音源盒 → 示波器 → 信号线（BNC）」，然后：① 点音源盒上的 4 个音色键（或右侧按钮）：正弦波（音叉）、方波（单簧管）、三角波（长笛）、锯齿波（小提琴），听一听音色，看示波器上的波形；② 观察并记录：每种音色的波形形状、谐波组成（只有基频 / 奇次 / 全部）和音色特点；③ 比一比：四种音色的频率（疏密）、峰高（振幅）相同吗？什么不同？④ 想一想：为什么同一个 440 Hz、同样响度，听起来却不一样？',
+  task: '点右侧橙色「▶」按钮（或直接点画布上亮着的虚线框），按顺序装好「音色音源盒 → 示波器 → 信号线（BNC）」，然后：① 点音源盒上的 4 个音色键（或右侧按钮）：正弦波（音叉）、方波（单簧管）、三角波（长笛）、锯齿波（小提琴），听一听音色，看示波器上的波形；② 观察并记录：每种音色的波形形状、谐波组成（只有基频 / 奇次 / 全部）和音色特点；③ 比一比：四种音色的频率（疏密）、峰高（振幅）相同吗？什么不同？④ 想一想：为什么同一个 440 Hz、同样响度，听起来却不一样？',
   apparatus: '音色音源盒（电子音色发生器，16×11 cm，正面 4 个带指示灯的按键：正弦波 / 方波 / 三角波 / 锯齿波，内置小喇叭，固定 440 Hz、响度已均衡）、数字示波器（30×19 cm，屏 20.4×11.8 cm，时基 2 ms/格、满屏 20 ms，纵向峰高 4 格，CH1 BNC 输入）、BNC 同轴信号线（音源盒 OUT → 示波器 CH1）。画布内 1 cm = 10 px：音源盒 160×110 px、示波器 300×190 px、屏 204×118 px，全程 1:1。',
   tips: '按顺序装配（顺序不对会提示：先音源盒 → 示波器 → 信号线）。信号线接好后才会有波形和声音。点画布上音源盒的音色键（或右侧的 4 个音色按钮）即可发声并显示波形，同时自动记录一行；试过 4 种音色后出现结论。四种音色都发 440 Hz、示波器峰高都是 4 格（音调、响度相同），只是示波器上的波形形状（圆滑 / 平顶陡跳 / 尖峰斜坡 / 缓升陡降）与谐波组成不同 → 音色不同。发声已按各波形有效值做等响度均衡，但手机喇叭音色本身有失真，听感会有差异；请把音量调到适中。',
 }
@@ -399,72 +399,198 @@ function drawClarinetIcon(ctx, cx, cy, s = 1) {
   ctx.save()
   ctx.translate(cx, cy)
   ctx.scale(s, s)
-  /* 吹嘴（斜切的小黑嘴） */
-  ctx.fillStyle = '#1C1C1E'
+
+  const metal = () => {
+    const g = ctx.createLinearGradient(-4.4, 0, 4.4, 0)
+    g.addColorStop(0, '#F4F7F9')
+    g.addColorStop(0.45, '#C2CBD2')
+    g.addColorStop(1, '#7C8893')
+    return g
+  }
+
+  /* ---- 管身（上节 + 下节，一体微锥形） ---- */
   ctx.beginPath()
-  ctx.moveTo(-3.4, -22)
-  ctx.lineTo(1, -32)
-  ctx.lineTo(5.6, -29.5)
-  ctx.lineTo(3.4, -22)
+  ctx.moveTo(-3.5, -24.5)
+  ctx.lineTo(3.5, -24.5)
+  ctx.lineTo(3.9, 1)
+  ctx.lineTo(4.2, 30)
+  ctx.lineTo(-4.2, 30)
+  ctx.lineTo(-3.9, 1)
   ctx.closePath()
+  const bodyG = ctx.createLinearGradient(-4.2, 0, 4.2, 0)
+  bodyG.addColorStop(0, '#3C3E47')
+  bodyG.addColorStop(0.2, '#22232A')
+  bodyG.addColorStop(0.5, '#111216')
+  bodyG.addColorStop(0.82, '#050507')
+  bodyG.addColorStop(1, '#2E3038')
+  ctx.fillStyle = bodyG
   ctx.fill()
   ctx.strokeStyle = '#000'
   ctx.lineWidth = 0.8
   ctx.stroke()
-  /* 管身 */
-  const bg = ctx.createLinearGradient(-4, 0, 4, 0)
-  bg.addColorStop(0, '#3A3A3E')
-  bg.addColorStop(0.35, '#1E1E22')
-  bg.addColorStop(1, '#0C0C0E')
-  ctx.fillStyle = bg
-  rr(ctx, -3.4, -22, 6.8, 40, 2)
+
+  /* ---- 喇叭口 ---- */
+  ctx.beginPath()
+  ctx.moveTo(-4.2, 29.4)
+  ctx.bezierCurveTo(-5.2, 34.2, -7.6, 38.4, -10.6, 41.2)
+  ctx.lineTo(10.6, 41.2)
+  ctx.bezierCurveTo(7.6, 38.4, 5.2, 34.2, 4.2, 29.4)
+  ctx.closePath()
+  const bellG = ctx.createLinearGradient(-10.6, 0, 10.6, 0)
+  bellG.addColorStop(0, '#4A4D58')
+  bellG.addColorStop(0.2, '#26272E')
+  bellG.addColorStop(0.55, '#0C0D10')
+  bellG.addColorStop(0.85, '#020203')
+  bellG.addColorStop(1, '#363841')
+  ctx.fillStyle = bellG
   ctx.fill()
   ctx.strokeStyle = '#000'
-  ctx.lineWidth = 0.9
+  ctx.lineWidth = 0.85
   ctx.stroke()
-  /* 喇叭口 */
+  /* 喇叭口口沿（椭圆环）与暗色内腔 */
   ctx.beginPath()
-  ctx.moveTo(-3.4, 15)
-  ctx.lineTo(3.4, 15)
-  ctx.lineTo(8, 31)
-  ctx.lineTo(-8, 31)
+  ctx.ellipse(0, 41.2, 10.6, 2.8, 0, 0, Math.PI * 2)
+  const rimG = ctx.createLinearGradient(-10.6, 0, 10.6, 0)
+  rimG.addColorStop(0, '#7C808C')
+  rimG.addColorStop(0.3, '#2E3037')
+  rimG.addColorStop(0.72, '#101114')
+  rimG.addColorStop(1, '#565965')
+  ctx.fillStyle = rimG
+  ctx.fill()
+  ctx.strokeStyle = '#000'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.ellipse(0, 41.4, 8.1, 1.7, 0, 0, Math.PI * 2)
+  ctx.fillStyle = '#030304'
+  ctx.fill()
+
+  /* ---- 笛头（吹嘴）---- */
+  ctx.beginPath()
+  ctx.moveTo(-1.6, -42.4)
+  ctx.quadraticCurveTo(0.4, -43.2, 2.0, -41.8)
+  ctx.lineTo(3.5, -34.6)
+  ctx.lineTo(-3.5, -34.6)
+  ctx.quadraticCurveTo(-3.2, -39.4, -1.6, -42.4)
   ctx.closePath()
-  const bell = ctx.createLinearGradient(-8, 0, 8, 0)
-  bell.addColorStop(0, '#3E3E44')
-  bell.addColorStop(0.4, '#1D1D21')
-  bell.addColorStop(1, '#0A0A0C')
-  ctx.fillStyle = bell
+  const mpG = ctx.createLinearGradient(-3.5, 0, 3.5, 0)
+  mpG.addColorStop(0, '#3A3C44')
+  mpG.addColorStop(0.4, '#1A1B20')
+  mpG.addColorStop(1, '#060607')
+  ctx.fillStyle = mpG
   ctx.fill()
+  ctx.strokeStyle = '#000'
+  ctx.lineWidth = 0.75
   ctx.stroke()
-  /* 喇叭口边沿 */
+  /* 笛头斜面上一道略亮的簧片 */
   ctx.beginPath()
-  ctx.ellipse(0, 31, 8, 2.2, 0, 0, Math.PI * 2)
-  ctx.fillStyle = '#2A2A30'
-  ctx.fill()
-  ctx.stroke()
-  /* 按键（银色小圆点 + 连杆） */
-  ctx.strokeStyle = 'rgba(200,210,220,0.75)'
+  ctx.moveTo(-1.2, -41.6)
+  ctx.quadraticCurveTo(-2.6, -38.6, -2.9, -35.6)
+  ctx.strokeStyle = 'rgba(135,110,86,0.9)'
   ctx.lineWidth = 0.9
-  ctx.beginPath()
-  ctx.moveTo(4.6, -16)
-  ctx.lineTo(4.6, 12)
+  ctx.lineCap = 'round'
   ctx.stroke()
-  for (const yy of [-15, -8, -1, 6, 12]) {
-    ctx.beginPath()
-    ctx.arc(4.8, yy, 1.9, 0, Math.PI * 2)
-    ctx.fillStyle = '#D7DEE4'
+  /* 银色卡箍 */
+  ctx.fillStyle = metal()
+  rr(ctx, -3.9, -37.6, 7.5, 1.7, 0.7)
+  ctx.fill()
+  ctx.strokeStyle = '#3D4650'
+  ctx.lineWidth = 0.4
+  ctx.stroke()
+
+  /* ---- 调音管（桶状节）---- */
+  rr(ctx, -4.3, -34.6, 8.6, 9.2, 1.2)
+  const barG = ctx.createLinearGradient(-4.3, 0, 4.3, 0)
+  barG.addColorStop(0, '#3F414A')
+  barG.addColorStop(0.25, '#22232A')
+  barG.addColorStop(0.6, '#0E0F12')
+  barG.addColorStop(1, '#2F3139')
+  ctx.fillStyle = barG
+  ctx.fill()
+  ctx.strokeStyle = '#000'
+  ctx.lineWidth = 0.75
+  ctx.stroke()
+
+  /* 各节之间的银色接环 */
+  const ring = y => {
+    ctx.fillStyle = metal()
+    rr(ctx, -4.4, y, 8.8, 1.5, 0.6)
     ctx.fill()
-    ctx.strokeStyle = '#4A5560'
-    ctx.lineWidth = 0.6
+    ctx.strokeStyle = '#3D4650'
+    ctx.lineWidth = 0.35
     ctx.stroke()
   }
-  /* 管身高光 */
+  ring(-34.8)
+  ring(-26.2)
+  ring(0.4)
+
+  /* ---- 管身高光 ---- */
+  const hl = ctx.createLinearGradient(0, -25, 0, 40)
+  hl.addColorStop(0, 'rgba(255,255,255,0)')
+  hl.addColorStop(0.15, 'rgba(255,255,255,0.26)')
+  hl.addColorStop(0.85, 'rgba(255,255,255,0.12)')
+  hl.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.strokeStyle = hl
+  ctx.lineWidth = 1.3
   ctx.beginPath()
-  ctx.moveTo(-1.6, -19)
-  ctx.lineTo(-1.6, 12)
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)'
-  ctx.lineWidth = 1
+  ctx.moveTo(-1.9, -24)
+  ctx.lineTo(-2.1, 40)
   ctx.stroke()
+
+  /* ---- 银色按键与连杆 ---- */
+  const rod = (x, y0, y1) => {
+    ctx.strokeStyle = '#5E6871'
+    ctx.lineWidth = 1.9
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(x, y0)
+    ctx.lineTo(x, y1)
+    ctx.stroke()
+    ctx.strokeStyle = '#D6DDE3'
+    ctx.lineWidth = 1.0
+    ctx.beginPath()
+    ctx.moveTo(x, y0)
+    ctx.lineTo(x, y1)
+    ctx.stroke()
+  }
+  rod(5.4, -22.5, 26)
+  rod(6.2, -14, 20)
+  rod(-5.2, -21, 4)
+
+  const keyDisc = (x, y, r) => {
+    const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, 0.3, x, y, r)
+    g.addColorStop(0, '#FFFFFF')
+    g.addColorStop(0.55, '#C9D2D9')
+    g.addColorStop(1, '#7E8A95')
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.strokeStyle = '#333D46'
+    ctx.lineWidth = 0.55
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(x, y, r * 0.32, 0, Math.PI * 2)
+    ctx.fillStyle = '#20262C'
+    ctx.fill()
+  }
+  /* 右侧杆上的圆形键盖 */
+  for (const yy of [-21.5, -15.2, -8.8, -2.4, 4.0, 10.4, 16.8]) keyDisc(5.7, yy, 2.35)
+  /* 左侧三枚颤音键 */
+  for (const yy of [-19.6, -13.2, -6.8]) keyDisc(-5.4, yy, 2.0)
+  /* 左手小指侧的低音键（下节） */
+  keyDisc(-5.5, 8.4, 2.1)
+  keyDisc(-5.5, 15.2, 2.1)
+  /* 右上方的泛音键（斜出的小杠杆） */
+  ctx.strokeStyle = '#CED6DC'
+  ctx.lineWidth = 1.3
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(3.0, -24.6)
+  ctx.lineTo(6.6, -28.8)
+  ctx.stroke()
+  keyDisc(6.9, -29.2, 1.7)
+
   ctx.restore()
 }
 
@@ -472,79 +598,307 @@ function drawViolinIcon(ctx, cx, cy, s = 1) {
   ctx.save()
   ctx.translate(cx, cy)
   ctx.scale(s, s)
-  /* 琴颈 + 琴头 */
-  ctx.fillStyle = '#5B3418'
-  rr(ctx, -2.2, -28, 4.4, 16, 1.5)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.arc(0, -29.5, 3.4, 0, Math.PI * 2)
-  ctx.fillStyle = '#7A4A22'
-  ctx.fill()
-  ctx.strokeStyle = '#3A200C'
-  ctx.lineWidth = 0.9
-  ctx.stroke()
-  /* 琴身（上小下大的葫芦形） */
-  ctx.beginPath()
-  ctx.moveTo(0, -15)
-  ctx.bezierCurveTo(-9, -15, -12.5, -9, -9.5, -2.5)
-  ctx.bezierCurveTo(-7.5, 1.5, -11.5, 6, -13.5, 12)
-  ctx.bezierCurveTo(-15.5, 19.5, -8, 25.5, 0, 25.5)
-  ctx.bezierCurveTo(8, 25.5, 15.5, 19.5, 13.5, 12)
-  ctx.bezierCurveTo(11.5, 6, 7.5, 1.5, 9.5, -2.5)
-  ctx.bezierCurveTo(12.5, -9, 9, -15, 0, -15)
-  ctx.closePath()
-  const vg = ctx.createLinearGradient(-14, -15, 14, 26)
-  vg.addColorStop(0, '#D08A45')
-  vg.addColorStop(0.5, '#A45F27')
-  vg.addColorStop(1, '#6E3B14')
+
+  /* 琴身轮廓（上小下大的葫芦形，腰部带两个琴角） */
+  const bodyPath = () => {
+    ctx.beginPath()
+    ctx.moveTo(0, -14)
+    ctx.bezierCurveTo(5.5, -14, 11.4, -12.4, 11.8, -8)
+    ctx.bezierCurveTo(12.0, -5.6, 10.2, -4.6, 9.0, -3.3)
+    ctx.lineTo(10.5, -2.3)
+    ctx.bezierCurveTo(8.4, -1.4, 7.7, 0.4, 8.2, 1.0)
+    ctx.lineTo(9.8, 2.3)
+    ctx.bezierCurveTo(13.0, 4.2, 15.8, 8.6, 15.8, 14.5)
+    ctx.bezierCurveTo(15.8, 22.6, 10.4, 30, 0, 30)
+    ctx.bezierCurveTo(-10.4, 30, -15.8, 22.6, -15.8, 14.5)
+    ctx.bezierCurveTo(-15.8, 8.6, -13.0, 4.2, -9.8, 2.3)
+    ctx.lineTo(-8.2, 1.0)
+    ctx.bezierCurveTo(-7.7, 0.4, -8.4, -1.4, -10.5, -2.3)
+    ctx.lineTo(-9.0, -3.3)
+    ctx.bezierCurveTo(-10.2, -4.6, -12.0, -5.6, -11.8, -8)
+    ctx.bezierCurveTo(-11.4, -12.4, -5.5, -14, 0, -14)
+    ctx.closePath()
+  }
+
+  /* 琴身（木色清漆渐变） */
+  bodyPath()
+  const vg = ctx.createLinearGradient(-14, -12, 10, 28)
+  vg.addColorStop(0, '#E9AE64')
+  vg.addColorStop(0.3, '#CC8439')
+  vg.addColorStop(0.62, '#A25A22')
+  vg.addColorStop(1, '#6A3711')
   ctx.fillStyle = vg
   ctx.fill()
-  ctx.strokeStyle = '#3D200B'
-  ctx.lineWidth = 1.2
+  ctx.strokeStyle = '#3B1E0B'
+  ctx.lineWidth = 1.05
   ctx.stroke()
-  /* 指板 */
-  ctx.fillStyle = '#24150C'
-  ctx.beginPath()
-  ctx.moveTo(-2.4, -28)
-  ctx.lineTo(2.4, -28)
-  ctx.lineTo(3, 6)
-  ctx.lineTo(-3, 6)
-  ctx.closePath()
-  ctx.fill()
-  /* 琴弦（3 根细线） */
-  ctx.strokeStyle = 'rgba(255,248,220,0.75)'
-  ctx.lineWidth = 0.55
-  for (const dx of [-0.9, 0, 0.9]) {
-    ctx.beginPath()
-    ctx.moveTo(dx, -26)
-    ctx.lineTo(dx, 20)
-    ctx.stroke()
-  }
-  /* 琴马 */
-  ctx.strokeStyle = '#F1D9A8'
-  ctx.lineWidth = 1.6
-  ctx.beginPath()
-  ctx.moveTo(-3.4, 9.5)
-  ctx.lineTo(3.4, 9.5)
-  ctx.stroke()
-  /* 两个 f 孔 */
-  ctx.strokeStyle = 'rgba(50,24,8,0.8)'
+
+  ctx.save()
+  bodyPath()
+  ctx.clip()
+  /* 面板高光 */
+  const sh = ctx.createRadialGradient(-4, 4, 1, -3, 8, 26)
+  sh.addColorStop(0, 'rgba(255,236,196,0.42)')
+  sh.addColorStop(0.5, 'rgba(255,220,170,0.14)')
+  sh.addColorStop(1, 'rgba(255,220,170,0)')
+  ctx.fillStyle = sh
+  ctx.fillRect(-20, -16, 40, 50)
+  /* 内圈饰缘 */
+  ctx.save()
+  ctx.translate(0, 8)
+  ctx.scale(0.9, 0.92)
+  ctx.translate(0, -8)
+  bodyPath()
+  ctx.restore()
+  ctx.strokeStyle = 'rgba(52,24,8,0.55)'
   ctx.lineWidth = 1.1
+  ctx.stroke()
+  ctx.restore()
+
+  /* f 孔 × 2（上小圆 eye + 弯曲音孔 + 下大圆 eye） */
   for (const sgn of [-1, 1]) {
+    ctx.save()
+    ctx.fillStyle = '#2A1307'
+    ctx.strokeStyle = '#2A1307'
     ctx.beginPath()
-    ctx.moveTo(sgn * 5.8, 3)
-    ctx.quadraticCurveTo(sgn * 7.8, 7, sgn * 5.2, 11)
+    ctx.arc(sgn * 5.7, 3.3, 1.15, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(sgn * 5.7, 3.6)
+    ctx.bezierCurveTo(sgn * 5.0, 5.6, sgn * 6.7, 6.6, sgn * 6.5, 8.8)
+    ctx.bezierCurveTo(sgn * 6.3, 10.6, sgn * 6.9, 11.4, sgn * 7.2, 11.8)
+    ctx.lineWidth = 1.3
+    ctx.lineCap = 'round'
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(sgn * 7.2, 12.3, 1.35, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(sgn * 5.0, 2.6)
+    ctx.lineTo(sgn * 4.1, 2.0)
+    ctx.lineTo(sgn * 4.9, 3.3)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+
+  /* 腮托（左下，乌木色） */
+  ctx.beginPath()
+  ctx.moveTo(-13.6, 18.4)
+  ctx.bezierCurveTo(-7.2, 15.6, -2.0, 18.6, -2.3, 25.6)
+  ctx.bezierCurveTo(-8.2, 28.6, -14.6, 25.6, -15.0, 21.4)
+  ctx.closePath()
+  const cg = ctx.createLinearGradient(-15, 16, -3, 28)
+  cg.addColorStop(0, '#3A2B22')
+  cg.addColorStop(0.5, '#1D1511')
+  cg.addColorStop(1, '#0C0806')
+  ctx.fillStyle = cg
+  ctx.fill()
+  ctx.strokeStyle = '#050302'
+  ctx.lineWidth = 0.7
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 0.8
+  ctx.beginPath()
+  ctx.moveTo(-12.4, 20.2)
+  ctx.quadraticCurveTo(-8, 18.2, -4.4, 20.4)
+  ctx.stroke()
+
+  /* 系弦板（乌木） */
+  ctx.beginPath()
+  ctx.moveTo(-3.8, 12.8)
+  ctx.lineTo(3.8, 12.8)
+  ctx.lineTo(2.2, 24.2)
+  ctx.quadraticCurveTo(0, 26.4, -2.2, 24.2)
+  ctx.closePath()
+  const tg = ctx.createLinearGradient(0, 12.8, 0, 26)
+  tg.addColorStop(0, '#32271F')
+  tg.addColorStop(1, '#120D0A')
+  ctx.fillStyle = tg
+  ctx.fill()
+  ctx.strokeStyle = '#000'
+  ctx.lineWidth = 0.6
+  ctx.stroke()
+  ctx.fillStyle = '#C9A227'
+  for (const xx of [-2.5, -0.85, 0.85, 2.5]) {
+    ctx.beginPath()
+    ctx.arc(xx, 15.4, 0.52, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  /* 琴马（浅色枫木，小桥形） */
+  ctx.beginPath()
+  ctx.moveTo(-4.7, 11.2)
+  ctx.lineTo(-3.4, 8.2)
+  ctx.quadraticCurveTo(0, 7.2, 3.4, 8.2)
+  ctx.lineTo(4.7, 11.2)
+  ctx.lineTo(3.2, 11.2)
+  ctx.lineTo(2.2, 9.5)
+  ctx.lineTo(-2.2, 9.5)
+  ctx.lineTo(-3.2, 11.2)
+  ctx.closePath()
+  ctx.fillStyle = '#F3DCA8'
+  ctx.fill()
+  ctx.strokeStyle = '#8B6A34'
+  ctx.lineWidth = 0.55
+  ctx.stroke()
+
+  /* 琴颈（棕色木） */
+  ctx.beginPath()
+  ctx.moveTo(-2.9, -33.5)
+  ctx.lineTo(2.9, -33.5)
+  ctx.lineTo(3.2, -12.5)
+  ctx.lineTo(-3.2, -12.5)
+  ctx.closePath()
+  const ng = ctx.createLinearGradient(-3, 0, 3, 0)
+  ng.addColorStop(0, '#8A5226')
+  ng.addColorStop(0.5, '#6A3B18')
+  ng.addColorStop(1, '#4A260E')
+  ctx.fillStyle = ng
+  ctx.fill()
+  ctx.strokeStyle = '#2E1607'
+  ctx.lineWidth = 0.7
+  ctx.stroke()
+
+  /* 指板（乌木，从弦枕延伸到琴身上部） */
+  ctx.beginPath()
+  ctx.moveTo(-2.5, -23.6)
+  ctx.lineTo(2.5, -23.6)
+  ctx.lineTo(4.9, 4.2)
+  ctx.lineTo(-4.9, 4.2)
+  ctx.closePath()
+  const fgr = ctx.createLinearGradient(-4.9, 0, 4.9, 0)
+  fgr.addColorStop(0, '#34302C')
+  fgr.addColorStop(0.35, '#1B1815')
+  fgr.addColorStop(1, '#080706')
+  ctx.fillStyle = fgr
+  ctx.fill()
+  ctx.strokeStyle = '#000'
+  ctx.lineWidth = 0.55
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)'
+  ctx.lineWidth = 0.7
+  ctx.beginPath()
+  ctx.moveTo(-1.5, -22.5)
+  ctx.lineTo(-2.6, 2.8)
+  ctx.stroke()
+
+  /* 弦枕（象牙色小横条） */
+  ctx.strokeStyle = '#EFE0BC'
+  ctx.lineWidth = 1.5
+  ctx.lineCap = 'butt'
+  ctx.beginPath()
+  ctx.moveTo(-2.5, -23.6)
+  ctx.lineTo(2.5, -23.6)
+  ctx.stroke()
+
+  /* 琴头：弦轴箱 */
+  ctx.beginPath()
+  ctx.moveTo(-3.1, -34.2)
+  ctx.lineTo(3.1, -34.2)
+  ctx.lineTo(2.6, -23.8)
+  ctx.lineTo(-2.6, -23.8)
+  ctx.closePath()
+  const pg = ctx.createLinearGradient(-3.1, 0, 3.1, 0)
+  pg.addColorStop(0, '#9A5C2A')
+  pg.addColorStop(0.5, '#74411A')
+  pg.addColorStop(1, '#4E2A10')
+  ctx.fillStyle = pg
+  ctx.fill()
+  ctx.strokeStyle = '#2E1607'
+  ctx.lineWidth = 0.7
+  ctx.stroke()
+  ctx.fillStyle = '#1F120A'
+  rr(ctx, -0.85, -32.6, 1.7, 6.2, 0.8)
+  ctx.fill()
+
+  /* 4 个弦轴（乌木） */
+  const peg = (y, dir) => {
+    const x0 = dir * 2.6
+    const x1 = dir * 9.2
+    const g2 = ctx.createLinearGradient(0, y - 1.4, 0, y + 1.4)
+    g2.addColorStop(0, '#3B2E26')
+    g2.addColorStop(0.5, '#1B1410')
+    g2.addColorStop(1, '#080605')
+    rr(ctx, Math.min(x0, x1), y - 1.2, Math.abs(x1 - x0), 2.4, 1.0)
+    ctx.fillStyle = g2
+    ctx.fill()
+    ctx.strokeStyle = '#000'
+    ctx.lineWidth = 0.5
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(x1 + dir * 0.4, y, 1.9, 2.5, 0, 0, Math.PI * 2)
+    ctx.fillStyle = '#241B16'
+    ctx.fill()
+    ctx.strokeStyle = '#000'
+    ctx.lineWidth = 0.5
     ctx.stroke()
   }
-  /* 系弦板 */
-  ctx.fillStyle = '#2A1A10'
+  peg(-31.2, -1)
+  peg(-28.9, 1)
+  peg(-26.5, -1)
+  peg(-24.3, 1)
+
+  /* 琴头涡卷（scroll） */
+  const scx = 0
+  const scy = -37.6
+  const sg2 = ctx.createRadialGradient(scx - 1.6, scy - 1.8, 0.5, scx, scy, 5.0)
+  sg2.addColorStop(0, '#C1783A')
+  sg2.addColorStop(0.55, '#8A4E22')
+  sg2.addColorStop(1, '#4E2A10')
   ctx.beginPath()
-  ctx.moveTo(-2.2, 13.5)
-  ctx.lineTo(2.2, 13.5)
-  ctx.lineTo(1.4, 22.5)
-  ctx.lineTo(-1.4, 22.5)
-  ctx.closePath()
+  ctx.arc(scx, scy, 4.6, 0, Math.PI * 2)
+  ctx.fillStyle = sg2
   ctx.fill()
+  ctx.strokeStyle = '#2E1607'
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+  ctx.beginPath()
+  const turns = Math.PI * 2 * 1.55
+  for (let a = 0; a <= turns; a += 0.12) {
+    const r = 4.0 - (a / turns) * 3.2
+    const ang = a + 0.5
+    const px = scx + Math.cos(ang) * r
+    const py = scy + Math.sin(ang) * r
+    if (a === 0) ctx.moveTo(px, py)
+    else ctx.lineTo(px, py)
+  }
+  ctx.strokeStyle = '#35190A'
+  ctx.lineWidth = 1.25
+  ctx.lineCap = 'round'
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(scx, scy, 3.3, Math.PI * 1.05, Math.PI * 1.55)
+  ctx.strokeStyle = 'rgba(255,220,170,0.4)'
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+
+  /* 底部尾柱（小圆钮） */
+  ctx.beginPath()
+  ctx.arc(0, 28.3, 1.25, 0, Math.PI * 2)
+  ctx.fillStyle = '#2A1C14'
+  ctx.fill()
+  ctx.strokeStyle = '#000'
+  ctx.lineWidth = 0.5
+  ctx.stroke()
+
+  /* 4 根琴弦：弦枕 → 琴马 → 系弦板（左侧 G 弦最粗） */
+  const strCol = [
+    'rgba(244,240,224,0.95)', 'rgba(244,240,224,0.9)', 'rgba(244,240,224,0.88)', 'rgba(244,240,224,0.85)',
+  ]
+  const lws = [0.85, 0.7, 0.58, 0.46]
+  const tops = [-2.0, -0.68, 0.68, 2.0]
+  const brs = [-3.1, -1.05, 1.05, 3.1]
+  for (let i = 0; i < 4; i++) {
+    ctx.strokeStyle = strCol[i]
+    ctx.lineWidth = lws[i]
+    ctx.beginPath()
+    ctx.moveTo(tops[i], -23.4)
+    ctx.lineTo(brs[i], 9.2)
+    ctx.lineTo(brs[i] * 0.42, 14.6)
+    ctx.stroke()
+  }
+
   ctx.restore()
 }
 
@@ -591,10 +945,15 @@ function drawStep0(ctx, st) {
 
     /* 手绘乐器 */
     const cx = x + CW / 2
-    const cy = TOP + 68
-    ICON_FN[d.id](ctx, cx, cy, 0.94)
-    if (active) drawSoundArcs(ctx, cx + 30, cy - 6, t.color, st.time, true, { dir: 1, n: 3, r0: 5, step: 5 })
-    lbl(ctx, `${BASE_FREQ} Hz · 峰高相同 → 音调、响度相同`, cx, TOP + 103, { fs: 6.9, weight: 600, color: '#78909C', align: 'center' })
+    const cy = TOP + 62.5
+    ICON_FN[d.id](ctx, cx, cy, 0.86)
+    if (active) {
+      const arcAt = {
+        sine: [cx + 30, cy - 6], square: [cx + 17, cy + 33], sawtooth: [cx + 19, cy - 17],
+      }[d.id] || [cx + 30, cy - 6]
+      drawSoundArcs(ctx, arcAt[0], arcAt[1], t.color, st.time, true, { dir: 1, n: 3, r0: 5, step: 5 })
+    }
+    lbl(ctx, `${BASE_FREQ} Hz · 峰高相同 → 音调、响度相同`, cx, TOP + 105, { fs: 6.9, weight: 600, color: '#78909C', align: 'center' })
 
     /* 波形窗 */
     const wx = x + 10
@@ -837,9 +1196,14 @@ function drawStep3(ctx, st) {
     tagRight(ctx, x + CW - 8, TOP + 6, d.badge, { bg: d.badgeBg, stroke: d.badgeSt, color: d.badgeC, fs: 7.4, h: 17, padX: 5 })
 
     const cx = x + CW / 2
-    const cy = TOP + 58
-    ICON_FN[d.id](ctx, cx, cy, 0.88)
-    if (active) drawSoundArcs(ctx, cx + 28, cy - 6, t.color, st.time, true, { dir: 1, n: 3, r0: 4.5, step: 4.5 })
+    const cy = TOP + 61
+    ICON_FN[d.id](ctx, cx, cy, 0.8)
+    if (active) {
+      const arcAt = {
+        sine: [cx + 28, cy - 6], square: [cx + 16, cy + 30], sawtooth: [cx + 18, cy - 16],
+      }[d.id] || [cx + 28, cy - 6]
+      drawSoundArcs(ctx, arcAt[0], arcAt[1], t.color, st.time, true, { dir: 1, n: 3, r0: 4.5, step: 4.5 })
+    }
 
     d.lines.forEach((ln, k) => {
       lbl(ctx, ln, x + 12, TOP + 100 + k * 12, { fs: 7.6, weight: k === 2 ? 800 : 600, color: k === 2 ? '#E65100' : '#455A64' })

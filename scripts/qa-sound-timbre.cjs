@@ -158,12 +158,21 @@ async function run(w, h, tag, mobile) {
   const SEL = '.tim-canvas canvas'
 
   console.log(tag, 'p out-of-order scope', await clickPart('scope'), '|', await benchMsg(pg))
-  console.log(tag, 'p box', await clickPart('box'), '|', await benchMsg(pg))
+  /* 直接点画布上亮着的音源盒虚线框（中心 168,69）→ 放上音源盒 */
+  const boxGhost = await mapPt(pg, SEL, 168, 69)
+  await pg.mouse.click(boxGhost.x, boxGhost.y)
+  await sleep(300)
+  console.log(tag, 'ghost box click |', await benchMsg(pg), '| btn:', await pg.$eval('[data-act="build"]', e => e.innerText))
   await pg.screenshot({ path: `_stb-${tag}-t2-1-box.png` })
   console.log(tag, 'p out-of-order cable', await clickPart('cable'), '|', await benchMsg(pg))
-  console.log(tag, 'p scope', await clickPart('scope'), '|', await benchMsg(pg))
+  /* 点橙色按钮「▶ ② 放上示波器」→ 点画布上的示波器虚线框（中心 −150,29）→ 点按钮接线 */
+  await pg.click('[data-act="build"]')
+  await sleep(300)
+  console.log(tag, 'build btn scope |', await benchMsg(pg))
   await pg.screenshot({ path: `_stb-${tag}-t2-1-scope.png` })
-  console.log(tag, 'p cable', await clickPart('cable'), '|', await benchMsg(pg))
+  await pg.click('[data-act="build"]')
+  await sleep(300)
+  console.log(tag, 'build btn cable |', await benchMsg(pg))
   await sleep(400)
   await pg.screenshot({ path: `_stb-${tag}-t2-1-built.png` })
 

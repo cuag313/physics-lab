@@ -80,7 +80,8 @@ const INSTALL_MSG = {
   cable: '✓ 信号线接好了：音源盒 OUT → 示波器 CH1。器材齐了！依次点音源盒上的 4 个音色键，听音色、看波形。',
 }
 const ORDER_TEXT = '音色音源盒 → 示波器 → 信号线（BNC）'
-const INIT_MSG = `先把「音色音源盒」放到桌上（第 1 个器材）。顺序：${ORDER_TEXT}。`
+const NEXT_BTN = { box: '① 放上「音色音源盒」', scope: '② 放上「示波器」', cable: '③ 接上「信号线（BNC）」' }
+const INIT_MSG = `点右侧橙色按钮「${NEXT_BTN.box}」，或直接点桌上亮着的虚线框，开始装配。顺序：${ORDER_TEXT}。`
 
 /* ---------------- 小工具 ---------------- */
 function rr(ctx, x, y, w, h, r) {
@@ -142,28 +143,58 @@ function pillText(ctx, text, x, y, color, fs = 6.4, align = 'left', weight = 700
   ctx.restore()
 }
 
-function drawGhostBox(ctx, x, y, w, h, text, clock) {
+function drawGhostBox(ctx, x, y, w, h, text, clock, sub) {
   const a = 0.45 + 0.3 * Math.abs(Math.sin(clock * 3.2))
   ctx.save()
   ctx.setLineDash([6, 5])
-  ctx.strokeStyle = `rgba(255,196,110,${a.toFixed(3)})`
-  ctx.fillStyle = 'rgba(10,16,20,0.38)'
-  ctx.lineWidth = 2
+  ctx.strokeStyle = sub ? `rgba(255,170,60,${Math.min(1, a + 0.2).toFixed(3)})` : `rgba(255,196,110,${a.toFixed(3)})`
+  ctx.fillStyle = sub ? 'rgba(40,28,10,0.34)' : 'rgba(10,16,20,0.38)'
+  ctx.lineWidth = sub ? 2.6 : 2
   rr(ctx, x - w / 2, y - h / 2, w, h, 8)
   ctx.fill()
   ctx.stroke()
   ctx.setLineDash([])
-  ctx.font = `800 11px ${FONT}`
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillStyle = `rgba(255,214,150,${a.toFixed(3)})`
-  ctx.fillText(text, x, y)
+  /* 文字自动缩小到框内（最长不超过 w − 14） */
+  ctx.font = `800 12.5px ${FONT}`
+  const mw = ctx.measureText(text).width
+  const tfs = mw > w - 14 ? Math.max(8.5, (12.5 * (w - 14)) / mw) : 12.5
+  if (sub) {
+    ctx.font = `800 ${tfs}px ${FONT}`
+    ctx.fillStyle = `rgba(255,224,170,${Math.min(1, a + 0.3).toFixed(3)})`
+    ctx.fillText(text, x, y - 11)
+    /* 上下轻微浮动的“点这里”提示 */
+    const bob = Math.sin(clock * 4.2) * 2.4
+    ctx.font = `800 17px ${FONT}`
+    ctx.fillStyle = '#FFB74D'
+    ctx.fillText('👆', x, y + 9 + bob)
+    ctx.font = `800 11px ${FONT}`
+    const sw = ctx.measureText(sub).width
+    const sfs = sw > w - 12 ? Math.max(8, (11 * (w - 12)) / sw) : 11
+    ctx.font = `800 ${sfs}px ${FONT}`
+    ctx.fillStyle = '#FFE0B2'
+    ctx.fillText(sub, x, y + 28)
+  } else {
+    ctx.font = `800 ${tfs}px ${FONT}`
+    ctx.fillStyle = `rgba(255,214,150,${a.toFixed(3)})`
+    ctx.fillText(text, x, y)
+  }
   ctx.restore()
 }
 
 /** 音源盒第 i 个音色键的矩形（绘制与点击命中共用） */
 function keyRect(i) {
   return { x: KEY_X, y: KEY_Y0 + i * (KEY_H + KEY_GAP), w: KEY_W, h: KEY_H }
+}
+
+/** 未安装器材的虚线框（中心 x, y，宽，高）——画布点击命中用 */
+const GHOST_RECT = {
+  box: [BOX_CX, (BOX_TOP + TABLE_Y) / 2, BOX_W, BOX_H],
+  scope: [SCOPE_CX, (SCOPE_TOP + TABLE_Y) / 2, SCOPE_W, SCOPE_H],
+}
+function inGhost(r, p) {
+  return Math.abs(p.x - r[0]) <= r[2] / 2 && Math.abs(p.y - r[1]) <= r[3] / 2
 }
 
 /* ================= 背景：房间 + 桌面 ================= */
@@ -833,9 +864,24 @@ function drawScene(ctx, s, W, clock) {
   if (inst.cable) drawCable(ctx)
   else if (inst.scope && inst.box) drawGhostCable(ctx, clock)
 
-  /* ---- 未安装器材的幽灵框 ---- */
-  if (!inst.scope) drawGhostBox(ctx, SCOPE_CX, (SCOPE_TOP + TABLE_Y) / 2, SCOPE_W, SCOPE_H, '示波器 （30×19 cm）', clock)
-  if (!inst.box) drawGhostBox(ctx, BOX_CX, (BOX_TOP + TABLE_Y) / 2, BOX_W, BOX_H, '音色音源盒', clock)
+  /* ---- 未安装器材的虚线框：下一个要装的画得又亮又大，点它即可放上 ---- */
+  const nextPart = ORDER.find(k => !inst[k])
+  if (!inst.scope) {
+    const isNext = nextPart === 'scope'
+    drawGhostBox(
+      ctx, SCOPE_CX, (SCOPE_TOP + TABLE_Y) / 2, SCOPE_W, SCOPE_H,
+      `${isNext ? '② ' : ''}示波器（30×19 cm）`, clock,
+      isNext ? `点这里放上示波器（或点右侧橙色按钮）` : '第 2 步',
+    )
+  }
+  if (!inst.box) {
+    const isNext = nextPart === 'box'
+    drawGhostBox(
+      ctx, BOX_CX, (BOX_TOP + TABLE_Y) / 2, BOX_W, BOX_H,
+      `${isNext ? '① ' : ''}音色音源盒（16×11 cm）`, clock,
+      isNext ? '点这里放上（或点右侧按钮）' : '第 1 步',
+    )
+  }
 
   /* ---- 顶部两张卡：示波器读数 + 音色识别 ---- */
   if (inst.scope) {
@@ -846,14 +892,19 @@ function drawScene(ctx, s, W, clock) {
     drawGhostBox(ctx, 172, -139, 344, 82, '音色识别（谐波）', clock)
   }
 
-  /* ---- 底部说明两行 ---- */
-  txt(ctx, `音色音源盒 16×11 cm（4 键均 440 Hz、响度均衡）· 示波器 30×19 cm（2 ms/格 · 满屏 20 ms · 8.8 个波）· 1 cm = ${PX_PER_CM} px（全程 1:1）`, 0, 184, '#CFD8DC', 8.4, 'center', 700)
-  txt(ctx, '点音源盒上的音色键（或右侧按钮）：听音色、看波形 → 记录波形形状与谐波组成 · 四种音色峰高都是 4 格（振幅相同 → 响度相同）', 0, 200, '#78909C', 8.0, 'center', 600)
+  /* ---- 底部说明两行（按阶段换文案） ---- */
+  if (s.phase === 'build') {
+    txt(ctx, `① 点右侧橙色按钮「${NEXT_BTN[ORDER.find(k => !inst[k]) || 'box']}」，或直接点桌上那个又亮又大的虚线框（1 cm = ${PX_PER_CM} px，全程 1:1）`, 0, 184, '#FFE0B2', 8.8, 'center', 700)
+    txt(ctx, '按顺序装好 3 件器材：音色音源盒（4 个音色键）→ 示波器 → 信号线（BNC）；每放好一件，下一件会自动变亮提示', 0, 200, '#90A4AE', 8.0, 'center', 600)
+  } else {
+    txt(ctx, `音色音源盒 16×11 cm（4 键均 440 Hz、响度均衡）· 示波器 30×19 cm（2 ms/格 · 满屏 20 ms · 8.8 个波）· 1 cm = ${PX_PER_CM} px（全程 1:1）`, 0, 184, '#CFD8DC', 8.4, 'center', 700)
+    txt(ctx, '点音源盒上的音色键（或右侧按钮）：听音色、看波形 → 记录波形形状与谐波组成 · 四种音色峰高都是 4 格（振幅相同 → 响度相同）', 0, 200, '#78909C', 8.0, 'center', 600)
+  }
 
   /* ---- 顶部阶段标题 ---- */
   const count = ORDER.filter(k => inst[k]).length
   const head = s.phase === 'build'
-    ? `① 装器材（${count}/3）：按顺序点右侧器材台卡片`
+    ? (count === 0 ? `① 开始：点一下桌上亮着的虚线框，或点右侧橙色按钮「${NEXT_BTN.box}」` : `① 装器材（${count}/3）：下一步 —— ${NEXT_BTN[nextPart] || ''}`)
     : playId
       ? `② 正在发声：${timbreOf(playId).wave}（${timbreOf(playId).source}）→ 听一听、看示波器波形`
       : s.lastId
@@ -1030,6 +1081,13 @@ export default function NbSoundTimbreLab() {
     bump()
   }
 
+  function installNext() {
+    const s = S_.current
+    if (s.phase !== 'build') return
+    const next = ORDER.find(k => !s.installed[k])
+    if (next) installPart(next)
+  }
+
   function resetAll() {
     const s = S_.current
     s.phase = 'build'
@@ -1062,8 +1120,21 @@ export default function NbSoundTimbreLab() {
 
   const onClick = (e) => {
     const s = S_.current
-    if (s.phase !== 'run' || !s.installed.box) return
-    const id = keyAt(toDesign(e))
+    const p = toDesign(e)
+    if (s.phase === 'build') {
+      /* 装器材阶段：直接点桌上亮着的虚线框（或任何未装的虚线框）都能装 */
+      const next = ORDER.find(k => !s.installed[k])
+      if (!next) return
+      if (GHOST_RECT[next] && inGhost(GHOST_RECT[next], p)) { installPart(next); return }
+      if (next === 'cable' && p.y > 40 && p.y < TABLE_Y + 14) { installPart('cable'); return }
+      for (const k of ORDER) {
+        if (s.installed[k] || k === next || !GHOST_RECT[k]) continue
+        if (inGhost(GHOST_RECT[k], p)) { installPart(k); return }
+      }
+      return
+    }
+    if (!s.installed.box) return
+    const id = keyAt(p)
     if (id) playTimbre(id)
   }
 
@@ -1071,11 +1142,19 @@ export default function NbSoundTimbreLab() {
     const c = canvasRef.current
     const s = S_.current
     if (!c) return
-    if (s.phase !== 'run' || !s.installed.box) {
+    const p = toDesign(e)
+    if (s.phase === 'build') {
+      const next = ORDER.find(k => !s.installed[k])
+      const overNext = next && (GHOST_RECT[next] ? inGhost(GHOST_RECT[next], p) : (p.y > 40 && p.y < TABLE_Y + 14))
+      const overOther = ORDER.some(k => !s.installed[k] && k !== next && GHOST_RECT[k] && inGhost(GHOST_RECT[k], p))
+      c.style.cursor = overNext || overOther ? 'pointer' : 'default'
+      return
+    }
+    if (!s.installed.box) {
       c.style.cursor = 'default'
       return
     }
-    c.style.cursor = keyAt(toDesign(e)) ? 'pointer' : 'default'
+    c.style.cursor = keyAt(p) ? 'pointer' : 'default'
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -1122,7 +1201,7 @@ export default function NbSoundTimbreLab() {
         <div style={styles.benchHead}>
           <span style={{ ...styles.benchTitle, ...(compact ? { fontSize: 12 } : null) }}>🧰 器材台</span>
           <span style={{ ...styles.benchSub, ...(compact ? { fontSize: 9 } : null) }}>
-            {s.phase === 'build' ? (compact ? '按顺序点卡片装配' : '按顺序点卡片装到实验台') : (compact ? '点音色 · 听声看波形' : '点音色键、听声、看波形')}
+            {s.phase === 'build' ? (compact ? '' : '点橙色「▶」按钮开始') : (compact ? '点音色 · 听声看波形' : '点音色键、听声、看波形')}
           </span>
         </div>
 
@@ -1146,10 +1225,23 @@ export default function NbSoundTimbreLab() {
               >
                 <PartThumb kind={k} small={compactSide} />
                 <span style={styles.palName}>{p.name}{on ? ' ✓' : ''}</span>
+                {isNext && <em style={styles.palBadge}>点我</em>}
               </button>
             )
           })}
         </div>
+
+        {s.phase === 'build' && (
+          <button
+            type="button"
+            className="tim-primary tim-start"
+            data-act="build"
+            style={{ ...styles.startBtn, ...(compact ? { padding: '6px 4px', fontSize: 11.5 } : null) }}
+            onClick={installNext}
+          >
+            ▶ {NEXT_BTN[nextPart || 'box']}
+          </button>
+        )}
 
         <div
           style={{
@@ -1451,6 +1543,17 @@ const styles = {
     padding: '2px 3px 1px', fontSize: 9, lineHeight: 1.12, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit',
   },
   palCardNext: { border: '1px solid #FFB74D', background: '#FFF8EF', boxShadow: '0 0 0 2px rgba(255,152,0,0.16)' },
+  palBadge: {
+    position: 'absolute', right: -4, top: -8, background: '#FB8C00', color: '#fff', fontStyle: 'normal',
+    fontSize: 9, fontWeight: 800, padding: '1px 6px', borderRadius: 8, whiteSpace: 'nowrap',
+    boxShadow: '0 2px 6px rgba(0,0,0,0.25)',
+  },
+  startBtn: {
+    width: '100%', border: '2px solid #E65100', background: 'linear-gradient(180deg, #FFB74D, #FB8C00)',
+    color: '#fff', borderRadius: 10, padding: '10px 6px', fontSize: 13.5, fontWeight: 900,
+    cursor: 'pointer', fontFamily: 'inherit', boxShadow: '0 4px 14px rgba(251,140,0,0.45)', flexShrink: 0,
+    textShadow: '0 1px 2px rgba(120,50,0,0.35)',
+  },
   palName: { textAlign: 'center', whiteSpace: 'nowrap' },
   thumb: { width: '100%', height: 'auto', aspectRatio: '96 / 44', display: 'block', pointerEvents: 'none' },
   thumbSmall: { width: 'auto', height: 22, aspectRatio: '96 / 44', display: 'block', margin: '0 auto', pointerEvents: 'none' },
