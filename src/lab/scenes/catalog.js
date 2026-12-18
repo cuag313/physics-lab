@@ -593,12 +593,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'soundString',
     name: '弦振动与驻波',
-    description: '调节弦长/张力/线密度，观察基频与各次谐波的驻波形态，探究弦振动频率公式 f=n/(2L)√(T/μ)',
+    description: '弦音计实验台：按顺序装配弦音计、滑轮与砝码、钢丝弦与电磁驱动器，选弦（细钢丝/钢丝/粗铜丝）、调弦长 L 与砝码质量 m（T = mg）、调驱动频率 f 或自动扫频，寻找 f = n·f₁ 时弦上的 1~5 阶驻波，观察波节、波腹与波长 λ = 2L/n，记录 f、λ、f·λ 并验证 f = n/(2L)·√(T/μ) 与 v = √(T/μ)',
     category: 'sound',
     subCategory: '高中提高',
     difficulty: 3,
     grade: '高一',
-    tags: ['驻波', '弦振动', '谐波', '基频', '波节', '波腹'],
+    tags: ['驻波', '弦振动', '弦音计', '谐波', '基频', '波节', '波腹'],
     examLevel: '★★★',
   },
   {
