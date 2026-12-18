@@ -548,12 +548,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'soundPitch',
     name: '音调与频率',
-    description: '拖动频率滑块，听声音高低变化，对比波形疏密与频谱，理解频率决定音调并认识 20~20000 Hz 听觉范围',
+    description: '听 220 Hz 与 880 Hz 对比音调高低，用钢尺伸出桌边的长短做实验，在示波器上看波形疏密与周期 T（f = 1/T），认识 20 Hz ~ 20000 Hz 听觉范围以及次声波、超声波',
     category: 'sound',
     subCategory: '八年级基础',
     difficulty: 1,
     grade: '八年级',
-    tags: ['音调', '频率', '波形', '频谱', '听觉范围'],
+    tags: ['音调', '频率', '周期', 'f=1/T', '波形疏密', '钢尺伸出桌边实验', '示波器', '听觉范围', '次声波', '超声波'],
     examLevel: '★',
   },
   {
