@@ -526,12 +526,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'soundNoise',
     name: '噪声的防治',
-    description: '模拟不同噪声源，观察声强级dB变化，探究声源处/传播中/接收处三种防治途径',
+    description: '从物理学和环境保护两个角度认识噪声：对比乐音与噪声波形、用声级计测分贝（dB）等级，亲手采取声源处、传播中、人耳处三项防治措施，看读数下降并归纳控制噪声的三条途径',
     category: 'sound',
     subCategory: '八年级基础',
     difficulty: 1,
     grade: '八年级',
-    tags: ['噪声', '分贝', 'dB', '防治'],
+    tags: ['噪声', '噪声的防治', '分贝', 'dB', '声级计', '乐音', '隔音板', '耳罩', '控制噪声'],
     examLevel: '★',
   },
   {
