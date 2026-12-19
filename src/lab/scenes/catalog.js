@@ -1162,12 +1162,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'rutherford',
     name: '卢瑟福α粒子散射实验',
-    description: '模拟α粒子轰击金箔，对比枣糕模型与原子核式模型，统计散射角度分布',
+    description: '模拟卢瑟福α粒子散射实验：四步演示装置与散射现象、否定枣糕模型、核式结构模型与库仑散射轨迹；自己动手装配α源、金箔、真空容器与荧光屏探测器，调探测角统计闪光计数，检验 N∝1/sin⁴(θ/2) 并估算原子核大小',
     category: 'modern',
     subCategory: '高二基础',
     difficulty: 2,
     grade: '高二',
-    tags: ['α粒子散射', '原子核', '核式模型', '枣糕模型'],
+    tags: ['α粒子散射', '卢瑟福', '原子核式结构', '枣糕模型', '1/sin⁴(θ/2)', '核大小估算'],
     examLevel: '★★',
   },
   {
