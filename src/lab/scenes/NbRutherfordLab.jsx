@@ -15,8 +15,12 @@
  *   音效：本实验无声，不加载音频模块。
  *
  * 装配顺序：① α 粒子源 → ② 金箔 → ③ 真空容器 → ④ 荧光屏+显微镜（橙色大按钮 / 亮虚线框 + 「点我」徽标）。
+ * 铅挡板（装在准直管上，x≈−134，可上下滑动）：
+ *   装好 α 粒子源后即可点击画布上的铅挡板（或侧栏 [data-act="shutter"] 按钮）开/合；默认打开。
+ *   合上：不再发射新粒子、已到挡板左侧的入射粒子被挡掉、荧光屏不再闪光（stepCount 直接返回）、正在进行的计数自动暂停（已计数保留）；
+ *   重新打开：束流恢复，点「▶ 继续计数」从已计 N 接着计。注意：它是“铅吸收 α 粒子”的遮挡件，不是电源开关 —— α 衰变是自发的，放射源不会“关机”。
  * QA DOM 约定：
- *   .res-bench [data-role="status"|"conclusion"|"records"]、.res-bench [data-act="build"|"drive"|"rewind"]、
+ *   .res-bench [data-role="status"|"conclusion"|"records"]、.res-bench [data-act="build"|"drive"|"rewind"|"shutter"]、
  *   .res-bench .res-slider[data-role="theta"]、.res-bench .res-part[data-part="source"|"foil"|"chamber"|"detector"]、
  *   .res-bench .res-reset、.res-canvas canvas
  */
@@ -38,6 +42,8 @@ const CH = { cx: -14, cy: 10, r: 76 }
 const SRC = { x: -266, y: -10, w: 100, h: 40 }
 const COLL_X0 = -166
 const COLL_X1 = CH.cx - CH.r // −90
+/* 铅挡板：跨在准直管上（x = −134），合上时盖住管口，打开时上提 lift (=30) 让出束流通道；hit 是点击热区（设计坐标 [x,y,w,h]） */
+const SHUTTER = { x: -134, w: 16, h: 36, lift: 30, hit: [-152, CH.cy - 64, 36, 86] }
 const CNT = { x: 148, y: -52, w: 184, h: 86 }
 const SCREEN_R = 66 // 荧光屏到金箔的距离（设计 px）
 const LOG_MAX = 5.3 // 纵轴 10⁰ … 10^5.3
@@ -99,6 +105,8 @@ function makeState() {
     parts: [],
     spawnAcc: 0,
     flashes: [],
+    shutterOpen: true, // 铅挡板：默认打开（束流射出）
+    shutK: 1, // 挡板位置动画：1 = 完全提起（开），0 = 落下盖住准直管（关）
     msg: INIT_MSG,
     clock: 0,
   }
@@ -370,6 +378,69 @@ function drawCollimator(ctx) {
   ctx.lineWidth = 1
   ctx.stroke()
   ctx.restore()
+}
+
+/** 铅挡板：跨在准直管上的滑动铅板（不是电源开关：只靠铅吸收 α 粒子遮挡束流） */
+function drawShutter(ctx, s) {
+  const { x, w, h, lift } = SHUTTER
+  const cy = CH.cy
+  const rawK = s.shutK === undefined ? (s.shutterOpen ? 1 : 0) : s.shutK
+  const t = Math.max(0, Math.min(1, rawK))
+  const py = cy - lift * t // 挡板中心
+  ctx.save()
+  /* 导轨 */
+  ctx.strokeStyle = 'rgba(180,200,215,0.32)'
+  ctx.lineWidth = 1.4
+  for (const rx of [x - 1.5, x + w + 1.5]) {
+    ctx.beginPath()
+    ctx.moveTo(rx, cy - lift - h / 2 - 6)
+    ctx.lineTo(rx, cy + h / 2 + 8)
+    ctx.stroke()
+  }
+  /* 投影 */
+  ctx.fillStyle = 'rgba(0,0,0,0.38)'
+  rr(ctx, x + 2, py - h / 2 + 3, w, h, 3)
+  ctx.fill()
+  /* 铅板本体 */
+  const g = ctx.createLinearGradient(0, py - h / 2, 0, py + h / 2)
+  g.addColorStop(0, '#C5D0DA')
+  g.addColorStop(0.45, '#8B98A3')
+  g.addColorStop(1, '#414D57')
+  rr(ctx, x, py - h / 2, w, h, 3)
+  ctx.fillStyle = g
+  ctx.fill()
+  ctx.strokeStyle = '#141B21'
+  ctx.lineWidth = 1.3
+  ctx.stroke()
+  rr(ctx, x + 2.5, py - h / 2 + 2.5, 2.6, h - 5, 1.2)
+  ctx.fillStyle = 'rgba(255,255,255,0.3)'
+  ctx.fill()
+  /* 顶部提手 + 状态灯（绿 = 开 / 红 = 关） */
+  rr(ctx, x + w / 2 - 3, py - h / 2 - 9, 6, 9, 1.5)
+  ctx.fillStyle = '#7C8A95'
+  ctx.fill()
+  ctx.strokeStyle = '#141B21'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(x + w / 2, py - h / 2 - 13, 4.2, 0, Math.PI * 2)
+  ctx.fillStyle = s.shutterOpen ? '#66BB6A' : '#EF5350'
+  ctx.fill()
+  ctx.strokeStyle = '#10201A'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.restore()
+  /* 状态标签（铅盒下方） */
+  const open = s.shutterOpen
+  const label = open
+    ? (s.phase === 'run' ? '铅挡板：开（点此合上）' : '铅挡板：开')
+    : (s.phase === 'run' ? '铅挡板：关 · 吸收 α 粒子（点此打开）' : '铅挡板：关 · 吸收 α 粒子')
+  miniChip(ctx, label, SRC.x + SRC.w / 2, SRC.y + SRC.h + 17, {
+    fs: 7.2,
+    color: open ? '#C8E6C9' : '#FFCCBC',
+    bg: 'rgba(10,18,24,0.88)',
+    stroke: open ? 'rgba(129,199,132,0.6)' : 'rgba(255,138,101,0.7)',
+  })
 }
 
 function drawChamber(ctx) {
@@ -739,7 +810,11 @@ function stepParticles(s, dt) {
     p.life += dt
     if (p.life > 3) parts.splice(i, 1)
   }
-  /* 源持续发射 */
+  /* 源持续发射（铅挡板合上时不再发射新粒子；已越过挡板的粒子飞完即止） */
+  if (!s.shutterOpen) {
+    s.spawnAcc = 0
+    return
+  }
   s.spawnAcc += dt * SPAWN_RATE
   while (s.spawnAcc >= 1) {
     s.spawnAcc -= 1
@@ -979,6 +1054,7 @@ function drawScene(ctx, s, W, H, clock) {
   if (inst.source) {
     drawSource(ctx)
     drawCollimator(ctx)
+    drawShutter(ctx, s)
   }
   if (inst.chamber) drawChamber(ctx)
   if (inst.foil) drawFoil(ctx)
@@ -1038,6 +1114,11 @@ function drawScene(ctx, s, W, H, clock) {
 /* ================= 摘要 / 提示 / 结论文案 ================= */
 function summaryText(s) {
   if (s.phase === 'build') return s.msg
+  if (!s.shutterOpen) {
+    return s.runT > 0 && !s.completed
+      ? `铅挡板合上：α 粒子束被铅吸收（已累计 N = ${s.count} 次）—— 打开铅挡板后可继续计数`
+      : '铅挡板合上：α 粒子束被铅吸收，荧光屏不再闪光 —— α 衰变是自发的，放射源没有“关机”，只是射线被铅挡住了'
+  }
   const rate = countRate(s.theta)
   if (s.running) {
     return `计数中：θ = ${s.theta}°（5 s 慢放代表 ${COUNT_WINDOW_S} s）→ 已计 N = ${s.count} 次，荧光屏每闪一下记 1 次`
@@ -1052,8 +1133,9 @@ function summaryText(s) {
 }
 function hintText(s) {
   if (s.phase !== 'run') {
-    return '实验台按实物示意绘制：左侧 α 放射源（铅屏蔽盒 + 准直管）→ 中部真空容器内的金箔 → 可绕金箔转动的荧光屏 + 显微镜 → 右侧定标计数器；点橙色按钮或亮虚线框安装下一件器材'
+    return '实验台按实物示意绘制：左侧 α 放射源（铅屏蔽盒 + 准直管 + 可开合的铅挡板）→ 中部真空容器内的金箔 → 可绕金箔转动的荧光屏 + 显微镜 → 右侧定标计数器；点橙色按钮或亮虚线框安装下一件器材'
   }
+  if (!s.shutterOpen) return '🚫 铅挡板合上：铅吸收 α 粒子 → 束流中断、荧光屏不闪、计数暂停；α 衰变是自发的，放射源没有“关机”，只是射线被挡住 —— 点铅挡板（或侧栏按钮）重新打开'
   if (s.running) return '● α 粒子束穿过真空室打到金箔：绝大多数几乎沿原方向前进，少数发生大角度偏转；打到荧光屏就闪一下（5 s 慢放代表 60 s 计数窗口，计数服从泊松统计）'
   if (s.completed) return '✓ 已记录一组 (θ, N)：换一个角度再计数，得到 ≥3 组后比较 N·sin⁴(θ/2) 是否近似为常数'
   return '💡 卢瑟福散射：dσ/dΩ ∝ 1/sin⁴(θ/2) → 固定探测屏时 N(θ) ∝ 1/sin⁴(θ/2)；对心最近距离 D = 2kZe²/E_k ≈ 45.5 fm（E_k = 5 MeV）≪ 金原子半径 1.44×10⁻¹⁰ m；计数率按 10° 处 120000 次/60 s 归一化（相对标度）'
@@ -1261,6 +1343,9 @@ export default function NbRutherfordLab() {
       last = now
       const s = S_.current
       const clock = (s.clock += dt)
+      /* 铅挡板位置动画（开 = 上提，关 = 落下盖住准直管） */
+      const shutTarget = s.installed.source && s.shutterOpen ? 1 : 0
+      s.shutK += (shutTarget - s.shutK) * Math.min(1, dt * 14)
       if (s.phase === 'run') {
         stepCount(s, dt)
         stepParticles(s, dt)
@@ -1309,7 +1394,9 @@ export default function NbRutherfordLab() {
       s.records = []
       s.parts = []
       s.flashes = []
-      s.msg = READY_MSG
+      s.msg = s.shutterOpen
+        ? READY_MSG
+        : '✓ 四件器材全部装好！不过铅挡板还合着（束流被铅挡住）—— 点铅盒前的铅挡板把它打开，α 粒子束射出后荧光屏才会闪光。'
     } else {
       s.msg = INSTALL_MSG[key]
     }
@@ -1326,6 +1413,11 @@ export default function NbRutherfordLab() {
   function toggleDrive() {
     const s = S_.current
     if (s.phase !== 'run') return
+    if (!s.shutterOpen) {
+      s.msg = '铅挡板还合着：α 粒子束被铅挡住，荧光屏不会闪光，计数不会开始。先点铅盒前的铅挡板（或侧栏「铅挡板」按钮）把它打开，再点「▶ 开始计数」。'
+      bump()
+      return
+    }
     if (s.running) {
       s.running = false
       s.msg = `已暂停：θ = ${s.theta}°，已累计计数 N = ${s.count} 次。再点「▶ 继续计数」接着计，或拖「探测角 θ」换一个角度。`
@@ -1344,6 +1436,37 @@ export default function NbRutherfordLab() {
     s.count = 0
     s.flashes = []
     s.msg = `开始计数：θ = ${s.theta}°，荧光屏每闪一下记 1 次（5 s 慢放代表 ${COUNT_WINDOW_S} s）。`
+    bump()
+  }
+
+  function toggleShutter() {
+    const s = S_.current
+    if (!s.installed.source) return
+    s.shutterOpen = !s.shutterOpen
+    if (!s.shutterOpen) {
+      /* 合上：挡在挡板左侧（尚未通过准直管）的入射 α 粒子被铅吸收；已越过挡板的粒子飞完即止 */
+      s.parts = s.parts.filter(p => p.st !== 0 || p.x > SHUTTER.x + 10)
+      s.spawnAcc = 0
+      s.flashes = []
+      if (s.running) {
+        s.running = false
+        s.msg = `铅挡板已合上：α 粒子束被铅吸收，荧光屏不再闪光，计数已暂停（已累计 N = ${s.count} 次）。点铅挡板重新打开后可继续计数。`
+      } else if (s.phase === 'run') {
+        s.msg = `铅挡板已合上：α 粒子束被铅吸收，荧光屏不再闪光${s.runT > 0 && !s.completed ? `（已累计 N = ${s.count} 次，重新打开后可继续计数）` : ''}。α 衰变是自发的，放射源没有“关机”，只是射线被铅挡住了。`
+      } else {
+        s.msg = '铅挡板已合上：α 粒子束被铅吸收。注意：α 衰变是自发的，放射源仍在辐射，并没有“关机”，只是射线被铅挡住了。'
+      }
+    } else if (s.phase === 'run') {
+      if (s.runT > 0 && !s.completed) {
+        s.msg = `铅挡板已打开：α 粒子束重新射出，荧光屏恢复闪光。点「▶ 继续计数」从 N = ${s.count} 次接着计，或拖「探测角 θ」换角度。`
+      } else if (s.completed) {
+        s.msg = `铅挡板已打开：α 粒子束射出。点「↺ 再计一次」重新计数，或拖「探测角 θ」换一个角度。`
+      } else {
+        s.msg = `铅挡板已打开：α 粒子束射出，荧光屏每闪一下记 1 次（5 s 慢放代表 ${COUNT_WINDOW_S} s）。点「▶ 开始计数」测一测。`
+      }
+    } else {
+      s.msg = '铅挡板已打开：束流恢复，装上其余器材后 α 粒子就能射出打到金箔上。'
+    }
     bump()
   }
 
@@ -1389,10 +1512,15 @@ export default function NbRutherfordLab() {
 
   function onClick(e) {
     const s = S_.current
+    const p = toDesign(e)
+    /* 铅挡板：装好 α 粒子源后即可点（装配/运行阶段都能开合） */
+    if (s.installed.source && inGhost(SHUTTER.hit, p)) {
+      toggleShutter()
+      return
+    }
     if (s.phase !== 'build') return
     const next = ORDER.find(k => !s.installed[k])
     if (!next) return
-    const p = toDesign(e)
     if (inGhost(GHOST_RECT[next], p)) installPart(next)
   }
 
@@ -1400,6 +1528,11 @@ export default function NbRutherfordLab() {
     const c = canvasRef.current
     if (!c) return
     const s = S_.current
+    const p = toDesign(e)
+    if (s.installed.source && inGhost(SHUTTER.hit, p)) {
+      c.style.cursor = 'pointer'
+      return
+    }
     if (s.phase !== 'build') {
       c.style.cursor = 'default'
       return
@@ -1409,7 +1542,7 @@ export default function NbRutherfordLab() {
       c.style.cursor = 'default'
       return
     }
-    c.style.cursor = inGhost(GHOST_RECT[next], toDesign(e)) ? 'pointer' : 'default'
+    c.style.cursor = inGhost(GHOST_RECT[next], p) ? 'pointer' : 'default'
   }
 
   /* ---------------- 渲染 ---------------- */
@@ -1426,17 +1559,19 @@ export default function NbRutherfordLab() {
 
   const statusHeading = s.phase === 'build'
     ? (nInst === 0 ? '🔧 先装「α 粒子源」' : `🔧 装配中（${nInst}/4）`)
-    : s.running
-      ? '🔴 正在计数…'
-      : s.completed
-        ? '✓ 本次计数完成'
-        : s.runT > 0
-          ? '⏸ 已暂停计数'
-          : s.records.length
-            ? `✓ 已测 ${s.records.length} 组`
-            : '✓ 已装好 · 待计数'
-  const stColor = s.phase === 'build' ? '#EF6C00' : s.running ? '#C62828' : s.completed ? '#2E7D32' : s.runT > 0 ? '#6A1B9A' : '#546E7A'
-  const driveLabel = s.running ? '■ 暂停' : s.completed ? '↺ 再计一次' : s.runT > 0 ? '▶ 继续计数' : '▶ 开始计数'
+    : !s.shutterOpen
+      ? (s.runT > 0 && !s.completed ? '⏸ 铅挡板合上 · 计数暂停' : '🚫 铅挡板合上 · 束流被挡')
+      : s.running
+        ? '🔴 正在计数…'
+        : s.completed
+          ? '✓ 本次计数完成'
+          : s.runT > 0
+            ? '⏸ 已暂停计数'
+            : s.records.length
+              ? `✓ 已测 ${s.records.length} 组`
+              : '✓ 已装好 · 待计数'
+  const stColor = s.phase === 'build' ? '#EF6C00' : !s.shutterOpen ? '#6A1B9A' : s.running ? '#C62828' : s.completed ? '#2E7D32' : s.runT > 0 ? '#6A1B9A' : '#546E7A'
+  const driveLabel = !s.shutterOpen ? '🚫 铅挡板关闭' : s.running ? '■ 暂停' : s.completed ? '↺ 再计一次' : s.runT > 0 ? '▶ 继续计数' : '▶ 开始计数'
 
   return (
     <div className="res" style={{ ...styles.wrap, ...(compact && portrait ? styles.wrapStack : null) }}>
@@ -1511,6 +1646,25 @@ export default function NbRutherfordLab() {
           <b style={{ color: stColor, fontSize: compact ? 10.5 : 11 }}>{statusHeading}</b>
           <span style={{ color: '#546E7A', lineHeight: 1.55 }}>{s.msg}</span>
         </div>
+
+        {inst.source && (
+          <button
+            type="button"
+            className="res-shutter"
+            data-act="shutter"
+            data-open={s.shutterOpen ? '1' : '0'}
+            aria-pressed={!s.shutterOpen}
+            style={{
+              ...styles.shutterBtn,
+              ...(s.shutterOpen ? styles.shutterBtnOpen : styles.shutterBtnClosed),
+              ...(compact ? { padding: '5px 4px', fontSize: 9.6 } : null),
+            }}
+            onClick={toggleShutter}
+            title="铅挡板不是电源开关：α 衰变是自发的；挡板靠铅吸收 α 粒子来遮挡束流"
+          >
+            {s.shutterOpen ? '🟢 铅挡板：开 · 束流射出（点此合上）' : '🔴 铅挡板：关 · 吸收 α 粒子（点此打开）'}
+          </button>
+        )}
 
         {s.phase === 'run' && (
           <>
@@ -1621,6 +1775,7 @@ function pushFlash(s, n) {
   if (s.flashes.length > 40) s.flashes.splice(0, s.flashes.length - 40)
 }
 function stepCount(s, dt) {
+  if (!s.shutterOpen) return // 铅挡板合上：束流被铅吸收，不计数也不闪光
   const rate = countRate(s.theta) // 次 / 60 s
   if (s.running) {
     const exp = rate * (dt / RUN_DURATION)
@@ -1653,6 +1808,7 @@ function buildKey(s) {
     s.running ? 1 : 0,
     s.completed ? 1 : 0,
     s.runT > 0 ? 1 : 0,
+    s.shutterOpen ? 1 : 0,
     s.theta,
     s.count,
     s.records.length,
@@ -1738,6 +1894,12 @@ const styles = {
     background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '6px 8px',
     fontSize: 10.2, lineHeight: 1.55, display: 'flex', flexDirection: 'column', gap: 2,
   },
+  shutterBtn: {
+    width: '100%', borderWidth: 1.5, borderStyle: 'solid', borderRadius: 8, padding: '6px 6px',
+    fontSize: 10.6, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0, lineHeight: 1.35,
+  },
+  shutterBtnOpen: { borderColor: '#2E7D32', background: '#E8F5E9', color: '#1B5E20' },
+  shutterBtnClosed: { borderColor: '#C62828', background: '#FFEBEE', color: '#B71C1C' },
   ctlBox: {
     display: 'flex', flexDirection: 'column', gap: 5, background: '#F8FAFC', border: '1px solid #E3EAF2',
     borderRadius: 8, padding: '5px 7px 6px',
