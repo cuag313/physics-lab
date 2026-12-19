@@ -1184,7 +1184,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'radioactiveDecay',
     name: '放射性衰变与半衰期模拟',
-    description: '虚拟原子核衰变统计，观察半衰期规律，α/β/γ射线穿透对比，辐射防护模拟',
+    description: '虚拟 200 个原子核随机衰变，N–t 曲线体会半衰期与统计规律；Tab2 装配放射源→吸收片架→G-M 计数管→计数主机，测半衰期、对比 α/β/γ 穿透与辐射防护',
     category: 'modern',
     subCategory: '高二基础',
     difficulty: 2,
