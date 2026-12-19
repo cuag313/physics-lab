@@ -184,18 +184,26 @@ async function run(w, h, tag, mobile) {
   await clickSel(pg, '.res-bench [data-act="build"]')
   await sleep(300)
   console.log(tag, 'build detector |', await benchMsg(pg))
+  /* 铅挡板初始合上：装完第 4 件进入运行场景，放射源照常发射 α 粒子 → 粒子飞进准直管打到铅板正面被吸收 */
+  await sleep(900)
+  console.log(tag, 'shutter initial | open=', await pg.$eval('.res-bench [data-act="shutter"]', e => e.dataset.open), '|', await benchMsg(pg))
   await pg.screenshot({ path: `_ru-${tag}-t2-1-built.png` })
+  /* 初始合着时点「开始计数」应被拦住 */
+  console.log(tag, 'drive while initially closed |', await clickSel(pg, '.res-bench [data-act="drive"]'), '|', await benchMsg(pg))
 
-  /* 铅挡板：点画布上的铅挡板合上（SHUTTER.hit 中心 (-134,-11)）→ 束流被挡、不能计数 → 点侧栏按钮打开 */
+  /* 铅挡板：点画布上的铅挡板（热区中心 (-134,-11)）打开 → 束流射出 → 侧栏按钮合上 → 侧栏按钮再打开 */
   const shutPt = await mapPt(pg, SEL, -134, -11)
   await pg.mouse.click(shutPt.x, shutPt.y)
-  await sleep(500)
-  console.log(tag, 'shutter canvas click | open=', await pg.$eval('.res-bench [data-act="shutter"]', e => e.dataset.open), '|', await benchMsg(pg))
+  await sleep(600)
+  console.log(tag, 'shutter canvas click (open) | open=', await pg.$eval('.res-bench [data-act="shutter"]', e => e.dataset.open), '|', await benchMsg(pg))
+  await pg.screenshot({ path: `_ru-${tag}-t2-1c-shutter-open.png` })
+  console.log(tag, 'shutter btn close |', await clickSel(pg, '.res-bench [data-act="shutter"]'), '| open=', await pg.$eval('.res-bench [data-act="shutter"]', e => e.dataset.open), '|', await benchMsg(pg))
+  await sleep(700)
   await pg.screenshot({ path: `_ru-${tag}-t2-1b-shutter-closed.png` })
   console.log(tag, 'drive while closed |', await clickSel(pg, '.res-bench [data-act="drive"]'), '|', await benchMsg(pg))
   console.log(tag, 'shutter btn open |', await clickSel(pg, '.res-bench [data-act="shutter"]'), '| open=', await pg.$eval('.res-bench [data-act="shutter"]', e => e.dataset.open), '|', await benchMsg(pg))
   await sleep(500)
-  await pg.screenshot({ path: `_ru-${tag}-t2-1c-shutter-open.png` })
+  await pg.screenshot({ path: `_ru-${tag}-t2-1d-shutter-reopen.png` })
 
   /* 默认 θ=45° → 期望 ≈ 330 次 / 60 s；5 s 计数 */
   await clickSel(pg, '.res-bench [data-act="drive"]')

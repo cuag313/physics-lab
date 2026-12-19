@@ -16,9 +16,9 @@
  *
  * 装配顺序：① α 粒子源 → ② 金箔 → ③ 真空容器 → ④ 荧光屏+显微镜（橙色大按钮 / 亮虚线框 + 「点我」徽标）。
  * 铅挡板（装在准直管上，x≈−134，可上下滑动）：
- *   装好 α 粒子源后即可点击画布上的铅挡板（或侧栏 [data-act="shutter"] 按钮）开/合；默认打开。
- *   合上：不再发射新粒子、已到挡板左侧的入射粒子被挡掉、荧光屏不再闪光（stepCount 直接返回）、正在进行的计数自动暂停（已计数保留）；
- *   重新打开：束流恢复，点「▶ 继续计数」从已计 N 接着计。注意：它是“铅吸收 α 粒子”的遮挡件，不是电源开关 —— α 衰变是自发的，放射源不会“关机”。
+ *   装好 α 粒子源后即可点击画布上的铅挡板（或侧栏 [data-act="shutter"] 按钮）开/合；初始合着（安全惯例，先挡住束流）。
+ *   合上：放射源照常发射 α 粒子，粒子飞进准直管、打在铅板正面（x = SHUTTER.x）被吸收并产生微小黄光（sparks），不会穿过挡板；荧光屏不闪光（stepCount 直接返回）、正在进行的计数自动暂停（已计数保留）；
+ *   打开：挡板上提让出通道，粒子束穿过准直管打到金箔；若已暂停，点「▶ 继续计数」从已计 N 接着计。注意：它是“铅吸收 α 粒子”的遮挡件，不是电源开关 —— α 衰变是自发的，放射源不会“关机”。
  * QA DOM 约定：
  *   .res-bench [data-role="status"|"conclusion"|"records"]、.res-bench [data-act="build"|"drive"|"rewind"|"shutter"]、
  *   .res-bench .res-slider[data-role="theta"]、.res-bench .res-part[data-part="source"|"foil"|"chamber"|"detector"]、
@@ -48,6 +48,7 @@ const CNT = { x: 148, y: -52, w: 184, h: 86 }
 const SCREEN_R = 66 // 荧光屏到金箔的距离（设计 px）
 const LOG_MAX = 5.3 // 纵轴 10⁰ … 10^5.3
 const FLASH_LIFE = 0.22
+const SPARK_LIFE = 0.3 // 铅挡板合上时 α 粒子打在铅板上的微小闪光寿命（s）
 const PARTICLE_SPEED = 300 // px/s
 const SPAWN_RATE = 64 // 个/秒
 const SCATTER_THMIN = 2.0 // 可视化粒子抽样的最小散射角（°）
@@ -70,12 +71,12 @@ const GHOST_RECT = {
 const GHOST_TXT = { source: '① α 粒子源', foil: '② 金箔', chamber: '③ 真空容器', detector: '④ 荧光屏' }
 const NEXT_BTN = { source: '装「α 粒子源」', foil: '装「金箔」', chamber: '装「真空容器」', detector: '装「荧光屏+显微镜」' }
 const INSTALL_MSG = {
-  source: '✓ α 粒子源装好了 —— 铅盒里的放射源沿黄铜准直孔射出一束 α 粒子（+2e，约 5 MeV）。',
+  source: '✓ α 粒子源装好了 —— 铅盒里的放射源沿黄铜准直孔射出 α 粒子（+2e，约 5 MeV）；准直管前的铅挡板初始合着，α 粒子射到铅板上被吸收。',
   foil: '✓ 金箔装好了 —— 夹在中央支架上，厚约 1 μm（约 3500 层金原子）。',
   chamber: '✓ 真空容器装好了 —— 抽成真空后 α 粒子才不会被空气挡住；刻度环以入射方向为 0°。',
 }
 const READY_MSG = '✓ 四件器材全部装好！先拖「探测角 θ」选一个角度，再点「▶ 开始计数」；换 3 个以上不同角度计数，比较 N·sin⁴(θ/2) 是否近似为常数。'
-const INIT_MSG = '按顺序装配：① α 粒子源 → ② 金箔 → ③ 真空容器 → ④ 荧光屏+显微镜。点橙色按钮，或直接点画布上亮着的虚线框。'
+const INIT_MSG = '按顺序装配：① α 粒子源 → ② 金箔 → ③ 真空容器 → ④ 荧光屏+显微镜。点橙色按钮，或直接点画布上亮着的虚线框（铅挡板初始合着，装好后要手动打开）。'
 const ORDER_TEXT = 'α 粒子源 → 金箔 → 真空容器 → 荧光屏+显微镜'
 
 /** 计数率写法：大数取整，小数按有效位 */
@@ -105,8 +106,9 @@ function makeState() {
     parts: [],
     spawnAcc: 0,
     flashes: [],
-    shutterOpen: true, // 铅挡板：默认打开（束流射出）
-    shutK: 1, // 挡板位置动画：1 = 完全提起（开），0 = 落下盖住准直管（关）
+    sparks: [], // 铅挡板合上时 α 粒子打在铅板上的微小闪光 { x, y, t }
+    shutterOpen: false, // 铅挡板：初始合上（安全惯例：先挡住束流，需要时手动打开）
+    shutK: 0, // 挡板位置动画：1 = 完全提起（开），0 = 落下盖住准直管（关）
     msg: INIT_MSG,
     clock: 0,
   }
@@ -788,6 +790,12 @@ function stepParticles(s, dt) {
     const p = parts[i]
     if (p.st === 0) {
       p.x += PARTICLE_SPEED * dt
+      /* 铅挡板合上：α 粒子射到铅板正面（x = SHUTTER.x）被铅吸收，产生微小闪光，不会穿过挡板 */
+      if (!s.shutterOpen && p.x >= SHUTTER.x - 0.5) {
+        if (s.sparks.length < 28) s.sparks.push({ x: SHUTTER.x, y: p.y, t: s.clock })
+        parts.splice(i, 1)
+        continue
+      }
       if (p.x >= cx) {
         /* 到达金箔：按卢瑟福角分布抽样 —— P(θ' > θ) = [tan(θmin/2)/tan(θ/2)]²，θ ∈ [θmin, 180°) */
         const u = Math.max(1e-9, Math.random())
@@ -810,15 +818,11 @@ function stepParticles(s, dt) {
     p.life += dt
     if (p.life > 3) parts.splice(i, 1)
   }
-  /* 源持续发射（铅挡板合上时不再发射新粒子；已越过挡板的粒子飞完即止） */
-  if (!s.shutterOpen) {
-    s.spawnAcc = 0
-    return
-  }
+  /* α 衰变是自发的：放射源始终在发射 α 粒子（铅挡板合上时粒子射到铅板上被吸收，不会穿过挡板） */
   s.spawnAcc += dt * SPAWN_RATE
   while (s.spawnAcc >= 1) {
     s.spawnAcc -= 1
-    if (parts.length < 90) parts.push({ x: COLL_X0 + 4, y: cy, st: 0, a: 0, life: 0 })
+    if (parts.length < 90) parts.push({ x: COLL_X0 + 4, y: cy + (Math.random() - 0.5) * 5, st: 0, a: 0, life: 0 })
   }
 }
 
@@ -848,6 +852,22 @@ function drawParticles(ctx, s) {
     ctx.arc(p.x, p.y, 2.1, 0, Math.PI * 2)
     ctx.fillStyle = '#E1F5FE'
     ctx.fill()
+  }
+  /* 铅挡板合上时：α 粒子打在铅板正面的微小黄光（被铅吸收） */
+  if (s.sparks && s.sparks.length) {
+    for (const sp of s.sparks) {
+      const age = (s.clock - sp.t) / SPARK_LIFE
+      if (age < 0 || age > 1) continue
+      const a = 1 - age
+      ctx.beginPath()
+      ctx.arc(sp.x, sp.y, 1.6 + age * 6, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(255,224,130,${(0.55 * a).toFixed(3)})`
+      ctx.fill()
+      ctx.beginPath()
+      ctx.arc(sp.x, sp.y, 1.5, 0, Math.PI * 2)
+      ctx.fillStyle = `rgba(255,250,220,${(0.95 * a).toFixed(3)})`
+      ctx.fill()
+    }
   }
   ctx.restore()
 }
@@ -1116,8 +1136,8 @@ function summaryText(s) {
   if (s.phase === 'build') return s.msg
   if (!s.shutterOpen) {
     return s.runT > 0 && !s.completed
-      ? `铅挡板合上：α 粒子束被铅吸收（已累计 N = ${s.count} 次）—— 打开铅挡板后可继续计数`
-      : '铅挡板合上：α 粒子束被铅吸收，荧光屏不再闪光 —— α 衰变是自发的，放射源没有“关机”，只是射线被铅挡住了'
+      ? `铅挡板合上：α 粒子射到铅板上被吸收（已累计 N = ${s.count} 次）—— 打开铅挡板后可继续计数`
+      : '铅挡板合上：α 粒子射到铅板上被铅吸收，到不了金箔，荧光屏不闪光 —— α 衰变是自发的，放射源没有“关机”，只是射线被铅挡住了'
   }
   const rate = countRate(s.theta)
   if (s.running) {
@@ -1133,9 +1153,9 @@ function summaryText(s) {
 }
 function hintText(s) {
   if (s.phase !== 'run') {
-    return '实验台按实物示意绘制：左侧 α 放射源（铅屏蔽盒 + 准直管 + 可开合的铅挡板）→ 中部真空容器内的金箔 → 可绕金箔转动的荧光屏 + 显微镜 → 右侧定标计数器；点橙色按钮或亮虚线框安装下一件器材'
+    return '实验台按实物示意绘制：左侧 α 放射源（铅屏蔽盒 + 准直管 + 可开合的铅挡板，初始合着）→ 中部真空容器内的金箔 → 可绕金箔转动的荧光屏 + 显微镜 → 右侧定标计数器；点橙色按钮或亮虚线框安装下一件器材'
   }
-  if (!s.shutterOpen) return '🚫 铅挡板合上：铅吸收 α 粒子 → 束流中断、荧光屏不闪、计数暂停；α 衰变是自发的，放射源没有“关机”，只是射线被挡住 —— 点铅挡板（或侧栏按钮）重新打开'
+  if (!s.shutterOpen) return '🚫 铅挡板合上：放射源仍在发射 α 粒子，打在铅板正面被吸收（板上的微光）→ 到不了金箔、荧光屏不闪、计数暂停；α 衰变是自发的，放射源没有“关机” —— 点铅挡板（或侧栏按钮）打开它'
   if (s.running) return '● α 粒子束穿过真空室打到金箔：绝大多数几乎沿原方向前进，少数发生大角度偏转；打到荧光屏就闪一下（5 s 慢放代表 60 s 计数窗口，计数服从泊松统计）'
   if (s.completed) return '✓ 已记录一组 (θ, N)：换一个角度再计数，得到 ≥3 组后比较 N·sin⁴(θ/2) 是否近似为常数'
   return '💡 卢瑟福散射：dσ/dΩ ∝ 1/sin⁴(θ/2) → 固定探测屏时 N(θ) ∝ 1/sin⁴(θ/2)；对心最近距离 D = 2kZe²/E_k ≈ 45.5 fm（E_k = 5 MeV）≪ 金原子半径 1.44×10⁻¹⁰ m；计数率按 10° 处 120000 次/60 s 归一化（相对标度）'
@@ -1351,6 +1371,7 @@ export default function NbRutherfordLab() {
         stepParticles(s, dt)
       }
       if (s.flashes.length) s.flashes = s.flashes.filter(t => clock - t < FLASH_LIFE)
+      if (s.sparks.length) s.sparks = s.sparks.filter(sp => clock - sp.t < SPARK_LIFE)
       ctx.save()
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
@@ -1394,9 +1415,10 @@ export default function NbRutherfordLab() {
       s.records = []
       s.parts = []
       s.flashes = []
+      s.sparks = []
       s.msg = s.shutterOpen
         ? READY_MSG
-        : '✓ 四件器材全部装好！不过铅挡板还合着（束流被铅挡住）—— 点铅盒前的铅挡板把它打开，α 粒子束射出后荧光屏才会闪光。'
+        : '✓ 四件器材全部装好！不过铅挡板初始是合着的 —— α 粒子正射到铅板上被吸收（看铅板上的微光），到不了金箔。点铅盒前的铅挡板（或侧栏「铅挡板」按钮）把它打开，α 粒子束射出后荧光屏才会闪光。'
     } else {
       s.msg = INSTALL_MSG[key]
     }
@@ -1414,7 +1436,7 @@ export default function NbRutherfordLab() {
     const s = S_.current
     if (s.phase !== 'run') return
     if (!s.shutterOpen) {
-      s.msg = '铅挡板还合着：α 粒子束被铅挡住，荧光屏不会闪光，计数不会开始。先点铅盒前的铅挡板（或侧栏「铅挡板」按钮）把它打开，再点「▶ 开始计数」。'
+      s.msg = '铅挡板还合着：放射源照常发射 α 粒子，但它们打到铅板上就被吸收了，到不了金箔，荧光屏不会闪光，计数不会开始。先点铅盒前的铅挡板（或侧栏「铅挡板」按钮）把它打开，再点「▶ 开始计数」。'
       bump()
       return
     }
@@ -1444,17 +1466,16 @@ export default function NbRutherfordLab() {
     if (!s.installed.source) return
     s.shutterOpen = !s.shutterOpen
     if (!s.shutterOpen) {
-      /* 合上：挡在挡板左侧（尚未通过准直管）的入射 α 粒子被铅吸收；已越过挡板的粒子飞完即止 */
-      s.parts = s.parts.filter(p => p.st !== 0 || p.x > SHUTTER.x + 10)
-      s.spawnAcc = 0
+      /* 合上：束流被铅板截断 —— 仍在准直管里、尚未到达铅挡板的 α 粒子继续飞到铅板正面被吸收；
+         已越过挡板的粒子照样飞完（已在真空室里的不会倒回去） */
       s.flashes = []
       if (s.running) {
         s.running = false
-        s.msg = `铅挡板已合上：α 粒子束被铅吸收，荧光屏不再闪光，计数已暂停（已累计 N = ${s.count} 次）。点铅挡板重新打开后可继续计数。`
+        s.msg = `铅挡板已合上：α 粒子射到铅板上被吸收，荧光屏不再闪光，计数已暂停（已累计 N = ${s.count} 次）。点铅挡板重新打开后可继续计数。`
       } else if (s.phase === 'run') {
-        s.msg = `铅挡板已合上：α 粒子束被铅吸收，荧光屏不再闪光${s.runT > 0 && !s.completed ? `（已累计 N = ${s.count} 次，重新打开后可继续计数）` : ''}。α 衰变是自发的，放射源没有“关机”，只是射线被铅挡住了。`
+        s.msg = `铅挡板已合上：α 粒子射到铅板上被吸收、到不了金箔，荧光屏不再闪光${s.runT > 0 && !s.completed ? `（已累计 N = ${s.count} 次，重新打开后可继续计数）` : ''}。α 衰变是自发的，放射源没有“关机”，只是射线被铅挡住了。`
       } else {
-        s.msg = '铅挡板已合上：α 粒子束被铅吸收。注意：α 衰变是自发的，放射源仍在辐射，并没有“关机”，只是射线被铅挡住了。'
+        s.msg = '铅挡板已合上：α 粒子射到铅板上被吸收。注意：α 衰变是自发的，放射源仍在发射，并没有“关机”，只是射线被铅挡住了。'
       }
     } else if (s.phase === 'run') {
       if (s.runT > 0 && !s.completed) {
@@ -1465,7 +1486,7 @@ export default function NbRutherfordLab() {
         s.msg = `铅挡板已打开：α 粒子束射出，荧光屏每闪一下记 1 次（5 s 慢放代表 ${COUNT_WINDOW_S} s）。点「▶ 开始计数」测一测。`
       }
     } else {
-      s.msg = '铅挡板已打开：束流恢复，装上其余器材后 α 粒子就能射出打到金箔上。'
+      s.msg = '铅挡板已打开：准直管口让出通道，装上其余器材后 α 粒子就能射出打到金箔上。'
     }
     bump()
   }
