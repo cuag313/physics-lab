@@ -1173,12 +1173,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'bohr',
     name: '玻尔氢原子能级与光谱',
-    description: '氢原子能级跃迁模拟，发射/吸收光子，生成氢原子线状光谱，计算光子波长',
+    description: '玻尔模型能级图与跃迁，hν = E_m − E_n 吸收/发射光子；光栅分光计实测氢原子可见光谱线（Hα 656 · Hβ 486 · Hγ 434 · Hδ 410 nm），巴尔末公式反算里德伯常量 R',
     category: 'modern',
     subCategory: '高二基础',
     difficulty: 2,
     grade: '高二',
-    tags: ['玻尔模型', '能级跃迁', '光谱线', '氢原子'],
+    tags: ['玻尔模型', '能级跃迁', '线状光谱', '巴尔末系', '光栅分光', '里德伯常量', '氢原子'],
     examLevel: '★★',
   },
   {
