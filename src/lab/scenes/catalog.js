@@ -1151,12 +1151,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'photoelectric',
     name: '光电效应与普朗克常量测定',
-    description: '模拟光电管实验，调节光频率、光强、反向电压，测绘I-U曲线，测定遏止电压，拟合普朗克常量',
+    description: '模拟光电管实验：装配光源、光电管、微安表与可调电源，调波长、光强、电压，自动扫描测绘 I-U 曲线找遏止电压，换波长测 Uc–ν 图像拟合普朗克常量',
     category: 'modern',
     subCategory: '高二基础',
     difficulty: 2,
     grade: '高二',
-    tags: ['光电效应', '遏止电压', '普朗克常量', '截止频率'],
+    tags: ['光电效应', '遏止电压', '截止频率', '普朗克常量', '爱因斯坦光电方程'],
     examLevel: '★★',
   },
   {
