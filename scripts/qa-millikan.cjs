@@ -253,6 +253,12 @@ async function run(w, h, tag, mobile) {
 
   /* 第 1 颗：油滴 A（平衡电压 240 V） */
   console.log(tag, 'pick A |', await clickSel(pg, '.res-bench [data-act="pick"]'), '|', await benchMsg(pg))
+  console.log(tag, 'drive after pick (expect disabled) |', await driveLabel(pg))
+  /* 细调按钮：+0.5 V × 3 → −0.5 V × 1 ⇒ U = 1.0 V */
+  for (let i = 0; i < 3; i++) await clickSel(pg, '.res-bench [data-act="u-up"]')
+  await clickSel(pg, '.res-bench [data-act="u-down"]')
+  const uFine = await pg.evaluate(() => document.querySelector('.res-bench [data-role="u"]')?.value)
+  console.log(tag, 'fine u-up×3 u-down×1 → U =', uFine, '| drive:', await driveLabel(pg))
   console.log(tag, 'u 240 |', await setRange(pg, 'u', 240), '|', await benchMsg(pg), '| drive:', await driveLabel(pg))
   await pg.screenshot({ path: `_millikan-${tag}-t2-3-A-balanced.png` })
   console.log(tag, 'drive A |', await clickSel(pg, '.res-bench [data-act="drive"]'), '|', await benchMsg(pg), '| label:', await driveLabel(pg))

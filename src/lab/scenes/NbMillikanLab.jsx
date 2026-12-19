@@ -68,7 +68,7 @@ const GHOST_TXT = {
 const GHOST_COLOR = '#FFB74D'
 
 /* ---------------- 文案 ---------------- */
-const INIT_MSG = `按顺序装配：${ORDER_TEXT}。点右侧橙色「▶」按钮，或直接点画布上亮着的虚线框。装好后：💨 喷入油滴 → 🎯 选一颗油滴 → 拖电压滑块让它停住（平衡）→ ▶ 断电测下落（1.00 mm 计时）。`
+const INIT_MSG = `按顺序装配：${ORDER_TEXT}。点右侧橙色「▶」按钮，或直接点画布上亮着的虚线框。装好后：💨 喷入油滴 → 🎯 选一颗油滴 → 拖电压滑块让它停住（接近平衡后用 ±0.5 V 细调）→ ▶ 断电测下落（1.00 mm 计时）。`
 const INSTALL_MSG = {
   spray: '✓ 油滴喷雾器装好了 —— 捏动橡胶球，压缩空气把钟表油从喷嘴雾化喷进极板间，油滴在摩擦中带上少量负电荷（−ne，n = 1, 2, 3…）。',
   chamber: '✓ 平行极板盒装好了 —— 两块水平金属板相距 d = 5.00 mm，上极板接正、下极板接负；极板间是匀强电场 E = U/d（方向向下）。',
@@ -1605,7 +1605,7 @@ export default function NbMillikanLab() {
     if (s.selectedKey === key) return
     s.selectedKey = key
     s.meas = null // 换油滴：清掉上一次的下落计时显示（记录表保留）
-    s.msg = `已选中油滴 ${d.key}（带负电）：现在 U = ${s.U.toFixed(1)} V。${isBalanced(d.r, d.n, s.U) ? '它已静止 ✓ —— 点「▶ 断电测下落」。' : '拖「极板电压 U」滑块让它停住不动：电压偏低会继续下落，偏高会向上飘。'}`
+    s.msg = `已选中油滴 ${d.key}（带负电）：现在 U = ${s.U.toFixed(1)} V。${isBalanced(d.r, d.n, s.U) ? '它已静止 ✓ —— 点「▶ 断电测下落」。' : '拖「极板电压 U」滑块让它停住不动：电压偏低会继续下落，偏高会向上飘；接近平衡时用「−0.5 V / ＋0.5 V」细调，平衡（✓）后「▶ 断电测下落」才会亮起。'}`
     bump()
   }
 
@@ -1728,10 +1728,18 @@ export default function NbMillikanLab() {
   const fit = fitElement(s.records.map(r => ({ charge: r.charge, n: r.nNearest })))
   let measureWhy = ''
   if (s.phase === 'run' && x && !measuring) {
-    if (!balanced) measureWhy = compact ? '先调压使油滴平衡（静止）' : '先拖电压滑块使油滴平衡（静止，mg = qE），才能断电测下落'
+    if (!balanced) measureWhy = compact ? '先调压使油滴平衡，再用 ±0.5 V 细调，平衡后才能测下落' : '先拖电压滑块使油滴平衡（静止，mg = qE），接近平衡时用「−0.5 V / ＋0.5 V」细调，平衡后才能断电测下落'
     else if (!canFall) measureWhy = compact ? '油滴低于 A 线：调高电压升回再测' : '油滴已低于刻度线 A：调高电压使它升回 A 线附近（或换一颗）再测'
   }
-  const driveLabel = measuring ? `⏳ 下落计时 ${s.meas.t.toFixed(1)} s` : '▶ 断电测下落'
+  const driveLabel = measuring
+    ? `⏳ 下落计时 ${s.meas.t.toFixed(1)} s`
+    : canMeasure
+      ? '▶ 断电测下落'
+      : !x
+        ? '先选一颗油滴'
+        : !balanced
+          ? '先调压使油滴平衡'
+          : '调高电压升回 A 线'
   const balHint = measuring
     ? '⏱ 断电中：U = 0 V，匀速下落'
     : !x
@@ -1851,6 +1859,29 @@ export default function NbMillikanLab() {
                 <span>600 V</span>
               </div>
               <div style={{ ...styles.balHint, color: measuring ? '#C62828' : balanced ? '#2E7D32' : x ? '#E65100' : '#90A4AE' }}>{balHint}</div>
+              {/* 微调电压：拖滑块精度约 ±3 V/像素，靠 ±0.5 V 细调才能命中 ±1 V 的平衡窗口 */}
+              <div style={styles.fineRow}>
+                <button
+                  type="button"
+                  className="res-fine"
+                  data-act="u-down"
+                  disabled={measuring || s.U <= U_MIN}
+                  onClick={() => setU(s.U - U_STEP)}
+                  style={{ ...styles.fineBtn, ...(compact ? { padding: '3px 2px', fontSize: 9.4 } : null), ...(measuring || s.U <= U_MIN ? styles.busy : null) }}
+                >
+                  − 0.5 V
+                </button>
+                <button
+                  type="button"
+                  className="res-fine"
+                  data-act="u-up"
+                  disabled={measuring || s.U >= U_MAX}
+                  onClick={() => setU(s.U + U_STEP)}
+                  style={{ ...styles.fineBtn, ...(compact ? { padding: '3px 2px', fontSize: 9.4 } : null), ...(measuring || s.U >= U_MAX ? styles.busy : null) }}
+                >
+                  ＋ 0.5 V
+                </button>
+              </div>
             </div>
 
             {/* 断电测下落 / 清空本次 */}
@@ -2046,6 +2077,12 @@ const styles = {
   sliderOff: { opacity: 0.5, cursor: 'default' },
   sliderScale: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', fontSize: 8.0, color: '#90A4AE', gap: 3, whiteSpace: 'nowrap' },
   balHint: { fontSize: 9.4, fontWeight: 800, lineHeight: 1.4 },
+  fineRow: { display: 'flex', gap: 5 },
+  fineBtn: {
+    flex: '1 1 0', border: '1px solid #FFB74D', background: '#FFF8EF', color: '#E65100',
+    borderRadius: 6, padding: '3px 4px', fontSize: 9.8, fontWeight: 800, cursor: 'pointer',
+    fontFamily: 'inherit', whiteSpace: 'nowrap',
+  },
   btnRow: { display: 'flex', gap: 5, flexShrink: 0 },
   sprayBtn: {
     flex: '1.15 1 0', borderWidth: 1.5, borderStyle: 'solid', borderColor: '#0288D1', background: '#E1F5FE', color: '#01579B',
