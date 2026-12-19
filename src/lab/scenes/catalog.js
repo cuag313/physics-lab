@@ -1207,12 +1207,12 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'electronDoubleSlit',
     name: '电子双缝干涉 — 波粒二象性',
-    description: '单电子逐点打屏累积干涉条纹，调节加速电压改变德布罗意波长，认识物质波',
+    description: '四步演示单个电子逐个打屏累积成干涉条纹，λ = h/√(2mₑeU)、Δy = λL/d；实验台调加速电压/缝距、周期拟合测条纹间距，并用路径探测器看条纹消失 —— 认识波粒二象性',
     category: 'modern',
     subCategory: '高二提高',
     difficulty: 3,
     grade: '高二',
-    tags: ['双缝干涉', '波粒二象性', '德布罗意波', '物质波'],
+    tags: ['双缝干涉', '波粒二象性', '德布罗意波', '物质波', '概率波', '路径探测'],
     examLevel: '★★★',
   },
   {
