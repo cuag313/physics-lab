@@ -74,13 +74,14 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'pascalPrinciple',
     name: '帕斯卡原理',
-    description: '密闭液体上的压强大小不变地向各个方向传递，液压机原理',
+    objective: '探究密闭液体传递压强与液压机',
+    description: '帕斯卡原理与液压机：密闭液体传递压强、F₂/F₁ = S₂/S₁ 面积比、省力不省功（四步演示 + 六段实验台）',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 2,
     grade: '八年级',
-    tags: ['帕斯卡原理', '液压机', 'F₁/S₁=F₂/S₂'],
-    examLevel: '★★',
+    tags: ['帕斯卡原理', '液压机', 'F₁/S₁=F₂/S₂', '省力不省功'],
+    examLevel: '★★★',
   },
   {
     key: 'atmosphericPressure',
