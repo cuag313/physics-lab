@@ -8,7 +8,10 @@
 import { useState } from 'react'
 import { useCompactUI } from '../utils/compactUI'
 
-export default function HandsOnGuide({ task, apparatus, tips }) {
+export default function HandsOnGuide({ task, goal, apparatus, tips, note }) {
+  /* 兼容两套字段：老场景 task/tips，近代场景 goal/note */
+  const taskText = task || goal
+  const tipsText = tips || note
   const compact = useCompactUI()
   /* 默认收成一枚气泡：Tab2 的实验区本来就不宽裕，任务卡随时点开看 */
   const [open, setOpen] = useState(false)
@@ -39,9 +42,9 @@ export default function HandsOnGuide({ task, apparatus, tips }) {
           收起 ▴
         </button>
       </div>
-      <div style={styles.task}>{task}</div>
+      <div style={styles.task}>{taskText}</div>
       {apparatus && <div style={styles.meta}><b>建议器材：</b>{apparatus}</div>}
-      {tips && <div style={styles.meta}><b>提示：</b>{tips}</div>}
+      {tipsText && <div style={styles.meta}><b>提示：</b>{tipsText}</div>}
       <style>{`@keyframes hog-pop{from{opacity:0;transform:translateY(-5px) scale(.97)}to{opacity:1;transform:none}}`}</style>
     </div>
   )

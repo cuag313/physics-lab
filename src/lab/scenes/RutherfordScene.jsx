@@ -14,6 +14,7 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
 import { useCompactUI } from '../utils/compactUI'
 import NbRutherfordLab from './NbRutherfordLab'
 import { chip } from './brownianRig'
@@ -92,7 +93,7 @@ const STEP_GUIDE = [
   ],
   [
     '点击「▶ 演示」：依次测出 θ = 15°、30°、45°、60°、90°、135° 六个角度处的计数率 N，数据点逐个出现在对数坐标图上，橙色理论曲线 N ∝ 1/sin⁴(θ/2) 随之画出。',
-    '看 6 个数据点恰好落在理论曲线上：每个角度的 N·sin⁴(θ/2) 都是 6.92 —— 是常数！说明 N(θ) ∝ 1/sin⁴(θ/2)，与卢瑟福散射公式的预言一致。',
+    '看 6 个数据点恰好落在理论曲线上：每个角度的 N·sin⁴(θ/2) 都是 6.92 —— 是常数！说明 **N(θ) ∝ 1/sin⁴(θ/2)**，与卢瑟福散射公式的预言一致。',
     '右侧给出原子核大小的估算：对心最近距离 D = k·(2e)(79e)/E_k = 2kZe²/E_k，代入 E_k = 5 MeV 得 D ≈ 4.55×10⁻¹⁴ m = 45.5 fm。',
     '与金原子半径 1.44×10⁻¹⁰ m 相比：r/D ≈ 3200，即原子核半径上限只在 10⁻¹⁴–10⁻¹⁵ m 量级 —— 原子内部几乎是空的。',
   ],
@@ -100,7 +101,7 @@ const STEP_GUIDE = [
 
 const STEP_NOTES = [
   [
-    '实验中必须在真空容器里做：常压下 α 粒子（射程只有几厘米）会被空气分子挡住，到不了金箔；真空也让散射后的 α 粒子不再与空气分子碰撞。',
+    '实验中**必须在真空容器里做**：常压下 α 粒子（射程只有几厘米）会被空气分子挡住，到不了金箔；真空也让散射后的 α 粒子不再与空气分子碰撞。',
     '金箔要极薄（约 1 μm，仍相当于约 3500 层金原子）：保证 α 粒子只与一个金原子核发生一次大角度散射，否则多次小散射会混在一起。',
     '每个 α 粒子从放射源到荧光屏只打出一个微小闪光，人眼一次只能数一个角位置、几秒时间内的闪光 —— 所以要统计“单位时间内的闪光次数 N”随角度 θ 的变化。',
     '动画为便于观察，放大了偏转较大的 α 粒子所占的比例；真实金箔中偏转 > 10° 的 α 粒子只占约 1.25%，偏转 > 90° 的只有约万分之一（9.6×10⁻⁵）。',
@@ -126,9 +127,9 @@ const STEP_NOTES = [
 
 const CONCLUSION = [
   `α 粒子散射实验现象：绝大多数 α 粒子几乎沿原方向前进（偏转 > 10° 的仅约 ${(F10 * 100).toFixed(2)}%），少数发生较大偏转（> 30° 的约 ${(F30 * 100).toFixed(2)}%），极少数偏转超过 90° 甚至被弹回（约 ${(F90 * 1e5).toFixed(1)}×10⁻⁵，即约万分之一）。`,
-  '枣糕模型预言正电荷均匀分布，α 粒子穿过时受到的电场很弱，应几乎全部直线穿过、偏转极小 —— 与观察到的大角度散射相矛盾，因此枣糕模型被否定。',
-  '卢瑟福提出核式结构模型：原子的正电荷（+Ze）和几乎全部质量集中在极小的原子核内，核外是广阔的“空旷区”，电子在核外绕核运动；α 粒子离核近时受强库仑斥力而大角度偏转，正对核时被原路弹回。',
-  `由卢瑟福散射公式 N(θ) ∝ 1/sin⁴(θ/2)：6 个角度实测 N·sin⁴(θ/2) ≈ ${SIN4_CONST.toFixed(2)} 为常数，与理论一致。对心最近距离 D = 2kZe²/E_k ≈ ${D_FM.toFixed(1)} fm = 4.55×10⁻¹⁴ m，比金原子半径 1.44×10⁻¹⁰ m 小约 ${ATOM_RATIO} 倍，估算原子核半径约 10⁻¹⁴–10⁻¹⁵ m —— 原子内部几乎是空的。`,
+  '枣糕模型预言正电荷均匀分布，α 粒子穿过时受到的电场很弱，应几乎全部直线穿过、偏转极小 —— 与观察到的**大角度散射**相矛盾，因此**枣糕模型被否定**。',
+  '卢瑟福提出核式结构模型：原子的正电荷（+Ze）和几乎全部质量集中在**极小的原子核**内，核外是广阔的“空旷区”，电子在核外绕核运动；α 粒子离核近时受**强库仑斥力**而大角度偏转，正对核时被原路弹回。',
+  `由卢瑟福散射公式 **N(θ) ∝ 1/sin⁴(θ/2)**：6 个角度实测 N·sin⁴(θ/2) ≈ ${SIN4_CONST.toFixed(2)} 为常数，与理论一致。对心最近距离 D = 2kZe²/E_k ≈ ${D_FM.toFixed(1)} fm = 4.55×10⁻¹⁴ m，比金原子半径 1.44×10⁻¹⁰ m 小约 **${ATOM_RATIO} 倍**，估算原子核半径约 10⁻¹⁴–10⁻¹⁵ m —— 原子内部几乎是空的。`,
 ]
 
 /* ============================================================
@@ -1235,22 +1236,22 @@ export default function RutherfordScene() {
 
             {!compact && (
               <>
-                <Section title="实验目的" color="#1565C0">{LESSON.purpose}</Section>
-                <Section title="实验原理" color="#6A1B9A">{LESSON.principle}</Section>
-                <Section title="实验器材" color="#0277BD">{LESSON.apparatus}</Section>
+                <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
               </>
             )}
             <Section title="操作步骤" color="#2E7D32">
               <ol style={styles.ol}>
-                {STEP_GUIDE[step].map((line, i) => <li key={i}>{line}</li>)}
+                {STEP_GUIDE[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
               </ol>
             </Section>
             <Section title="注意事项" color="#C62828">
               <ul style={styles.ul}>
-                {STEP_NOTES[step].map((line, i) => <li key={i}>{line}</li>)}
+                {STEP_NOTES[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
               </ul>
             </Section>
-            <Section title="实验结论" color="#E65100"><div>{CONCLUSION[step]}</div></Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
           <div style={styles.sideFooter}>

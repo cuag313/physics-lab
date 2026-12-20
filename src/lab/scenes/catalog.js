@@ -1151,6 +1151,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'photoelectric',
     name: '光电效应与普朗克常量测定',
+    objective: '探究光电效应规律并测定普朗克常量',
     description: '模拟光电管实验：装配光源、光电管、微安表与可调电源，调波长、光强、电压，自动扫描测绘 I-U 曲线找遏止电压，换波长测 Uc–ν 图像拟合普朗克常量',
     category: 'modern',
     subCategory: '高二基础',
@@ -1162,6 +1163,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'rutherford',
     name: '卢瑟福α粒子散射实验',
+    objective: '探究α粒子散射与原子核式结构',
     description: '模拟卢瑟福α粒子散射实验：四步演示装置与散射现象、否定枣糕模型、核式结构模型与库仑散射轨迹；自己动手装配α源、金箔、真空容器与荧光屏探测器，开关铅挡板控制束流，调探测角统计闪光计数，检验 N∝1/sin⁴(θ/2) 并估算原子核大小',
     category: 'modern',
     subCategory: '高二基础',
@@ -1173,6 +1175,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'bohr',
     name: '玻尔氢原子能级与光谱',
+    objective: '认识氢原子能级跃迁与线状光谱',
     description: '玻尔模型能级图与跃迁，hν = E_m − E_n 吸收/发射光子；光栅分光计实测氢原子可见光谱线（Hα 656 · Hβ 486 · Hγ 434 · Hδ 410 nm），巴尔末公式反算里德伯常量 R',
     category: 'modern',
     subCategory: '高二基础',
@@ -1184,6 +1187,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'radioactiveDecay',
     name: '放射性衰变与半衰期模拟',
+    objective: '模拟原子核衰变并理解半衰期规律',
     description: '虚拟 200 个原子核随机衰变，N–t 曲线体会半衰期与统计规律；Tab2 装配放射源→吸收片架→G-M 计数管→计数主机，测半衰期、对比 α/β/γ 穿透与辐射防护',
     category: 'modern',
     subCategory: '高二基础',
@@ -1196,6 +1200,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'blackbody',
     name: '黑体辐射光谱',
+    objective: '探究黑体辐射规律与维恩位移定律',
     description: 'Tab1 四步演示：黑体升温 1000→8000 K 看光谱曲线变尖与峰值左移、维恩位移 λ_m·T = 2.898×10⁶ nm·K、M = σT⁴（温度翻倍功率 ×16）、5000 K 下普朗克/维恩/瑞利–金斯对比揭示紫外灾难；Tab2 装配黑体炉→三棱镜→光谱屏→采集仪，拖温度滑块或自动升温记录 4 组数据验证两条定律',
     category: 'modern',
     subCategory: '高二提高',
@@ -1207,6 +1212,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'electronDoubleSlit',
     name: '电子双缝干涉 — 波粒二象性',
+    objective: '观察电子双缝干涉理解波粒二象性',
     description: '四步演示单个电子逐个打屏累积成干涉条纹，λ = h/√(2mₑeU)、Δy = λL/d；实验台调加速电压/缝距、周期拟合测条纹间距，并用路径探测器看条纹消失 —— 认识波粒二象性',
     category: 'modern',
     subCategory: '高二提高',
@@ -1218,6 +1224,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'nuclearReaction',
     name: '核裂变与核聚变模拟',
+    objective: '模拟核裂变与聚变理解质能方程',
     description: '四步演示：²³⁵U 裂变与质量亏损（Δm = 0.186 u → 173.3 MeV）、26/52/78 kg 链式反应逐代柱状图（次临界熄灭 / 临界自持 / 超临界激增）、升温到 10⁸ K 氘氚聚变（17.59 MeV）、比结合能曲线与 ΔE = Δm·c²；实验台依次装配中子源、²³⁵U 燃料块、控制棒、中子计数器，调铀块质量与控制棒插入深度看 k_eff 变化并测 13 代裂变数',
     category: 'modern',
     subCategory: '高二提高',
@@ -1230,6 +1237,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'relativity',
     name: '狭义相对论初步：时间膨胀与长度收缩',
+    objective: '理解时间膨胀与长度收缩效应',
     description: '四步演示：车厢中点闪光（光速不变 → 地面系看车尾先、车头后接光，车厢系同时接光，同时性的相对性）、高速光钟舱（v = 0.8c、γ = 1.667，地面看光走斜线 T = γT₀，Δt = γΔτ）、μ 子穿越 10 km 大气层（地面系寿命膨胀到 34.8 μs，μ 子系厚度收缩为 632 m，存活率同为 38%）、γ–β 曲线与质能方程 E = γm₀c²；实验台依次装配脉冲激光源、光钟舱、高速电磁导轨、双通道光电计时仪，调 v/c 与镜距 h 实测舱内钟 Δτ₀ = 2h/c 与地面钟 Δt = γΔτ₀ 并验证 Δt/Δτ₀ = γ',
     category: 'modern',
     subCategory: '高二挑战',
@@ -1241,6 +1249,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'compton',
     name: '康普顿散射',
+    objective: '探究康普顿散射验证光的粒子性',
     description: '四步演示：① θ = 90° 散射现象（钼靶 Mo Kα X 射线 λ₀ = 71.08 pm、17.44 keV 射向石墨靶近自由电子，散射光子 λ′ = 73.51 pm、E′ = 16.87 keV，反冲电子 φ = 44.0°、Eₖ = 0.58 keV，能量条 E₀ = E′ + Eₖ）；② Δλ–θ 曲线扫描（Δλ = λc(1−cosθ)，90° → λc = 2.43 pm，180° → 2λc = 4.85 pm 最大，含速查表）；③ θ = 60° 能量与动量守恒（p₀ = p′ + pₑ 矢量三角形闭合，17.44 = 17.15 + 0.29 keV，φ = 59.2°）；④ Δλ–(1−cosθ) 散点过原点线性拟合，斜率 k = 2.426 pm = λc = h/(mₑc)（对比经典波动说 Δλ = 0，证明光具有粒子性）；实验台依次装配钼靶 X 射线管、石墨散射靶、可旋转探测器臂、多道能谱仪 MCA，调散射角 θ（0°–180°）采集 I–λ 双峰能谱（λ₀ 不动、λ′ 随 θ 右移、峰高按 Klein–Nishina 角分布变化），记录 Δλ、λ′、Eₖ 并验证 Δλ = λ′ − λ₀ = λc(1−cosθ)',
     category: 'modern',
     subCategory: '高二挑战',
@@ -1252,6 +1261,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'millikan',
     name: '密立根油滴实验',
+    objective: '测量油滴电荷量验证电荷量子化',
     description: 'Tab1 四步实验演示：① 加电压使带电油滴在平行极板间静止 —— 平衡 mg = qE = qU/d → q = mgd/U；② 断电测油滴匀速下落 1.00 mm 的计时 → v_f、半径 r、质量 m；③ 6 颗油滴的电荷 q 都是元电荷 e 的整数倍 q = ne；④ e_i = q_i/n_i 平均得 e = 1.602×10⁻¹⁹ C，电荷是量子化的。Tab2 自己动手：按顺序装配油滴喷雾器、平行极板盒、读数显微镜、高压电源，喷入 6 颗油滴，选一颗调电压让它静止（平衡），点「断电测下落」从刻度线 A 匀速下落到 B（l = 1.00 mm）自动计时并算 v_f、r、m、q、q/e，记录 6 颗油滴验证 q = ne。',
     category: 'modern',
     subCategory: '高二提高',

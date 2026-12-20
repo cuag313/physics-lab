@@ -272,7 +272,7 @@ export default function LabPage({ onBack }) {
               {/* 卡片内容 */}
               <div style={styles.cardBody}>
                 <div style={styles.cardName}>{exp.name}</div>
-                <div style={styles.cardDesc}>{exp.description}</div>
+                <div style={styles.cardDesc}>{exp.objective || exp.description}</div>
               </div>
 
               {/* 标签 */}
@@ -536,6 +536,10 @@ const styles = {
     fontSize: 13,
     color: '#8b949e',
     lineHeight: 1.5,
+    display: '-webkit-box',
+    WebkitLineClamp: 2,
+    WebkitBoxOrient: 'vertical',
+    overflow: 'hidden',
   },
   cardTags: {
     display: 'flex',
