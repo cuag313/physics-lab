@@ -26,12 +26,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'densityMeasurement',
     name: '测量物质密度',
+    objective: '用天平和量筒测固体和液体的密度',
     description: '用天平和量筒测量固体和液体的密度',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 2,
     grade: '八年级',
-    tags: ['天平', '量筒', 'ρ=m/V', '误差分析'],
+    tags: ['天平', '量筒', '排水法', '剩余法', 'ρ=m/V'],
     examLevel: '★★★',
   },
   {

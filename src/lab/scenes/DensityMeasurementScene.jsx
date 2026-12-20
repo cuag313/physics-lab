@@ -1,893 +1,828 @@
 /**
- * DensityMeasurementScene — 测量物质密度（托盘天平·NB美术版）
- * 3个编号待测物体，逐一测量
+ * DensityMeasurementScene.jsx — 「测量物质密度」场景（Tab1 四步演示 + Tab2 自己动手）
+ *
+ * Tab1 设计坐标 720×480（居中 0,0），与 Tab2 共用 densityRig.js（PPC = 7.0 px/cm，1:1 实物折算）：
+ *   托盘天平（200 g，感量 0.2 g）在左（BX=−190），砝码盒居中（WBX=−22），量筒（100 mL，分度 1 mL）在右（CYX=116），
+ *   烧杯（BKX=185）、石块（STX=240）、盐水瓶（BRX=300）依次摆在桌面（DESK_Y=132）。
+ * 四步：① 认器材 ② 测石块密度（排水法）③ 测盐水密度（剩余法）④ 误差辨析（沾水偏大）。
+ * 右侧六栏（实验目的 / 原理 / 器材 / 操作步骤 / 注意事项 / 实验结论）全部走 RichText，关键条件与数值 **加粗**。
  */
+import React, { useEffect, useRef, useState } from 'react'
+import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
+import NbDensityLab from './NbDensityLab'
+import {
+  STONE, BRINE, STONE_DEFAULT, BRINE_DEFAULT, weightValue,
+} from './densityModel'
+import {
+  DESK_Y, BX, WBX, CYX, BKX, STX, BRX, CYL_TOP,
+  drawRoom, drawBalance, drawWeightBox, drawCylinder, drawBeaker, drawStone, drawBrineBottle,
+  card, txt, rr, solveBalance,
+} from './densityRig'
 
-import { useRef, useEffect, useState, useCallback } from 'react'
-import { eventToCanvas } from '../utils/pointerPos'
+const DESIGN_W = 720
+const DESIGN_H = 480
+const MONO = 'Consolas, "Courier New", monospace'
+const C_RED = '#C62828'
+const C_BLUE = '#1565C0'
+const C_TEAL = '#00838F'
+const C_ORANGE = '#E65100'
+const C_GREEN = '#2E7D32'
 
-const MATERIALS = {
-  iron:    { name: '铁块', density: 7.87, mass: 78.7, volume: 10, color: '#5a5a5a', color2: '#787878', color3: '#4a4a4a' },
-  aluminum:{ name: '铝块', density: 2.70, mass: 27.0, volume: 10, color: '#b0b0b0', color2: '#d0d0d0', color3: '#909090' },
-  copper:  { name: '铜块', density: 8.96, mass: 89.6, volume: 10, color: '#b87333', color2: '#d4945a', color3: '#9a5a1a' },
-  stone:   { name: '石块', density: 2.60, mass: 52.0, volume: 20, color: '#8a7a6a', color2: '#a89888', color3: '#6a5a4a' },
-  wood:    { name: '木块', density: 0.60, mass: 6.0,  volume: 10, color: '#a08060', color2: '#c0a080', color3: '#806040' },
+const DUR = [5.2, 8.4, 8.0, 5.2]
+
+/* ---------------- 音效（叮） ---------------- */
+let audioCtx = null
+function ensureAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)
+      if (AC) audioCtx = new AC()
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume()
+  } catch { /* ignore */ }
+}
+function ding(vol = 1) {
+  try {
+    ensureAudio()
+    if (!audioCtx) return
+    const mk = (freq, t0, dur) => {
+      const o = audioCtx.createOscillator()
+      const g = audioCtx.createGain()
+      o.type = 'sine'
+      o.frequency.value = freq
+      g.gain.setValueAtTime(0.07 * vol, audioCtx.currentTime + t0)
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t0 + dur)
+      o.connect(g)
+      g.connect(audioCtx.destination)
+      o.start(audioCtx.currentTime + t0)
+      o.stop(audioCtx.currentTime + t0 + dur)
+    }
+    mk(1568, 0, 0.16)
+    mk(2093, 0.07, 0.22)
+  } catch { /* ignore */ }
 }
 
-// 3个待测物体
-const OBJECT_LIST = [
-  { id: 'obj1', num: 1, materialKey: 'iron' },
-  { id: 'obj2', num: 2, materialKey: 'aluminum' },
-  { id: 'obj3', num: 3, materialKey: 'copper' },
+/* ---------------- 侧栏文案（RichText：**加粗**） ---------------- */
+const LESSON = {
+  purpose: '用**天平和量筒**测固体、液体的**密度**，学会**排水法**与**剩余法**。',
+  principle: '**ρ = m / V**。质量用**天平**测；不规则固体的体积用**排水法**：**V = V₂ − V₁**（1 mL = 1 cm³）。\n液体用**剩余法**：**ρ = (m₁ − m₂) / V**。',
+  apparatus: '**托盘天平**（200 g，感量 0.2 g）、**砝码盒**（100/50/20/20/10/5 g）、镊子、**量筒**（100 mL，分度 1 mL）、烧杯、盐水、石块、细线、水。',
+}
+
+const STEPS = [
+  { short: '① 认器材', name: '认器材' },
+  { short: '② 测石块', name: '排水法' },
+  { short: '③ 测盐水', name: '剩余法' },
+  { short: '④ 误差辨析', name: '误差' },
 ]
 
-const WEIGHTS = [
-  { value: 200, r: 18, h: 14, id: 'a' },
-  { value: 100, r: 15, h: 12, id: 'b' },
-  { value: 50,  r: 13, h: 10, id: 'c' },
-  { value: 20,  r: 11, h: 8,  id: 'd' },
-  { value: 20,  r: 11, h: 8,  id: 'e' },
-  { value: 10,  r: 9,  h: 7,  id: 'f' },
-  { value: 10,  r: 9,  h: 7,  id: 'f2' },
-  { value: 5,   r: 7,  h: 6,  id: 'g' },
-  { value: 5,   r: 7,  h: 6,  id: 'g2' },
+const STEP_GUIDE = [
+  [
+    '认器材：**天平测质量**（单位 g），**量筒测体积**（单位 mL = cm³）。',
+    '天平看三处：**标尺游码**（0–5 g，分度 0.2 g）、**指针与分度盘**、**平衡螺母**。',
+    '量筒 100 mL，**分度 1 mL**，读数时**平视凹液面最低处**。',
+  ],
+  [
+    '调平：**游码归零** → 调**平衡螺母**，直到指针指在分度盘中央。',
+    '称质量：**左物右码**，用镊子按**从大到小**加砝码：**m = 砝码 + 游码** = 50 g + 2.0 g = **52.0 g**。',
+    '量筒倒入**适量水**，读 **V₁ = 40.0 mL**；细线拴石块**缓慢浸没**，读 **V₂ = 60.0 mL**。',
+    '**V = V₂ − V₁ = 20.0 cm³**，**ρ = m / V = 52.0 g ÷ 20.0 cm³ = 2.60 g/cm³**。',
+  ],
+  [
+    '烧杯 + 盐水放左盘，称总质量 **m₁ = 90.0 g**。',
+    '把一部分盐水倒入量筒，读 **V = 40.0 mL**。',
+    '称烧杯 + 剩余盐水，**m₂ = 46.0 g**。',
+    '**m盐水 = m₁ − m₂ = 44.0 g**，**ρ = 44.0 g ÷ 40.0 mL = 1.10 g/cm³**。',
+  ],
+  [
+    '易错：**先测体积后测质量**，石块沾水 2.0 mL → 质量读成 **54.0 g**（偏大 2.0 g）。',
+    '体积仍是 20.0 cm³ → ρ = 54.0 ÷ 20.0 = **2.70 g/cm³**，比真实值**偏大 3.8%**。',
+    '记住顺序：**先测质量，后测体积**；液体用**剩余法**，避免烧杯壁残留使 V 偏小。',
+  ],
 ]
 
-export default function DensityMeasurementScene() {
-  const canvasRef = useRef(null)
-  const rafRef = useRef(null)
-  const lastTimeRef = useRef(0)
+const STEP_NOTES = [
+  [
+    '天平放在**水平桌面**上；称量前先把**游码归零**。',
+    '被测物体质量不能超过天平的**最大称量 200 g**。',
+  ],
+  [
+    '必须用**镊子**夹砝码，不能用手拿；**左物右码**。',
+    '量筒中的水要**能浸没石块**，且放入石块后**不超过量程**；石块**不碰筒壁和筒底**。',
+    '量筒读数**平视凹液面最低处**：仰视读数偏小，俯视读数偏大。',
+  ],
+  [
+    '倒入量筒的盐水要能**读出体积 V**，且**不能全部倒完**（要留剩余盐水测 m₂）。',
+    'm₁、m₂ 都用**同一个烧杯**称量；天平感量 0.2 g，读数要读到 **0.2 g 的整数倍**。',
+  ],
+  [
+    '先测体积后测质量 → 石块沾水 → **m 偏大 → ρ 偏大**。',
+    '「先测空烧杯 → 再测总质量 → 全倒入量筒」：烧杯壁残留使 **V 偏小 → ρ 偏大**。',
+  ],
+]
 
-  const sim = useRef({
-    balanceZeroed: false,
-    beamAngle: 0,
-    beamTargetAngle: 0,
-    weightsOnPan: [],
-    riderPos: 0,
-    waterV1: 25.0,
-    waterV2: 25.0,
-    objects: OBJECT_LIST.map((o) => ({
-      ...o,
-      material: MATERIALS[o.materialKey],
-      onLeftPan: false,
-      inCylinder: false,
-      measuredMass: 0,
-      measuredV1: 0,
-      measuredV2: 0,
-      measuredVolume: 0,
-      completed: false,
-      trialIndex: -1,
-    })),
-    activeObjIdx: -1,
-    trials: [],
-    dragging: null,
-    dragX: 0, dragY: 0,
-    screenW: 0, screenH: 0,
-    anim: 0,
-  })
+const CONCLUSION = [
+  '测量工具：**天平**测质量（g），**量筒**测体积（mL = cm³）。',
+  '石块：**ρ = m / V = 52.0 g ÷ 20.0 cm³ = 2.60 g/cm³**（约 2.6×10³ kg/m³，与密度表一致）。',
+  '盐水：**ρ = (m₁ − m₂) / V = 44.0 g ÷ 40.0 mL = 1.10 g/cm³**（约 1.1×10³ kg/m³）。',
+  '顺序错 → 结果偏大：沾水 2.0 g 使 m 偏大 → **ρ 偏大 3.8%**；所以要**先测质量、后测体积**。',
+]
 
-  const [trials, setTrials] = useState([])
-  const [activeObjIdx, setActiveObjIdx] = useState(-1)
-  const [, forceUpdate] = useState(0)
-  const triggerRender = useCallback(() => {
-    sim.current.dirty = true
-    forceUpdate(n => n + 1)
-  }, [])
+const HANDS_ON = {
+  goal: '用托盘天平和量筒，自己动手测出石块与盐水的密度',
+  apparatus: ['托盘天平（200 g，感量 0.2 g，含砝码盒与镊子）', '量筒（100 mL，分度 1 mL）', '烧杯（250 mL）、盐水、石块、细线'],
+  steps: [
+    '按顺序装配 6 件器材：托盘天平 → 砝码盒 → 量筒 → 烧杯 → 盐水样品 → 石块（细线）',
+    '调平：游码移到 0 刻度线 → 调平衡螺母，使指针指在分度盘中央',
+    '测石块：石块放左盘，加砝码、拨游码称出 m；量筒加适量水读 V₁，细线缓慢浸没石块读 V₂，得 ρ = m / (V₂ − V₁)',
+    '测盐水：称烧杯和盐水总质量 m₁ → 倒一部分进量筒读 V → 称剩余 m₂，得 ρ = (m₁ − m₂) / V',
+  ],
+  note: '实验结束后把砝码放回盒中，游码归零。',
+}
 
-  function getLayout() {
-    const s = sim.current, w = s.screenW, h = s.screenH
+const CHIPS = {
+  1: ['① 称质量', '② 读 V₁', '③ 浸没读 V₂', '④ 算 ρ'],
+  2: ['① 称 m₁', '② 倒液读 V', '③ 称 m₂', '④ 算 ρ'],
+}
+
+/* ---------------- 演示状态（step, t → 画面所需量） ---------------- */
+function clamp(v, a = 0, b = 1) { return Math.max(a, Math.min(b, v)) }
+function lerp(a, b, k) { return a + (b - a) * k }
+
+function demoState(step, t, run) {
+  const done = run && t >= DUR[step] - 1e-6
+  if (step === 0) {
+    const hl = run ? Math.min(4, Math.floor(t / 1.0)) : -1
+    return { done, hl, run }
+  }
+  if (step === 1) {
+    const tt = run ? t : 0
+    const level = clamp(tt / 0.7) // 调平进度
+    const stoneOn = tt >= 0.8 && tt < 2.6
+    const weights = tt >= 1.0 && tt < 2.6 ? ['w50'] : []
+    const rider = tt < 1.1 ? 0 : tt < 2.2 ? 2.0 * clamp((tt - 1.1) / 1.1) : tt < 2.6 ? 2.0 : 0
+    const wSum = weights.reduce((a, id) => a + weightValue(id), 0)
+    let ang
+    if (tt < 0.8) ang = -0.1 * (1 - level)
+    else {
+      const leftG = stoneOn ? STONE.massG : 0
+      ang = solveBalance({ leftG, weightIds: weights, riderG: rider }).ang
+    }
+    const waterK = clamp((tt - 2.6) / 1.4)
+    const sinkK = clamp((tt - 4.0) / 1.4)
+    const vMl = tt < 2.6 ? 0 : tt < 4.0 ? 40 * waterK : 40 + 20 * sinkK
+    const stage = tt < 2.6 ? 0 : tt < 4.0 ? 1 : tt < 5.6 ? 2 : 3
     return {
-      balX: w * 0.32, balY: h * 0.36,
-      boxX: w * 0.06, boxY: h * 0.58,
-      cylX: w * 0.72, cylY: h * 0.15,
-      objPositions: [
-        { x: w * 0.38, y: h * 0.80 },
-        { x: w * 0.50, y: h * 0.80 },
-        { x: w * 0.62, y: h * 0.80 },
-      ],
-      w, h,
+      done, tt, ang, stoneOn, weights, rider, wSum, vMl,
+      sinkK, stoneIn: tt >= 5.6, stage,
+      v1: tt >= 4.0 ? 40 : 0, v2: tt >= 5.6 ? 60 : 0,
+      balanced: Math.abs((stoneOn ? STONE.massG : 0) - (wSum + rider)) < 0.05,
     }
   }
+  if (step === 2) {
+    const tt = run ? t : 0
+    const level = clamp(tt / 0.6)
+    // A: 0–1.8 称 m₁；B: 1.8–3.6 倒液；C: 3.6–5.8 称 m₂；D: ≥5.8 结果
+    const phase = tt < 1.8 ? 'A' : tt < 3.6 ? 'B' : 'C'
+    const pourK = clamp((tt - 1.8) / 1.4)
+    const wA = tt >= 0.4 && phase === 'A' ? ['w50', 'w20a', 'w20b'] : []
+    const wC = tt >= 4.0 && phase === 'C' ? ['w20a', 'w20b', 'w5'] : []
+    const riderC = phase === 'C' && tt >= 4.3 ? 1.0 * clamp((tt - 4.3) / 0.6) : 0
+    const weights = phase === 'A' ? wA : phase === 'C' ? wC : []
+    const rider = phase === 'C' ? riderC : 0
+    const wSum = weights.reduce((a, id) => a + weightValue(id), 0)
+    let beakerOnPan = false
+    let brineG = 0
+    let ang = 0
+    if (tt < 0.2) { ang = -0.1 * (1 - level) }
+    else if (phase === 'A') {
+      beakerOnPan = true
+      brineG = BRINE.liquidMassG
+      ang = solveBalance({ leftG: BRINE.cupMassG + brineG, weightIds: weights, riderG: rider }).ang
+    } else if (phase === 'B') {
+      brineG = BRINE.liquidMassG - BRINE.density * 40 * pourK
+      ang = 0
+    } else {
+      beakerOnPan = true
+      brineG = BRINE.liquidMassG - BRINE.density * 40
+      ang = solveBalance({ leftG: BRINE.cupMassG + brineG, weightIds: weights, riderG: rider }).ang
+    }
+    const vMl = phase === 'B' ? 40 * pourK : phase === 'C' ? 40 : 0
+    const stage = phase === 'A' ? 0 : phase === 'B' ? 1 : tt < 5.8 ? 2 : 3
+    return {
+      done, tt, ang, beakerOnPan, brineG, weights, rider, wSum, vMl, phase, stage,
+      beakerMl: brineG / BRINE.density,
+      balancedA: phase === 'A' && Math.abs(90 - (wSum + rider)) < 0.05,
+      balancedC: phase === 'C' && Math.abs(46 - (wSum + rider)) < 0.05,
+      m1: tt >= 1.7 ? 90 : 0, m2: tt >= 5.4 ? 46 : 0,
+    }
+  }
+  // step 3: 误差辨析
+  const tt = run ? t : 0
+  return { done, tt, wet: clamp((tt - 0.9) / 1.0) }
+}
+
+/* ---------------- 画布：顶部进度条 + 底部结论条 + ρ 结果卡 ---------------- */
+function drawTopBar(ctx, labels, stage, titleLeft, rightTip) {
+  card(ctx, -344, -224, 688, 50, { r: 12 })
+  txt(ctx, titleLeft, -330, -208, { color: '#263238', fs: 12.4, weight: 800 })
+  if (rightTip) txt(ctx, rightTip, 330, -208, { color: '#78909C', fs: 9.2, weight: 600, align: 'right' })
+  const w = 132
+  const gap = 8
+  const total = labels.length * w + (labels.length - 1) * gap
+  let x = -total / 2
+  labels.forEach((lb, i) => {
+    const on = i === stage
+    const done = i < stage
+    rr(ctx, x, -194, w, 18, 9)
+    ctx.fillStyle = on ? '#FFE0B2' : done ? '#E8F5E9' : '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = on ? '#FB8C00' : done ? '#A5D6A7' : '#DDE5ED'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    txt(ctx, `${done ? '✓ ' : ''}${lb}`, x + w / 2, -184.8, { color: on ? '#E65100' : done ? C_GREEN : '#90A4AE', fs: 9.2, weight: 800, align: 'center' })
+    x += w + gap
+  })
+}
+
+function drawBottom(ctx, text, tone = 'info') {
+  const bg = tone === 'ok' ? 'rgba(241,248,233,0.97)' : tone === 'warn' ? 'rgba(255,248,231,0.97)' : 'rgba(255,255,255,0.97)'
+  const stroke = tone === 'ok' ? '#A5D6A7' : tone === 'warn' ? '#E6C37A' : '#DDE5ED'
+  const color = tone === 'ok' ? '#2E6B23' : tone === 'warn' ? '#8A5A00' : '#37474F'
+  card(ctx, -344, 196, 688, 34, { r: 10, fill: bg, stroke })
+  txt(ctx, text, 0, 213.6, { color, fs: 10.6, weight: 800, align: 'center' })
+}
+
+function drawRhoBadge(ctx, rho, color = C_ORANGE, y = -86) {
+  card(ctx, 158, y - 26, 186, 52, { r: 12, fill: 'rgba(255,253,245,0.97)', stroke: '#E6C37A' })
+  txt(ctx, `ρ = ${rho.toFixed(2)} g/cm³`, 251, y - 5, { color, fs: 17, weight: 900, align: 'center', font: MONO })
+  txt(ctx, `= ${rho.toFixed(1)}×10³ kg/m³`, 251, y + 13, { color: '#8A6D3B', fs: 9.2, weight: 700, align: 'center' })
+}
+
+function drawRing(ctx, x, y, w, h, clock) {
+  ctx.save()
+  const p = 0.6 + 0.4 * Math.sin(clock * 5)
+  ctx.strokeStyle = `rgba(251,140,0,${0.45 + 0.45 * p})`
+  ctx.lineWidth = 2.4
+  rr(ctx, x, y, w, h, 12)
+  ctx.stroke()
+  ctx.restore()
+}
+
+/* ---------------- 步骤 ① 认器材 ---------------- */
+function drawStep0(ctx, st, clock) {
+  drawRoom(ctx, DESIGN_W, DESIGN_H)
+  drawBalance(ctx, { riderG: 0, weightIds: [], showLabels: true, forceAng: 0 })
+  drawWeightBox(ctx, { placedIds: [] })
+  drawCylinder(ctx, { vMl: 0 })
+  drawBeaker(ctx, BKX, DESK_Y, { liquidMl: 0 })
+  drawBrineBottle(ctx, BRX, DESK_Y)
+  drawStone(ctx, STX, DESK_Y - 1, { withString: true })
+
+  // 器材名称（除天平 5 处引线标注外的其余器材）
+  txt(ctx, '砝码盒（镊子夹取）', WBX, 58, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
+  txt(ctx, '量筒 100 mL · 分度 1 mL', CYX, CYL_TOP - 14, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
+  txt(ctx, '烧杯 250 mL', BKX, 55, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
+  txt(ctx, '盐水', BRX, 22, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
+  txt(ctx, '石块（细线）', STX + 2, 102, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
+
+  // 顶部规格卡
+  card(ctx, -344, -224, 688, 62, { r: 12 })
+  txt(ctx, '⚖ 托盘天平：最大称量 200 g，感量 0.2 g · 砝码 100/50/20/20/10/5 g · 游码 0–5 g（分度 0.2 g）', -330, -206, { color: '#263238', fs: 10.8, weight: 800 })
+  txt(ctx, '🧪 量筒：量程 100 mL，分度 1 mL · 1 mL = 1 cm³ · 读数时视线与凹液面最低处相平', -330, -183, { color: '#37474F', fs: 10.8, weight: 800 })
+
+  // 逐项点亮
+  if (st.hl >= 0) {
+    const rings = [
+      [BX - 98, DESK_Y - 104, 196, 110],
+      [WBX - 70, DESK_Y - 74, 140, 80],
+      [CYX - 24, CYL_TOP - 8, 48, 188],
+      [BKX - 34, DESK_Y - 80, BRX - BKX + 62, 86],
+      [STX - 24, DESK_Y - 36, 48, 40],
+    ]
+    const centers = [
+      [`托盘天平`, 10.4, '#E65100'],
+      [`砝码盒`, 10.4, '#E65100'],
+      [`量筒`, 10.4, '#E65100'],
+      [`烧杯 + 盐水`, 10.4, '#E65100'],
+      [`石块（细线）`, 10.4, '#E65100'],
+    ]
+    const r = rings[st.hl]
+    drawRing(ctx, r[0], r[1], r[2], r[3], clock)
+    drawBottom(ctx, `👀 认器材 ${st.hl + 1}/5：${centers[st.hl][0]}`, 'warn')
+  } else {
+    drawBottom(ctx, '👀 认器材：托盘天平（称质量）+ 砝码盒 + 量筒（测体积）+ 烧杯、盐水、石块（细线）', 'info')
+  }
+}
+
+/* ---------------- 步骤 ② 测石块（排水法） ---------------- */
+function drawStep1(ctx, st, clock) {
+  drawRoom(ctx, DESIGN_W, DESIGN_H)
+  drawTopBar(ctx, CHIPS[1], st.stage, '② 测石块密度（排水法）', '先测质量 → 再测体积')
+
+  const placed = st.weights
+  const leftItem = st.stoneOn ? 'stone' : null
+  drawCylinder(ctx, {
+    vMl: st.vMl,
+    stoneIn: st.stoneIn,
+    highlight: st.stage >= 1,
+    showLevelTag: st.stage === 1 && st.tt >= 4.0 ? 'V₁ = 40.0 mL' : st.stage >= 2 ? 'V₂ = 60.0 mL' : (st.tt > 2.9 && st.tt < 4.0 ? `V₁ = ${st.vMl.toFixed(1)} mL` : null),
+  })
+  // 石块：在左盘 / 在桌上 / 浸没动画中
+  if (st.stoneOn) {
+    // 左盘（由 drawBalance 画）
+  } else if (st.tt >= 4.0 && st.tt < 5.6) {
+    const e = clamp((st.tt - 4.0) / 1.4)
+    const x = lerp(STX, CYX, e)
+    const y = DESK_Y - 1 - Math.sin(e * Math.PI) * 48 + (e > 0.98 ? -4 : 0)
+    drawStone(ctx, x, y, { scale: lerp(1.15, 0.94, e), withString: true, sink: 0.3 + 0.7 * e })
+  } else if (st.tt < 4.0) {
+    drawStone(ctx, STX, DESK_Y - 1, { withString: true })
+  }
+
+  drawBalance(ctx, { riderG: st.rider, weightIds: placed, leftItem, forceAng: st.ang })
+  drawWeightBox(ctx, { placedIds: placed })
+
+  // 指针提示（称量阶段）
+  if (st.tt >= 0.8 && st.tt < 2.6) {
+    const tip = st.balanced ? '指针居中 · 横梁平衡 ✓' : (st.wSum + st.rider) < STONE.massG ? '指针偏左（左盘重）→ 加砝码 / 调大游码' : '指针偏右（右盘重）→ 减砝码 / 调小游码'
+    card(ctx, -64, -128, 196, 24, { r: 12, fill: st.balanced ? '#E8F5E9' : '#FFF3E0', stroke: st.balanced ? '#66BB6A' : '#FFB74D', lw: 1.1 })
+    txt(ctx, tip, 34, -115.6, { color: st.balanced ? C_GREEN : C_ORANGE, fs: 9.2, weight: 800, align: 'center' })
+  }
+
+  if (st.done) drawRhoBadge(ctx, STONE_DEFAULT.rho, C_ORANGE, -86)
+
+  let bottom = ''
+  let tone = 'info'
+  if (st.tt < 0.8) bottom = '① 调平：游码归零 → 调平衡螺母 → 指针指在分度盘中央'
+  else if (st.tt < 2.6) bottom = '② 左物右码：石块 52.0 g = 砝码 50 g + 游码 2.0 g（m = 砝码 + 游码）'
+  else if (st.tt < 4.0) bottom = '③ 量筒倒入适量水（能浸没石块、不超量程）→ 平视凹液面读 V₁ = 40.0 mL'
+  else if (st.tt < 5.6) bottom = '④ 细线拴石块缓慢浸没：水面升高到 V₂ = 60.0 mL'
+  if (st.done) { bottom = '✓ V = V₂ − V₁ = 60.0 − 40.0 = 20.0 cm³ → ρ = m / V = 52.0 g ÷ 20.0 cm³ = 2.60 g/cm³'; tone = 'ok' }
+  drawBottom(ctx, bottom, tone)
+  void clock
+}
+
+/* ---------------- 步骤 ③ 测盐水（剩余法） ---------------- */
+function drawStep2(ctx, st, clock) {
+  drawRoom(ctx, DESIGN_W, DESIGN_H)
+  drawTopBar(ctx, CHIPS[2], st.stage, '③ 测盐水密度（剩余法）', 'm₁ → 倒一部分读 V → m₂')
+
+  drawCylinder(ctx, {
+    vMl: st.vMl,
+    highlight: st.phase !== 'A' && st.vMl > 0.01,
+    showLevelTag: st.phase === 'B' && st.tt >= 3.2 ? 'V = 40.0 mL' : st.phase === 'C' ? 'V = 40.0 mL' : (st.phase === 'B' && st.tt >= 2.2 ? `V = ${st.vMl.toFixed(1)} mL` : null),
+  })
+  // 桌上其余器材（烧杯在倒液阶段盛着剩余盐水）
+  drawBeaker(ctx, BKX, DESK_Y, { liquidMl: st.phase === 'B' ? st.beakerMl : 0, waterTint: true })
+  drawStone(ctx, STX, DESK_Y - 1, { withString: true })
+  drawBrineBottle(ctx, BRX, DESK_Y)
+
+  let leftItem = null
+  if (st.beakerOnPan) leftItem = { liquidMl: st.beakerMl }
+  drawBalance(ctx, { riderG: st.rider, weightIds: st.weights, leftItem, forceAng: st.ang })
+  drawWeightBox(ctx, { placedIds: st.weights })
+
+  // 指针提示
+  if (st.phase === 'A' && st.tt >= 0.4) {
+    const ok = st.balancedA
+    const tip = ok ? '指针居中 · m₁ = 90.0 g ✓' : '指针偏移：加砝码 / 调游码使横梁平衡'
+    card(ctx, -64, -128, 196, 24, { r: 12, fill: ok ? '#E8F5E9' : '#FFF3E0', stroke: ok ? '#66BB6A' : '#FFB74D', lw: 1.1 })
+    txt(ctx, tip, 34, -115.6, { color: ok ? C_GREEN : C_ORANGE, fs: 9.2, weight: 800, align: 'center' })
+  } else if (st.phase === 'C' && st.tt >= 4.0) {
+    const ok = st.balancedC
+    const tip = ok ? '指针居中 · m₂ = 46.0 g ✓' : '指针偏移：加砝码 / 调游码使横梁平衡'
+    card(ctx, -64, -128, 196, 24, { r: 12, fill: ok ? '#E8F5E9' : '#FFF3E0', stroke: ok ? '#66BB6A' : '#FFB74D', lw: 1.1 })
+    txt(ctx, tip, 34, -115.6, { color: ok ? C_GREEN : C_ORANGE, fs: 9.2, weight: 800, align: 'center' })
+  }
+
+  if (st.done) drawRhoBadge(ctx, BRINE_DEFAULT.rho, C_TEAL, -86)
+
+  let bottom = ''
+  let tone = 'info'
+  if (st.tt < 0.2) bottom = '① 调平：游码归零 → 调平衡螺母 → 指针指在分度盘中央'
+  else if (st.phase === 'A') bottom = '① 烧杯 + 盐水放左盘，加砝码：m₁ = 50 + 20 + 20 = 90.0 g'
+  else if (st.phase === 'B') bottom = '② 把一部分盐水倒入量筒 → 平视凹液面读 V = 40.0 mL'
+  else if (st.tt < 5.8) bottom = '③ 烧杯 + 剩余盐水放回左盘，m₂ = 20 + 20 + 5 + 游码 1.0 = 46.0 g'
+  if (st.done) { bottom = '✓ m盐水 = m₁ − m₂ = 90.0 − 46.0 = 44.0 g → ρ = m / V = 44.0 g ÷ 40.0 mL = 1.10 g/cm³'; tone = 'ok' }
+  drawBottom(ctx, bottom, tone)
+  void clock
+}
+
+/* ---------------- 步骤 ④ 误差辨析 ---------------- */
+function drawWetStone(ctx, cx, cy, wet) {
+  drawStone(ctx, cx, cy, { scale: 1.9, withString: true, sink: 0.2 })
+  if (wet <= 0) return
+  const drops = Math.round(wet * 3)
+  ctx.save()
+  ctx.fillStyle = '#42A5F5'
+  for (let i = 0; i < drops; i++) {
+    const dx = cx - 22 + i * 20
+    const dy = cy + 6 + (i % 2) * 10 + wet * 6
+    ctx.beginPath()
+    ctx.moveTo(dx, dy - 6)
+    ctx.quadraticCurveTo(dx + 4.2, dy + 0.5, dx, dy + 4)
+    ctx.quadraticCurveTo(dx - 4.2, dy + 0.5, dx, dy - 6)
+    ctx.fill()
+  }
+  ctx.restore()
+  txt(ctx, `表面沾水 +${(wet * 2).toFixed(1)} mL（质量多读 +${(wet * 2).toFixed(1)} g）`, cx, cy + 49, { color: C_BLUE, fs: 9.4, weight: 800, align: 'center' })
+}
+
+function drawStep3(ctx, st, clock) {
+  drawRoom(ctx, DESIGN_W, DESIGN_H)
+  const wetRho = STONE_DEFAULT.wetRho
+  const err = STONE_DEFAULT.wetErrPct
+
+  card(ctx, -344, -224, 688, 46, { r: 12 })
+  txt(ctx, '④ 误差辨析：同一个石块，测量顺序不同，结果为什么不一样？', -330, -206, { color: '#263238', fs: 12.4, weight: 800 })
+  txt(ctx, '天平感量 0.2 g · 量筒分度 1 mL', 330, -206, { color: '#78909C', fs: 9.4, weight: 600, align: 'right' })
+
+  // 左：正确顺序
+  card(ctx, -340, -164, 328, 344, { r: 14, fill: 'rgba(255,255,255,0.97)', stroke: '#A5D6A7', lw: 1.6 })
+  txt(ctx, '✓ 正确：先测质量，后测体积', -324, -144, { color: C_GREEN, fs: 12.4, weight: 900 })
+  drawStone(ctx, -176, -58, { scale: 1.9, withString: true, sink: 0.2 })
+  txt(ctx, '干石块（不沾水）', -176, -24, { color: '#607D8B', fs: 9.2, weight: 700, align: 'center' })
+  txt(ctx, 'm = 52.0 g', -176, 24, { color: C_BLUE, fs: 15, weight: 800, align: 'center', font: MONO })
+  txt(ctx, 'V = 20.0 cm³', -176, 48, { color: C_TEAL, fs: 15, weight: 800, align: 'center', font: MONO })
+  rr(ctx, -324, 68, 296, 46, 10)
+  ctx.fillStyle = '#E8F5E9'
+  ctx.fill()
+  ctx.strokeStyle = '#A5D6A7'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+  txt(ctx, 'ρ = 52.0 g ÷ 20.0 cm³ = 2.60 g/cm³', -176, 85, { color: C_GREEN, fs: 12.6, weight: 900, align: 'center', font: MONO })
+  txt(ctx, '与密度表 2.6 g/cm³ 一致 ✓', -176, 102.5, { color: '#33691E', fs: 9.2, weight: 700, align: 'center' })
+  txt(ctx, '先测体积后测质量，石块会带水！', -176, 138, { color: '#607D8B', fs: 9.6, weight: 700, align: 'center' })
+
+  // 右：错误顺序
+  card(ctx, 12, -164, 328, 344, { r: 14, fill: 'rgba(255,255,255,0.97)', stroke: '#EF9A9A', lw: 1.6 })
+  txt(ctx, '✗ 易错：先测体积，后测质量', 28, -144, { color: C_RED, fs: 12.4, weight: 900 })
+  drawWetStone(ctx, 176, -58, st.wet)
+  txt(ctx, '湿石块（表面沾水）', 176, -24, { color: '#607D8B', fs: 9.2, weight: 700, align: 'center' })
+  txt(ctx, `m = ${lerp(52, STONE_DEFAULT.wetMass, st.wet).toFixed(1)} g`, 176, 24, { color: C_RED, fs: 15, weight: 800, align: 'center', font: MONO })
+  txt(ctx, 'V = 20.0 cm³（不变）', 176, 48, { color: C_TEAL, fs: 14, weight: 800, align: 'center', font: MONO })
+  rr(ctx, 28, 68, 296, 46, 10)
+  ctx.fillStyle = st.wet > 0.5 ? '#FFEBEE' : '#F4F7FA'
+  ctx.fill()
+  ctx.strokeStyle = st.wet > 0.5 ? '#EF9A9A' : '#DDE5ED'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+  txt(ctx, `ρ = ${lerp(52, STONE_DEFAULT.wetMass, st.wet).toFixed(1)} g ÷ 20.0 cm³ = ${lerp(2.6, wetRho, st.wet).toFixed(2)} g/cm³`, 176, 85, { color: st.wet > 0.5 ? C_RED : '#78909C', fs: 12.2, weight: 900, align: 'center', font: MONO })
+  txt(ctx, st.wet > 0.5 ? `比真实值偏大 ${err.toFixed(1)}% ✗` : '沾水后质量读数偏大…', 176, 102.5, { color: st.wet > 0.5 ? C_RED : '#90A4AE', fs: 9.4, weight: 800, align: 'center' })
+  txt(ctx, '沾水 2.0 mL → 质量多读 2.0 g', 176, 138, { color: '#607D8B', fs: 9.6, weight: 700, align: 'center' })
+
+  drawBottom(ctx, '💡 先测质量、后测体积：沾水使 m 偏大 → ρ 偏大；液体用剩余法，避免烧杯残留使 V 偏小。', 'warn')
+  void clock
+}
+
+function drawScene(ctx, st, step, clock) {
+  if (step === 0) drawStep0(ctx, st, clock)
+  else if (step === 1) drawStep1(ctx, st, clock)
+  else if (step === 2) drawStep2(ctx, st, clock)
+  else drawStep3(ctx, st, clock)
+}
+
+/* ================================================================== */
+export default function DensityMeasurementScene() {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900)
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined' && window.innerHeight > window.innerWidth)
+  useEffect(() => {
+    const onResize = () => {
+      setCompact(window.innerWidth <= 900)
+      setPortrait(window.innerHeight > window.innerWidth)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
+  const [tab, setTab] = useState(initialTab)
+  const [labKey, setLabKey] = useState(0)
+  const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false })
+  const canvasRef = useRef(null)
+  const animRef = useRef(0)
+  const lastKey = useRef('')
+  const [, setTick] = useState(0)
+  const bump = () => setTick((x) => x + 1)
 
   useEffect(() => {
+    if (tab !== 1) return undefined
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
-    /* 设计稿高度 430：手机横屏画布只有 300 高，天平/量筒/砝码盒按原尺寸画会互相压住。
-       这里把整张图按「实际高 / 430」等比缩小，逻辑画布随之变宽变高，
-       桌面高度足够时 k=1，与原来完全一致。 */
-    const DESIGN_H = 430
-    function resize() {
-      const r = { width: canvas.clientWidth, height: canvas.clientHeight }
+    const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
+    const resize = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
       const dpr = Math.min(devicePixelRatio || 1, 2)
-      canvas.width = r.width * dpr
-      canvas.height = r.height * dpr
-      const k = Math.min(1, r.height / DESIGN_H) || 1
-      sim.current.k = k
-      sim.current.screenW = r.width / k
-      sim.current.screenH = r.height / k
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
-      sim.current.dirty = true
+      R.W = width / k
+      R.H = height / k
     }
     resize()
     window.addEventListener('resize', resize)
-    function loop(ts) {
-      if (!lastTimeRef.current) lastTimeRef.current = ts
-      const dt = Math.min((ts - lastTimeRef.current) / 1000, 0.05)
-      lastTimeRef.current = ts
-      sim.current.anim += dt
-      const diff = sim.current.beamTargetAngle - sim.current.beamAngle
-      sim.current.beamAngle += diff * Math.min(1, dt * 8)
-      if (Math.abs(diff) > 0.0001) {
-        sim.current.dirty = true
-        // 指针在动：只在必要时触发 React 更新，避免每帧整树重渲染把手机拖死
-        if (!sim.current.lastUI || ts - sim.current.lastUI > 220) {
-          sim.current.lastUI = ts
-          triggerRender()
-        }
+
+    let last = performance.now()
+    const loop = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      const s = S.current
+      if (s.run) {
+        s.t += dt
+        const dur = DUR[s.step] || 0
+        if (s.t >= dur) s.t = dur
       }
-      // 只在内容真的变了才重绘（手机上一帧全画布重绘很贵）
-      if (sim.current.dirty) {
-        sim.current.dirty = false
-        drawFrame(ctx)
-      }
-      rafRef.current = requestAnimationFrame(loop)
-    }
-    rafRef.current = requestAnimationFrame(loop)
-    return () => {
-      window.removeEventListener('resize', resize)
-      if (rafRef.current) cancelAnimationFrame(rafRef.current)
-    }
-  }, [])
-
-  // ======== 天平逻辑 ========
-  function getBalanceState() {
-    const s = sim.current
-    const leftMass = s.objects.reduce((a, o) => a + (o.onLeftPan ? o.material.mass : 0), 0)
-    const rightMass = s.weightsOnPan.reduce((a, w) => a + w.value, 0) + s.riderPos
-    return { leftMass, rightMass, diff: leftMass - rightMass }
-  }
-
-  function updateBalance() {
-    const s = sim.current
-    const { diff } = getBalanceState()
-    s.beamTargetAngle = Math.max(-0.12, Math.min(0.12, -diff * 0.0025))
-    if (Math.abs(diff) < 0.5) {
-      const totalMass = parseFloat((s.weightsOnPan.reduce((a, w) => a + w.value, 0) + s.riderPos).toFixed(1))
-      const onPanObjs = s.objects.filter(o => o.onLeftPan)
-      if (onPanObjs.length === 1) {
-        onPanObjs[0].measuredMass = totalMass
-      } else if (onPanObjs.length > 1) {
-        const totalTheory = onPanObjs.reduce((a, o) => a + o.material.mass, 0)
-        onPanObjs.forEach(o => { o.measuredMass = parseFloat((totalMass * o.material.mass / totalTheory).toFixed(1)) })
-      }
-    }
-  }
-
-  // ======== 绘制 ========
-  function drawFrame(ctx) {
-    const s = sim.current, w = s.screenW, h = s.screenH
-    if (!w || !h) return
-    const L = getLayout()
-    drawBackground(ctx, L)
-    drawBalance(ctx, L)
-    drawWeightBox(ctx, L)
-    drawCylinder(ctx, L)
-    drawObjects(ctx, L)
-    drawDragging(ctx, L)
-  }
-
-  function drawBackground(ctx, L) {
-    const { w, h } = L
-    ctx.fillStyle = '#f0f0ec'
-    ctx.fillRect(0, 0, w, h)
-    const tableY = h * 0.76
-    const grad = ctx.createLinearGradient(0, tableY, 0, h)
-    grad.addColorStop(0, '#d6c8a8'); grad.addColorStop(1, '#c4b48e')
-    ctx.fillStyle = grad
-    ctx.fillRect(0, tableY, w, h - tableY)
-    ctx.strokeStyle = 'rgba(0,0,0,0.08)'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(0, tableY); ctx.lineTo(w, tableY); ctx.stroke()
-  }
-
-  function drawBalance(ctx, L) {
-    const s = sim.current
-    const { balX: bx, balY: by } = L
-
-    // 底座
-    const baseGrad = ctx.createLinearGradient(bx - 80, by + 68, bx + 80, by + 82)
-    baseGrad.addColorStop(0, '#5a5a5a'); baseGrad.addColorStop(0.5, '#707070'); baseGrad.addColorStop(1, '#505050')
-    ctx.fillStyle = baseGrad
-    ctx.beginPath(); roundedRect(ctx, bx - 80, by + 68, 160, 14, 3); ctx.fill()
-    ctx.fillStyle = '#4a4a4a'
-    ctx.beginPath(); roundedRect(ctx, bx - 70, by + 82, 140, 8, 2); ctx.fill()
-    // 立柱
-    const pillarGrad = ctx.createLinearGradient(bx - 6, 0, bx + 6, 0)
-    pillarGrad.addColorStop(0, '#606060'); pillarGrad.addColorStop(0.5, '#808080'); pillarGrad.addColorStop(1, '#585858')
-    ctx.fillStyle = pillarGrad
-    ctx.fillRect(bx - 6, by - 20, 12, 88)
-    drawKnob(ctx, bx - 55, by + 60)
-    drawKnob(ctx, bx + 55, by + 60)
-
-    // 横梁
-    ctx.save()
-    ctx.translate(bx, by - 15)
-    ctx.rotate(s.beamAngle)
-    const beamGrad = ctx.createLinearGradient(0, -5, 0, 5)
-    beamGrad.addColorStop(0, '#909090'); beamGrad.addColorStop(0.4, '#b0b0b0'); beamGrad.addColorStop(1, '#707070')
-    ctx.fillStyle = beamGrad
-    ctx.beginPath(); roundedRect(ctx, -130, -4, 260, 8, 2); ctx.fill()
-    ctx.fillStyle = '#888'
-    ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#444'
-    ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(-3, 50); ctx.lineTo(3, 50); ctx.closePath(); ctx.fill()
-    ctx.fillStyle = '#e53935'
-    ctx.beginPath(); ctx.moveTo(-2, 45); ctx.lineTo(0, 52); ctx.lineTo(2, 45); ctx.closePath(); ctx.fill()
-
-    const leftX = bx - 100 * Math.cos(s.beamAngle)
-    const leftY = by - 15 - 100 * Math.sin(s.beamAngle)
-    const rightX = bx + 100 * Math.cos(s.beamAngle)
-    const rightY = by - 15 + 100 * Math.sin(s.beamAngle)
-    ctx.restore()
-
-    // 托盘
-    const leftObjs = s.objects.filter(o => o.onLeftPan)
-    drawPan(ctx, leftX, leftY, leftObjs, null)
-    drawPan(ctx, rightX, rightY, null, s.weightsOnPan)
-
-    // 刻度盘
-    ctx.fillStyle = '#fff'
-    ctx.beginPath(); ctx.arc(bx, by + 40, 16, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = '#bbb'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.arc(bx, by + 40, 16, 0, Math.PI * 2); ctx.stroke()
-    for (let i = -3; i <= 3; i++) {
-      const a = i * 0.07
-      ctx.strokeStyle = i === 0 ? '#4CAF50' : '#aaa'; ctx.lineWidth = i === 0 ? 2 : 1
-      ctx.beginPath()
-      ctx.moveTo(bx + 12 * Math.sin(a), by + 40 - 12 * Math.cos(a))
-      ctx.lineTo(bx + 15 * Math.sin(a), by + 40 - 15 * Math.cos(a))
-      ctx.stroke()
-    }
-    drawRiderScale(ctx, bx, by - 42, s.riderPos)
-
-    // 状态提示
-    ctx.textAlign = 'center'
-    const onPanCount = s.objects.filter(o => o.onLeftPan).length
-    if (onPanCount > 0 || s.weightsOnPan.length > 0) {
-      const { diff } = getBalanceState()
-      if (Math.abs(diff) < 0.5) {
-        ctx.fillStyle = '#4CAF50'; ctx.font = 'bold 11px sans-serif'
-        ctx.fillText('✓ 平衡', bx, by + 100)
-      } else {
-        ctx.fillStyle = '#FF9800'; ctx.font = '11px sans-serif'
-        ctx.fillText(diff > 0 ? '左倾 ↑ 加砝码' : '右倾 ↓ 减砝码', bx, by + 100)
-      }
-    } else if (!s.balanceZeroed) {
-      ctx.fillStyle = '#4A90D9'; ctx.font = '11px sans-serif'
-      ctx.fillText('请点击平衡螺母调零', bx, by + 100)
-    }
-    ctx.fillStyle = '#666'; ctx.font = '11px sans-serif'
-    ctx.fillText('托盘天平', bx, by + 112)
-  }
-
-  function drawPan(ctx, x, y, objsOnPan, weights) {
-    const px = x, py = y + 49
-    const edgeY = py - 3
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 1.2
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(px - 24, edgeY); ctx.stroke()
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(px + 24, edgeY); ctx.stroke()
-    const g = ctx.createLinearGradient(px - 28, py, px + 28, py + 6)
-    g.addColorStop(0, '#c0c0c0'); g.addColorStop(0.5, '#ddd'); g.addColorStop(1, '#aaa')
-    ctx.fillStyle = g
-    ctx.beginPath(); ctx.ellipse(px, py, 28, 6, 0, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = '#999'; ctx.lineWidth = 0.8
-    ctx.beginPath(); ctx.ellipse(px, py, 28, 6, 0, 0, Math.PI * 2); ctx.stroke()
-    if (objsOnPan && objsOnPan.length > 0) {
-      objsOnPan.forEach((o, i) => {
-        const ox = px - 10 + i * 20
-        drawOreBlock(ctx, ox, py - 12, o.material, o.num, true)
-      })
-    }
-    if (weights && weights.length > 0) {
-      let wx = px - 20
-      weights.forEach((w) => {
-        const def = WEIGHTS.find(d => d.value === w.value)
-        if (def) { drawSmallWeight(ctx, wx + def.r, py - 8, def); wx += def.r * 2 + 3 }
-      })
-    }
-  }
-
-  function drawKnob(ctx, x, y) {
-    const g = ctx.createRadialGradient(x - 2, y - 2, 0, x, y, 9)
-    g.addColorStop(0, '#aaa'); g.addColorStop(1, '#666')
-    ctx.fillStyle = g
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = '#555'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.stroke()
-    ctx.strokeStyle = '#555'; ctx.lineWidth = 1.5
-    ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.stroke()
-  }
-
-  function drawRiderScale(ctx, bx, by, riderPos) {
-    const scaleW = 220, scaleH = 10
-    const sx = bx - scaleW / 2
-    const sg = ctx.createLinearGradient(0, by, 0, by + scaleH)
-    sg.addColorStop(0, '#ddd'); sg.addColorStop(1, '#bbb')
-    ctx.fillStyle = sg
-    ctx.fillRect(sx, by, scaleW, scaleH)
-    ctx.strokeStyle = '#999'; ctx.lineWidth = 0.5
-    ctx.strokeRect(sx, by, scaleW, scaleH)
-    ctx.fillStyle = '#666'; ctx.font = '8px monospace'; ctx.textAlign = 'center'
-    for (let v = 0; v <= 5; v += 0.5) {
-      const x = sx + (v / 5) * scaleW
-      const major = v % 1 === 0
-      ctx.strokeStyle = '#666'; ctx.lineWidth = major ? 1 : 0.5
-      ctx.beginPath(); ctx.moveTo(x, by); ctx.lineTo(x, by + (major ? 8 : 4)); ctx.stroke()
-      if (major) ctx.fillText(`${v}`, x, by + scaleH + 10)
-    }
-    const riderX = sx + (riderPos / 5) * scaleW
-    ctx.fillStyle = '#e53935'
-    ctx.beginPath(); ctx.moveTo(riderX, by - 5); ctx.lineTo(riderX - 4, by + 1); ctx.lineTo(riderX + 4, by + 1); ctx.closePath(); ctx.fill()
-    ctx.fillStyle = '#c62828'; ctx.fillRect(riderX - 3, by + 1, 6, scaleH - 1)
-    ctx.fillStyle = '#e53935'; ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center'
-    ctx.fillText(`${riderPos.toFixed(1)}g`, riderX, by - 8)
-  }
-
-  function drawWeightBox(ctx, L) {
-    const { boxX: bx, boxY: by } = L
-    const s = sim.current
-    const boxW = 200, boxH = 110
-    const woodGrad = ctx.createLinearGradient(bx, by, bx, by + boxH)
-    woodGrad.addColorStop(0, '#a08060'); woodGrad.addColorStop(0.5, '#8b6b4a'); woodGrad.addColorStop(1, '#7a5c3a')
-    ctx.fillStyle = woodGrad
-    ctx.beginPath(); roundedRect(ctx, bx, by, boxW, boxH, 5); ctx.fill()
-    ctx.strokeStyle = '#5a4020'; ctx.lineWidth = 2
-    ctx.beginPath(); roundedRect(ctx, bx, by, boxW, boxH, 5); ctx.stroke()
-    ctx.strokeStyle = '#6a4a28'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(bx + 3, by + 18); ctx.lineTo(bx + boxW - 3, by + 18); ctx.stroke()
-    ctx.fillStyle = '#f0e0c0'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('砝码盒', bx + boxW / 2, by + 13)
-
-    let wx = bx + 12, wy = by + 28
-    WEIGHTS.forEach((w) => {
-      const onPan = s.weightsOnPan.some(wp => wp.id === w.id)
-      ctx.fillStyle = 'rgba(0,0,0,0.15)'
-      ctx.beginPath(); roundedRect(ctx, wx - 1, wy - 1, w.r * 2 + 2, w.h + 2, 2); ctx.fill()
-      if (onPan) {
-        ctx.fillStyle = 'rgba(90,60,30,0.3)'
-        ctx.beginPath(); roundedRect(ctx, wx, wy, w.r * 2, w.h, 2); ctx.fill()
-      } else {
-        drawSmallWeight(ctx, wx + w.r, wy + w.h / 2, w)
-      }
-      w._x = wx; w._y = wy
-      wx += w.r * 2 + 6
-      if (wx + w.r * 2 > bx + boxW - 8) { wx = bx + 12; wy += 22 }
-    })
-    ctx.fillStyle = '#b0a080'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('拖拽砝码→右盘', bx + boxW / 2, by + boxH - 5)
-  }
-
-  function drawSmallWeight(ctx, cx, cy, w) {
-    const r = w.r, h = w.h
-    const sideGrad = ctx.createLinearGradient(cx - r, cy, cx + r, cy)
-    sideGrad.addColorStop(0, '#888'); sideGrad.addColorStop(0.3, '#ccc'); sideGrad.addColorStop(0.7, '#bbb'); sideGrad.addColorStop(1, '#888')
-    ctx.fillStyle = sideGrad
-    ctx.beginPath()
-    ctx.moveTo(cx - r, cy - h / 2); ctx.lineTo(cx + r, cy - h / 2); ctx.lineTo(cx + r, cy + h / 2); ctx.lineTo(cx - r, cy + h / 2)
-    ctx.closePath(); ctx.fill()
-    const topGrad = ctx.createLinearGradient(cx - r, cy - h / 2, cx + r, cy - h / 2)
-    topGrad.addColorStop(0, '#aaa'); topGrad.addColorStop(0.5, '#ddd'); topGrad.addColorStop(1, '#aaa')
-    ctx.fillStyle = topGrad
-    ctx.beginPath(); ctx.ellipse(cx, cy - h / 2, r, r * 0.35, 0, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = '#777'; ctx.lineWidth = 0.5
-    ctx.beginPath(); ctx.ellipse(cx, cy - h / 2, r, r * 0.35, 0, 0, Math.PI * 2); ctx.stroke()
-    ctx.fillStyle = '#333'; ctx.font = `bold ${Math.max(7, r - 2)}px sans-serif`; ctx.textAlign = 'center'
-    ctx.fillText(`${w.value}`, cx, cy + 2)
-  }
-
-  function drawOreBlock(ctx, x, y, mat, num, small) {
-    ctx.save(); ctx.translate(x, y)
-    const sc = small ? 0.65 : 1
-    ctx.scale(sc, sc)
-    const pts = [[-16, -8], [-10, -14], [2, -13], [14, -9], [16, -2], [12, 8], [4, 12], [-8, 11], [-15, 4], [-17, -3]]
-    const g = ctx.createLinearGradient(-16, -14, 16, 12)
-    g.addColorStop(0, mat.color); g.addColorStop(0.4, mat.color2); g.addColorStop(0.7, mat.color); g.addColorStop(1, mat.color3)
-    ctx.fillStyle = g
-    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); pts.slice(1).forEach(p => ctx.lineTo(p[0], p[1])); ctx.closePath(); ctx.fill()
-    ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1.5; ctx.stroke()
-    ctx.fillStyle = 'rgba(255,255,255,0.12)'
-    ctx.beginPath(); ctx.moveTo(-10, -14); ctx.lineTo(2, -13); ctx.lineTo(6, -6); ctx.lineTo(-4, -7); ctx.closePath(); ctx.fill()
-    // 编号圆圈
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'
-    ctx.beginPath(); ctx.arc(0, -2, small ? 7 : 10, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#fff'; ctx.font = `bold ${small ? 9 : 13}px sans-serif`; ctx.textAlign = 'center'
-    ctx.fillText(`${num}`, 0, small ? 1 : 3)
-    // 名称
-    if (!small) {
-      ctx.fillStyle = '#ddd'; ctx.font = '8px sans-serif'
-      ctx.fillText(mat.name, 0, 14)
-    }
-    ctx.restore()
-  }
-
-  function drawCylinder(ctx, L) {
-    const s = sim.current
-    const { cylX: cx, cylY: cy } = L
-    const cylObj = s.objects.find(o => o.inCylinder)
-    const cw = 64, ch = 280, maxVol = 50
-    ctx.fillStyle = 'rgba(200, 220, 245, 0.12)'
-    ctx.beginPath()
-    ctx.moveTo(cx - cw / 2 + 4, cy); ctx.lineTo(cx + cw / 2 - 4, cy)
-    ctx.quadraticCurveTo(cx + cw / 2, cy, cx + cw / 2, cy + 5)
-    ctx.lineTo(cx + cw / 2, cy + ch - 5)
-    ctx.quadraticCurveTo(cx + cw / 2, cy + ch, cx + cw / 2 - 4, cy + ch)
-    ctx.lineTo(cx - cw / 2 + 4, cy + ch)
-    ctx.quadraticCurveTo(cx - cw / 2, cy + ch, cx - cw / 2, cy + ch - 5)
-    ctx.lineTo(cx - cw / 2, cy + 5)
-    ctx.quadraticCurveTo(cx - cw / 2, cy, cx - cw / 2 + 4, cy)
-    ctx.closePath(); ctx.fill()
-    ctx.strokeStyle = 'rgba(100, 160, 220, 0.45)'; ctx.lineWidth = 2; ctx.stroke()
-    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(cx - cw / 2 + 6, cy + 10); ctx.lineTo(cx - cw / 2 + 6, cy + ch - 10); ctx.stroke()
-
-    const waterLevel = cylObj ? s.waterV2 : s.waterV1
-    const waterH = (waterLevel / maxVol) * ch
-    const waterY = cy + ch - waterH
-    const waterGrad = ctx.createLinearGradient(0, waterY, 0, cy + ch)
-    waterGrad.addColorStop(0, 'rgba(66, 165, 245, 0.25)'); waterGrad.addColorStop(1, 'rgba(33, 150, 243, 0.4)')
-    ctx.fillStyle = waterGrad
-    ctx.beginPath()
-    ctx.moveTo(cx - cw / 2 + 3, cy + ch); ctx.lineTo(cx - cw / 2 + 3, waterY); ctx.lineTo(cx + cw / 2 - 3, waterY); ctx.lineTo(cx + cw / 2 - 3, cy + ch)
-    ctx.closePath(); ctx.fill()
-    ctx.strokeStyle = 'rgba(33, 150, 243, 0.7)'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(cx - cw / 2 + 4, waterY + 2); ctx.quadraticCurveTo(cx, waterY - 3, cx + cw / 2 - 4, waterY + 2); ctx.stroke()
-
-    if (cylObj) {
-      ctx.save(); ctx.globalAlpha = 0.8
-      drawOreBlock(ctx, cx, waterY + 28, cylObj.material, cylObj.num, false)
+      const st = demoState(s.step, s.t, s.run)
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
-    }
+      ctx.save()
+      ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, st, s.step, now / 1000)
+      ctx.restore()
 
-    ctx.fillStyle = '#777'; ctx.font = '9px monospace'; ctx.textAlign = 'left'
-    for (let v = 0; v <= maxVol; v += 5) {
-      const y = cy + ch - (v / maxVol) * ch; const major = v % 10 === 0
-      ctx.strokeStyle = major ? '#888' : '#aaa'; ctx.lineWidth = major ? 1 : 0.5
-      ctx.beginPath(); ctx.moveTo(cx + cw / 2, y); ctx.lineTo(cx + cw / 2 + (major ? 12 : 6), y); ctx.stroke()
-      if (major) ctx.fillText(`${v}`, cx + cw / 2 + 14, y + 3)
-    }
-
-    const readingY = waterY + 2
-    ctx.strokeStyle = '#e53935'; ctx.lineWidth = 1; ctx.setLineDash([4, 3])
-    ctx.beginPath(); ctx.moveTo(cx - cw / 2 - 20, readingY); ctx.lineTo(cx + cw / 2 + 30, readingY); ctx.stroke()
-    ctx.setLineDash([])
-    ctx.fillStyle = '#e53935'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'
-    ctx.fillText('👁 视线', cx - cw / 2 - 22, readingY + 4)
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center'
-    ctx.fillText(`V = ${waterLevel.toFixed(1)} mL`, cx, cy + ch + 22)
-    if (cylObj) {
-      const v1y = cy + ch - (cylObj.measuredV1 / maxVol) * ch
-      const v2y = cy + ch - (cylObj.measuredV2 / maxVol) * ch
-      ctx.fillStyle = '#2196F3'; ctx.font = '10px sans-serif'; ctx.textAlign = 'right'
-      ctx.fillText(`V₁=${cylObj.measuredV1.toFixed(1)}`, cx - cw / 2 - 5, v1y + 4)
-      ctx.fillStyle = '#4CAF50'
-      ctx.fillText(`V₂=${cylObj.measuredV2.toFixed(1)}`, cx - cw / 2 - 5, v2y + 4)
-    }
-    ctx.fillStyle = '#666'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('量筒', cx, cy - 12)
-    if (!cylObj) {
-      const onPanObj = s.objects.find(o => o.onLeftPan && !o.completed)
-      if (onPanObj) {
-        ctx.fillStyle = '#4A90D9'; ctx.font = '11px sans-serif'
-        ctx.fillText('↓ 拖拽物体入量筒', cx, cy + ch + 40)
+      if (s.run && st.done && !s.dinged) {
+        s.dinged = true
+        ding(1)
       }
-    }
-  }
-
-  function drawObjects(ctx, L) {
-    const s = sim.current
-    const positions = L.objPositions
-    s.objects.forEach((o, i) => {
-      if (o.onLeftPan || o.inCylinder || o.completed) return
-      if (s.dragging === `object:${i}`) return
-      const pos = positions[i]
-      drawOreBlock(ctx, pos.x, pos.y, o.material, o.num, false)
-      if (i === s.activeObjIdx) {
-        ctx.strokeStyle = '#4A90D9'; ctx.lineWidth = 2.5; ctx.setLineDash([4, 3])
-        ctx.beginPath(); ctx.arc(pos.x, pos.y, 26, 0, Math.PI * 2); ctx.stroke()
-        ctx.setLineDash([])
+      const key = `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 8)}|${st.hl != null ? st.hl : ''}`
+      if (key !== lastKey.current) {
+        lastKey.current = key
+        bump()
       }
-    })
-  }
-
-  function drawDragging(ctx, _L) {
-    const s = sim.current
-    if (!s.dragging) return
-    const dx = s.dragX, dy = s.dragY
-    ctx.globalAlpha = 0.8
-    if (s.dragging && s.dragging.startsWith('object:')) {
-      const idx = parseInt(s.dragging.split(':')[1])
-      const o = s.objects[idx]
-      if (o) drawOreBlock(ctx, dx, dy, o.material, o.num, false)
-    } else if (s.dragging.startsWith('weight:') || s.dragging.startsWith('weightOff:')) {
-      const dragId = s.dragging.split(':')[1]
-      const def = WEIGHTS.find(w => w.id === dragId)
-      if (def) drawSmallWeight(ctx, dx, dy, def)
+      animRef.current = requestAnimationFrame(loop)
     }
-    ctx.globalAlpha = 1
-  }
-
-  function roundedRect(ctx, x, y, w, h, r) {
-    ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y)
-    ctx.arcTo(x + w, y, x + w, y + r, r); ctx.lineTo(x + w, y + h - r)
-    ctx.arcTo(x + w, y + h, x + w - r, y + h, r); ctx.lineTo(x + r, y + h)
-    ctx.arcTo(x, y + h, x, y + h - r, r); ctx.lineTo(x, y + r)
-    ctx.arcTo(x, y, x + r, y, r); ctx.closePath()
-  }
-
-  // ============ 交互 ============
-  function getPos(e) {
-    const p = eventToCanvas(canvasRef.current, e)
-    const k = sim.current.k || 1
-    return [p.x / k, p.y / k]
-  }
-
-  useEffect(() => {
-    function onMove(e) {
-      const s = sim.current
-      if (!s.dragging) return
-      const [sx, sy] = getPos(e)
-      s.dragX = sx; s.dragY = sy
-      if (s.dragging === 'rider') {
-        const L = getLayout()
-        const riderSX = L.balX - 110
-        s.riderPos = parseFloat((Math.max(0, Math.min(1, (sx - riderSX) / 220)) * 5).toFixed(1))
-        updateBalance()
-      }
-      triggerRender(); e.preventDefault()
-    }
-    function onUp(e) {
-      const s = sim.current
-      if (!s.dragging) return
-      const [sx, sy] = getPos(e)
-      const L = getLayout()
-      const a = s.beamAngle
-
-      if (s.dragging && s.dragging.startsWith('object:')) {
-        const idx = parseInt(s.dragging.split(':')[1])
-        const o = s.objects[idx]
-        const panX = L.balX - 100 * Math.cos(a)
-        const panY = L.balY - 15 - 100 * Math.sin(a) + 49
-        if (s.balanceZeroed && Math.abs(sx - panX) < 60 && Math.abs(sy - panY) < 50) {
-          o.onLeftPan = true; s.activeObjIdx = idx; setActiveObjIdx(idx); updateBalance()
-        }
-        if (Math.abs(sx - L.cylX) < 50 && sy > L.cylY && sy < L.cylY + 310) {
-          o.inCylinder = true
-          o.measuredV1 = s.waterV1
-          o.measuredV2 = s.waterV1 + o.material.volume
-          o.measuredVolume = o.material.volume
-          s.waterV2 = o.measuredV2
-          s.activeObjIdx = idx; setActiveObjIdx(idx)
-        }
-      } else if (s.dragging.startsWith('weight:') || s.dragging.startsWith('weightOff:')) {
-        const wid = s.dragging.split(':')[1]
-        const panX = L.balX + 100 * Math.cos(a)
-        const panY = L.balY - 15 + 100 * Math.sin(a) + 49
-        const onPan = s.balanceZeroed && Math.abs(sx - panX) < 60 && Math.abs(sy - panY) < 50
-        if (onPan) {
-          const def = WEIGHTS.find(w => w.id === wid)
-          if (def && !s.weightsOnPan.some(w => w.id === wid)) {
-            s.weightsOnPan.push({ value: def.value, id: def.id }); updateBalance()
-          }
-        }
-      } else if (s.dragging === 'rider') {
-        updateBalance()
-      }
-      s.dragging = null; triggerRender()
-    }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
-    window.addEventListener('touchmove', onMove, { passive: false })
-    window.addEventListener('touchend', onUp)
+    animRef.current = requestAnimationFrame(loop)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null
+    if (ro) ro.observe(canvas)
     return () => {
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-      window.removeEventListener('touchmove', onMove)
-      window.removeEventListener('touchend', onUp)
+      if (animRef.current) cancelAnimationFrame(animRef.current)
+      window.removeEventListener('resize', resize)
+      if (ro) ro.disconnect()
     }
-  }, [triggerRender])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
 
-  const handlePointerDown = useCallback((e) => {
-    const [sx, sy] = getPos(e)
-    const s = sim.current
-    const L = getLayout()
-    const a = s.beamAngle
-
-    // 调零螺母
-    for (const dx of [-55, 55]) {
-      if (Math.abs(sx - (L.balX + dx)) < 20 && Math.abs(sy - (L.balY + 60)) < 20) {
-        s.balanceZeroed = true; s.beamAngle = 0; s.beamTargetAngle = 0
-        triggerRender(); e.preventDefault(); return
-      }
-    }
-
-    // 砝码盒中的砝码
-    for (const w of WEIGHTS) {
-      if (w._x == null) continue
-      if (s.weightsOnPan.some(wp => wp.id === w.id)) continue
-      if (sx >= w._x && sx <= w._x + w.r * 2 && sy >= w._y && sy <= w._y + w.h) {
-        s.dragging = `weight:${w.id}`; s.dragX = sx; s.dragY = sy
-        e.preventDefault(); return
-      }
-    }
-
-    // 盘上砝码（可撤回）
-    if (s.weightsOnPan.length > 0) {
-      const panX = L.balX + 100 * Math.cos(a)
-      const panY = L.balY - 15 + 100 * Math.sin(a) + 49
-      if (Math.abs(sx - panX) < 40 && Math.abs(sy - panY) < 25) {
-        const last = s.weightsOnPan[s.weightsOnPan.length - 1]
-        s.dragging = `weightOff:${last.id}`; s.dragX = sx; s.dragY = sy
-        e.preventDefault(); return
-      }
-    }
-
-    // 游码
-    const riderSX = L.balX - 120, riderSY = L.balY - 42
-    if (sx >= riderSX && sx <= riderSX + 240 && sy >= riderSY - 20 && sy <= riderSY + 30) {
-      s.dragging = 'rider'; e.preventDefault(); return
-    }
-
-    // 3个物体
-    const positions = L.objPositions
-    for (let i = 0; i < s.objects.length; i++) {
-      const o = s.objects[i]
-      if (o.inCylinder || o.completed) continue
-      if (!o.onLeftPan) {
-        const pos = positions[i]
-        if (Math.abs(sx - pos.x) < 40 && Math.abs(sy - pos.y) < 35) {
-          s.dragging = `object:${i}`; s.dragX = sx; s.dragY = sy
-          s.activeObjIdx = i; setActiveObjIdx(i)
-          e.preventDefault(); return
-        }
-      } else {
-        const panX = L.balX - 100 * Math.cos(a)
-        const panY = L.balY - 15 - 100 * Math.sin(a) + 49
-        if (Math.abs(sx - panX) < 60 && Math.abs(sy - panY) < 40) {
-          o.onLeftPan = false
-          s.dragging = `object:${i}`; s.dragX = sx; s.dragY = sy
-          s.activeObjIdx = i; setActiveObjIdx(i)
-          updateBalance(); e.preventDefault(); return
-        }
-      }
-    }
-  }, [triggerRender])
-
-  function handleReset() {
-    const s = sim.current
-    s.balanceZeroed = false; s.beamAngle = 0; s.beamTargetAngle = 0
-    s.weightsOnPan = []; s.riderPos = 0
-    s.waterV2 = s.waterV1
-    s.objects.forEach((o) => {
-      o.onLeftPan = false; o.inCylinder = false
-      o.measuredMass = 0; o.measuredV1 = 0; o.measuredV2 = 0; o.measuredVolume = 0
-      o.completed = false; o.trialIndex = -1
-    })
-    s.activeObjIdx = -1; setActiveObjIdx(-1)
-    s.trials = []; s.dragging = null
-    setTrials([]); triggerRender()
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    lastKey.current = ''
+    bump()
   }
 
-  function handleRecord() {
-    const s = sim.current
-    let recorded = false
-    s.objects.forEach(o => {
-      if (o.completed || o.measuredMass <= 0 || o.measuredVolume <= 0) return
-      const density = o.measuredMass / o.measuredVolume
-      const trial = { num: o.num, name: o.material.name, mass: o.measuredMass, v1: o.measuredV1, v2: o.measuredV2, volume: o.measuredVolume, density }
-      o.trialIndex = s.trials.length
-      s.trials.push(trial)
-      o.completed = true
-      o.onLeftPan = false
-      recorded = true
-    })
-    if (recorded) {
-      s.objects.forEach(o => { if (o.inCylinder) o.inCylinder = false })
-      s.waterV2 = s.waterV1
-      setTrials([...s.trials])
-      setActiveObjIdx(-1); s.activeObjIdx = -1
-    }
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
   }
 
-  function handleRedo(idx) {
-    const s = sim.current
-    const o = s.objects[idx]
-    // 从trials中移除
-    if (o.trialIndex >= 0) {
-      s.trials.splice(o.trialIndex, 1)
-      s.trials.forEach((t, i) => { const obj = s.objects.find(ob => ob.trialIndex > o.trialIndex && ob.num === t.num); if (obj) obj.trialIndex = i })
-      setTrials([...s.trials])
+  function resetAll() {
+    if (S.current.tab === 2) {
+      setLabKey((k) => k + 1)
+      bump()
+      return
     }
-    o.onLeftPan = false; o.inCylinder = false
-    o.measuredMass = 0; o.measuredV1 = 0; o.measuredV2 = 0; o.measuredVolume = 0
-    o.completed = false; o.trialIndex = -1
-    s.activeObjIdx = idx; setActiveObjIdx(idx)
-    triggerRender()
+    chooseStep(0)
   }
 
-  const avgDensity = trials.length > 0 ? trials.reduce((a, t) => a + t.density, 0) / trials.length : null
-  const canRecord = sim.current.balanceZeroed && sim.current.objects.some(o => !o.completed && o.measuredMass > 0 && o.measuredVolume > 0)
+  const s = S.current
+  const step = s.step
+  const st = demoState(step, s.t, s.run)
+  const { done } = st
+  const running = s.run && !done
+
+  function primaryFn() {
+    ensureAudio()
+    const cur = S.current
+    const d = DUR[cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
+    } else {
+      cur.t = d
+      cur.run = true
+    }
+    bump()
+  }
+
+  const PRIMARY_IDLE = [
+    '▶ 演示：逐项认识 5 件器材',
+    '▶ 演示：测石块密度（排水法）',
+    '▶ 演示：测盐水密度（剩余法）',
+    '▶ 演示：先体积后质量，看误差',
+  ]
+  const PRIMARY_RUN = [
+    '正在演示：逐项点亮器材…',
+    '正在演示：称质量 → 加水 → 浸没 → 算密度…',
+    '正在演示：称 m₁ → 倒液读 V → 称 m₂…',
+    '正在演示：湿石块沾水，质量偏大…',
+  ]
+  const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+
+  const liveItems = step === 0
+    ? [
+      ['天平最大称量', '200 g', C_BLUE],
+      ['天平感量', '0.2 g', C_TEAL],
+      ['量筒分度', '1 mL', C_ORANGE],
+    ]
+    : step === 1
+      ? [
+        ['石块质量 m', st.tt >= 2.2 || !running ? '52.0 g' : '—', C_BLUE],
+        ['体积 V', st.tt >= 5.6 || !running ? '20.0 cm³' : '—', C_TEAL],
+        ['密度 ρ', st.done ? '2.60 g/cm³' : '—', C_ORANGE],
+      ]
+      : step === 2
+        ? [
+          ['总质量 m₁', st.tt >= 1.7 || !running ? '90.0 g' : '—', C_BLUE],
+          ['体积 V', st.tt >= 3.2 || !running ? '40.0 mL' : '—', C_TEAL],
+          ['密度 ρ', st.done ? '1.10 g/cm³' : '—', C_ORANGE],
+        ]
+        : [
+          ['正确 ρ', '2.60 g/cm³', C_GREEN],
+          ['沾水 ρ', '2.70 g/cm³', C_RED],
+          ['偏大', '+3.8%', C_ORANGE],
+        ]
+
+  const footNote = '口径：天平 200 g / 0.2 g · 量筒 100 mL / 1 mL · 石块 52.0 g、20.0 cm³ · 盐水 90.0 g → 46.0 g、40.0 mL'
+  const title = '测量物质密度'
+
+  if (tab === 2) {
+    return (
+      <SceneShell
+        title={title}
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={HANDS_ON}
+      >
+        <NbDensityLab key={labKey} />
+      </SceneShell>
+    )
+  }
 
   return (
-    <div style={st.page}>
-      <div style={st.header}>
-        <span style={st.headerTitle}>⚖️ 测量物质密度</span>
-        <span style={st.headerSub}>ρ = m / V | 托盘天平 + 量筒排水法 | 3个待测物体</span>
-      </div>
-      <div className="scene-split" style={st.main}>
-        <div className="scene-canvas" style={st.canvasWrap}>
-          <canvas ref={canvasRef} style={st.canvas}
-            onMouseDown={handlePointerDown}
-            onTouchStart={handlePointerDown}
-            onContextMenu={e => e.preventDefault()} />
+    <SceneShell
+      title={title}
+      tab={tab}
+      onTabChange={changeTab}
+      onReset={resetAll}
+      tab1Label="📊 实验演示"
+      tab2Label="🔧 自己动手"
+    >
+      <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              <button
+                type="button"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {PRIMARY_IDLE[step]}
+              </button>
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
+          </div>
         </div>
-        <div className="scene-side" style={st.rightPanel}>
-          {/* 3个物体卡片 */}
-          <div style={st.section}>
-            <div style={st.sectionTitle}>🧪 待测物体（3个）</div>
-            {sim.current.objects.map((o, i) => (
-              <div key={i} style={{
-                ...st.objCard,
-                borderColor: o.completed ? '#4CAF50' : i === activeObjIdx ? '#4A90D9' : '#eee',
-                background: o.completed ? 'rgba(76,175,80,0.06)' : i === activeObjIdx ? 'rgba(74,144,217,0.06)' : '#fff',
-              }}>
-                <div style={st.objCardHeader}>
-                  <span style={{ ...st.objNum, background: o.completed ? '#4CAF50' : '#4A90D9' }}>{o.num}</span>
-                  <span style={st.objName}>{o.material.name}</span>
-                  {o.completed && <span style={st.objDone}>✓ 完成</span>}
-                </div>
-                <div style={st.objCardRow}>
-                  <span>ρ={o.material.density} g/cm³</span>
-                  <span>m={o.material.mass}g</span>
-                  <span>V={o.material.volume}cm³</span>
-                </div>
-                {o.completed && o.trialIndex >= 0 && (
-                  <div style={st.objCardRow}>
-                    <span style={{ color: '#4CAF50', fontWeight: 700 }}>ρ测={trials[o.trialIndex]?.density.toFixed(2)}</span>
-                    <span style={{ color: '#FF9800' }}>误差{(Math.abs(trials[o.trialIndex]?.density - o.material.density) / o.material.density * 100).toFixed(1)}%</span>
-                    <button style={st.redoBtn} onClick={() => handleRedo(i)}>重做</button>
-                  </div>
-                )}
+
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={styles.panelTitle}>⚖️ 测量物质密度</div>
+                <div style={styles.panelSub}>托盘天平 + 量筒 · 排水法 / 剩余法 · ρ = m/V</div>
               </div>
-            ))}
-          </div>
+              <span style={styles.badge}>八年级</span>
+            </div>
 
-          {/* 当前操作物体的数据 */}
-          <div style={st.section}>
-            <div style={st.sectionTitle}>📊 测量数据</div>
-            {activeObjIdx >= 0 && activeObjIdx < sim.current.objects.length ? (() => {
-              const o = sim.current.objects[activeObjIdx]
-              return <>
-                <div style={st.activeLabel}>当前：物体{o.num}（{o.material.name}）</div>
-                {[
-                  ['质量 m', o.measuredMass, 'g', '#4CAF50'],
-                  ['初始体积 V₁', o.measuredV1, 'mL', '#2196F3'],
-                  ['末体积 V₂', o.measuredV2, 'mL', '#2196F3'],
-                  ['物体体积 V', o.measuredVolume, 'cm³', '#FF9800'],
-                ].map(([label, val, unit, color], j) => (
-                  <div key={j} style={st.dataRow}>
-                    <span style={st.dataLabel}>{label}</span>
-                    <span style={{ ...st.dataValue, color: val > 0 ? color : '#999' }}>{val > 0 ? `${val.toFixed(1)} ${unit}` : '待测量'}</span>
-                  </div>
+            {!compact && (
+              <div style={styles.stepRow}>
+                {STEPS.map((item, i) => (
+                  <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
                 ))}
-                <div style={{ height: 1, background: 'rgba(0,0,0,0.06)', margin: '8px 0' }} />
-                <div style={st.dataRow}>
-                  <span style={st.dataLabel}>测量密度 ρ测</span>
-                  <span style={{ ...st.dataValue, color: o.measuredMass > 0 && o.measuredVolume > 0 ? '#E6A800' : '#999', fontWeight: 700 }}>
-                    {o.measuredMass > 0 && o.measuredVolume > 0 ? `${(o.measuredMass / o.measuredVolume).toFixed(2)} g/cm³` : '需m和V'}
-                  </span>
-                </div>
-                {o.measuredMass > 0 && o.measuredVolume > 0 && (
-                  <div style={st.dataRow}>
-                    <span style={st.dataLabel}>误差</span>
-                    <span style={{ ...st.dataValue, color: Math.abs((o.measuredMass / o.measuredVolume) - o.material.density) / o.material.density < 0.05 ? '#4CAF50' : '#FF9800' }}>
-                      {(Math.abs((o.measuredMass / o.measuredVolume) - o.material.density) / o.material.density * 100).toFixed(1)}%
-                    </span>
-                  </div>
-                )}
-              </>
-            })() : (
-              <div style={{ padding: '12px 0', textAlign: 'center', color: '#bbb', fontSize: 11 }}>← 点击或拖拽物体开始测量</div>
+              </div>
             )}
+
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+              {liveItems.map(([k, v, color]) => (
+                <div key={k} style={styles.liveItem}>
+                  <span>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: 11.5 }}>{v}</b>
+                </div>
+              ))}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          {/* 操作按钮 */}
-          <div style={st.section}>
-            <div style={st.btnRow}>
-              <button style={{ ...st.btn, background: canRecord ? '#2196F3' : '#ccc', color: canRecord ? '#fff' : '#999', cursor: canRecord ? 'pointer' : 'not-allowed' }} onClick={handleRecord} disabled={!canRecord}>📌 记录数据</button>
-              <button style={{ ...st.btn, background: '#ef4444', color: '#fff' }} onClick={handleReset}>↺ 全部重置</button>
-            </div>
+          <div style={styles.sideFooter}>
+            <button
+              type="button"
+              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
+            </button>
+            <div style={styles.footNote}>{footNote}</div>
           </div>
-
-          {/* 实验记录表 */}
-          <div style={st.section}>
-            <div style={st.sectionTitle}>📋 实验记录</div>
-            <div style={st.tableScroll}>
-              <table style={st.table}>
-                <thead><tr>{['#', '物体', 'm(g)', 'V₁', 'V₂', 'V', 'ρ测', '误差'].map(h => <th key={h} style={st.th}>{h}</th>)}</tr></thead>
-                <tbody>
-                  {trials.length === 0 ? <tr><td colSpan={8} style={st.emptyTd}>暂无数据</td></tr>
-                    : trials.map((t, i) => <tr key={i} style={i % 2 === 0 ? st.trEven : st.trOdd}>
-                      <td style={st.td}>{t.num}</td>
-                      <td style={st.td}>{t.name}</td>
-                      <td style={st.tdNum}>{t.mass.toFixed(1)}</td>
-                      <td style={st.tdNum}>{t.v1.toFixed(1)}</td>
-                      <td style={st.tdNum}>{t.v2.toFixed(1)}</td>
-                      <td style={st.tdNum}>{t.volume.toFixed(1)}</td>
-                      <td style={st.tdNum}>{t.density.toFixed(2)}</td>
-                      <td style={st.tdNum}>{
-                        (() => {
-                          const mat = MATERIALS[OBJECT_LIST.find(o => o.num === t.num)?.materialKey]
-                          return mat ? `${(Math.abs(t.density - mat.density) / mat.density * 100).toFixed(1)}%` : '-'
-                        })()
-                      }</td>
-                    </tr>)}
-                </tbody>
-              </table>
-            </div>
-            {avgDensity !== null && <div style={st.avgBox}>
-              <div style={st.avgTitle}>📊 平均密度（{trials.length}次）</div>
-              <div style={st.avgVal}>{avgDensity.toFixed(2)} g/cm³ = {(avgDensity * 1000).toFixed(0)} kg/m³</div>
-            </div>}
-          </div>
-
-          {/* 实验步骤 */}
-          <div style={st.section}>
-            <div style={st.sectionTitle}>📝 实验步骤</div>
-            <div style={st.steps}>
-              {['① 点击平衡螺母调平天平', '② 拖拽物体①→左盘，加砝码+游码至平衡', '③ 记录质量m', '④ 拖拽物体①浸没量筒，读V₂-V₁', '⑤ 记录数据，自动进入物体②', '⑥ 重复步骤②~⑤完成3个物体', '⑦ 比较ρ测与ρ理论'].map((s, i) => <div key={i}>{s}</div>)}
-            </div>
-          </div>
-        </div>
+        </aside>
       </div>
-    </div>
+    </SceneShell>
   )
 }
 
-const st = {
-  page: { display: 'flex', flexDirection: 'column', width: '100%', height: '100vh', background: '#f0f0ec', color: '#333', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', overflow: 'hidden', userSelect: 'none' },
-  header: { height: 44, flexShrink: 0, background: 'linear-gradient(135deg, #2e7d32, #1b5e20)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', zIndex: 20 },
-  headerTitle: { color: '#fff', fontSize: 15, fontWeight: 700 },
-  headerSub: { color: 'rgba(255,255,255,0.7)', fontSize: 12 },
-  main: { display: 'flex', flex: 1, overflow: 'hidden' },
-  canvasWrap: { flex: 1, position: 'relative', overflow: 'hidden' },
-  canvas: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', touchAction: 'none' },
-  rightPanel: { width: 280, flexShrink: 0, background: '#fff', borderLeft: '1px solid #e0e0e0', padding: '8px 10px', overflowY: 'auto', zIndex: 10 },
-  section: { marginBottom: 8, paddingBottom: 6, borderBottom: '1px solid #eee' },
-  sectionTitle: { fontSize: 11, fontWeight: 700, color: '#666', marginBottom: 6, letterSpacing: 0.5 },
-  objCard: { border: '1.5px solid #eee', borderRadius: 8, padding: '6px 10px', marginBottom: 6, transition: 'all 0.2s' },
-  objCardHeader: { display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 },
-  objNum: { width: 22, height: 22, borderRadius: '50%', background: '#4A90D9', color: '#fff', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  objName: { fontSize: 13, fontWeight: 600, color: '#333' },
-  objDone: { marginLeft: 'auto', color: '#4CAF50', fontSize: 11, fontWeight: 700 },
-  objCardRow: { display: 'flex', gap: 10, fontSize: 10, color: '#888', marginTop: 2 },
-  activeLabel: { fontSize: 11, fontWeight: 600, color: '#4A90D9', marginBottom: 6 },
-  redoBtn: { marginLeft: 'auto', border: 'none', background: '#ef4444', color: '#fff', borderRadius: 4, padding: '2px 8px', fontSize: 10, cursor: 'pointer' },
-  dataRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 0' },
-  dataLabel: { fontSize: 11, color: '#888' },
-  dataValue: { fontSize: 12, fontWeight: 600, fontFamily: 'monospace' },
-  btnRow: { display: 'flex', gap: 6 },
-  btn: { flex: 1, border: 'none', borderRadius: 6, padding: '8px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600 },
-  tableScroll: { maxHeight: 140, overflowY: 'auto', marginBottom: 6 },
-  table: { width: '100%', borderCollapse: 'collapse', fontSize: 10 },
-  th: { background: '#f5f5f5', color: '#666', padding: '4px 6px', textAlign: 'center', fontWeight: 600, borderBottom: '1px solid #eee', position: 'sticky', top: 0 },
-  td: { padding: '4px 6px', textAlign: 'center', borderBottom: '1px solid #f0f0f0' },
-  tdNum: { padding: '4px 6px', textAlign: 'right', borderBottom: '1px solid #f0f0f0', fontFamily: 'monospace' },
-  emptyTd: { padding: 12, textAlign: 'center', color: '#bbb', fontStyle: 'italic' },
-  trEven: { background: 'rgba(0,0,0,0.01)' },
-  trOdd: { background: 'transparent' },
-  avgBox: { background: 'rgba(76,175,80,0.08)', borderRadius: 6, padding: '8px 10px', borderLeft: '3px solid #4CAF50', marginTop: 6 },
-  avgTitle: { fontSize: 10, fontWeight: 700, color: '#4CAF50', marginBottom: 4 },
-  avgVal: { fontSize: 12, fontWeight: 700, color: '#2e7d32', fontFamily: 'monospace' },
-  steps: { fontSize: 10, color: '#888', lineHeight: 1.8 },
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
 }
 
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
+}
