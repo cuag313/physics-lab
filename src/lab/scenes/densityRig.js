@@ -3,7 +3,7 @@
  *
  * 设计坐标 720×480（原点居中，x ∈ [−360, 360]，y ∈ [−240, 240]）。
  * 比例：PPC = 7.0 px/cm（70 px = 10 cm）；所有器材先按实物毫米数折算再画：
- *   托盘天平 200 g：底座 210×22 mm（高 15.4 px），总高 135 mm（94.5 px），横梁 180 mm（126 px），秤盘 Ø90 mm（63 px），标尺 0–5 g 共 70 px；
+ *   托盘天平 200 g：底座 210×22 mm（高 15.4 px），总高 135 mm（94.5 px），横梁 180 mm（126 px），秤盘 Ø94 mm（66 px）；
  *   量筒 100 mL：高 250 mm（175 px），外径 32 mm（22.4 px），刻度段 0–100 mL 占 160 px（1 mL = 1.6 px）；
  *   烧杯 250 mL：Ø70×95 mm（49×66.5 px）；砝码盒 180×90 mm（126×63 px）。
  */
@@ -21,12 +21,17 @@ export const BKX = 185 // 烧杯（桌上待用）中心 x
 export const STX = 240 // 石块（桌上待用）中心 x
 export const BRX = 300 // 盐水瓶中心 x
 
-export const PAN_RX = 31.5
-export const PAN_HANG = 36
-export const BEAM_Y = DESK_Y - 85
-export const BEAM_HALF = 63
-export const SCALE_LEN = 70
-export const SCALE_X0 = -35
+// 托盘天平（11004 型学生天平：指针向上指顶部扇形分度盘、托盘位于横梁两端上方）
+// 总高 135 mm（94.5 px），底座宽 210 mm（147 px，外加圆角），横梁支点半距 52 px（149 mm），秤盘 Ø94 mm
+export const PAN_RX = 33 // 秤盘口半径
+export const PAN_UP = 15 // 盘面中心高出横梁中心
+export const PAN_RIM_RY = 6.8 // 盘口椭圆短半轴
+export const PAN_IN_RX = 30 // 盘内口半径
+export const PAN_IN_RY = 4.8 // 盘内椭圆短半轴（前沿唇厚 2 px）
+export const BEAM_Y = DESK_Y - 68 // 横梁中心（距桌面 97 mm）
+export const BEAM_HALF = 52 // 横梁两端托盘支架半距
+export const SCALE_LEN = 36 // 标尺 0–5 g（两盘之间的净宽只有 38.5 px，标尺不能伸到秤盘底下）
+export const SCALE_X0 = -18
 
 export const CYL_H = 175
 export const CYL_R = 11.2
@@ -44,20 +49,20 @@ export function cylY(vMl) {
 
 /** 砝码盒内 6 个砝码的位置（相对盒左上角 (WBX−63, DESK_Y−63)） */
 export const BOX_SLOTS = [
-  { id: 'w100', dx: 31, dy: 21, r: 14.2 },
-  { id: 'w50', dx: 91, dy: 21, r: 12.0 },
-  { id: 'w20a', dx: 21, dy: 48, r: 9.2 },
-  { id: 'w20b', dx: 52, dy: 48, r: 9.2 },
-  { id: 'w10', dx: 80, dy: 48, r: 7.8 },
-  { id: 'w5', dx: 105, dy: 47, r: 6.2 },
+  { id: 'w100', dx: 30, dy: 21, r: 13.2 },
+  { id: 'w50', dx: 88, dy: 21, r: 11.2 },
+  { id: 'w20a', dx: 20, dy: 48, r: 8.4 },
+  { id: 'w20b', dx: 52, dy: 48, r: 8.4 },
+  { id: 'w10', dx: 82, dy: 48, r: 7.0 },
+  { id: 'w5', dx: 106, dy: 47, r: 6.2 },
 ]
 
-/** 砝码直径（px）：按实物口径粗估（100 g Ø42 mm，50 g Ø36，20 g Ø28，10 g Ø24，5 g Ø19） */
+/** 砝码直径（px）：按实物口径（100 g Ø38 mm，50 g Ø32，20 g Ø24，10 g Ø20，5 g Ø18） */
 export function weightRadius(value) {
-  if (value >= 100) return 14.2
-  if (value >= 50) return 12.0
-  if (value >= 20) return 9.2
-  if (value >= 10) return 7.8
+  if (value >= 100) return 13.2
+  if (value >= 50) return 11.2
+  if (value >= 20) return 8.4
+  if (value >= 10) return 7.0
   return 6.2
 }
 
@@ -180,33 +185,34 @@ export function drawRoom(ctx, W, H) {
 
 export function drawWeight(ctx, cx, bottomY, value, { dim = false } = {}) {
   const r = weightRadius(value)
-  const h = Math.max(7, r * 1.18)
+  const h = Math.max(6.4, r * 1.18)
   ctx.save()
   if (dim) ctx.globalAlpha = 0.35
-  // 底部阴影
-  ctx.fillStyle = 'rgba(60,50,20,0.18)'
+  // 底部接触阴影
+  ctx.fillStyle = 'rgba(40,45,50,0.24)'
   ctx.beginPath()
-  ctx.ellipse(cx, bottomY, r * 1.04, r * 0.3, 0, 0, Math.PI * 2)
+  ctx.ellipse(cx, bottomY - 0.4, r * 1.08, r * 0.3, 0, 0, Math.PI * 2)
   ctx.fill()
   // 圆柱体
   const g = ctx.createLinearGradient(cx - r, 0, cx + r, 0)
   g.addColorStop(0, '#B8892B')
-  g.addColorStop(0.35, '#F3D77A')
-  g.addColorStop(0.6, '#E1BE55')
+  g.addColorStop(0.32, '#F6DC85')
+  g.addColorStop(0.58, '#E1BE55')
   g.addColorStop(1, '#9C7422')
   ctx.fillStyle = g
   ctx.beginPath()
-  ctx.moveTo(cx - r, bottomY - 2.5)
+  ctx.moveTo(cx - r, bottomY - 2.6)
   ctx.lineTo(cx - r, bottomY - h)
   ctx.ellipse(cx, bottomY - h, r, r * 0.32, 0, Math.PI, 0, false)
-  ctx.lineTo(cx + r, bottomY - 2.5)
+  ctx.lineTo(cx + r, bottomY - 2.6)
+  ctx.ellipse(cx, bottomY - 2.6, r, r * 0.3, 0, 0, Math.PI, false)
   ctx.closePath()
   ctx.fill()
   ctx.strokeStyle = 'rgba(90,64,10,0.55)'
   ctx.lineWidth = 0.9
   ctx.stroke()
   // 顶面
-  ctx.fillStyle = '#F7E199'
+  ctx.fillStyle = '#F8E3A0'
   ctx.beginPath()
   ctx.ellipse(cx, bottomY - h, r, r * 0.32, 0, 0, Math.PI * 2)
   ctx.fill()
@@ -214,14 +220,14 @@ export function drawWeight(ctx, cx, bottomY, value, { dim = false } = {}) {
   // 提钮
   ctx.fillStyle = '#C9A23F'
   ctx.beginPath()
-  ctx.ellipse(cx, bottomY - h - 1.6, r * 0.3, r * 0.2, 0, 0, Math.PI * 2)
+  ctx.ellipse(cx, bottomY - h - r * 0.24, r * 0.3, r * 0.2, 0, 0, Math.PI * 2)
   ctx.fill()
   ctx.strokeStyle = 'rgba(90,64,10,0.5)'
   ctx.stroke()
   // 克数刻字
-  if (r >= 8.6) {
-    txt(ctx, String(value), cx, bottomY - h * 0.48, { color: 'rgba(70,48,0,0.78)', fs: r >= 12 ? 7.4 : 6.2, weight: 800, align: 'center', font: MONO })
-  }
+  const label = String(value)
+  const fs = r >= 12 ? 7.0 : r >= 8.2 ? 5.9 : label.length > 1 ? 4.5 : 5.2
+  txt(ctx, label, cx, bottomY - h * 0.52, { color: 'rgba(70,48,0,0.82)', fs, weight: 800, align: 'center', font: MONO })
   ctx.restore()
 }
 
@@ -257,9 +263,9 @@ export function drawWeightBox(ctx, { placedIds = [] } = {}) {
     const cx = x0 + s.dx
     const cy = y0 + s.dy
     // 凹槽
-    ctx.fillStyle = 'rgba(14,42,74,0.55)'
+    ctx.fillStyle = 'rgba(14,42,74,0.38)'
     ctx.beginPath()
-    ctx.ellipse(cx, cy + 3, s.r * 1.08, s.r * 0.42, 0, 0, Math.PI * 2)
+    ctx.ellipse(cx, cy + 2.6, s.r * 1.05, s.r * 0.34, 0, 0, Math.PI * 2)
     ctx.fill()
     if (!placedIds.includes(s.id)) {
       const w = WEIGHTS.find((w) => w.id === s.id)
@@ -329,79 +335,110 @@ export function drawBeaker(ctx, cx, baseY, { liquidMl = 0, waterTint = false } =
   const h = BEAKER_H
   const x0 = cx - w / 2
   const y0 = baseY - h
+  const bodyPath = () => {
+    ctx.beginPath()
+    ctx.moveTo(x0 - 2.5, y0 + 0.6) // 杯嘴
+    ctx.lineTo(x0, y0 + 2.4)
+    ctx.lineTo(x0, baseY - 5)
+    ctx.quadraticCurveTo(x0, baseY, x0 + 5, baseY)
+    ctx.lineTo(x0 + w - 5, baseY)
+    ctx.quadraticCurveTo(x0 + w, baseY, x0 + w, baseY - 5)
+    ctx.lineTo(x0 + w, y0)
+    ctx.lineTo(x0 + 2.2, y0)
+    ctx.closePath()
+  }
   ctx.save()
   // 影子
-  ctx.fillStyle = 'rgba(60,50,20,0.16)'
+  ctx.fillStyle = 'rgba(60,50,20,0.18)'
   ctx.beginPath()
   ctx.ellipse(cx, baseY - 0.5, w / 2 + 2, 3.4, 0, 0, Math.PI * 2)
   ctx.fill()
-  // 玻璃体
-  ctx.beginPath()
-  ctx.moveTo(x0 - 2.5, y0) // 杯嘴
-  ctx.lineTo(x0, y0 + 1.5)
-  ctx.lineTo(x0, baseY - 4)
-  ctx.quadraticCurveTo(x0, baseY, x0 + 5, baseY)
-  ctx.lineTo(x0 + w - 5, baseY)
-  ctx.quadraticCurveTo(x0 + w, baseY, x0 + w, baseY - 4)
-  ctx.lineTo(x0 + w, y0)
-  ctx.lineTo(x0 + 2, y0)
-  ctx.closePath()
-  ctx.fillStyle = 'rgba(225,242,250,0.42)'
+  // 玻璃体：近乎不透明的白蓝渐变（放在秤盘上时挡住后面的横梁，不再“透”出横梁与吊线）
+  bodyPath()
+  const gg = ctx.createLinearGradient(x0, 0, x0 + w, 0)
+  gg.addColorStop(0, 'rgba(208,228,241,0.95)')
+  gg.addColorStop(0.16, 'rgba(246,251,254,0.97)')
+  gg.addColorStop(0.52, 'rgba(231,243,250,0.94)')
+  gg.addColorStop(0.86, 'rgba(208,228,241,0.95)')
+  gg.addColorStop(1, 'rgba(184,210,228,0.96)')
+  ctx.fillStyle = gg
   ctx.fill()
+  // 杯内（裁剪在杯壁内）
+  ctx.save()
+  bodyPath()
+  ctx.clip()
+  // 后壁淡淡的阴影，让杯口有“深度”
+  const innerShade = ctx.createLinearGradient(0, y0, 0, y0 + 16)
+  innerShade.addColorStop(0, 'rgba(120,150,170,0.28)')
+  innerShade.addColorStop(1, 'rgba(120,150,170,0)')
+  ctx.fillStyle = innerShade
+  ctx.fillRect(x0, y0, w, 16)
+  // 底部厚玻璃
+  ctx.fillStyle = 'rgba(150,185,210,0.5)'
+  ctx.fillRect(x0, baseY - 3.4, w, 3.8)
   // 液体
   if (liquidMl > 0) {
     const maxMl = 250
-    const hL = Math.min(h - 5, (liquidMl / maxMl) * (h - 6))
-    const yL = baseY - 1.5 - hL
-    ctx.save()
-    ctx.beginPath()
-    ctx.rect(x0 + 1.6, y0 + 2, w - 3.2, h - 4)
-    ctx.clip()
-    const lg = ctx.createLinearGradient(0, yL, 0, baseY)
+    const hL = Math.min(h - 7, (liquidMl / maxMl) * (h - 7))
+    const yL = baseY - 2.2 - hL
     if (waterTint) {
-      lg.addColorStop(0, 'rgba(150,205,240,0.72)')
-      lg.addColorStop(1, 'rgba(90,160,210,0.78)')
+      const lg = ctx.createLinearGradient(0, yL, 0, baseY)
+      lg.addColorStop(0, 'rgba(118,184,228,0.9)')
+      lg.addColorStop(1, 'rgba(72,146,208,0.94)')
+      ctx.fillStyle = lg
     } else {
-      lg.addColorStop(0, 'rgba(255,236,170,0.72)')
-      lg.addColorStop(1, 'rgba(240,200,90,0.76)')
+      const lg = ctx.createLinearGradient(0, yL, 0, baseY)
+      lg.addColorStop(0, 'rgba(255,232,160,0.9)')
+      lg.addColorStop(1, 'rgba(238,190,72,0.94)')
+      ctx.fillStyle = lg
     }
-    ctx.fillStyle = lg
-    ctx.fillRect(x0 + 1.6, yL, w - 3.2, baseY - yL)
-    ctx.fillStyle = 'rgba(255,255,255,0.5)'
+    ctx.fillRect(x0, yL, w, baseY - yL)
+    // 液面（弯月面）
+    ctx.fillStyle = waterTint ? 'rgba(190,226,247,0.95)' : 'rgba(255,240,190,0.95)'
     ctx.beginPath()
-    ctx.ellipse(cx, yL, w / 2 - 2, 1.9, 0, 0, Math.PI * 2)
+    ctx.ellipse(cx, yL, w / 2 - 1.4, 2.0, 0, 0, Math.PI * 2)
     ctx.fill()
-    ctx.strokeStyle = waterTint ? 'rgba(21,101,192,0.65)' : 'rgba(190,140,20,0.65)'
+    ctx.strokeStyle = waterTint ? 'rgba(21,101,192,0.7)' : 'rgba(190,140,20,0.7)'
     ctx.lineWidth = 0.9
     ctx.stroke()
-    ctx.restore()
   }
-  // 杯壁墨线 + 高光
-  ctx.strokeStyle = '#5B6B76'
+  ctx.restore()
+  // 杯壁墨线
+  bodyPath()
+  ctx.strokeStyle = '#52646F'
   ctx.lineWidth = 1.3
   ctx.stroke()
-  ctx.strokeStyle = 'rgba(255,255,255,0.85)'
-  ctx.lineWidth = 1.6
+  // 左壁高光条
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)'
+  ctx.lineWidth = 1.7
   ctx.beginPath()
-  ctx.moveTo(x0 + 4.5, y0 + 6)
-  ctx.lineTo(x0 + 4.5, baseY - 9)
+  ctx.moveTo(x0 + 4.6, y0 + 6)
+  ctx.lineTo(x0 + 4.6, baseY - 9)
   ctx.stroke()
-  // 杯口
-  ctx.strokeStyle = '#5B6B76'
+  // 右侧暗边
+  ctx.strokeStyle = 'rgba(90,120,140,0.4)'
   ctx.lineWidth = 1.2
   ctx.beginPath()
-  ctx.ellipse(cx, y0 + 0.6, w / 2, 2.6, 0, 0, Math.PI * 2)
+  ctx.moveTo(x0 + w - 3.2, y0 + 5)
+  ctx.lineTo(x0 + w - 3.2, baseY - 8)
+  ctx.stroke()
+  // 杯口椭圆
+  ctx.strokeStyle = '#52646F'
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.ellipse(cx, y0 + 0.8, w / 2 - 0.6, 2.7, 0, 0, Math.PI * 2)
   ctx.stroke()
   // 刻度（50 / 100 / 150 / 200 mL）
   ctx.strokeStyle = 'rgba(69,90,100,0.8)'
   ctx.lineWidth = 0.9
-  for (let i = 1; i <= 5; i++) {
-    const y = baseY - (i * 50 / 250) * (h - 6) - 1.5
+  for (let i = 1; i <= 4; i++) {
+    const y = baseY - (i * 50 / 250) * (h - 7) - 2.2
     ctx.beginPath()
     ctx.moveTo(x0 + w - 11, y)
     ctx.lineTo(x0 + w - 1.8, y)
     ctx.stroke()
   }
+  txt(ctx, '250 mL', x0 + w - 12, y0 + 0.2, { color: 'rgba(69,90,100,0.85)', fs: 4.6, weight: 700, align: 'right' })
   ctx.restore()
 }
 
@@ -409,7 +446,7 @@ export function drawBeaker(ctx, cx, baseY, { liquidMl = 0, waterTint = false } =
 /* 量筒（100 mL，分度 1 mL）                                            */
 /* ------------------------------------------------------------------ */
 
-export function drawCylinder(ctx, { vMl = 0, stoneIn = false, showLevelTag = null, highlight = false } = {}) {
+export function drawCylinder(ctx, { vMl = 0, stoneIn = false, stoneFall = null, showLevelTag = null, highlight = false } = {}) {
   const cx = CYX
   const x0 = cx - CYL_R
   const bottom = DESK_Y - 5
@@ -507,18 +544,23 @@ export function drawCylinder(ctx, { vMl = 0, stoneIn = false, showLevelTag = nul
     ctx.restore()
   }
 
-  // 石块在筒内
-  if (stoneIn) {
+  // 石块：静态在筒底（stoneIn）或动画下落中（stoneFall = { y, scale }，画在玻璃筒内侧）
+  if (stoneIn || stoneFall) {
+    const sy = stoneFall ? stoneFall.y : bottom - 2.5
+    const sScale = stoneFall ? stoneFall.scale : 0.84
     ctx.save()
     rr(ctx, x0 + 1, top + 1.5, CYL_R * 2 - 2, bodyH, 2)
     ctx.clip()
-    drawStone(ctx, cx - 0.5, bottom - 2.5, { scale: 0.84, withString: true, sink: 1 })
+    drawStone(ctx, cx - 0.5, sy, { scale: sScale, withString: true, sink: 0.55 })
+    // 玻璃前壁的淡淡反光盖在石块前
+    ctx.fillStyle = 'rgba(255,255,255,0.2)'
+    ctx.fillRect(x0 + 2.4, top + 2, 4.2, bodyH - 4)
     ctx.restore()
     // 细线提到筒口外
     ctx.strokeStyle = '#8D6E63'
     ctx.lineWidth = 1.1
     ctx.beginPath()
-    ctx.moveTo(cx - 1.5, bottom - 16)
+    ctx.moveTo(cx - 1.5, sy - 13)
     ctx.lineTo(cx - 1.5, top - 16)
     ctx.stroke()
   }
@@ -539,6 +581,8 @@ export function drawCylinder(ctx, { vMl = 0, stoneIn = false, showLevelTag = nul
   ctx.beginPath()
   ctx.ellipse(cx, top, CYL_R, 2.5, 0, 0, Math.PI * 2)
   ctx.stroke()
+
+  txt(ctx, 'mL', x0 + CYL_R * 2 + 9.6, top - 0.5, { color: '#607D8B', fs: 5.4, weight: 700 })
 
   // 液面读数小标签（左侧，对齐液面）
   if (showLevelTag != null && vMl > 0.01) {
@@ -636,278 +680,409 @@ export function balanceEnds(ang = 0) {
 export function balancePans(ang = 0) {
   const e = balanceEnds(ang)
   return {
-    left: { x: e.left.x, y: e.left.y + PAN_HANG },
-    right: { x: e.right.x, y: e.right.y + PAN_HANG },
+    left: { x: e.left.x, y: e.left.y - PAN_UP },
+    right: { x: e.right.x, y: e.right.y - PAN_UP },
   }
 }
 
+/** 白瓷浅碟（碗体 + 碗内）——不含前沿唇，前沿唇在物体之后再盖 */
+function drawTrayInner(ctx, px, py) {
+  ctx.beginPath()
+  ctx.moveTo(px - PAN_RX, py)
+  ctx.bezierCurveTo(px - PAN_RX - 0.4, py + 8.5, px - 26.5, py + 13.4, px - 19, py + 14.2)
+  ctx.quadraticCurveTo(px, py + 18.2, px + 19, py + 14.2)
+  ctx.bezierCurveTo(px + 26.5, py + 13.4, px + PAN_RX + 0.4, py + 8.5, px + PAN_RX, py)
+  ctx.ellipse(px, py, PAN_RX, PAN_RIM_RY, 0, 0, Math.PI, true) // 后沿（上半椭圆）回到左端
+  ctx.closePath()
+  const bg = ctx.createLinearGradient(0, py - PAN_RIM_RY, 0, py + 17)
+  bg.addColorStop(0, '#F4F7F9')
+  bg.addColorStop(0.5, '#DFE7EC')
+  bg.addColorStop(1, '#B4C4CE')
+  ctx.fillStyle = bg
+  ctx.fill()
+  ctx.strokeStyle = '#7A8E99'
+  ctx.lineWidth = 1.05
+  ctx.stroke()
+  // 碗内（后壁暗 → 前底亮）
+  const ig = ctx.createLinearGradient(0, py - PAN_IN_RY, 0, py + PAN_IN_RY)
+  ig.addColorStop(0, '#BFCDD5')
+  ig.addColorStop(0.55, '#E6EDF1')
+  ig.addColorStop(1, '#F8FAFB')
+  ctx.beginPath()
+  ctx.ellipse(px, py, PAN_IN_RX, PAN_IN_RY, 0, 0, Math.PI * 2)
+  ctx.fillStyle = ig
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(96,125,139,0.5)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+}
+
+/** 秤盘前沿唇：盖在物体底部前方，做出「坐在盘中」的遮挡 */
+function drawTrayFront(ctx, px, py) {
+  ctx.beginPath()
+  ctx.ellipse(px, py, PAN_RX, PAN_RIM_RY, 0, 0, Math.PI, false) // 外沿前弧：右 → 下 → 左
+  ctx.ellipse(px, py, PAN_IN_RX, PAN_IN_RY, 0, Math.PI, 0, true) // 内沿前弧：左 → 下 → 右
+  ctx.closePath()
+  const fg = ctx.createLinearGradient(px - PAN_RX, 0, px + PAN_RX, 0)
+  fg.addColorStop(0, '#D5DFE5')
+  fg.addColorStop(0.5, '#FBFCFD')
+  fg.addColorStop(1, '#C8D4DB')
+  ctx.fillStyle = fg
+  ctx.fill()
+  ctx.strokeStyle = '#7A8E99'
+  ctx.lineWidth = 0.95
+  ctx.stroke()
+}
+
 /**
+ * 托盘天平（11004 型 200 g / 0.2 g 学生天平，1:1 折算）
+ * 结构：绿铸铁底座（黑铭牌）+ 立柱 + 顶部扇形分度盘（指针向上指，教材口径：右盘重 → 指针偏右）；
+ *      横梁两端上方各有托盘支架托着白色浅碟；标尺 / 游码在横梁正面；两端外伸平衡螺母。
+ * 盘上物体按「盘内 → 物体 → 前沿唇」三层绘制，前沿唇压住物体底部，呈“坐在盘中”。
+ *
+ * 坐标空间：本函数内 ctx 已 translate(BX, DESK_Y)；pans 为设计坐标，需减 BX / DESK_Y 转局部。
  * @param {object} o
- * @param {number} o.riderG 游码示数（g，0–5）
+ * @param {number} o.riderG 游码示数（g，0–5，游码左边缘对准读数）
  * @param {string[]} o.weightIds 右盘上的砝码 id
  * @param {null|'stone'|{liquidMl:number}} o.leftItem 左盘上的物体
- * @param {boolean} o.showLabels 是否画器材标注（引线）
- * @param {number} o.nutTilt 调平前指针偏转（rad，正 = 指针偏右）
+ * @param {boolean} o.showLabels 是否画器材标注（引线，Tab1 认器材用）
+ * @param {number} o.nutTilt 调平前横梁角（rad，正 = 右端下沉 = 指针偏右）
+ * @param {number|null} o.forceAng 称量时的横梁角（solveBalance 求得）
  */
 export function drawBalance(ctx, { riderG = 0, weightIds = [], leftItem = null, showLabels = false, nutTilt = 0, forceAng = null } = {}) {
-  // 横梁倾角：调用方传 forceAng（solveBalance 由「左盘质量 vs 右盘砝码+游码」求得）；调平步骤传 nutTilt（指针偏右为正）
   const ang = forceAng != null ? forceAng : nutTilt
   const ends = balanceEnds(ang)
-  const pans = balancePans(ang)
+  const py0 = BEAM_Y - DESK_Y // 横梁中心在局部坐标中的 y
 
   ctx.save()
   ctx.translate(BX, DESK_Y)
 
-  // 底座投影
+  /* ---------- 底座（墨绿铸铁，上窄下宽圆角） ---------- */
   ctx.fillStyle = 'rgba(40,40,20,0.18)'
   ctx.beginPath()
   ctx.ellipse(0, -0.5, 82, 5, 0, 0, Math.PI * 2)
   ctx.fill()
-
-  // 底座（墨绿铸铁）
   const bg = ctx.createLinearGradient(0, -17, 0, 0)
-  bg.addColorStop(0, '#3C7A63')
-  bg.addColorStop(0.5, '#2E5D4B')
-  bg.addColorStop(1, '#1F4236')
+  bg.addColorStop(0, '#3F8168')
+  bg.addColorStop(0.45, '#2F6350')
+  bg.addColorStop(1, '#204539')
   ctx.fillStyle = bg
   ctx.beginPath()
-  ctx.moveTo(-79, 0)
-  ctx.lineTo(-70, -15.4)
-  ctx.quadraticCurveTo(-67, -17.5, -60, -17.5)
-  ctx.lineTo(60, -17.5)
-  ctx.quadraticCurveTo(67, -17.5, 70, -15.4)
-  ctx.lineTo(79, 0)
+  ctx.moveTo(-77, 0)
+  ctx.lineTo(-73, -3.5)
+  ctx.lineTo(-69, -14.8)
+  ctx.quadraticCurveTo(-67, -17, -62.5, -17)
+  ctx.lineTo(62.5, -17)
+  ctx.quadraticCurveTo(67, -17, 69, -14.8)
+  ctx.lineTo(73, -3.5)
+  ctx.lineTo(77, 0)
   ctx.closePath()
   ctx.fill()
-  ctx.strokeStyle = '#173125'
-  ctx.lineWidth = 1.3
+  ctx.strokeStyle = '#15302A'
+  ctx.lineWidth = 1.2
   ctx.stroke()
-  // 铭牌
-  rr(ctx, -17, -12.5, 34, 8, 1.5)
-  ctx.fillStyle = 'rgba(230,238,235,0.85)'
+  // 底座上沿高光
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(-59, -16.1)
+  ctx.lineTo(59, -16.1)
+  ctx.stroke()
+  // 黑底铭牌（白字：200 g 0.2 g）
+  rr(ctx, -23, -12.8, 46, 9.6, 1.6)
+  ctx.fillStyle = '#16201C'
   ctx.fill()
-  txt(ctx, '200 g  0.2 g', 0, -8.4, { color: '#1F4236', fs: 5.6, weight: 800, align: 'center', font: MONO })
+  ctx.strokeStyle = 'rgba(255,255,255,0.32)'
+  ctx.lineWidth = 0.6
+  ctx.stroke()
+  txt(ctx, '200 g  0.2 g', 0, -7.7, { color: '#E9F2ED', fs: 5.4, weight: 800, align: 'center', font: MONO })
 
-  // 立柱
+  /* ---------- 立柱 + 套筒 + 柱顶托座 ---------- */
+  const collarG = ctx.createLinearGradient(-13, 0, 13, 0)
+  collarG.addColorStop(0, '#7F8C93')
+  collarG.addColorStop(0.35, '#EDF2F5')
+  collarG.addColorStop(1, '#8A979E')
+  ctx.fillStyle = collarG
+  rr(ctx, -13, -25.5, 26, 9.2, 2.2)
+  ctx.fill()
+  ctx.strokeStyle = '#56666F'
+  ctx.lineWidth = 1
+  ctx.stroke()
   const pg = ctx.createLinearGradient(-9, 0, 9, 0)
   pg.addColorStop(0, '#7F8C93')
   pg.addColorStop(0.35, '#E3E9ED')
   pg.addColorStop(1, '#8A979E')
   ctx.fillStyle = pg
   ctx.beginPath()
-  ctx.moveTo(-12, -17.5)
-  ctx.lineTo(-8, -80)
-  ctx.lineTo(8, -80)
-  ctx.lineTo(12, -17.5)
+  ctx.moveTo(-9.6, -25.5)
+  ctx.lineTo(-6.4, py0 + 3)
+  ctx.lineTo(6.4, py0 + 3)
+  ctx.lineTo(9.6, -25.5)
   ctx.closePath()
   ctx.fill()
   ctx.strokeStyle = '#56666F'
-  ctx.lineWidth = 1.2
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  // 柱顶托座（支承横梁刀口）
+  ctx.fillStyle = '#78909C'
+  ctx.beginPath()
+  ctx.moveTo(-7.4, py0 + 5)
+  ctx.lineTo(-5.4, py0 - 2.5)
+  ctx.lineTo(5.4, py0 - 2.5)
+  ctx.lineTo(7.4, py0 + 5)
+  ctx.closePath()
+  ctx.fill()
+  ctx.strokeStyle = '#455A64'
+  ctx.lineWidth = 0.9
   ctx.stroke()
 
-  // 分度盘（指针刻度盘）：盘面在立柱前，指针尖落在盘内
-  rr(ctx, -16, -52, 32, 24, 4)
-  ctx.fillStyle = '#FFFDF2'
+  /* ---------- 顶部扇形分度盘（指针向上指向盘面刻度） ---------- */
+  ctx.fillStyle = '#90A4AE'
+  rr(ctx, -2.8, py0 - 26, 5.6, 22, 1.6)
+  ctx.fill()
+  ctx.strokeStyle = '#607D8B'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  const dialTop = py0 - 29
+  const dialBot = py0 - 12
+  const dg = ctx.createLinearGradient(0, dialTop, 0, dialBot)
+  dg.addColorStop(0, '#FFFEF6')
+  dg.addColorStop(1, '#F1ECDD')
+  ctx.fillStyle = dg
+  ctx.beginPath()
+  ctx.moveTo(-17.5, dialBot)
+  ctx.lineTo(-15.6, dialTop + 4)
+  ctx.quadraticCurveTo(-15.2, dialTop, -11, dialTop)
+  ctx.lineTo(11, dialTop)
+  ctx.quadraticCurveTo(15.2, dialTop, 15.6, dialTop + 4)
+  ctx.lineTo(17.5, dialBot)
+  ctx.closePath()
   ctx.fill()
   ctx.strokeStyle = '#8D6E63'
   ctx.lineWidth = 1.1
   ctx.stroke()
+  // 刻度短线（指针尖所在高度）+ 中央绿线
+  const tickY = dialTop + 5.6
   ctx.strokeStyle = '#B0A08F'
   ctx.lineWidth = 0.9
-  for (const dx of [-9, -4.5, 4.5, 9]) {
+  for (const dx of [-10.5, -5.2, 5.2, 10.5]) {
     ctx.beginPath()
-    ctx.moveTo(dx, -49)
-    ctx.lineTo(dx, -43)
+    ctx.moveTo(dx, tickY)
+    ctx.lineTo(dx, tickY + 4.4)
     ctx.stroke()
   }
   ctx.strokeStyle = '#2E7D32'
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(0, dialTop + 1.8)
+  ctx.lineTo(0, tickY + 6.2)
+  ctx.stroke()
+
+  /* ---------- 横梁组（随 ang 转动：正角 = 右端下沉 = 指针偏右） ---------- */
+  ctx.save()
+  ctx.translate(0, py0)
+  ctx.rotate(ang)
+
+  // 两端托盘支架（小梯形，托着秤盘）
+  for (const sx of [-1, 1]) {
+    const bx = sx * BEAM_HALF
+    const tg = ctx.createLinearGradient(bx - 8, 0, bx + 8, 0)
+    tg.addColorStop(0, '#8A979E')
+    tg.addColorStop(0.4, '#EEF2F4')
+    tg.addColorStop(1, '#8A979E')
+    ctx.fillStyle = tg
+    ctx.beginPath()
+    ctx.moveTo(bx - 6.2, 1.2)
+    ctx.lineTo(bx - 8.2, -11)
+    ctx.lineTo(bx + 8.2, -11)
+    ctx.lineTo(bx + 6.2, 1.2)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = '#546E7A'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+  }
+
+  // 平衡螺母螺杆（两端外伸）+ 滚花螺母
+  ctx.strokeStyle = '#78909C'
   ctx.lineWidth = 1.6
   ctx.beginPath()
-  ctx.moveTo(0, -50.5)
-  ctx.lineTo(0, -31)
+  ctx.moveTo(-50, 0)
+  ctx.lineTo(-64, 0)
+  ctx.moveTo(50, 0)
+  ctx.lineTo(64, 0)
   ctx.stroke()
+  for (const sx of [-1, 1]) {
+    const nx = sx * 57.5
+    rr(ctx, nx - 3.1, -4.6, 6.2, 9.2, 2)
+    ctx.fillStyle = '#B0BEC5'
+    ctx.fill()
+    ctx.strokeStyle = '#546E7A'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(84,110,122,0.6)'
+    ctx.lineWidth = 0.6
+    for (const k of [-1.5, 0, 1.5]) {
+      ctx.beginPath()
+      ctx.moveTo(nx + k, -3.4)
+      ctx.lineTo(nx + k, 3.4)
+      ctx.stroke()
+    }
+  }
 
-  // 指针（随横梁转：右盘重 → 右端下沉 → 针尖摆向左）
-  ctx.save()
-  ctx.translate(0, -85)
-  ctx.rotate(ang)
-  ctx.strokeStyle = '#C62828'
-  ctx.lineWidth = 2
-  ctx.beginPath()
-  ctx.moveTo(0, 0)
-  ctx.lineTo(0, 46)
-  ctx.stroke()
-  ctx.fillStyle = '#C62828'
-  ctx.beginPath()
-  ctx.moveTo(0, 50)
-  ctx.lineTo(-3.2, 43)
-  ctx.lineTo(3.2, 43)
-  ctx.closePath()
-  ctx.fill()
-
-  // 横梁（银色铝合金）
-  const mg = ctx.createLinearGradient(0, -4, 0, 4)
-  mg.addColorStop(0, '#F2F5F7')
-  mg.addColorStop(0.5, '#C9D3D9')
-  mg.addColorStop(1, '#9EAAB1')
+  // 横梁主体（银色铝合金）
+  const mg = ctx.createLinearGradient(0, -4.4, 0, 4.4)
+  mg.addColorStop(0, '#F4F7F9')
+  mg.addColorStop(0.5, '#CBD5DB')
+  mg.addColorStop(1, '#9AA7AE')
   ctx.fillStyle = mg
-  rr(ctx, -67, -4, 134, 8, 3)
+  rr(ctx, -53, -4.3, 106, 8.6, 3.4)
   ctx.fill()
   ctx.strokeStyle = '#546E7A'
-  ctx.lineWidth = 1.2
+  ctx.lineWidth = 1.1
   ctx.stroke()
-  // 支点刀口
+  // 横梁端头圆帽
+  for (const sx of [-1, 1]) {
+    ctx.beginPath()
+    ctx.arc(sx * 50.5, 0.2, 4.4, 0, Math.PI * 2)
+    ctx.fillStyle = '#CFD8DC'
+    ctx.fill()
+    ctx.strokeStyle = '#546E7A'
+    ctx.lineWidth = 1
+    ctx.stroke()
+  }
+  // 支点刀口（横梁正中下缘骑在柱顶托座上）
   ctx.fillStyle = '#455A64'
   ctx.beginPath()
-  ctx.moveTo(0, -5.5)
-  ctx.lineTo(-5, -1)
-  ctx.lineTo(5, -1)
+  ctx.moveTo(0, 5.4)
+  ctx.lineTo(-4, 1.4)
+  ctx.lineTo(4, 1.4)
   ctx.closePath()
   ctx.fill()
 
-  // 标尺（0–5 g，分度 0.2 g，25 格，每格 2.8 px）
-  rr(ctx, SCALE_X0, 0.4, SCALE_LEN, 4.6, 1)
+  // 标尺（0–5 g，分度 0.2 g，25 格）贴在横梁正面下沿
+  rr(ctx, SCALE_X0, 0.9, SCALE_LEN, 5.0, 1)
   ctx.fillStyle = '#FFFDE7'
   ctx.fill()
   ctx.strokeStyle = '#A1887F'
   ctx.lineWidth = 0.7
   ctx.stroke()
+  const divPx = SCALE_LEN / 25
   for (let i = 0; i <= 25; i++) {
-    const x = SCALE_X0 + i * 2.8
+    const x = SCALE_X0 + i * divPx
     const major = i % 5 === 0
-    ctx.strokeStyle = major ? '#4E342E' : 'rgba(78,52,46,0.6)'
-    ctx.lineWidth = major ? 0.9 : 0.6
+    ctx.strokeStyle = major ? '#4E342E' : 'rgba(78,52,46,0.55)'
+    ctx.lineWidth = major ? 0.85 : 0.55
     ctx.beginPath()
-    ctx.moveTo(x, 0.6)
-    ctx.lineTo(x, major ? 2.8 : 2)
+    ctx.moveTo(x, 1)
+    ctx.lineTo(x, major ? 3.7 : 2.7)
     ctx.stroke()
   }
   // 0–5 数字（横梁上方）
   for (let g = 0; g <= 5; g++) {
-    txt(ctx, String(g), SCALE_X0 + g * 14, -8.4, { color: '#4E342E', fs: 6.2, weight: 700, align: 'center', font: MONO })
+    txt(ctx, String(g), SCALE_X0 + g * (SCALE_LEN / 5), -6.4, { color: '#4E342E', fs: 5.6, weight: 700, align: 'center', font: MONO })
   }
-  // 游码
-  const rx = SCALE_X0 + Math.max(0, Math.min(5, riderG)) * 14
+  // 游码（左边缘对准读数刻度线）
+  const rv = Math.max(0, Math.min(5, riderG))
+  const rx = SCALE_X0 + rv * (SCALE_LEN / 5)
   ctx.fillStyle = '#FB8C00'
   ctx.strokeStyle = '#8D4E00'
-  ctx.lineWidth = 0.9
+  ctx.lineWidth = 0.8
   ctx.beginPath()
-  ctx.moveTo(rx - 2.4, -6.2)
-  ctx.lineTo(rx + 2.4, -6.2)
-  ctx.lineTo(rx + 3.2, 4.8)
-  ctx.lineTo(rx - 3.2, 4.8)
+  ctx.moveTo(rx, -4.8)
+  ctx.lineTo(rx + 5.2, -4.8)
+  ctx.lineTo(rx + 6.0, 5.9)
+  ctx.lineTo(rx, 5.9)
   ctx.closePath()
   ctx.fill()
   ctx.stroke()
 
-  // 平衡螺母（横梁两端，带滚花）
-  for (const sx of [-1, 1]) {
-    const nx = sx * 70.5
-    rr(ctx, nx - 3.4, -5.2, 6.8, 10.4, 2.2)
-    ctx.fillStyle = '#B0BEC5'
-    ctx.fill()
-    ctx.strokeStyle = '#546E7A'
-    ctx.lineWidth = 1
-    ctx.stroke()
-    ctx.strokeStyle = 'rgba(84,110,122,0.65)'
-    ctx.lineWidth = 0.7
-    for (let k = -1; k <= 1; k++) {
-      ctx.beginPath()
-      ctx.moveTo(nx + k * 1.7, -4)
-      ctx.lineTo(nx + k * 1.7, 4)
-      ctx.stroke()
-    }
-  }
+  // 指针（红色细针，从横梁中心向上，针尖落在分度盘刻度区）
+  ctx.strokeStyle = '#C62828'
+  ctx.lineWidth = 1.7
+  ctx.beginPath()
+  ctx.moveTo(0, 0)
+  ctx.lineTo(0, -17.5)
+  ctx.stroke()
+  ctx.fillStyle = '#C62828'
+  ctx.beginPath()
+  ctx.moveTo(0, -22)
+  ctx.lineTo(-2.6, -15.4)
+  ctx.lineTo(2.6, -15.4)
+  ctx.closePath()
+  ctx.fill()
+  // 指针轴帽
+  ctx.beginPath()
+  ctx.arc(0, 0, 2.4, 0, Math.PI * 2)
+  ctx.fillStyle = '#D32F2F'
+  ctx.fill()
+
   ctx.restore() // 横梁组
 
-  // 吊杆 + 秤盘（托盘始终竖直悬挂）
-  for (const side of ['left', 'right']) {
-    const e = ends[side]
-    const p = pans[side]
-    const lx = p.x - BX
-    const ly = p.y - DESK_Y
-    const ex = e.x - BX
-    const ey = e.y - DESK_Y
-    ctx.strokeStyle = '#78909C'
-    ctx.lineWidth = 1.1
-    ctx.beginPath()
-    ctx.moveTo(ex, ey)
-    ctx.lineTo(lx - 25, ly - 1)
-    ctx.moveTo(ex, ey)
-    ctx.lineTo(lx + 25, ly - 1)
-    ctx.stroke()
-    // 秤盘：浅碟
-    ctx.fillStyle = '#C5D0D6'
-    ctx.beginPath()
-    ctx.ellipse(lx, ly + 4.6, 25.5, 7.6, 0, 0, Math.PI)
-    ctx.fill()
-    ctx.strokeStyle = '#607D8B'
-    ctx.lineWidth = 1.1
-    ctx.stroke()
-    const dg = ctx.createLinearGradient(lx - PAN_RX, 0, lx + PAN_RX, 0)
-    dg.addColorStop(0, '#E9EEF1')
-    dg.addColorStop(0.5, '#F8FAFB')
-    dg.addColorStop(1, '#D5DEE3')
-    ctx.fillStyle = dg
-    ctx.beginPath()
-    ctx.ellipse(lx, ly, PAN_RX, 5.6, 0, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = '#607D8B'
-    ctx.lineWidth = 1.2
-    ctx.stroke()
-  }
+  /* ---------- 秤盘 + 盘中物 ---------- */
+  const lp = { x: ends.left.x - BX, y: ends.left.y - DESK_Y - PAN_UP }
+  const rp = { x: ends.right.x - BX, y: ends.right.y - DESK_Y - PAN_UP }
+  drawTrayInner(ctx, lp.x, lp.y)
+  drawTrayInner(ctx, rp.x, rp.y)
 
-  // 左盘物体（pans 为设计坐标，需转成当前 translate(BX, DESK_Y) 的局部坐标）
-  const lp = { x: pans.left.x - BX, y: pans.left.y - DESK_Y }
-  const rp = { x: pans.right.x - BX, y: pans.right.y - DESK_Y }
+  // 左盘物体（底部嵌在盘内：底 y = 盘口中心 + 6 左右，会被前沿唇压住 1.5 px）
   if (leftItem === 'stone') {
-    drawStone(ctx, lp.x, lp.y - 1.5, { scale: 1, withString: true, sink: 0 })
+    drawStone(ctx, lp.x, lp.y + 6.2, { scale: 1, withString: true, sink: 0 })
   } else if (leftItem && typeof leftItem === 'object' && 'liquidMl' in leftItem) {
-    // 烧杯坐在左盘上（盘面在 lp.y 附近）
-    ctx.save()
-    ctx.translate(0, 0)
-    drawBeaker(ctx, lp.x, lp.y - 1.5, { liquidMl: leftItem.liquidMl, waterTint: true })
-    ctx.restore()
+    drawBeaker(ctx, lp.x, lp.y + 7.0, { liquidMl: leftItem.liquidMl, waterTint: true })
   }
 
-  // 右盘砝码：按从大到小分两排摆放
+  // 右盘砝码：从大到小单排坐进盘内（50+20+20=90 g 恰好单排，不出现“悬空”的第二排）；
+  // 只有单排实在放不下时才叠放到该排最大砝码的顶面上
   const list = weightIds
     .map((id) => WEIGHTS.find((w) => w.id === id))
     .filter(Boolean)
     .sort((a, b) => b.value - a.value)
   if (list.length) {
-    // 第一排（靠盘中）：大的并排；放不下再叠第二排
-    let rowX = rp.x
-    let rowY = rp.y
-    let rowW = 0
+    const INNER = PAN_RX * 2 - 5.0 // 盘内可用宽 61 px（50+20+20 = 22.4+16.8+16.8+2×1.8 = 59.2 px）
+    const GAP = 1.8
     const rows = []
     let cur = []
-    let total = 0
+    let acc = 0
     for (const w of list) {
-      const d = weightRadius(w.value) * 2 + 1.5
-      if (total + d > PAN_RX * 1.75 && cur.length) {
+      const d = weightRadius(w.value) * 2
+      if (cur.length && acc + GAP + d > INNER) {
         rows.push(cur)
         cur = []
-        total = 0
+        acc = 0
       }
+      if (cur.length) acc += GAP
       cur.push({ w, d })
-      total += d
+      acc += d
     }
     if (cur.length) rows.push(cur)
-    rows.forEach((row, ri) => {
-      const wAll = row.reduce((a, it) => a + it.d, 0)
-      rowX = rp.x - wAll / 2
-      rowY = rp.y - 1.5 - ri * 13
-      for (const it of row) {
-        drawWeight(ctx, rowX + it.d / 2 - 0.75 + 0, rowY, it.w.value)
-        rowX += it.d
+    const baseY = rp.y + 6.4
+    const totalW = rows[0].reduce((a, it) => a + it.d, 0) + GAP * (rows[0].length - 1)
+    let x = rp.x - totalW / 2
+    let support = null
+    for (const it of rows[0]) {
+      const r = weightRadius(it.w.value)
+      const cx = x + it.d / 2
+      drawWeight(ctx, cx, baseY, it.w.value)
+      if (!support) support = { cx, r, y0: baseY, h: Math.max(6.4, r * 1.18) }
+      x += it.d + GAP
+    }
+    // 余下的叠在最大砝码顶面（底部落在顶面椭圆上，不悬空；略偏一侧露出下层刻字）
+    let topY = support.y0 - support.h + 1.0
+    for (let i = 1; i < rows.length; i += 1) {
+      for (const it of rows[i]) {
+        const r = weightRadius(it.w.value)
+        drawWeight(ctx, support.cx + support.r * 0.42, topY, it.w.value)
+        topY = topY - Math.max(6.4, r * 1.18) + 1.0
       }
-      rowW = wAll
-    })
-    void rowW
+    }
   }
 
-  // 器材标注（引线，Tab1 认器材用）
+  // 前沿唇（压住石块 / 烧杯 / 砝码底部 → 坐在盘中）
+  drawTrayFront(ctx, lp.x, lp.y)
+  drawTrayFront(ctx, rp.x, rp.y)
+
+  /* ---------- 器材标注（引线，Tab1 认器材用） ---------- */
   if (showLabels) {
     ctx.save()
     ctx.strokeStyle = 'rgba(84,110,122,0.75)'
@@ -923,15 +1098,109 @@ export function drawBalance(ctx, { riderG = 0, weightIds = [], leftItem = null, 
       ctx.fill()
       txt(ctx, label, px + (align === 'right' ? -3 : 3), py, { color: '#37474F', fs: 8.2, weight: 800, align: align || 'left' })
     }
-    const pivotY = BEAM_Y - DESK_Y
-    anno(-66, pivotY - 11, -84, pivotY - 30, '平衡螺母', 'right')
-    anno(0, pivotY - 2, -14, pivotY - 30, '标尺·游码', 'right')
-    anno(15, pivotY + 44, 30, pivotY + 44, '指针·分度盘', 'left')
-    anno(-74, -8, -90, 6, '底座', 'right')
-    anno(lp.x - 20, lp.y - 2, lp.x - 34, lp.y - 24, '托盘', 'right')
+    anno(14, py0 - 21, 30, py0 - 36, '指针·分度盘', 'left')
+    anno(-58, py0, -70, py0 + 28, '平衡螺母', 'right')
+    anno(SCALE_X0 + 12, py0 + 3, -16, py0 + 30, '标尺·游码', 'right')
+    anno(-66, -8, -77, 6, '底座', 'right')
+    anno(lp.x - 20, lp.y + 2, lp.x - 36, lp.y - 18, '托盘', 'right')
     ctx.restore()
   }
   ctx.restore()
+}
+
+/* ------------------------------------------------------------------ */
+/* 倒液动画：倾斜烧杯 + 水流（Tab1 步骤③ / Tab2 液体流程共用）              */
+/* ------------------------------------------------------------------ */
+
+const clamp01 = (x) => Math.max(0, Math.min(1, x))
+const smooth = (k) => k * k * (3 - 2 * k)
+/** 倾倒位姿：烧杯底座中心与倾角（杯口朝左下；按杯嘴几何算出落水点 ≈ (118.9, −50)，正对量筒口中心偏右 3 px） */
+const POUR_POSE = { x: 170, y: -99.5, th: -1.95 }
+/** 倾倒位姿下杯嘴（烧杯左上角杯嘴）的全景坐标：由 drawBeaker 的杯嘴局部坐标 (−W/2−2.5, −H+0.6) 旋转平移得到 */
+const POUR_SPOUT = (() => {
+  const lx = -BEAKER_W / 2 - 2.5
+  const ly = -BEAKER_H + 0.6
+  const c = Math.cos(POUR_POSE.th)
+  const s = Math.sin(POUR_POSE.th)
+  return { x: POUR_POSE.x + lx * c - ly * s, y: POUR_POSE.y + lx * s + ly * c }
+})()
+
+/** 倒液动画进度 p(0..1) → 已倒出比例（0.22–0.82 为倾倒保持段，抬起 / 回位不流水） */
+export function pourFlowFraction(p = 0) {
+  return clamp01((p - 0.22) / 0.6)
+}
+
+/**
+ * 倾倒中的烧杯 + 水流（调用方在 0 < p < 1 时不要再画桌上那只烧杯）
+ * @param {object} o
+ * @param {number} o.p 动画进度 0..1
+ * @param {number} o.liquidMl 烧杯内此刻剩余盐水（mL）
+ * @param {number} o.clock 画布时钟（s）
+ * @param {number|null} o.surfaceY 量筒液面此刻的 y（水流落点）
+ */
+export function drawPouringBeaker(ctx, { p = 0, liquidMl = 0, clock = 0, surfaceY = null } = {}) {
+  const pe = clamp01(p)
+  let k
+  if (pe < 0.22) k = smooth(pe / 0.22)
+  else if (pe < 0.82) k = 1
+  else k = 1 - smooth((pe - 0.82) / 0.18)
+  const x = BKX + (POUR_POSE.x - BKX) * k
+  const cy = DESK_Y + (POUR_POSE.y - DESK_Y) * k
+  const th = POUR_POSE.th * k
+  // 影子（离开桌面后淡出）
+  if (k < 0.6) {
+    ctx.save()
+    ctx.globalAlpha = 1 - k / 0.6
+    ctx.fillStyle = 'rgba(60,50,20,0.16)'
+    ctx.beginPath()
+    ctx.ellipse(BKX, DESK_Y - 0.5, BEAKER_W / 2 + 2, 3.4, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+  ctx.save()
+  ctx.translate(x, cy)
+  ctx.rotate(th)
+  drawBeaker(ctx, 0, 0, { liquidMl, waterTint: true })
+  ctx.restore()
+  // 水流（倾倒保持段）：从杯嘴正下方流出，落到量筒液面（或筒口内的筒底）
+  if (pe > 0.22 && pe < 0.84) {
+    const sx = POUR_SPOUT.x - 0.4
+    const sy = POUR_SPOUT.y + 0.8
+    const ey = surfaceY != null ? Math.max(surfaceY, CYL_TOP + 4) : CYL_TOP + 8
+    const ex = CYX + 0.4
+    const fade = Math.max(0, Math.min(1, (pe - 0.22) / 0.05, (0.84 - pe) / 0.05))
+    ctx.save()
+    ctx.globalAlpha = fade
+    ctx.lineCap = 'round'
+    // 水柱主体（上粗下细的利落水线）
+    const wg = ctx.createLinearGradient(sx, 0, ex, 0)
+    wg.addColorStop(0, 'rgba(100,170,222,0.92)')
+    wg.addColorStop(1, 'rgba(66,146,208,0.92)')
+    ctx.strokeStyle = wg
+    ctx.lineWidth = 2.8
+    ctx.beginPath()
+    ctx.moveTo(sx, sy)
+    ctx.quadraticCurveTo(sx - 0.6, (sy + ey) / 2, ex, ey)
+    ctx.stroke()
+    // 水柱内侧高光（流动的白色短划）
+    ctx.strokeStyle = 'rgba(236,248,255,0.9)'
+    ctx.lineWidth = 0.9
+    ctx.setLineDash([3.2, 4.6])
+    ctx.lineDashOffset = -clock * 85
+    ctx.beginPath()
+    ctx.moveTo(sx, sy)
+    ctx.quadraticCurveTo(sx - 0.6, (sy + ey) / 2, ex, ey)
+    ctx.stroke()
+    ctx.setLineDash([])
+    // 落点涟漪
+    const rip = (clock * 3.2) % 1
+    ctx.strokeStyle = `rgba(21,101,192,${0.55 * (1 - rip)})`
+    ctx.lineWidth = 0.9
+    ctx.beginPath()
+    ctx.ellipse(ex, ey, 2.4 + rip * 5.2, 0.85 + rip * 1.15, 0, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
 }
 
 /** 根据左盘物体与右盘砝码求横梁角（供 Tab2 调用）：返回 { ang, state } */

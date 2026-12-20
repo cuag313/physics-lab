@@ -10,9 +10,9 @@ import {
   roundToDiv, solidDensity, liquidRemainderReadingG, weightValue,
 } from './densityModel'
 import {
-  DESK_Y, BX, CYX, BKX, STX, CYL_TOP,
+  DESK_Y, BX, CYX, BKX, STX, CYL_TOP, CYL_Y0,
   drawRoom, drawGhost, drawBalance, drawWeightBox, drawCylinder, drawBeaker, drawStone, drawBrineBottle,
-  card, txt, tagC, rr, solveBalance,
+  drawPouringBeaker, pourFlowFraction, solveBalance, card, txt, tagC, rr,
 } from './densityRig'
 
 const MONO = 'Consolas, "Courier New", monospace'
@@ -32,7 +32,7 @@ const PART_INFO = {
   stone: { name: '石块（细线）', tip: '待测固体，先用细线拴好' },
 }
 const GHOST_RECT = {
-  balance: { x: BX - 86, y: DESK_Y - 104, w: 172, h: 110 },
+  balance: { x: BX - 92, y: DESK_Y - 104, w: 184, h: 110 },
   weightbox: { x: -88, y: DESK_Y - 70, w: 132, h: 74 },
   cylinder: { x: CYX - 27, y: CYL_TOP - 8, w: 54, h: 190 },
   beaker: { x: BKX - 31, y: DESK_Y - 76, w: 62, h: 80 },
@@ -107,18 +107,25 @@ function cylDisplay(s) {
   const v1 = s.v1Rec != null ? s.v1Rec : s.v1
   if (s.phase !== 'run') return { v: 0, tag: null, hl: false, stoneIn: false }
   if (s.sample === 'solid' && s.step === 's-water') return { v: s.v1, tag: `V₁ = ${s.v1.toFixed(1)} mL`, hl: false, stoneIn: false }
-  if (s.sample === 'solid' && s.step === 's-sink') return { v: v1, tag: `V₁ = ${v1.toFixed(1)} mL`, hl: true, stoneIn: false }
+  // 注意：浸没动画期间 step 仍是 s-sink，必须先判 stoneAnim，否则永远走不到“筒内下落”分支
   if (s.stoneAnim) {
     const p = clamp01((s.clock - s.stoneAnim.t0) / s.stoneAnim.dur)
-    return { v: v1 + STONE.volumeMl * p, tag: null, hl: true, stoneIn: false }
+    if (p < 0.42) return { v: v1, tag: `V₁ = ${v1.toFixed(1)} mL`, hl: false, stoneIn: false, stoneFall: null }
+    const e = (p - 0.42) / 0.58
+    const ee = e * e * (3 - 2 * e)
+    return {
+      v: v1 + STONE.volumeMl * e, tag: null, hl: true, stoneIn: false,
+      stoneFall: { y: CYL_TOP + 6 + (CYL_Y0 - 3.5 - (CYL_TOP + 6)) * ee, scale: 0.95 - 0.11 * Math.min(1, e * 2) },
+    }
   }
+  if (s.sample === 'solid' && s.step === 's-sink') return { v: v1, tag: `V₁ = ${v1.toFixed(1)} mL`, hl: true, stoneIn: false }
   if (s.sample === 'solid' && (s.step === 's-record' || s.step === 's-done')) {
-    return { v: v1 + STONE.volumeMl, tag: `V₂ = ${(v1 + STONE.volumeMl).toFixed(1)} mL`, hl: true, stoneIn: true }
+    return { v: v1 + STONE.volumeMl, tag: `V₂ = ${(v1 + STONE.volumeMl).toFixed(1)} mL`, hl: true, stoneIn: true, stoneFall: null }
   }
   if (s.sample === 'liquid') {
     if (s.pourAnim) {
       const p = clamp01((s.clock - s.pourAnim.t0) / s.pourAnim.dur)
-      return { v: s.pourAnim.v * p, tag: null, hl: true, stoneIn: false }
+      return { v: s.pourAnim.v * pourFlowFraction(p), tag: null, hl: true, stoneIn: false, stoneFall: null }
     }
     if (s.vRec != null) return { v: s.vRec, tag: `V = ${s.vRec.toFixed(1)} mL`, hl: true, stoneIn: false }
   }
@@ -273,14 +280,13 @@ function drawScene(ctx, s, W, H, clock, compact = false) {
   }
   // 量筒
   if (inst.cylinder) {
-    drawCylinder(ctx, { vMl: cd.v, stoneIn: cd.stoneIn, showLevelTag: cd.tag, highlight: cd.hl })
+    drawCylinder(ctx, { vMl: cd.v, stoneIn: cd.stoneIn, stoneFall: cd.stoneFall || null, showLevelTag: cd.tag, highlight: cd.hl })
   }
-  // 烧杯（不在左盘时放桌上）
-  if (inst.beaker && !(s.phase === 'run' && s.leftOnPan === 'beaker')) {
+  // 烧杯（不在左盘、也不在倒液动画中时放桌上）
+  if (inst.beaker && !(s.phase === 'run' && s.leftOnPan === 'beaker') && !s.pourAnim) {
     let ml = 0
     if (s.phase === 'run' && s.sample === 'liquid' && s.beakerBrineG > 0.01) {
       ml = s.beakerBrineG / BRINE.density
-      if (s.pourAnim) ml -= clamp01((clock - s.pourAnim.t0) / s.pourAnim.dur) * s.pourAnim.v
     }
     drawBeaker(ctx, BKX, DESK_Y, { liquidMl: Math.max(0, ml), waterTint: true })
   }
@@ -290,10 +296,23 @@ function drawScene(ctx, s, W, H, clock, compact = false) {
   }
   if (s.stoneAnim) {
     const p = clamp01((clock - s.stoneAnim.t0) / s.stoneAnim.dur)
-    const e = p < 0.5 ? 2 * p * p : 1 - (-2 * p + 2) ** 2 / 2
-    const x = STX + (CYX - STX) * e
-    const y = (DESK_Y - 1) + ((DESK_Y - 6) - (DESK_Y - 1)) * e - Math.sin(e * Math.PI) * 46
-    drawStone(ctx, x, y, { scale: 1 - 0.16 * e, withString: true, sink: 0.3 })
+    if (p < 0.42) {
+      // 提起 → 移到量筒口正上方（石块高于筒口后再进入筒内，不再横穿筒壁）
+      const es = p / 0.42
+      const sm = es * es * (3 - 2 * es)
+      const x = STX + (CYX - STX) * sm
+      const y = (DESK_Y - 1) + ((CYL_TOP - 12) - (DESK_Y - 1)) * sm - Math.sin(sm * Math.PI) * 18
+      drawStone(ctx, x, y, { scale: 1 - 0.05 * sm, withString: true, sink: 0.3 + 0.4 * sm })
+    }
+    // p ≥ 0.42：石块在量筒内下落（由 drawCylinder 的 stoneFall 绘制）
+  }
+  // 倒液动画：倾斜烧杯 + 水流
+  if (s.pourAnim) {
+    const p = clamp01((clock - s.pourAnim.t0) / s.pourAnim.dur)
+    const flow = pourFlowFraction(p)
+    const remain = Math.max(0, s.pourAnim.ml - s.pourAnim.v * flow)
+    const surfaceY = cd.v > 0.02 ? CYL_Y0 - cd.v * 1.6 : null
+    drawPouringBeaker(ctx, { p, liquidMl: remain, clock, surfaceY })
   }
 
   // 托盘天平
@@ -416,7 +435,7 @@ export default function NbDensityLab() {
     installed: { balance: false, weightbox: false, cylinder: false, beaker: false, brine: false, stone: false },
     step: 'zero',
     sample: 'solid',
-    nutTilt: -0.1, // 指针偏右（右盘重）→ 螺母向左调
+    nutTilt: 0.1, // 指针偏右（右盘重）→ 螺母向左调；指针向上指顶部扇形分度盘，与教材一致
     rider: 1.4, // 游码初始没有归零（教学提示）
     weightIds: [],
     leftOnPan: null,
@@ -581,7 +600,7 @@ export default function NbDensityLab() {
         : '✓ 指针指在分度盘中央，天平已调平！把烧杯和盐水放到左盘，开始称 m₁。'
       dingSound()
     } else {
-      s.nutTilt = Math.max(-0.11, s.nutTilt - 0.01)
+      s.nutTilt = Math.min(0.11, s.nutTilt + 0.01)
       s.msg = '✗ 指针更偏右了！指针偏右说明右盘重，平衡螺母要向相反方向调——向左调。'
     }
     bump()
@@ -678,7 +697,7 @@ export default function NbDensityLab() {
     const s = S_.current
     if (s.step !== 's-sink' || s.stoneAnim) return
     unlockAudio()
-    s.stoneAnim = { t0: s.clock, dur: 0.9 }
+    s.stoneAnim = { t0: s.clock, dur: 1.4 }
     s.msg = '石块缓慢浸没中……注意细线要拉住，别让石块碰到筒壁和筒底。'
     tickSound()
     bump()
@@ -688,7 +707,7 @@ export default function NbDensityLab() {
     const s = S_.current
     if (s.step !== 'l-pour' || s.pourAnim) return
     unlockAudio()
-    s.pourAnim = { t0: s.clock, dur: 0.9, v: s.pourPlan }
+    s.pourAnim = { t0: s.clock, dur: 1.5, v: s.pourPlan, ml: Math.max(0, s.beakerBrineG / BRINE.density) }
     s.msg = `正在把 ${s.pourPlan} mL 盐水沿筒壁缓缓倒入量筒……倒完平视凹液面最低处读数。`
     tickSound()
     bump()
@@ -751,7 +770,7 @@ export default function NbDensityLab() {
     s.phase = 'build'
     s.installed = { balance: false, weightbox: false, cylinder: false, beaker: false, brine: false, stone: false }
     resetSampleFlow(s, 'solid')
-    s.nutTilt = -0.1
+    s.nutTilt = 0.1
     s.rider = 1.4
     s.trials = []
     s.msg = INIT_MSG

@@ -15,9 +15,9 @@ import {
   STONE, BRINE, STONE_DEFAULT, BRINE_DEFAULT, weightValue,
 } from './densityModel'
 import {
-  DESK_Y, BX, WBX, CYX, BKX, STX, BRX, CYL_TOP,
+  DESK_Y, BX, WBX, CYX, BKX, STX, BRX, CYL_TOP, CYL_Y0,
   drawRoom, drawBalance, drawWeightBox, drawCylinder, drawBeaker, drawStone, drawBrineBottle,
-  card, txt, rr, solveBalance,
+  drawPouringBeaker, pourFlowFraction, cylY, card, txt, rr, solveBalance,
 } from './densityRig'
 
 const DESIGN_W = 720
@@ -164,18 +164,20 @@ function demoState(step, t, run) {
     const rider = tt < 1.1 ? 0 : tt < 2.2 ? 2.0 * clamp((tt - 1.1) / 1.1) : tt < 2.6 ? 2.0 : 0
     const wSum = weights.reduce((a, id) => a + weightValue(id), 0)
     let ang
-    if (tt < 0.8) ang = -0.1 * (1 - level)
+    if (tt < 0.8) ang = 0.1 * (1 - level)
     else {
       const leftG = stoneOn ? STONE.massG : 0
       ang = solveBalance({ leftG, weightIds: weights, riderG: rider }).ang
     }
     const waterK = clamp((tt - 2.6) / 1.4)
     const sinkK = clamp((tt - 4.0) / 1.4)
-    const vMl = tt < 2.6 ? 0 : tt < 4.0 ? 40 * waterK : 40 + 20 * sinkK
+    // 浸没分两段：0–0.42 提到筒口上方；0.42–1 进入量筒落到筒底，水面同步升到 V₂
+    const fallK = clamp((sinkK - 0.42) / 0.58)
+    const vMl = tt < 2.6 ? 0 : tt < 4.0 ? 40 * waterK : 40 + 20 * fallK
     const stage = tt < 2.6 ? 0 : tt < 4.0 ? 1 : tt < 5.6 ? 2 : 3
     return {
       done, tt, ang, stoneOn, weights, rider, wSum, vMl,
-      sinkK, stoneIn: tt >= 5.6, stage,
+      sinkK, fallK, stoneIn: tt >= 5.6, stage,
       v1: tt >= 4.0 ? 40 : 0, v2: tt >= 5.6 ? 60 : 0,
       balanced: Math.abs((stoneOn ? STONE.massG : 0) - (wSum + rider)) < 0.05,
     }
@@ -186,6 +188,7 @@ function demoState(step, t, run) {
     // A: 0–1.8 称 m₁；B: 1.8–3.6 倒液；C: 3.6–5.8 称 m₂；D: ≥5.8 结果
     const phase = tt < 1.8 ? 'A' : tt < 3.6 ? 'B' : 'C'
     const pourK = clamp((tt - 1.8) / 1.4)
+    const flow = phase === 'B' ? pourFlowFraction(pourK) : 0
     const wA = tt >= 0.4 && phase === 'A' ? ['w50', 'w20a', 'w20b'] : []
     const wC = tt >= 4.0 && phase === 'C' ? ['w20a', 'w20b', 'w5'] : []
     const riderC = phase === 'C' && tt >= 4.3 ? 1.0 * clamp((tt - 4.3) / 0.6) : 0
@@ -195,23 +198,23 @@ function demoState(step, t, run) {
     let beakerOnPan = false
     let brineG = 0
     let ang = 0
-    if (tt < 0.2) { ang = -0.1 * (1 - level) }
+    if (tt < 0.2) { ang = 0.1 * (1 - level) }
     else if (phase === 'A') {
       beakerOnPan = true
       brineG = BRINE.liquidMassG
       ang = solveBalance({ leftG: BRINE.cupMassG + brineG, weightIds: weights, riderG: rider }).ang
     } else if (phase === 'B') {
-      brineG = BRINE.liquidMassG - BRINE.density * 40 * pourK
+      brineG = BRINE.liquidMassG - BRINE.density * 40 * flow
       ang = 0
     } else {
       beakerOnPan = true
       brineG = BRINE.liquidMassG - BRINE.density * 40
       ang = solveBalance({ leftG: BRINE.cupMassG + brineG, weightIds: weights, riderG: rider }).ang
     }
-    const vMl = phase === 'B' ? 40 * pourK : phase === 'C' ? 40 : 0
+    const vMl = phase === 'B' ? 40 * flow : phase === 'C' ? 40 : 0
     const stage = phase === 'A' ? 0 : phase === 'B' ? 1 : tt < 5.8 ? 2 : 3
     return {
-      done, tt, ang, beakerOnPan, brineG, weights, rider, wSum, vMl, phase, stage,
+      done, tt, ang, beakerOnPan, brineG, weights, rider, wSum, vMl, phase, stage, pourK, flow,
       beakerMl: brineG / BRINE.density,
       balancedA: phase === 'A' && Math.abs(90 - (wSum + rider)) < 0.05,
       balancedC: phase === 'C' && Math.abs(46 - (wSum + rider)) < 0.05,
@@ -295,7 +298,7 @@ function drawStep0(ctx, st, clock) {
   // 逐项点亮
   if (st.hl >= 0) {
     const rings = [
-      [BX - 98, DESK_Y - 104, 196, 110],
+      [BX - 94, DESK_Y - 108, 188, 112],
       [WBX - 70, DESK_Y - 74, 140, 80],
       [CYX - 24, CYL_TOP - 8, 48, 188],
       [BKX - 34, DESK_Y - 80, BRX - BKX + 62, 86],
@@ -323,20 +326,34 @@ function drawStep1(ctx, st, clock) {
 
   const placed = st.weights
   const leftItem = st.stoneOn ? 'stone' : null
+  const inSinkWin = st.tt >= 4.0 && st.tt < 5.6
+  const p = st.sinkK
+  const fallK = inSinkWin && p >= 0.42 ? (p - 0.42) / 0.58 : 0
+  const fallE = fallK * fallK * (3 - 2 * fallK)
+  const stoneFall = fallK > 0
+    ? { y: CYL_TOP + 6 + (CYL_Y0 - 3.5 - (CYL_TOP + 6)) * fallE, scale: 0.95 - 0.11 * Math.min(1, fallK * 2) }
+    : null
+  let levelTag = null
+  if (st.tt > 2.9 && st.tt < 4.0) levelTag = `V₁ = ${st.vMl.toFixed(1)} mL`
+  else if (st.stage === 2) levelTag = st.fallK > 0.01 ? `V₂ = ${st.vMl.toFixed(1)} mL` : 'V₁ = 40.0 mL'
+  else if (st.done) levelTag = 'V₂ = 60.0 mL'
   drawCylinder(ctx, {
     vMl: st.vMl,
     stoneIn: st.stoneIn,
+    stoneFall,
     highlight: st.stage >= 1,
-    showLevelTag: st.stage === 1 && st.tt >= 4.0 ? 'V₁ = 40.0 mL' : st.stage >= 2 ? 'V₂ = 60.0 mL' : (st.tt > 2.9 && st.tt < 4.0 ? `V₁ = ${st.vMl.toFixed(1)} mL` : null),
+    showLevelTag: levelTag,
   })
-  // 石块：在左盘 / 在桌上 / 浸没动画中
+  // 石块：在左盘（由 drawBalance 画）/ 桌上 / 提起移到筒口上方（p<0.42）；
+  //      p≥0.42 后在量筒内下落（由 drawCylinder 的 stoneFall 画，石块在玻璃筒内侧）
   if (st.stoneOn) {
-    // 左盘（由 drawBalance 画）
-  } else if (st.tt >= 4.0 && st.tt < 5.6) {
-    const e = clamp((st.tt - 4.0) / 1.4)
-    const x = lerp(STX, CYX, e)
-    const y = DESK_Y - 1 - Math.sin(e * Math.PI) * 48 + (e > 0.98 ? -4 : 0)
-    drawStone(ctx, x, y, { scale: lerp(1.15, 0.94, e), withString: true, sink: 0.3 + 0.7 * e })
+    // 左盘
+  } else if (inSinkWin && p < 0.42) {
+    const es = p / 0.42
+    const sm = es * es * (3 - 2 * es)
+    const x = lerp(STX, CYX, sm)
+    const y = lerp(DESK_Y - 1, CYL_TOP - 12, sm) - Math.sin(sm * Math.PI) * 18
+    drawStone(ctx, x, y, { scale: lerp(1, 0.95, sm), withString: true, sink: 0.3 + 0.4 * sm })
   } else if (st.tt < 4.0) {
     drawStone(ctx, STX, DESK_Y - 1, { withString: true })
   }
@@ -369,20 +386,31 @@ function drawStep2(ctx, st, clock) {
   drawRoom(ctx, DESIGN_W, DESIGN_H)
   drawTopBar(ctx, CHIPS[2], st.stage, '③ 测盐水密度（剩余法）', 'm₁ → 倒一部分读 V → m₂')
 
+  // 先画天平与砝码盒，再画量筒 / 倒液烧杯：量筒液面标签（如 V = 11.2 mL）贴筒左侧，
+  // 会压到砝码盒右上角，必须先画盒、后画标签，避免标签被盒遮住半截
+  let leftItem = null
+  if (st.beakerOnPan) leftItem = { liquidMl: st.beakerMl }
+  drawBalance(ctx, { riderG: st.rider, weightIds: st.weights, leftItem, forceAng: st.ang })
+  drawWeightBox(ctx, { placedIds: st.weights })
+
   drawCylinder(ctx, {
     vMl: st.vMl,
     highlight: st.phase !== 'A' && st.vMl > 0.01,
     showLevelTag: st.phase === 'B' && st.tt >= 3.2 ? 'V = 40.0 mL' : st.phase === 'C' ? 'V = 40.0 mL' : (st.phase === 'B' && st.tt >= 2.2 ? `V = ${st.vMl.toFixed(1)} mL` : null),
   })
-  // 桌上其余器材（烧杯在倒液阶段盛着剩余盐水）
-  drawBeaker(ctx, BKX, DESK_Y, { liquidMl: st.phase === 'B' ? st.beakerMl : 0, waterTint: true })
+  // 桌上其余器材：倒液阶段（B）用倾斜烧杯 + 水流动画；其余时间桌上空烧杯
+  if (st.phase === 'B') {
+    drawPouringBeaker(ctx, {
+      p: st.pourK,
+      liquidMl: st.beakerMl,
+      clock,
+      surfaceY: st.vMl > 0.02 ? cylY(st.vMl) : null,
+    })
+  } else if (!st.beakerOnPan) {
+    drawBeaker(ctx, BKX, DESK_Y, { liquidMl: 0, waterTint: true })
+  }
   drawStone(ctx, STX, DESK_Y - 1, { withString: true })
   drawBrineBottle(ctx, BRX, DESK_Y)
-
-  let leftItem = null
-  if (st.beakerOnPan) leftItem = { liquidMl: st.beakerMl }
-  drawBalance(ctx, { riderG: st.rider, weightIds: st.weights, leftItem, forceAng: st.ang })
-  drawWeightBox(ctx, { placedIds: st.weights })
 
   // 指针提示
   if (st.phase === 'A' && st.tt >= 0.4) {
