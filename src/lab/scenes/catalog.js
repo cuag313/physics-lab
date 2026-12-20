@@ -50,13 +50,14 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'pressureEffect',
     name: '探究压力作用效果',
-    description: '用海绵凹陷程度比较压力作用效果（转换法）',
+    objective: '探究压力作用效果的影响因素',
+    description: '用海绵凹陷程度显示压力作用效果（转换法），控制变量法探究压力大小和受力面积的影响，认识压强 p = F/S',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 1,
     grade: '八年级',
     tags: ['转换法', '控制变量', '压强'],
-    examLevel: '★★',
+    examLevel: '★★★',
   },
   {
     key: 'liquidPressure',
