@@ -1,1037 +1,904 @@
-import { useRef, useEffect, useState, useCallback } from 'react'
-
 /**
- * FrictionForceScene — 探究滑动摩擦力影响因素（v3 完全重写）
+ * FrictionForceScene.jsx — 「探究滑动摩擦力大小与哪些因素有关」场景（Tab1 四步演示 + Tab2 自己动手）
  *
- * 子实验1：测量滑动摩擦力
- * 子实验2：探究影响滑动摩擦力的因素
- *
- * 装置：水平木板 + 木块 + 弹簧测力计（可拖拽把手）
+ * Tab1 设计坐标 720×480（居中 0,0），与 Tab2 共用 frictionRig.js（PPC = 6.0 px/cm，1:1 实物折算）。
+ * 四步（抖音对标：结论干脆、控制变量、表格逐行出现）：
+ *   ① 认器材（6 件器材逐项点亮） ② 探究压力（木板，0/1/2 个砝码 → 0.8/1.2/1.6 N）
+ *   ③ 探究粗糙程度（压力 3.0 N，木板/棉布/毛巾 → 1.2/1.8/2.4 N） ④ 易错辨析（匀速 vs 加速猛拉、侧放面积减半）
+ * 右侧六栏（实验目的 / 原理 / 器材 / 操作步骤 / 注意事项 / 实验结论）全部走 RichText，关键文字 **加粗**。
  */
+import React, { useEffect, useRef, useState } from 'react'
+import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
+import NbFrictionLab from './NbFrictionLab'
+import {
+  SPRING, roundToDiv, frictionN, normalForceN, surfaceOf,
+} from './frictionModel'
+import {
+  START_BX, TRAVEL, BS, BDX, BDY, withBench, benchPt, drawFrictionRoom, drawBench, drawFabricPad,
+  card, txt, rr, tagC, benchGeom,
+} from './frictionRig'
 
-// ─── 统一材质配置 ───
-const SURFACES = {
-  wood:  { name: '木板', muS: 0.60, muK: 0.40, color: '#8B6914', blockColor: '#c0504d' },
-  towel: { name: '毛巾', muS: 0.80, muK: 0.60, color: '#6B8B5F', blockColor: '#b04040' },
-  ice:   { name: '冰面', muS: 0.10, muK: 0.05, color: '#A8D8EA', blockColor: '#d07070' },
+const DESIGN_W = 720
+const DESIGN_H = 480
+const MONO = 'Consolas, "Courier New", monospace'
+const C_RED = '#C62828'
+const C_BLUE = '#1565C0'
+const C_TEAL = '#00838F'
+const C_ORANGE = '#E65100'
+const C_GREEN = '#2E7D32'
+
+const DUR = [5.6, 8.6, 8.2, 6.4]
+const SHOW_BX = -175 // ① 认器材时整台装置的位置
+
+/* ---------------- 音效（叮） ---------------- */
+let audioCtx = null
+function ensureAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)
+      if (AC) audioCtx = new AC()
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume()
+  } catch { /* ignore */ }
+}
+function ding(vol = 1) {
+  try {
+    ensureAudio()
+    if (!audioCtx) return
+    const mk = (freq, t0, dur) => {
+      const o = audioCtx.createOscillator()
+      const g = audioCtx.createGain()
+      o.type = 'sine'
+      o.frequency.value = freq
+      g.gain.setValueAtTime(0.07 * vol, audioCtx.currentTime + t0)
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t0 + dur)
+      o.connect(g)
+      g.connect(audioCtx.destination)
+      o.start(audioCtx.currentTime + t0)
+      o.stop(audioCtx.currentTime + t0 + dur)
+    }
+    mk(1568, 0, 0.16)
+    mk(2093, 0.07, 0.22)
+  } catch { /* ignore */ }
 }
 
-const G = 9.8
-const BLOCK_MASS = 2
+/* ---------------- 侧栏文案（RichText：**加粗**，每段 ≤2 处） ---------------- */
+const LESSON = {
+  purpose: '探究**滑动摩擦力**的大小与哪些因素有关，学会用**控制变量法**测滑动摩擦力。',
+  principle: '用测力计沿水平方向**匀速直线**拉木块，二力平衡 → **拉力 F = 滑动摩擦力 f**，示数就是摩擦力。\n探究时用**控制变量法**：一次只改一个因素，其他因素保持不变，再比较示数。',
+  apparatus: '**长木板**（较光滑）、棉布（较粗糙）、毛巾（更粗糙）；木块（重 2.0 N）、**砝码**（每个 1.0 N）、条形盒弹簧测力计（5 N，分度 0.2 N）。',
+}
 
+const STEPS = [
+  { short: '① 认器材', name: '认器材' },
+  { short: '② 探究压力', name: '压力' },
+  { short: '③ 探究粗糙程度', name: '粗糙程度' },
+  { short: '④ 易错辨析', name: '易错' },
+]
+
+const STEP_GUIDE = [
+  [
+    '弹簧测力计：**量程 5 N**、**分度 0.2 N**；用前先调零，并沿轴线轻拉几次挂钩。',
+    '木块重 **2.0 N**，每个砝码重 **1.0 N**：在木块上加砝码，就是增大木块对接触面的**压力**。',
+    '三种接触面：木板较光滑、棉布较粗糙、毛巾更粗糙——比较的是**接触面的粗糙程度**。',
+  ],
+  [
+    '木块放在**长木板**上，不加砝码：匀速直线拉动，示数 **0.8 N**。',
+    '木块上加 1 个砝码（压力 3.0 N）：示数 **1.2 N**。',
+    '再加 1 个砝码（压力 4.0 N）：示数 **1.6 N**。',
+    '比较：接触面相同（木板），**压力越大，滑动摩擦力越大**。',
+  ],
+  [
+    '木块上加 1 个砝码（压力 3.0 N），在**木板**上匀速拉：示数 **1.2 N**。',
+    '换上**棉布**（更粗糙）：示数 **1.8 N**。',
+    '换上**毛巾**（更粗糙）：示数 **2.4 N**。',
+    '比较：压力相同，**接触面越粗糙，滑动摩擦力越大**。',
+  ],
+  [
+    '✓ 正确：**匀速直线**拉动，二力平衡 → 示数 **0.8 N** 就是滑动摩擦力。',
+    '✗ 错误：**加速猛拉**，拉力大于滑动摩擦力 → 示数冲到 1.4 N 还乱跳，**不能当摩擦力读数**。',
+    '木块**侧放**（接触面积减半）再匀速拉：仍是 **0.8 N** → 滑动摩擦力与**接触面积无关**。',
+  ],
+]
+
+const STEP_NOTES = [
+  [
+    '使用前做到「三看」：看**量程**（5 N）→ 看**分度值**（0.2 N）→ 看指针是否指在**0 刻度**。',
+    '所测的力不能超过量程；读数时视线正对指针。',
+  ],
+  [
+    '只改**砝码个数**（压力）；木板、木块、拉动方式都不变。',
+    '必须**匀速直线**拉动：不匀速时拉力不等于滑动摩擦力。',
+  ],
+  [
+    '只换**接触面**；木块上的砝码不动，保证**压力相同**。',
+    '布要铺平、盖满滑动这一段；木块始终在所选接触面上滑动。',
+  ],
+  [
+    '结论里要写「**…一定时**」：压力一定时、接触面粗糙程度一定时，不能只说「越大越大」。',
+    '「切去一半木块」同时改变了压力和接触面积，**不能**用来探究面积的影响。',
+  ],
+]
+
+const CONCLUSION = [
+  '工具：弹簧测力计（5 N，分度 0.2 N）；木块 2.0 N、砝码 1.0 N/个 → 压力为 **2.0 / 3.0 / 4.0 N**。',
+  '粗糙程度一定（木板）时：0.8 N → 1.2 N → 1.6 N，**压力越大，滑动摩擦力越大**。',
+  '压力一定（3.0 N）时：木板 1.2 N → 棉布 1.8 N → 毛巾 2.4 N，**接触面越粗糙，滑动摩擦力越大**。',
+  '滑动摩擦力只与**压力大小**和**接触面的粗糙程度**有关，与接触面积、运动速度**无关**。',
+]
+
+const HANDS_ON = {
+  goal: '用弹簧测力计、木块、砝码和长木板，自己探究滑动摩擦力大小与压力、接触面粗糙程度的关系',
+  apparatus: ['长木板（50×12×1 cm）、棉布、毛巾', '木块（重 2.0 N，带挂钩）、砝码 2 只（每只 1.0 N）', '条形盒弹簧测力计（5 N，分度 0.2 N）'],
+  steps: [
+    '按顺序装配 6 件器材：长木板 → 棉布 → 毛巾 → 木块 → 砝码 → 弹簧测力计',
+    '测力计调零：让红色指针对准 0 刻度线',
+    '探究压力：木板上放木块，依次加 0、1、2 个砝码，每次匀速直线拉动木块，记录示数',
+    '探究粗糙程度：保持 1 个砝码不变，依次换木板、棉布、毛巾，每次匀速直线拉动木块，记录示数',
+    '点「得出结论」，核对两条结论',
+  ],
+  note: '只有匀速直线拉动时，测力计示数才等于滑动摩擦力；「加速猛拉」的示数不能记录。',
+}
+
+const CHIPS = {
+  1: ['① 不放砝码', '② +1 个砝码', '③ +2 个砝码'],
+  2: ['① 木板', '② 棉布', '③ 毛巾'],
+}
+const SURF_SEQ = ['wood', 'cotton', 'towel']
+
+/* ---------------- 演示状态（step, t → 画面所需量） ---------------- */
+function clamp(v, a = 0, b = 1) { return Math.max(a, Math.min(b, v)) }
+function easeInOut(p) { return p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p) }
+
+function demoState(step, t, run) {
+  if (step === 0) {
+    const hl = run && t < 5.4 ? Math.floor(t / 0.9) : -1
+    return { hl, done: run && t >= 5.4 }
+  }
+  if (step === 1 || step === 2) {
+    const stageDur = step === 1 ? 2.7 : 2.6
+    const total = stageDur * 3 + 0.4
+    const tt = Math.min(t, total)
+    const stage = Math.min(2, Math.floor(tt / stageDur))
+    const local = tt - stage * stageDur
+    const RET = 0.28
+    const PULL = 1.55
+    const surface = step === 1 ? 'wood' : SURF_SEQ[stage]
+    const weights = step === 1 ? stage : 1
+    const target = frictionN(surface, weights) || 0
+    let bx
+    let pullK
+    let reading
+    if (local < RET) {
+      bx = stage === 0 ? START_BX : START_BX + TRAVEL * (1 - easeInOut(local / RET))
+      pullK = 0
+      reading = 0
+    } else {
+      pullK = clamp((local - RET) / PULL)
+      bx = START_BX + TRAVEL * easeInOut(pullK)
+      reading = pullK <= 0 ? 0 : Math.min(SPRING.rangeN, roundToDiv(target * Math.min(1, pullK / 0.35)) || 0)
+    }
+    return {
+      stage, local, pullK, bx, reading, surface, weights, target,
+      settled: pullK >= 1,
+      tt, total,
+      done: run && tt >= total,
+    }
+  }
+  // step 3：静态对比
+  return { done: run && t >= DUR[3] }
+}
+
+/* ---------------- 画布公用：顶部进度条 / 底部结论条 ---------------- */
+function drawTopBar(ctx, labels, stage, titleLeft, rightTip) {
+  card(ctx, -344, -224, 688, 50, { r: 12 })
+  txt(ctx, titleLeft, -330, -208, { color: '#263238', fs: 12.4, weight: 800 })
+  if (rightTip) txt(ctx, rightTip, 330, -208, { color: '#78909C', fs: 9.2, weight: 600, align: 'right' })
+  const w = 132
+  const gap = 8
+  const total = labels.length * w + (labels.length - 1) * gap
+  let x = -total / 2
+  labels.forEach((lb, i) => {
+    const on = i === stage
+    const done = i < stage
+    rr(ctx, x, -194, w, 18, 9)
+    ctx.fillStyle = on ? '#FFE0B2' : done ? '#E8F5E9' : '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = on ? '#FB8C00' : done ? '#A5D6A7' : '#DDE5ED'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    txt(ctx, `${done ? '✓ ' : ''}${lb}`, x + w / 2, -184.8, { color: on ? '#E65100' : done ? C_GREEN : '#90A4AE', fs: 9.2, weight: 800, align: 'center' })
+    x += w + gap
+  })
+}
+
+function drawBottom(ctx, text, tone = 'info') {
+  const bg = tone === 'ok' ? 'rgba(241,248,233,0.97)' : tone === 'warn' ? 'rgba(255,248,231,0.97)' : 'rgba(255,255,255,0.97)'
+  const stroke = tone === 'ok' ? '#A5D6A7' : tone === 'warn' ? '#E6C37A' : '#DDE5ED'
+  const color = tone === 'ok' ? '#2E6B23' : tone === 'warn' ? '#8A5A00' : '#37474F'
+  card(ctx, -344, 194, 688, 36, { r: 10, fill: bg, stroke })
+  txt(ctx, text, 0, 212.6, { color, fs: 10.6, weight: 800, align: 'center' })
+}
+
+function drawRing(ctx, x, y, w, h, clock) {
+  ctx.save()
+  const p = 0.6 + 0.4 * Math.sin(clock * 5)
+  ctx.strokeStyle = `rgba(251,140,0,${0.45 + 0.45 * p})`
+  ctx.lineWidth = 2.4
+  rr(ctx, x, y, w, h, 12)
+  ctx.stroke()
+  ctx.restore()
+}
+
+/* ---------------- 数据记录卡（右侧逐行出现） ---------------- */
+function drawDataCard(ctx, st, kind) {
+  const x = 152
+  const y = -152
+  const w = 192
+  const h = 156
+  card(ctx, x, y, w, h, { r: 12 })
+  txt(ctx, kind === 1 ? '📋 木板 · 数据记录' : '📋 压力 3.0 N · 数据记录', x + 13, y + 19, { color: '#263238', fs: 10.6, weight: 800 })
+  txt(ctx, '压力 N', x + 13, y + 41, { color: '#78909C', fs: 8.6, weight: 700 })
+  txt(ctx, '示数 f', x + w - 13, y + 41, { color: '#78909C', fs: 8.6, weight: 700, align: 'right' })
+  ctx.save()
+  ctx.strokeStyle = '#E3EAF2'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(x + 10, y + 50)
+  ctx.lineTo(x + w - 10, y + 50)
+  ctx.stroke()
+  ctx.restore()
+
+  const rows = kind === 1
+    ? [
+      { lab: '2.0 N（不加砝码）', surf: 'wood', w: 0 },
+      { lab: '3.0 N（+1 个砝码）', surf: 'wood', w: 1 },
+      { lab: '4.0 N（+2 个砝码）', surf: 'wood', w: 2 },
+    ]
+    : [
+      { lab: '木板（较光滑）', surf: 'wood', w: 1 },
+      { lab: '棉布（较粗糙）', surf: 'cotton', w: 1 },
+      { lab: '毛巾（更粗糙）', surf: 'towel', w: 1 },
+    ]
+  rows.forEach((r, i) => {
+    const ry = y + 62 + i * 27
+    const on = i < st.stage || (i === st.stage && st.pullK >= 0.5)
+    const cur = i === st.stage
+    if (cur) {
+      ctx.save()
+      ctx.fillStyle = 'rgba(255,243,224,0.9)'
+      rr(ctx, x + 6, ry - 8, w - 12, 24, 6)
+      ctx.fill()
+      ctx.restore()
+    }
+    txt(ctx, r.lab, x + 13, ry + 4, { color: cur ? '#E65100' : '#455A64', fs: 9.2, weight: cur ? 800 : 700 })
+    const f = frictionN(r.surf, r.w)
+    txt(ctx, on ? `${f.toFixed(1)} N` : '—', x + w - 13, ry + 4, {
+      color: on ? (cur ? '#C62828' : '#2E7D32') : '#B0BEC5', fs: 13, weight: 900, align: 'right', font: MONO,
+    })
+  })
+  // 底部小结
+  const all = st.stage === 2 && st.settled
+  txt(ctx, kind === 1 ? (all ? '压力越大，滑动摩擦力越大' : '只改压力，其余不变') : (all ? '越粗糙，滑动摩擦力越大' : '只改粗糙程度，压力不变'),
+    x + w / 2, y + h - 13, { color: all ? '#2E6B23' : '#90A4AE', fs: 8.8, weight: 800, align: 'center' })
+}
+
+/* ---------------- 步骤 ① 认器材 ---------------- */
+/** 实验台局部坐标里的矩形 → 画布世界坐标（用于高亮框） */
+function localRect(x, y, w, h) {
+  return [BDX + BS * x, BDY + BS * y, BS * w, BS * h]
+}
+
+/** 抖音前 3 秒钩子：大字提问 + 四个待验证的猜想胶囊 */
+function drawHookTitle(ctx) {
+  txt(ctx, '滑动摩擦力的大小，到底谁说了算？', 0, -98, { color: '#263238', fs: 24, weight: 900, align: 'center' })
+  txt(ctx, '用弹簧测力计拉一拉，让数据说话', 0, -63, { color: '#607D8B', fs: 12.6, weight: 700, align: 'center' })
+  const pills = ['压力', '接触面粗糙程度', '接触面积', '运动速度']
+  ctx.save()
+  ctx.font = `800 12px ${'"Microsoft YaHei", "PingFang SC", sans-serif'}`
+  const ws = pills.map((p) => ctx.measureText(p).width + 28)
+  const gap = 12
+  const total = ws.reduce((a, b) => a + b, 0) + gap * (pills.length - 1)
+  let px = -total / 2
+  pills.forEach((p, i) => {
+    rr(ctx, px, -40, ws[i], 28, 14)
+    ctx.fillStyle = i === 0 ? 'rgba(255,243,224,0.96)' : i === 1 ? 'rgba(232,245,233,0.96)' : 'rgba(255,255,255,0.9)'
+    ctx.fill()
+    ctx.strokeStyle = i === 0 ? '#FB8C00' : i === 1 ? '#66BB6A' : '#CFD8DC'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+    txt(ctx, p, px + ws[i] / 2, -25.6, { color: i === 0 ? '#E65100' : i === 1 ? '#2E7D32' : '#607D8B', fs: 12, weight: 800, align: 'center' })
+    px += ws[i] + gap
+  })
+  ctx.restore()
+}
+
+function drawStep0(ctx, st, clock) {
+  drawFrictionRoom(ctx, DESIGN_W, DESIGN_H)
+  withBench(ctx, (c) => drawBench(c, { surface: 'wood', weights: 1, bx: SHOW_BX, reading: 0, show: { hand: true } }))
+  drawFabricPad(ctx, 66, 222, 'cotton')
+  drawFabricPad(ctx, 150, 222, 'towel')
+  tagC(ctx, 70, 188, '棉布 · 较粗糙', { fs: 8.4, h: 16, padX: 7 })
+  tagC(ctx, 154, 188, '毛巾 · 更粗糙', { fs: 8.4, h: 16, padX: 7 })
+
+  // 顶部规格卡
+  card(ctx, -344, -224, 688, 62, { r: 12 })
+  txt(ctx, '🧰 弹簧测力计：量程 5 N，分度 0.2 N（用前调零）· 木块重 2.0 N · 砝码 1.0 N/个', -330, -206, { color: '#263238', fs: 10.8, weight: 800 })
+  txt(ctx, '🟫 接触面：木板（较光滑）＜ 棉布（较粗糙）＜ 毛巾（更粗糙）——粗糙程度依次增大', -330, -183, { color: '#37474F', fs: 10.8, weight: 800 })
+
+  drawHookTitle(ctx)
+
+  // 逐项点亮（6 件）
+  if (st.hl >= 0 && st.hl <= 5) {
+    const g = benchGeom(SHOW_BX, 'wood')
+    const rings = [
+      localRect(-341, 130, 364, 44), // 长木板
+      localRect(SHOW_BX - 36, 110, 84, 46), // 木块
+      localRect(g.topCx - 18, g.topCy - 22, 36, 34), // 砝码
+      localRect(g.scaleX - 16, g.scaleCy - 19, 144, 38), // 弹簧测力计
+      [24, 190, 90, 38], // 棉布
+      [108, 190, 90, 38], // 毛巾
+    ]
+    const names = ['长木板', '木块', '砝码（1.0 N/个）', '弹簧测力计（5 N，0.2 N）', '棉布（较粗糙）', '毛巾（更粗糙）']
+    const r = rings[st.hl]
+    drawRing(ctx, r[0], r[1], r[2], r[3], clock)
+    drawBottom(ctx, `👀 认器材 ${st.hl + 1}/6：${names[st.hl]}`, 'warn')
+  } else {
+    drawBottom(ctx, '👀 认器材：弹簧测力计 + 木块 + 砝码 + 长木板 + 棉布 + 毛巾（共 6 件）', 'info')
+  }
+}
+
+/* ---------------- 数据→图像：柱状图卡（左侧，逐根长出） ---------------- */
+const BAR_ROWS = {
+  1: [
+    { lab: '2.0 N', sub: '木块', surf: 'wood', w: 0 },
+    { lab: '3.0 N', sub: '+1 个砝码', surf: 'wood', w: 1 },
+    { lab: '4.0 N', sub: '+2 个砝码', surf: 'wood', w: 2 },
+  ],
+  2: [
+    { lab: '木板', sub: '较光滑', surf: 'wood', w: 1 },
+    { lab: '棉布', sub: '较粗糙', surf: 'cotton', w: 1 },
+    { lab: '毛巾', sub: '更粗糙', surf: 'towel', w: 1 },
+  ],
+}
+
+function drawBarCard(ctx, st, kind) {
+  const x = -344
+  const y = -156
+  const w = 484
+  const h = 202
+  card(ctx, x, y, w, h, { r: 12 })
+  txt(ctx, kind === 1 ? '📊 f 随压力 N 的变化' : '📊 f 随接触面粗糙程度的变化', x + 14, y + 18, { color: '#263238', fs: 10.6, weight: 800 })
+  const all = st.stage === 2 && st.settled
+  if (all) {
+    txt(ctx, kind === 1 ? 'f 与 N 成正比：f / N = 0.40' : '越粗糙 → μ 越大 → f 越大', x + w - 14, y + 18, { color: '#2E6B23', fs: 9.6, weight: 800, align: 'right' })
+  }
+  txt(ctx, 'f / N', x + 14, y + 38, { color: '#78909C', fs: 8.6, weight: 700 })
+
+  const baseY = 12
+  const pxN = 55
+  const rows = BAR_ROWS[kind]
+  // 基线
+  ctx.save()
+  ctx.strokeStyle = '#B0BEC5'
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.moveTo(x + 18, baseY)
+  ctx.lineTo(x + w - 18, baseY)
+  ctx.stroke()
+  ctx.restore()
+
+  const centers = [x + 96, x + 242, x + 388]
+  const bw = 62
+  rows.forEach((r, i) => {
+    const cx = centers[i]
+    const f = frictionN(r.surf, r.w) || 0
+    const frac = i < st.stage ? 1 : i === st.stage ? clamp((st.pullK - 0.45) / 0.4) : 0
+    const bh = f * pxN * frac
+    const cur = i === st.stage
+    if (bh > 1) {
+      const g = ctx.createLinearGradient(0, baseY - bh, 0, baseY)
+      const top = kind === 1 ? '#e2b271' : r.surf === 'wood' ? '#e2b271' : r.surf === 'cotton' ? '#93acc2' : '#e6a658'
+      const bot = kind === 1 ? '#c48f50' : r.surf === 'wood' ? '#c48f50' : r.surf === 'cotton' ? '#7691a8' : '#c9843c'
+      g.addColorStop(0, top)
+      g.addColorStop(1, bot)
+      ctx.save()
+      ctx.fillStyle = g
+      rr(ctx, cx - bw / 2, baseY - bh, bw, bh, 4)
+      ctx.fill()
+      ctx.strokeStyle = cur ? '#FB8C00' : 'rgba(120,78,36,0.35)'
+      ctx.lineWidth = cur ? 2 : 1
+      ctx.stroke()
+      ctx.restore()
+    }
+    const on = frac >= 0.98
+    txt(ctx, on ? `${f.toFixed(1)} N` : '—', cx, baseY - bh - 11, {
+      color: on ? (cur ? '#C62828' : '#2E6B23') : '#B0BEC5', fs: 11.5, weight: 900, align: 'center', font: MONO,
+    })
+    txt(ctx, r.lab, cx, baseY + 17, { color: cur ? '#E65100' : '#455A64', fs: 10.4, weight: cur ? 800 : 700, align: 'center' })
+    txt(ctx, r.sub, cx, baseY + 30, { color: '#90A4AE', fs: 8.2, weight: 600, align: 'center' })
+  })
+}
+
+/* ---------------- 步骤 ②③ 探究（压力 / 粗糙程度） ---------------- */
+function drawStep12(ctx, st, step) {
+  drawFrictionRoom(ctx, DESIGN_W, DESIGN_H)
+  if (step === 1) {
+    drawTopBar(ctx, CHIPS[1], st.stage, '② 探究压力（保持木板不变）', '粗糙程度不变 · 只改压力')
+  } else {
+    drawTopBar(ctx, CHIPS[2], st.stage, '③ 探究粗糙程度（压力 3.0 N 不变）', '压力不变 · 只改接触面')
+  }
+  withBench(ctx, (c) => drawBench(c, {
+    surface: st.surface,
+    weights: st.weights,
+    bx: st.bx,
+    reading: st.reading,
+    arrows: st.pullK >= 0.45,
+    arrowF: st.reading,
+    arrowf: st.target,
+    arrowLabels: true,
+  }))
+  drawBarCard(ctx, st, step)
+  drawDataCard(ctx, st, step)
+
+  // 正在拉动 / 稳定读数 的浮签（放在实验台上方、柱状图卡与器材之间）
+  const [tx, ty] = benchPt(st.bx + 4, 92)
+  if (st.pullK > 0.02 && st.pullK < 1) {
+    tagC(ctx, tx, ty, '匀速直线拉动中…', { bg: 'rgba(227,242,253,0.96)', stroke: '#90CAF9', color: '#0D47A1', fs: 9.4, h: 19, padX: 9 })
+  } else if (st.pullK >= 1) {
+    tagC(ctx, tx, ty, `示数稳定 ${st.target.toFixed(1)} N → f = ${st.target.toFixed(1)} N`, { bg: 'rgba(232,245,233,0.96)', stroke: '#66BB6A', color: '#2E7D32', fs: 9.4, h: 19, padX: 9 })
+  }
+
+  // 底部提示
+  const N = normalForceN(st.weights ?? 0) ?? 0
+  if (st.settled) {
+    if (st.stage === 2) {
+      drawBottom(ctx, step === 1
+        ? '比较三次：木板相同 → 压力越大，滑动摩擦力越大（0.8 → 1.2 → 1.6 N）'
+        : '比较三次：压力相同 → 接触面越粗糙，滑动摩擦力越大（1.2 → 1.8 → 2.4 N）', 'ok')
+    } else if (step === 1) {
+      drawBottom(ctx, `第 ${st.stage + 1} 组：木板 + 木块${st.weights ? ` + ${st.weights} 个砝码` : ''}，压力 ${N.toFixed(1)} N → 示数 ${st.target.toFixed(1)} N`, 'warn')
+    } else {
+      drawBottom(ctx, `第 ${st.stage + 1} 组：${surfaceOf(st.surface)?.name || ''} + 木块 + 1 个砝码（压力 3.0 N）→ 示数 ${st.target.toFixed(1)} N`, 'warn')
+    }
+  } else if (st.pullK > 0) {
+    drawBottom(ctx, '匀速直线拉动中…示数稳定后读数（量程 5 N，分度 0.2 N）', 'info')
+  } else if (step === 1) {
+    drawBottom(ctx, `第 ${st.stage + 1} 组：木块放在木板上${st.stage ? `，加 ${st.stage} 个砝码` : '，不加砝码'} → 沿水平方向匀速直线拉动`, 'info')
+  } else {
+    drawBottom(ctx, `第 ${st.stage + 1} 组：木块 + 1 个砝码（压力 3.0 N），把木块放在「${surfaceOf(st.surface)?.name || ''}」上匀速拉动`, 'info')
+  }
+}
+
+/* ---------------- 步骤 ④ 易错辨析 ---------------- */
+function drawMini(ctx, dx, dy, opts) {
+  ctx.save()
+  ctx.translate(dx, dy)
+  ctx.scale(0.52, 0.52)
+  drawBench(ctx, { ...opts, arrowLabels: false })
+  ctx.restore()
+}
+
+function drawFootprint(ctx, x, y, w, h) {
+  ctx.save()
+  const g = ctx.createLinearGradient(x, y, x, y + h)
+  g.addColorStop(0, '#f7dfb8')
+  g.addColorStop(1, '#e3bd85')
+  ctx.fillStyle = g
+  rr(ctx, x, y, w, h, 2.5)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(130,88,42,0.7)'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(165,114,58,0.45)'
+  ctx.lineWidth = 0.8
+  for (let i = 1; i < 3; i++) {
+    const yy = y + (h * i) / 3
+    ctx.beginPath()
+    ctx.moveTo(x + 3, yy)
+    ctx.lineTo(x + w - 3, yy)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawStep3(ctx) {
+  drawFrictionRoom(ctx, DESIGN_W, DESIGN_H)
+  card(ctx, -344, -224, 688, 46, { r: 12 })
+  txt(ctx, '④ 易错辨析：什么时候示数才等于滑动摩擦力？', -330, -208, { color: '#263238', fs: 12.4, weight: 800 })
+  txt(ctx, '调零 · 水平 · 匀速', 330, -208, { color: '#78909C', fs: 9.2, weight: 600, align: 'right' })
+
+  // 面板 A：匀速直线
+  card(ctx, -344, -166, 338, 204, { r: 12, fill: 'rgba(241,248,233,0.96)', stroke: '#A5D6A7' })
+  txt(ctx, '✓ 正确：匀速直线拉动', -330, -148, { color: '#2E6B23', fs: 12, weight: 800 })
+  drawMini(ctx, -105, -121, { surface: 'wood', weights: 0, bx: START_BX + TRAVEL, reading: 0.8 })
+  txt(ctx, '二力平衡：F = f = 0.8 N（示数稳定）', -175, 22, { color: '#2E6B23', fs: 10.4, weight: 800, align: 'center' })
+
+  // 面板 B：加速猛拉
+  card(ctx, 6, -166, 338, 204, { r: 12, fill: 'rgba(255,235,238,0.96)', stroke: '#EF9A9A' })
+  txt(ctx, '✗ 错误：加速猛拉', 20, -148, { color: '#B71C1C', fs: 12, weight: 800 })
+  drawMini(ctx, 245, -121, { surface: 'wood', weights: 0, bx: START_BX + TRAVEL, reading: 1.4 })
+  // 速度线
+  ctx.save()
+  ctx.strokeStyle = 'rgba(198,40,40,0.6)'
+  ctx.lineWidth = 1.6
+  ctx.lineCap = 'round'
+  const mbx = 245 + 0.52 * (START_BX + TRAVEL)
+  for (let i = 0; i < 3; i++) {
+    const x1 = mbx - 19 - (i % 2) * 3
+    const y = -33 - i * 4
+    ctx.beginPath()
+    ctx.moveTo(x1 - 9 - i * 2, y)
+    ctx.lineTo(x1, y)
+    ctx.stroke()
+  }
+  ctx.restore()
+  txt(ctx, 'F = 1.4 N ＞ f = 0.8 N（示数乱跳，不能读数）', 175, 22, { color: '#B71C1C', fs: 10.4, weight: 800, align: 'center' })
+
+  // 底部条：接触面积
+  card(ctx, -344, 46, 688, 124, { r: 12 })
+  txt(ctx, '📐 易错辨析②：木块侧放，接触面积减半', -328, 66, { color: '#263238', fs: 11.6, weight: 800 })
+  // 平放 10×6 → 48×29；侧放 6×4 → 33×22
+  drawFootprint(ctx, -318, 92, 48, 29)
+  txt(ctx, '平放 S = 60 cm²', -294, 136, { color: '#455A64', fs: 9.4, weight: 700, align: 'center' })
+  txt(ctx, 'f = 0.8 N', -294, 154, { color: '#2E6B23', fs: 10.4, weight: 900, align: 'center', font: MONO })
+  txt(ctx, '→', -240, 106, { color: '#90A4AE', fs: 16, weight: 800, align: 'center' })
+  drawFootprint(ctx, -212, 99, 33, 22)
+  txt(ctx, '侧放 S = 24 cm²', -195, 136, { color: '#455A64', fs: 9.4, weight: 700, align: 'center' })
+  txt(ctx, 'f = 0.8 N', -195, 154, { color: '#2E6B23', fs: 10.4, weight: 900, align: 'center', font: MONO })
+  txt(ctx, '→', -150, 108, { color: '#90A4AE', fs: 16, weight: 800, align: 'center' })
+  // 右侧结论徽章
+  card(ctx, -118, 76, 152, 72, { r: 10, fill: '#E8F5E9', stroke: '#81C784' })
+  txt(ctx, '两次示数相同', -42, 96, { color: '#2E6B23', fs: 11, weight: 800, align: 'center' })
+  txt(ctx, 'f 与接触面积无关', -42, 116, { color: '#2E6B23', fs: 12.6, weight: 900, align: 'center' })
+  txt(ctx, '侧放后压力仍是 2.0 N', -42, 135, { color: '#558B2F', fs: 8.8, weight: 700, align: 'center' })
+  txt(ctx, '💡 结论写全：压力一定时…；粗糙程度一定时…', 54, 96, { color: '#546E7A', fs: 9.8, weight: 700 })
+  txt(ctx, '💡 拉不动或拉歪：示数忽大忽小，要重来', 54, 118, { color: '#546E7A', fs: 9.8, weight: 700 })
+  txt(ctx, '💡 改进装置（拉木板）不必匀速，但本实验仍用', 54, 140, { color: '#7E8F9C', fs: 9.2, weight: 600 })
+
+  drawBottom(ctx, '滑动摩擦力只与压力大小、接触面粗糙程度有关；与接触面积、运动速度无关', 'ok')
+}
+
+function drawScene(ctx, st, step, clock) {
+  if (step === 0) drawStep0(ctx, st, clock)
+  else if (step === 1 || step === 2) drawStep12(ctx, st, step)
+  else drawStep3(ctx)
+}
+
+/* ================================================================== */
 export default function FrictionForceScene() {
-  const canvasRef = useRef(null)
-  const RRef = useRef(null)
-  const animRef = useRef(null)
-
-  const S = useRef({
-    // 物理
-    blockX: 0, blockV: 0,
-    pullForce: 0, frictionForce: 0,
-    normalForce: BLOCK_MASS * G,
-    addedMass: 0,
-    surface: 'wood',
-    isMoving: false,
-    // 装置
-    handleX: 2.5,        // 把手位置（世界坐标）
-    handleDragging: false,
-    // 自动匀速
-    autoMode: false,
-    autoSpeed: 0.4,
-    // 面积
-    wideBlock: true,     // true=横放（大面积），false=侧放（小面积）
-    // 引导
-    showGuide: true,
-    guideTimer: 0,
-    // 时间序列（最大静摩擦演示用）
-    curveData: [],     // [{t, F, f}]
-    autoIncrease: false,
-    demoTriggered: false,  // 是否已经触发过滑动
-    // 时间
-    time: 0,
-    // Tab
-    tab: 'measure',      // 'measure' | 'explore'
-    // 记录
-    records: [],
-    showChart: false,
-  })
-
-  const [tab, setTab] = useState('measure')
-  const [surface, setSurface] = useState('wood')
-  const [addedMass, setAddedMass] = useState(0)
-  const [autoMode, setAutoMode] = useState(false)
-  const [wideBlock, setWideBlock] = useState(true)
-  const [records, setRecords] = useState([])
-  const [showChart, setShowChart] = useState(false)
-  const [autoIncrease, setAutoIncrease] = useState(false)
-  const [_curveLen, setCurveLen] = useState(0) // 触发重绘曲线
-  const [ui, setUi] = useState({
-    pullForce: 0, frictionForce: 0, normalForce: 20,
-    isMoving: false, speed: 0, accel: 0, state: '静止',
-  })
-
-  // 同步
-  useEffect(() => { S.current.surface = surface }, [surface])
-  useEffect(() => { S.current.addedMass = addedMass; S.current.normalForce = (BLOCK_MASS + addedMass) * G }, [addedMass])
-  useEffect(() => { S.current.autoMode = autoMode }, [autoMode])
-  useEffect(() => { S.current.wideBlock = wideBlock }, [wideBlock])
-  useEffect(() => { S.current.autoIncrease = autoIncrease }, [autoIncrease])
-  useEffect(() => { S.current.tab = tab }, [tab])
-
-  // 切换 tab 时重置
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900)
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined' && window.innerHeight > window.innerWidth)
   useEffect(() => {
-    if (tab === 'maxStatic') {
-      S.current.blockX = 0; S.current.blockV = 0
-      S.current.pullForce = 0; S.current.handleX = 2.5
-      S.current.curveData = []; S.current.demoTriggered = false
-      setAutoIncrease(false)
+    const onResize = () => {
+      setCompact(window.innerWidth <= 900)
+      setPortrait(window.innerHeight > window.innerWidth)
     }
-  }, [tab])
-
-  // 引导倒计时
-  useEffect(() => {
-    if (S.current.showGuide) {
-      const t = setTimeout(() => { S.current.showGuide = false }, 3500)
-      return () => clearTimeout(t)
-    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  // ─── 渲染器 ───
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const R = {
-      canvas, ctx: canvas.getContext('2d'),
-      W: 0, H: 0, scale: 70, ox: 0, oy: 0,
-      resize() {
-        const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width; canvas.height = rect.height
-        this.W = rect.width; this.H = rect.height
-        this.ox = this.W * 0.4; this.oy = this.H * 0.58
-      },
-      w2s(wx, wy) { return [this.ox + wx * this.scale, this.oy - wy * this.scale] },
-      s2w(sx, sy) { return [(sx - this.ox) / this.scale, (this.oy - sy) / this.scale] },
-    }
-    R.resize()
-    RRef.current = R
-    console.log('Canvas init:', R.W, 'x', R.H)
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
+  const [tab, setTab] = useState(initialTab)
+  const [labKey, setLabKey] = useState(0)
+  const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false })
+  const canvasRef = useRef(null)
+  const animRef = useRef(0)
+  const lastKey = useRef('')
+  const [, setTick] = useState(0)
+  const bump = () => setTick((x) => x + 1)
 
-    const loop = () => {
-      try {
-        step()
-        draw()
-      } catch (e) {
-        console.error('FrictionScene error:', e)
+  useEffect(() => {
+    if (tab !== 1) return undefined
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
+    const resize = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      R.k = k
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      R.W = width / k
+      R.H = height / k
+    }
+    resize()
+    window.addEventListener('resize', resize)
+
+    let last = performance.now()
+    const loop = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      const s = S.current
+      if (s.run) {
+        s.t += dt
+        const dur = DUR[s.step] || 0
+        if (s.t >= dur) s.t = dur
+      }
+      const st = demoState(s.step, s.t, s.run)
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.restore()
+      ctx.save()
+      ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, st, s.step, now / 1000)
+      ctx.restore()
+
+      if (s.run && st.done && !s.dinged) {
+        s.dinged = true
+        ding(1)
+      }
+      const key = `${s.step}|${st.done ? 1 : 0}|${st.hl != null ? st.hl : ''}|${st.stage != null ? st.stage : ''}|${st.pullK != null ? Math.round(st.pullK * 12) : ''}|${Math.floor(s.t * 8)}`
+      if (key !== lastKey.current) {
+        lastKey.current = key
+        bump()
       }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    const onResize = () => R.resize()
-    window.addEventListener('resize', onResize)
-    return () => { window.removeEventListener('resize', onResize); cancelAnimationFrame(animRef.current) }
-  }, [])
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null
+    if (ro) ro.observe(canvas)
+    return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current)
+      window.removeEventListener('resize', resize)
+      if (ro) ro.disconnect()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
 
-  // ─── 物理 ───
-  function step() {
+  function chooseStep(i) {
     const s = S.current
-    const dt = 1 / 60
-    s.time += dt
-    if (s.showGuide && s.time > 3.5) s.showGuide = false
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    lastKey.current = ''
+    bump()
+  }
 
-    const surf = SURFACES[s.surface]
-    const N = s.normalForce
-    const fMax = surf.muS * N
-    const fK = surf.muK * N
-    const mass = BLOCK_MASS + s.addedMass
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
+  }
 
-    if (s.autoMode) {
-      // 自动匀速：拉力精确等于滑动摩擦力
-      s.isMoving = true
-      s.frictionForce = fK
-      s.pullForce = fK
-      s.blockV = s.autoSpeed
-      s.blockX += s.blockV * dt
-      s.handleX = s.blockX + 2.5
-    } else if (s.tab === 'maxStatic' && s.autoIncrease) {
-      // 最大静摩擦演示：自动缓慢增大拉力
-      s.pullForce = Math.min(50, s.pullForce + 1.0 * dt) // 1N/s
-      s.handleX = s.blockX + 1.5 + s.pullForce * 0.02
+  function resetAll() {
+    if (S.current.tab === 2) {
+      setLabKey((k) => k + 1)
+      bump()
+      return
+    }
+    chooseStep(0)
+  }
 
-      // 静→动判定
-      if (!s.isMoving && s.pullForce >= fMax) {
-        s.isMoving = true
-        s.demoTriggered = true
-        // 滑动瞬间，拉力降到滑动摩擦力（匀速）
-        s.pullForce = fK
-        s.handleX = s.blockX + 1.5 + s.pullForce * 0.02
-        // 给一个初始速度让物块开始运动
-        s.blockV = s.autoSpeed
-      }
-      if (s.isMoving) {
-        s.frictionForce = fK
-        s.pullForce = fK // 保持匀速
-        s.blockV = s.autoSpeed // 维持匀速
-      } else {
-        s.frictionForce = s.pullForce
-        s.blockV = 0
-      }
-      s.blockX += s.blockV * dt
+  const s = S.current
+  const step = s.step
+  const st = demoState(step, s.t, s.run)
+  const { done } = st
+  const running = s.run && !done
 
-      // 记录曲线数据
-      s.curveData.push({ t: s.time, F: s.pullForce, f: Math.abs(s.frictionForce) })
-      if (s.curveData.length % 3 === 0) setCurveLen(s.curveData.length)
+  function primaryFn() {
+    ensureAudio()
+    const cur = S.current
+    const d = DUR[cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
     } else {
-      // 手动模式
-      if (Math.abs(s.blockV) < 0.05) {
-        s.isMoving = false
-        if (Math.abs(s.pullForce) < fMax) {
-          s.frictionForce = s.pullForce > 0 ? -s.pullForce : s.pullForce < 0 ? -s.pullForce : 0
-          s.blockV = 0
-        } else {
-          s.isMoving = true
-          s.frictionForce = -Math.sign(s.pullForce) * fK
-        }
-      } else {
-        s.isMoving = true
-        s.frictionForce = -Math.sign(s.blockV) * fK
-      }
-
-      const Fnet = s.pullForce + s.frictionForce
-      s.blockV += (Fnet / mass) * dt
-      if (s.isMoving && Math.abs(s.blockV) < 0.01 && Math.abs(s.pullForce) < fK * 0.8) {
-        s.blockV = 0; s.isMoving = false
-      }
-      s.blockX += s.blockV * dt
+      cur.t = d
+      cur.run = true
     }
-
-    // 边界
-    if (s.blockX < -2.5) { s.blockX = -2.5; s.blockV = Math.max(0, s.blockV) }
-    if (s.blockX > 4) { s.blockX = 4; s.blockV = Math.min(0, s.blockV) }
-
-    // 把手跟随（非拖拽时）
-    if (!s.handleDragging && !s.autoMode) {
-      s.handleX = s.blockX + 2.5 + Math.max(0, Math.abs(s.pullForce) * 0.01)
-    }
-
-    // UI 状态
-    const accel = s.autoMode ? 0 : (s.pullForce + s.frictionForce) / mass
-    let state = '静止'
-    if (s.isMoving && Math.abs(accel) < 0.05) state = '匀速'
-    else if (s.isMoving && accel > 0.05) state = '加速'
-    else if (s.isMoving && accel < -0.05) state = '减速'
-
-    setUi({
-      pullForce: s.pullForce,
-      frictionForce: s.frictionForce,
-      normalForce: N,
-      isMoving: s.isMoving,
-      speed: Math.abs(s.blockV),
-      accel,
-      state,
-    })
+    bump()
   }
 
-  // ─── 绘制 ───
-  function draw() {
-    const R = RRef.current; if (!R) return
-    const ctx = R.ctx
-    if (R.W < 10 || R.H < 10) {
-      R.resize()
-      if (R.W < 10 || R.H < 10) return
-    }
-    ctx.clearRect(0, 0, R.W, R.H)
-    const s = S.current
+  const PRIMARY_IDLE = [
+    '▶ 演示：逐项认识 6 件器材',
+    '▶ 演示：木板不变，加砝码看示数',
+    '▶ 演示：压力不变，换接触面看示数',
+    '▶ 演示：匀速 vs 加速猛拉、侧放对比',
+  ]
+  const PRIMARY_RUN = [
+    '正在演示：逐项点亮器材…',
+    '正在演示：0.8 N → 1.2 N → 1.6 N…',
+    '正在演示：1.2 N → 1.8 N → 2.4 N…',
+    '正在演示：二力平衡与易错点…',
+  ]
+  const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
 
-    drawBg(ctx, R)
-    drawBoard(ctx, R)
-    drawBlock(ctx, R)
-    drawSpringScale(ctx, R)
-    drawForces(ctx, R)
-    if (s.showGuide) drawGuide(ctx, R)
-    drawPanel(ctx, R)
-    drawPrincipleBar(ctx, R)
-    drawInstructions(ctx, R)
-    if (s.tab === 'maxStatic') {
-      try { drawMaxStaticCurve(ctx, R) } catch (e) { console.error('curve error:', e) }
-    }
-  }
-
-  function drawBg(ctx, R) {
-    const [, gy] = R.w2s(0, 0)
-    ctx.fillStyle = '#1a1a2e'
-    ctx.fillRect(0, 0, R.W, R.H)
-    ctx.fillStyle = '#252535'
-    ctx.fillRect(0, gy, R.W, R.H - gy)
-    ctx.strokeStyle = '#3a3a5e'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(R.W, gy); ctx.stroke()
-  }
-
-  function drawBoard(ctx, R) {
-    const surf = SURFACES[S.current.surface]
-    const [, gy] = R.w2s(0, 0)
-    const [x1] = R.w2s(-3, 0)
-    const [x2] = R.w2s(5, 0)
-
-    // 木板
-    ctx.fillStyle = surf.color
-    ctx.globalAlpha = 0.5
-    ctx.fillRect(x1, gy, x2 - x1, 6)
-    ctx.globalAlpha = 1
-
-    // 材质标注
-    ctx.fillStyle = '#6a7a8a'; ctx.font = '10px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText(`${surf.name}  μₛ=${surf.muS}  μₖ=${surf.muK}`, (x1 + x2) / 2, gy + 10)
-  }
-
-  function drawBlock(ctx, R) {
-    const s = S.current
-    const surf = SURFACES[s.surface]
-    const [bx, by] = R.w2s(s.blockX, 0)
-    const sc = R.scale
-
-    // 面积不同 → 物块宽度不同
-    const bw = s.wideBlock ? 1.3 * sc : 0.7 * sc
-    const bh = s.wideBlock ? 0.7 * sc : 1.3 * sc
-
-    // 物块
-    const grad = ctx.createLinearGradient(bx - bw / 2, by - bh, bx + bw / 2, by)
-    grad.addColorStop(0, surf.blockColor)
-    grad.addColorStop(1, surf.blockColor + '90')
-    ctx.fillStyle = grad
-    ctx.beginPath(); ctx.roundRect(bx - bw / 2, by - bh, bw, bh, 4); ctx.fill()
-    ctx.strokeStyle = '#ffffff25'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(bx - bw / 2, by - bh, bw, bh, 4); ctx.stroke()
-
-    // 质量标签
-    const mass = BLOCK_MASS + s.addedMass
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(`${mass}kg`, bx, by - bh / 2)
-
-    // 面积标注
-    ctx.fillStyle = '#8b949e'; ctx.font = '9px sans-serif'
-    ctx.fillText(s.wideBlock ? '横放' : '侧放', bx, by - bh - 8)
-
-    // 砝码
-    if (s.addedMass > 0) {
-      const wh = Math.max(6, (s.addedMass / 5) * bh * 0.5)
-      const ww = bw * 0.6
-      ctx.fillStyle = '#4ECDC4'
-      ctx.beginPath(); ctx.roundRect(bx - ww / 2, by - bh - wh, ww, wh, 3); ctx.fill()
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 9px sans-serif'
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(`+${s.addedMass}kg`, bx, by - bh - wh / 2)
-    }
-  }
-
-  // ─── 弹簧测力计（核心绘制）───
-  function drawSpringScale(ctx, R) {
-    const s = S.current
-    const [bx, by] = R.w2s(s.blockX, 0)
-    const [hx, hy] = R.w2s(s.handleX, 0)
-    const sc = R.scale
-
-
-    const blockRight = bx + (s.wideBlock ? 0.65 : 0.35) * sc
-    const handleLeft = hx - 0.3 * sc
-    const springLen = handleLeft - blockRight
-
-    // 弹簧线（锯齿形，形变量正比于拉力）
-    const _pullDist = Math.abs(s.pullForce) * 0.5
-    const naturalLen = 1.5 * sc
-    const currentLen = Math.max(0.3 * sc, springLen)
-    const stretch = currentLen / naturalLen
-
-    ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 2.5
-    ctx.beginPath()
-    const segs = 12
-    const segLen = currentLen / segs
-    const amplitude = Math.max(2, 8 / Math.max(1, stretch * 0.5))
-    ctx.moveTo(blockRight, by - 0.2 * sc)
-    for (let i = 0; i < segs; i++) {
-      const x = blockRight + (i + 0.5) * segLen
-      const y = by - 0.2 * sc + (i % 2 === 0 ? -amplitude : amplitude)
-      ctx.lineTo(x, y)
-    }
-    ctx.lineTo(handleLeft, by - 0.2 * sc)
-    ctx.stroke()
-
-    // 测力计主体（长条形）
-    const bodyW = 0.6 * sc
-    const bodyH = 0.5 * sc
-    const bodyX = hx
-
-    // 外壳
-    const bodyGrad = ctx.createLinearGradient(bodyX - bodyW / 2, hy - bodyH, bodyX + bodyW / 2, hy)
-    bodyGrad.addColorStop(0, '#666'); bodyGrad.addColorStop(1, '#444')
-    ctx.fillStyle = bodyGrad
-    ctx.beginPath(); ctx.roundRect(bodyX - bodyW / 2, hy - bodyH, bodyW, bodyH, 5); ctx.fill()
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(bodyX - bodyW / 2, hy - bodyH, bodyW, bodyH, 5); ctx.stroke()
-
-    // 刻度线
-    const scaleLeft = bodyX - bodyW / 2 + 6
-    const scaleRight = bodyX + bodyW / 2 - 6
-    const scaleTop = hy - bodyH + 8
-    const scaleW = scaleRight - scaleLeft
-    ctx.strokeStyle = '#aaa'; ctx.lineWidth = 0.5
-    for (let i = 0; i <= 10; i++) {
-      const x = scaleLeft + (i / 10) * scaleW
-      const h = i % 5 === 0 ? 8 : 4
-      ctx.beginPath(); ctx.moveTo(x, scaleTop); ctx.lineTo(x, scaleTop + h); ctx.stroke()
-    }
-    // 刻度数字
-    ctx.fillStyle = '#aaa'; ctx.font = '7px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('0', scaleLeft, scaleTop + 10)
-    ctx.fillText('10', scaleLeft + scaleW / 2, scaleTop + 10)
-    ctx.fillText('20', scaleRight, scaleTop + 10)
-
-    // 指针
-    const maxF = 20
-    const pointerX = scaleLeft + (Math.min(maxF, Math.abs(s.pullForce)) / maxF) * scaleW
-    ctx.strokeStyle = '#F44336'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(pointerX, scaleTop - 2); ctx.lineTo(pointerX, scaleTop + 12); ctx.stroke()
-    ctx.fillStyle = '#F44336'
-    ctx.beginPath(); ctx.arc(pointerX, scaleTop - 2, 3, 0, Math.PI * 2); ctx.fill()
-
-    // 大字读数（放在测力计上方，不被把手遮挡）
-    ctx.fillStyle = '#4CAF50'; ctx.font = 'bold 14px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
-    ctx.fillText(`拉力 F = ${Math.abs(s.pullForce).toFixed(1)} N`, bodyX, hy - bodyH - 18)
-
-    // 物块状态
-    ctx.fillStyle = s.isMoving ? '#FF9800' : '#4CAF50'; ctx.font = '10px sans-serif'
-    ctx.fillText(`物块状态：${ui.state}`, bodyX, hy - bodyH - 4)
-
-    // 把手
-    const handleW = 0.2 * sc, handleH = 0.6 * sc
-    const hGrad = ctx.createLinearGradient(hx + bodyW / 2, hy - handleH / 2, hx + bodyW / 2 + handleW, hy + handleH / 2)
-    hGrad.addColorStop(0, '#888'); hGrad.addColorStop(1, '#555')
-    ctx.fillStyle = hGrad
-    ctx.beginPath(); ctx.roundRect(hx + bodyW / 2, hy - handleH / 2, handleW, handleH, 3); ctx.fill()
-    ctx.strokeStyle = '#aaa'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(hx + bodyW / 2, hy - handleH / 2, handleW, handleH, 3); ctx.stroke()
-
-    // 把手拖拽提示
-    ctx.fillStyle = '#FFD700'; ctx.font = '9px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('← 拖拽 →', hx + bodyW / 2 + handleW / 2, hy + handleH / 2 + 4)
-  }
-
-  function drawForces(ctx, R) {
-    const s = S.current
-    const [bx, by] = R.w2s(s.blockX, 0)
-    const sc = R.scale
-    const bh = (s.wideBlock ? 0.7 : 1.3) * sc
-    const as = 2.5
-
-    // 拉力（向右）
-    if (Math.abs(s.pullForce) > 0.3) {
-      const len = Math.min(80, Math.abs(s.pullForce) * as)
-      const y = by - bh / 2
-      drawArrow(ctx, bx + 0.3 * sc, y, bx + 0.3 * sc + len, y, '#FFD700', `F=${Math.abs(s.pullForce).toFixed(1)}N`)
-    }
-
-    // 摩擦力（向左）
-    if (Math.abs(s.frictionForce) > 0.3) {
-      const len = Math.min(80, Math.abs(s.frictionForce) * as)
-      const y = by - 4
-      const dir = s.frictionForce > 0 ? 1 : -1
-      drawArrow(ctx, bx, y, bx + dir * len, y, '#FF6B6B', `f=${Math.abs(s.frictionForce).toFixed(1)}N`)
-    }
-  }
-
-  function drawArrow(ctx, x1, y1, x2, y2, color, label) {
-    const a = Math.atan2(y2 - y1, x2 - x1), hl = 7
-    ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.85
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
-    ctx.fillStyle = color
-    ctx.beginPath(); ctx.moveTo(x2, y2)
-    ctx.lineTo(x2 - hl * Math.cos(a - 0.35), y2 - hl * Math.sin(a - 0.35))
-    ctx.lineTo(x2 - hl * Math.cos(a + 0.35), y2 - hl * Math.sin(a + 0.35))
-    ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1
-    if (label) {
-      ctx.fillStyle = color; ctx.font = '10px sans-serif'
-      ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
-      ctx.fillText(label, (x1 + x2) / 2, Math.min(y1, y2) - 4)
-    }
-  }
-
-  // ─── 引导气泡 ───
-  function drawGuide(ctx, R) {
-    if (!S.current.showGuide) return
-    const [cx, cy] = R.w2s(0.5, 0)
-    ctx.fillStyle = 'rgba(255,255,255,0.9)'
-    ctx.beginPath(); ctx.roundRect(cx - 140, cy - 75, 280, 45, 10); ctx.fill()
-    ctx.fillStyle = '#333'; ctx.font = '12px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('沿水平方向匀速拉动测力计', cx, cy - 60)
-    ctx.fillText('测力计读数 = 滑动摩擦力', cx, cy - 42)
-    // 小三角
-    ctx.fillStyle = 'rgba(255,255,255,0.9)'
-    ctx.beginPath(); ctx.moveTo(cx - 8, cy - 30); ctx.lineTo(cx + 8, cy - 30); ctx.lineTo(cx, cy - 20); ctx.closePath(); ctx.fill()
-  }
-
-  // ─── 右侧面板 ───
-  function drawPanel(ctx, R) {
-    const s = S.current
-    const surf = SURFACES[s.surface]
-    const N = s.normalForce
-    const pw = 200, ph = 260
-    const px = R.W - pw - 10, py = 10
-
-    ctx.fillStyle = 'rgba(22,27,34,0.95)'
-    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 8); ctx.fill()
-    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 8); ctx.stroke()
-
-    ctx.textBaseline = 'top'; ctx.textAlign = 'left'
-    ctx.fillStyle = '#c9d1d9'; ctx.font = 'bold 12px sans-serif'
-    ctx.fillText('📊 实验数据', px + 10, py + 8)
-
-    let y = py + 28
-    const LH = 15
-
-    // 参数
-    ctx.fillStyle = '#8b949e'; ctx.font = '11px sans-serif'
-    ctx.fillText(`质量 m = ${(BLOCK_MASS + s.addedMass).toFixed(1)} kg`, px + 10, y); y += LH
-    ctx.fillText(`正压力 N = ${N.toFixed(1)} N`, px + 10, y); y += LH
-    ctx.fillText(`接触面：${surf.name}`, px + 10, y); y += LH
-    ctx.fillText(`接触面积：${s.wideBlock ? '大（横放）' : '小（侧放）'}`, px + 10, y); y += LH + 3
-
-    // 摩擦系数
-    ctx.fillStyle = '#a0aec0'
-    ctx.fillText(`静摩擦系数 μₛ = ${surf.muS.toFixed(2)}`, px + 10, y); y += LH
-    ctx.fillText(`动摩擦系数 μₖ = ${surf.muK.toFixed(2)}`, px + 10, y); y += LH + 3
-
-    // 力（直接从 S.current 读取，避免 React state 异步延迟）
-    ctx.fillStyle = '#FFD700'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText(`拉力 F = ${Math.abs(s.pullForce).toFixed(2)} N`, px + 10, y); y += LH
-    ctx.fillStyle = '#FF6B6B'
-    ctx.fillText(`摩擦力 f = ${Math.abs(s.frictionForce).toFixed(2)} N`, px + 10, y); y += LH + 3
-
-    // 状态
-    const accel = (s.pullForce + s.frictionForce) / (BLOCK_MASS + s.addedMass)
-    const isUniform = Math.abs(accel) < 0.05 && s.isMoving
-    ctx.fillStyle = s.isMoving ? '#FF9800' : '#4CAF50'
-    ctx.font = 'bold 11px sans-serif'
-    ctx.fillText(s.isMoving ? (isUniform ? '⚡ 匀速运动' : '⚡ 滑动中') : '⏸ 静止', px + 10, y); y += LH
-
-    // 匀速时显示 f ≈ μN
-    if (isUniform) {
-      ctx.fillStyle = '#4CAF50'; ctx.font = '10px sans-serif'
-      ctx.fillText(`✓ 匀速：f = μₖN = ${(surf.muK * N).toFixed(1)}N`, px + 10, y)
-    }
-  }
-
-  // ─── 底部原理卡 ───
-  function drawPrincipleBar(ctx, R) {
-    const s = S.current
-    const surf = SURFACES[s.surface]
-    const y = R.H - 36
-    ctx.fillStyle = 'rgba(22,27,34,0.9)'
-    ctx.fillRect(0, y - 4, R.W, 40)
-    ctx.textBaseline = 'top'; ctx.textAlign = 'left'
-    ctx.fillStyle = '#c9d1d9'; ctx.font = 'bold 12px sans-serif'
-    ctx.fillText('匀速拉动时，水平方向二力平衡，F拉 = f摩', 16, y + 2)
-    ctx.fillStyle = '#4FC3F7'; ctx.font = 'bold 13px serif'
-    ctx.fillText('f = μN', 320, y + 2)
-    ctx.fillStyle = '#6a7a8a'; ctx.font = '10px sans-serif'
-    ctx.fillText(`静摩擦上限 ${(surf.muS * (BLOCK_MASS + s.addedMass) * G).toFixed(1)}N`, 400, y + 4)
-  }
-
-  // ─── 最大静摩擦演示：F-t 和 f-t 曲线 ───
-  function drawMaxStaticCurve(ctx, R) {
-    const s = S.current
-    const data = s.curveData
-    if (data.length < 2) return
-
-    const gw = 280, gh = 140
-    const gx = 10, gy = 10
-
-    ctx.fillStyle = 'rgba(22,27,34,0.92)'
-    ctx.beginPath(); ctx.roundRect(gx, gy, gw, gh, 8); ctx.fill()
-    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(gx, gy, gw, gh, 8); ctx.stroke()
-
-    ctx.fillStyle = '#c9d1d9'; ctx.font = 'bold 11px sans-serif'
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('拉力 F 与摩擦力 f 随时间变化', gx + 8, gy + 6)
-
-    const pad = { l: 40, r: 10, t: 24, b: 20 }
-    const pw = gw - pad.l - pad.r, ph = gh - pad.t - pad.b
-    const ox = gx + pad.l, oy = gy + pad.t + ph
-
-    // 动态时间窗口：固定10秒窗口，从左往右滚动
-    const windowT = 10
-    const currentTime = data[data.length - 1].t
-    const viewStart = Math.max(0, currentTime - windowT)
-    const viewEnd = Math.max(windowT, currentTime)
-
-    // Y轴范围：基于 f_max 动态调整
-    const surf = SURFACES[s.surface]
-    const N = s.normalForce
-    const fMaxVal = surf.muS * N
-    const maxVal = Math.max(fMaxVal * 1.3, 10)
-
-    // 绘图区域边框
-    ctx.strokeStyle = '#484f58'; ctx.lineWidth = 1
-    ctx.strokeRect(ox, gy + pad.t, pw, ph)
-
-    // 坐标轴
-    ctx.strokeStyle = '#484f58'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(ox, gy + pad.t); ctx.lineTo(ox, oy); ctx.lineTo(ox + pw, oy); ctx.stroke()
-
-    // Y刻度
-    ctx.fillStyle = '#6a7a8a'; ctx.font = '8px sans-serif'
-    ctx.textAlign = 'right'; ctx.textBaseline = 'middle'
-    for (let i = 1; i <= 4; i++) {
-      const gy2 = oy - (i / 4) * ph
-      ctx.fillText((maxVal * i / 4).toFixed(0), ox - 3, gy2)
-      ctx.strokeStyle = '#ffffff08'; ctx.lineWidth = 0.5
-      ctx.beginPath(); ctx.moveTo(ox, gy2); ctx.lineTo(ox + pw, gy2); ctx.stroke()
-    }
-
-    // X刻度（时间）
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    for (let i = 0; i <= 4; i++) {
-      const t = viewStart + (i / 4) * (viewEnd - viewStart)
-      const gx2 = ox + (i / 4) * pw
-      ctx.fillText(t.toFixed(0) + 's', gx2, oy + 3)
-    }
-
-    // 裁剪绘图区域
-    ctx.save()
-    ctx.beginPath(); ctx.rect(ox + 1, gy + pad.t + 1, pw - 2, ph - 2); ctx.clip()
-
-    // F 曲线（红色）- 从左往右绘制
-    ctx.strokeStyle = '#F44336'; ctx.lineWidth = 2; ctx.beginPath()
-    let started = false
-    for (let i = 0; i < data.length; i++) {
-      const px = ox + ((data[i].t - viewStart) / (viewEnd - viewStart)) * pw
-      const py = oy - (data[i].F / maxVal) * ph
-      if (px < ox) continue
-      if (!started) { ctx.moveTo(px, py); started = true } else { ctx.lineTo(px, py) }
-    }
-    ctx.stroke()
-
-    // f 曲线（蓝色）- 从左往右绘制
-    ctx.strokeStyle = '#42A5F5'; ctx.lineWidth = 2; ctx.beginPath()
-    started = false
-    for (let i = 0; i < data.length; i++) {
-      const px = ox + ((data[i].t - viewStart) / (viewEnd - viewStart)) * pw
-      const py = oy - (data[i].f / maxVal) * ph
-      if (px < ox) continue
-      if (!started) { ctx.moveTo(px, py); started = true } else { ctx.lineTo(px, py) }
-    }
-    ctx.stroke()
-
-    ctx.restore()
-
-    // f_max 标线
-    const fMaxY = oy - (fMaxVal / maxVal) * ph
-    ctx.strokeStyle = '#FF9800'; ctx.lineWidth = 1; ctx.setLineDash([4, 3])
-    ctx.beginPath(); ctx.moveTo(ox, fMaxY); ctx.lineTo(ox + pw, fMaxY); ctx.stroke()
-    ctx.setLineDash([])
-    ctx.fillStyle = '#FF9800'; ctx.font = '9px sans-serif'
-    ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'
-    ctx.fillText('f_max=' + (surf.muS * N).toFixed(1) + 'N', ox + 4, fMaxY - 2)
-
-    // mu_k*N 标线
-    const fKY = oy - (surf.muK * N / maxVal) * ph
-    ctx.strokeStyle = '#4CAF50'; ctx.lineWidth = 1; ctx.setLineDash([4, 3])
-    ctx.beginPath(); ctx.moveTo(ox, fKY); ctx.lineTo(ox + pw, fKY); ctx.stroke()
-    ctx.setLineDash([])
-    ctx.fillStyle = '#4CAF50'; ctx.font = '9px sans-serif'
-    ctx.fillText('ukN=' + (surf.muK * N).toFixed(1) + 'N', ox + 4, fKY - 2)
-
-    // 图例
-    const lx = ox + pw - 75
-    ctx.fillStyle = '#F44336'; ctx.font = '9px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillText('- 拉力 F', lx, gy + pad.t + 10)
-    ctx.fillStyle = '#42A5F5'
-    ctx.fillText('- 摩擦力 f', lx, gy + pad.t + 22)
-
-    // 触发后弹窗卡片
-    if (s.demoTriggered && s.time > 2) {
-      const cx = R.W / 2, cy = R.H / 2 - 30
-      ctx.fillStyle = 'rgba(22,27,34,0.95)'
-      ctx.beginPath(); ctx.roundRect(cx - 180, cy - 50, 360, 100, 10); ctx.fill()
-      ctx.strokeStyle = '#FF9800'; ctx.lineWidth = 2
-      ctx.beginPath(); ctx.roundRect(cx - 180, cy - 50, 360, 100, 10); ctx.stroke()
-
-      ctx.textBaseline = 'top'; ctx.textAlign = 'center'
-      ctx.fillStyle = '#FFD54F'; ctx.font = 'bold 13px sans-serif'
-      ctx.fillText('静摩擦达到上限，物块开始滑动！', cx, cy - 38)
-      ctx.fillStyle = '#e0e0e0'; ctx.font = '11px sans-serif'
-      ctx.fillText('静摩擦"跟着拉力走"，但有上限 f_max = us*N', cx, cy - 18)
-      ctx.fillText('一旦超过，物体滑动，摩擦力骤降为 uk*N（滑动摩擦）', cx, cy)
-      ctx.fillStyle = '#4CAF50'; ctx.font = 'bold 11px sans-serif'
-      ctx.fillText('f_max=' + (surf.muS * N).toFixed(1) + 'N -> 滑动后 f=' + (surf.muK * N).toFixed(1) + 'N', cx, cy + 20)
-    }
-  }
-
-  // ─── 左下操作说明 ───
-  function drawInstructions(ctx, R) {
-    const s = S.current
-    const pw = 200, ph = s.tab === 'explore' ? 150 : 110
-    const px = 10, py = R.H - ph - 42
-
-    ctx.fillStyle = 'rgba(22,27,34,0.88)'
-    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 8); ctx.fill()
-    ctx.strokeStyle = '#30363d'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 8); ctx.stroke()
-
-    ctx.textBaseline = 'top'; ctx.textAlign = 'left'
-    ctx.fillStyle = '#c9d1d9'; ctx.font = 'bold 11px sans-serif'
-    ctx.fillText('📖 操作说明', px + 10, py + 8)
-
-    const lines = [
-      { t: '① 拖拽测力计把手施加拉力', c: '#e0e0e0', f: '10px sans-serif' },
-      { t: '② 匀速拉动时 F = f（读数稳定）', c: '#e0e0e0', f: '10px sans-serif' },
-      { t: '③ 拉力 ≥ μₛN 时物块开始滑动', c: '#e0e0e0', f: '10px sans-serif' },
-      { t: '④ 滑动后读数回落到 μₖN', c: '#FF9800', f: 'bold 10px sans-serif' },
+  const liveItems = step === 0
+    ? [
+      ['测力计量程', `${SPRING.rangeN} N`, C_BLUE],
+      ['测力计分度', `${SPRING.divisionN} N`, C_TEAL],
+      ['木块重力', '2.0 N', C_ORANGE],
     ]
-    if (s.tab === 'explore') {
-      lines.push(
-        { t: '', h: 3 },
-        { t: '探究：改变砝码/材质/面积', c: '#4FC3F7', f: '10px sans-serif' },
-        { t: '记录多组数据 → 生成 f-N 图', c: '#4FC3F7', f: '10px sans-serif' },
-      )
-    }
+    : step === 1 || step === 2
+      ? [
+        ['压力 N', `${(normalForceN(st.weights ?? 0) ?? 0).toFixed(1)} N`, C_BLUE],
+        ['测力计示数', st.pullK > 0 ? `${st.reading.toFixed(1)} N` : '—', C_RED],
+        ['滑动摩擦力 f', st.settled ? `${st.target.toFixed(1)} N` : '—', C_GREEN],
+      ]
+      : [
+        ['匀速示数', '0.8 N', C_GREEN],
+        ['加速猛拉', '1.4 N', C_RED],
+        ['侧放示数', '0.8 N', C_BLUE],
+      ]
 
-    let ly = py + 26
-    for (const line of lines) {
-      if (line.h) { ly += line.h; continue }
-      ctx.fillStyle = line.c; ctx.font = line.f
-      ctx.fillText(line.t, px + 10, ly)
-      ly += 14
-    }
-  }
+  const footNote = '口径：g 取 10 N/kg · 木块 2.0 N · 砝码 1.0 N/个 · 测力计 5 N / 0.2 N · f = μN（μ：木板 0.40 / 棉布 0.60 / 毛巾 0.80）'
+  const title = '探究滑动摩擦力影响因素'
 
-  // ─── 交互 ───
-  const handleMouseDown = useCallback((e) => {
-    const R = RRef.current; if (!R) return
-    const rect = canvasRef.current.getBoundingClientRect()
-    const sx = e.clientX - rect.left, sy = e.clientY - rect.top
-    const s = S.current
-    const [hx, hy] = R.w2s(s.handleX, 0)
-    // 检测把手区域
-    if (sx > hx - 30 && sx < hx + 50 && Math.abs(sy - hy) < 35) {
-      s.handleDragging = true
-    }
-  }, [])
-
-  const handleMouseMove = useCallback((e) => {
-    const R = RRef.current; if (!R) return
-    const s = S.current
-    if (!s.handleDragging) return
-    const rect = canvasRef.current.getBoundingClientRect()
-    const sx = e.clientX - rect.left
-    const [wx] = R.s2w(sx, 0)
-    // 把手位置 → 拉力
-    const pullDist = wx - (s.blockX + 1.5)
-    s.pullForce = Math.max(0, Math.min(25, pullDist * 5))
-    s.handleX = Math.max(s.blockX + 1.5, wx)
-  }, [])
-
-  const handleMouseUp = useCallback(() => {
-    const s = S.current
-    if (s.handleDragging) {
-      s.handleDragging = false
-      if (!s.autoMode) {
-        s.pullForce = 0
-        s.handleX = s.blockX + 2.5
-      }
-    }
-  }, [])
-
-  // ─── 记录数据 ───
-  function recordData() {
-    const s = S.current
-    const surf = SURFACES[s.surface]
-    const N = s.normalForce
-    const f = Math.abs(s.frictionForce)
-    const mass = BLOCK_MASS + s.addedMass
-    const accel = (s.pullForce + s.frictionForce) / mass
-    const isUniform = Math.abs(accel) < 0.05 && s.isMoving
-
-    setRecords(prev => [...prev, {
-      N: N.toFixed(1), f: f.toFixed(2),
-      surface: surf.name, uniform: isUniform,
-      area: s.wideBlock ? '大' : '小',
-    }])
-  }
-
-  // ─── 生成图像（带校验）───
-  function handleShowChart() {
-    const uniformPts = records.filter(r => r.uniform)
-    if (uniformPts.length < 3) {
-      alert(`匀速数据仅 ${uniformPts.length} 组，不足 3 组。请用自动匀速模式，分别在不同砝码下各记录 1 组。`)
-      return
-    }
-    const nValues = uniformPts.map(r => r.N)
-    if (nValues.some((v, i) => nValues.indexOf(v) !== i)) {
-      alert('存在重复数据（正压力 N 相同）。请调整砝码质量后再记录。')
-      return
-    }
-    setShowChart(true)
-  }
-
-  // ─── f-N 图表 ───
-  function ChartModal() {
-    if (!showChart || records.length === 0) return null
-    const cW = 420, cH = 310
-    const pad = { t: 30, r: 20, b: 40, l: 50 }
-    const pW = cW - pad.l - pad.r, pH = cH - pad.t - pad.b
-
-    const pts = records.filter(r => r.uniform).map(r => ({ N: parseFloat(r.N), f: parseFloat(r.f) }))
-    const allPts = records.map(r => ({ N: parseFloat(r.N), f: parseFloat(r.f), uniform: r.uniform }))
-
-    let slope = 0, intercept = 0, r2 = 0
-    if (pts.length >= 2) {
-      const n = pts.length; let sx = 0, sy = 0, sxy = 0, sx2 = 0
-      for (const p of pts) { sx += p.N; sy += p.f; sxy += p.N * p.f; sx2 += p.N * p.N }
-      const denom = n * sx2 - sx * sx
-      if (denom !== 0) {
-        slope = (n * sxy - sx * sy) / denom
-        intercept = (sy - slope * sx) / n
-        const ssRes = pts.reduce((s, p) => s + (p.f - (slope * p.N + intercept)) ** 2, 0)
-        const ssTot = pts.reduce((s, p) => s + (p.f - sy / n) ** 2, 0)
-        r2 = ssTot > 0 ? 1 - ssRes / ssTot : 1
-      }
-    }
-
-    const allN = allPts.map(p => p.N), allF = allPts.map(p => p.f)
-    const maxN = Math.max(10, ...allN) * 1.15
-    const maxF = Math.max(10, ...allF) * 1.15
-
+  if (tab === 2) {
     return (
-      <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}
-        onClick={() => setShowChart(false)}>
-        <div style={{ background: '#1a1a2e', borderRadius: 12, padding: 20, border: '1px solid #30363d' }}
-          onClick={e => e.stopPropagation()}>
-          <canvas ref={c => {
-            if (!c) return; c.width = cW; c.height = cH
-            const ctx = c.getContext('2d')
-            ctx.fillStyle = '#1a1a2e'; ctx.fillRect(0, 0, cW, cH)
-            const ox = pad.l, oy = pad.t + pH
-
-            // 坐标轴
-            ctx.strokeStyle = '#484f58'; ctx.lineWidth = 1
-            ctx.beginPath(); ctx.moveTo(ox, pad.t); ctx.lineTo(ox, oy); ctx.lineTo(ox + pW, oy); ctx.stroke()
-
-            // 标签
-            ctx.fillStyle = '#8b949e'; ctx.font = '10px sans-serif'
-            ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-            ctx.fillText('正压力 N (N)', ox + pW / 2, oy + 8)
-            ctx.save(); ctx.translate(ox - 35, oy - pH / 2); ctx.rotate(-Math.PI / 2)
-            ctx.fillText('摩擦力 f (N)', 0, 0); ctx.restore()
-
-            // 网格 + 刻度
-            for (let i = 1; i <= 5; i++) {
-              const gy = oy - (i / 5) * pH
-              ctx.strokeStyle = '#ffffff08'; ctx.lineWidth = 0.5
-              ctx.beginPath(); ctx.moveTo(ox, gy); ctx.lineTo(ox + pW, gy); ctx.stroke()
-              ctx.fillStyle = '#6a7a8a'; ctx.font = '9px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'
-              ctx.fillText((maxF * i / 5).toFixed(0), ox - 4, gy)
-            }
-            for (let i = 1; i <= 5; i++) {
-              const gx = ox + (i / 5) * pW
-              ctx.strokeStyle = '#ffffff08'; ctx.lineWidth = 0.5
-              ctx.beginPath(); ctx.moveTo(gx, oy); ctx.lineTo(gx, pad.t); ctx.stroke()
-              ctx.fillStyle = '#6a7a8a'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-              ctx.fillText((maxN * i / 5).toFixed(0), gx, oy + 2)
-            }
-
-            // 数据点
-            for (let i = 0; i < allPts.length; i++) {
-              const p = allPts[i]
-              const px = ox + (p.N / maxN) * pW
-              const py = oy - (p.f / maxF) * pH
-              if (p.uniform) {
-                ctx.fillStyle = '#4CAF50'
-                ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill()
-              } else {
-                ctx.strokeStyle = '#FF9800'; ctx.lineWidth = 1.5
-                ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.stroke()
-              }
-              // 序号
-              ctx.fillStyle = '#8b949e'; ctx.font = '8px sans-serif'
-              ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'
-              ctx.fillText(`${i + 1}`, px + 6, py - 2)
-            }
-
-            // 拟合线
-            if (pts.length >= 2) {
-              ctx.strokeStyle = '#4FC3F7'; ctx.lineWidth = 2; ctx.setLineDash([])
-              ctx.beginPath()
-              ctx.moveTo(ox, oy - (intercept / maxF) * pH)
-              ctx.lineTo(ox + (maxN / maxN) * pW, oy - ((slope * maxN + intercept) / maxF) * pH)
-              ctx.stroke()
-
-              ctx.fillStyle = '#4FC3F7'; ctx.font = 'bold 11px sans-serif'
-              ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-              ctx.fillText(`斜率 = ${slope.toFixed(3)} (≈μₖ)`, ox + 8, pad.t + 4)
-              ctx.fillText(`R² = ${r2.toFixed(4)}`, ox + 8, pad.t + 20)
-            }
-
-            // 图例
-            const lx = ox + pW - 90
-            ctx.fillStyle = '#4CAF50'; ctx.beginPath(); ctx.arc(lx, pad.t + 8, 4, 0, Math.PI * 2); ctx.fill()
-            ctx.fillStyle = '#8b949e'; ctx.font = '9px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-            ctx.fillText('匀速数据', lx + 8, pad.t + 8)
-            ctx.strokeStyle = '#FF9800'; ctx.lineWidth = 1.5
-            ctx.beginPath(); ctx.arc(lx, pad.t + 22, 5, 0, Math.PI * 2); ctx.stroke()
-            ctx.fillStyle = '#8b949e'
-            ctx.fillText('非匀速', lx + 8, pad.t + 22)
-          }} />
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10 }}>
-            <span style={{ color: '#8b949e', fontSize: 11 }}>共 {records.length} 条数据，{records.filter(r => r.uniform).length} 条匀速</span>
-            <button onClick={() => setShowChart(false)} style={{ background: '#30363d', color: '#c9d1d9', border: 'none', borderRadius: 4, padding: '4px 12px', cursor: 'pointer', fontSize: 12 }}>关闭</button>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // ─── 子实验控制栏 ───
-  function renderTabControls() {
-    if (tab === 'measure') {
-      return (
-        <>
-          <label style={st.lbl}>
-            接触面：
-            <select value={surface} onChange={e => setSurface(e.target.value)} style={st.select}>
-              {Object.entries(SURFACES).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}
-            </select>
-          </label>
-          <label style={st.lbl}>
-            砝码：
-            <input type="range" min="0" max="5" step="0.5" value={addedMass}
-              onChange={e => setAddedMass(parseFloat(e.target.value))} style={{ width: 60, accentColor: '#4A90D9' }} />
-            <span style={st.val}>{addedMass}kg</span>
-          </label>
-          <label style={st.lbl}>
-            <input type="checkbox" checked={autoMode} onChange={e => setAutoMode(e.target.checked)} />
-            自动匀速
-          </label>
-          <button style={st.btnReset} onClick={() => { S.current.blockX = 0; S.current.blockV = 0; S.current.pullForce = 0; S.current.handleX = 2.5 }}>↺ 重置</button>
-        </>
-      )
-    }
-    if (tab === 'explore') {
-      return (
-        <>
-          <label style={st.lbl}>
-            接触面：
-            <select value={surface} onChange={e => setSurface(e.target.value)} style={st.select}>
-              {Object.entries(SURFACES).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}
-            </select>
-          </label>
-          <label style={st.lbl}>
-            砝码：
-            <input type="range" min="0" max="5" step="0.5" value={addedMass}
-              onChange={e => setAddedMass(parseFloat(e.target.value))} style={{ width: 60, accentColor: '#4A90D9' }} />
-            <span style={st.val}>{addedMass}kg</span>
-          </label>
-          <label style={st.lbl}>
-            <input type="checkbox" checked={autoMode} onChange={e => setAutoMode(e.target.checked)} />
-            自动匀速
-          </label>
-          <label style={st.lbl}>
-            <input type="checkbox" checked={wideBlock} onChange={e => setWideBlock(e.target.checked)} />
-            横放（大面积）
-          </label>
-          <button style={st.btn} onClick={recordData}>📝 记录</button>
-          <button style={st.btn} onClick={handleShowChart}>📈 f-N图</button>
-          <button style={st.btnDanger} onClick={() => { setRecords([]); setShowChart(false) }}>🗑 清空</button>
-          <button style={st.btnReset} onClick={() => { S.current.blockX = 0; S.current.blockV = 0; S.current.pullForce = 0; S.current.handleX = 2.5 }}>↺ 重置</button>
-        </>
-      )
-    }
-    // maxStatic tab
-    return (
-      <>
-        <label style={st.lbl}>
-          接触面：
-          <select value={surface} onChange={e => setSurface(e.target.value)} style={st.select}>
-            {Object.entries(SURFACES).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}
-          </select>
-        </label>
-        <label style={st.lbl}>
-          砝码：
-          <input type="range" min="0" max="5" step="0.5" value={addedMass}
-            onChange={e => setAddedMass(parseFloat(e.target.value))} style={{ width: 60, accentColor: '#4A90D9' }} />
-          <span style={st.val}>{addedMass}kg</span>
-        </label>
-        <label style={st.lbl}>
-          <input type="checkbox" checked={autoIncrease} onChange={e => { setAutoIncrease(e.target.checked) }} />
-          自动缓慢增大拉力
-        </label>
-        <button style={st.btnReset} onClick={() => {
-          S.current.blockX = 0; S.current.blockV = 0
-          S.current.pullForce = 0; S.current.handleX = 2.5
-          S.current.curveData = []; S.current.demoTriggered = false
-          S.current.time = 0; setCurveLen(0)
-        }}>↺ 重置</button>
-      </>
+      <SceneShell
+        title={title}
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={HANDS_ON}
+      >
+        <NbFrictionLab key={labKey} />
+      </SceneShell>
     )
   }
 
   return (
-    <div style={st.container}>
-      <ChartModal />
-
-      {/* 顶部 Tab */}
-      <div style={st.tabBar}>
-        <button style={tab === 'measure' ? st.tabActive : st.tabBtn} onClick={() => setTab('measure')}>测量滑动摩擦力</button>
-        <button style={tab === 'explore' ? st.tabActive : st.tabBtn} onClick={() => setTab('explore')}>探究影响因素</button>
-        <button style={tab === 'maxStatic' ? st.tabActive : st.tabBtn} onClick={() => setTab('maxStatic')}>演示最大静摩擦力</button>
-        <div style={{ flex: 1 }} />
-        {renderTabControls()}
-      </div>
-
-      {/* 画布 */}
-      <div className="scene-split" style={st.main}>
-        <canvas ref={canvasRef} style={{ flex: 1, width: '100%', height: '100%', display: 'block' }}
-          onMouseDown={handleMouseDown} onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp}
-          onContextMenu={e => e.preventDefault()} />
-      </div>
-
-      {/* 数据表格（explore tab） */}
-      {tab === 'explore' && records.length > 0 && (
-        <div style={st.tableBar}>
-          <span style={{ color: '#8b949e', fontSize: 11, marginRight: 8 }}>已记录 {records.length} 组：</span>
-          {records.slice(-8).map((r, i) => (
-            <span key={i} style={{
-              background: r.uniform ? '#1a3a2a' : '#3a2a1a',
-              border: `1px solid ${r.uniform ? '#2d5a3d' : '#5a3d2d'}`,
-              borderRadius: 4, padding: '2px 6px', margin: '0 2px', fontSize: 10, color: '#c9d1d9',
-            }}>
-              N={r.N} f={r.f} {r.surface} {r.area} {r.uniform ? '✓' : '⚠'}
-            </span>
-          ))}
+    <SceneShell
+      title={title}
+      tab={tab}
+      onTabChange={changeTab}
+      onReset={resetAll}
+      tab1Label="📊 实验演示"
+      tab2Label="🔧 自己动手"
+    >
+      <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              <button
+                type="button"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {PRIMARY_IDLE[step]}
+              </button>
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
+          </div>
         </div>
-      )}
-    </div>
+
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={styles.panelTitle}>🧱 探究滑动摩擦力影响因素</div>
+                <div style={styles.panelSub}>弹簧测力计 + 木块 + 砝码 + 木板/棉布/毛巾 · 控制变量法</div>
+              </div>
+              <span style={styles.badge}>八年级</span>
+            </div>
+
+            {!compact && (
+              <div style={styles.stepRow}>
+                {STEPS.map((item, i) => (
+                  <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+              {liveItems.map(([k, v, color]) => (
+                <div key={k} style={styles.liveItem}>
+                  <span>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: 11.5 }}>{v}</b>
+                </div>
+              ))}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
+          </div>
+
+          <div style={styles.sideFooter}>
+            <button
+              type="button"
+              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
+            </button>
+            <div style={styles.footNote}>{footNote}</div>
+          </div>
+        </aside>
+      </div>
+    </SceneShell>
   )
 }
 
-const st = {
-  container: { display: 'flex', flexDirection: 'column', height: '100vh', background: '#0d1117', color: '#c9d1d9', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
-  tabBar: { minHeight: 44, background: '#161b22', borderBottom: '1px solid #30363d', display: 'flex', alignItems: 'center', padding: '0 12px', flexShrink: 0, flexWrap: 'wrap', gap: 8 },
-  tabBtn: { background: 'transparent', color: '#8b949e', border: '1px solid #30363d', borderRadius: 4, padding: '5px 14px', fontSize: 12, cursor: 'pointer' },
-  tabActive: { background: '#4FC3F7', color: '#000', border: '1px solid #4FC3F7', borderRadius: 4, padding: '5px 14px', fontSize: 12, cursor: 'pointer', fontWeight: 600 },
-  lbl: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: '#8b949e' },
-  select: { background: '#21262d', color: '#c9d1d9', border: '1px solid #30363d', borderRadius: 4, padding: '3px 6px', fontSize: 12 },
-  val: { color: '#4A90D9', fontWeight: 600, minWidth: 30, fontSize: 12 },
-  btn: { background: '#238636', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 10px', fontSize: 11, cursor: 'pointer' },
-  btnDanger: { background: '#da3633', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 10px', fontSize: 11, cursor: 'pointer' },
-  btnReset: { background: '#30363d', color: '#c9d1d9', border: '1px solid #484f58', borderRadius: 4, padding: '4px 10px', fontSize: 11, cursor: 'pointer' },
-  main: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' },
-  tableBar: { minHeight: 28, background: '#161b22', borderTop: '1px solid #30363d', display: 'flex', alignItems: 'center', padding: '3px 12px', flexShrink: 0, overflowX: 'auto' },
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
+
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }

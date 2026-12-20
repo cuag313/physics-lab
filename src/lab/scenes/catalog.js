@@ -38,7 +38,8 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'frictionForce',
     name: '探究滑动摩擦力影响因素',
-    description: '控制变量法探究压力和接触面粗糙程度对摩擦力的影响',
+    objective: '探究滑动摩擦力的影响因素',
+    description: '控制变量法探究压力大小和接触面粗糙程度对滑动摩擦力的影响，知道滑动摩擦力与接触面积、运动速度无关',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 2,
