@@ -128,35 +128,64 @@ export function drawBase(ctx, flow = 0, drawPipe = true) {
     ctx.stroke()
   }
   if (drawPipe) {
-    // 黄铜连通管（两缸底部之间）
+    // U 形连通管：两只油缸的油柱底部（CYL_BOT）直接向下折入底座 → 水平贯通 → 向上接回另一只油缸底部。
+    // 两端伸到 yTop = CYL_BOT − 1（由后画的油柱盖住衔接处），与缸内液压油同色相连，不留断点。
     const py = 193
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(SMALL_X, py)
-    ctx.lineTo(BIG_X, py)
-    ctx.strokeStyle = '#7A5B3A'
-    ctx.lineWidth = 10.5
+    const yTop = CYL_BOT - 1
+    ctx.save()
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'butt'
+    const pipePath = () => {
+      ctx.beginPath()
+      ctx.moveTo(SMALL_X, yTop)
+      ctx.lineTo(SMALL_X, py)
+      ctx.lineTo(BIG_X, py)
+      ctx.lineTo(BIG_X, yTop)
+    }
+    // 外层黄铜管 → 内壁暗槽 → 管内液压油（同油柱同色系）
+    pipePath()
+    ctx.strokeStyle = '#6B4E30'
+    ctx.lineWidth = 11.5
     ctx.stroke()
-    ctx.strokeStyle = '#C9A25E'
-    ctx.lineWidth = 8
+    pipePath()
+    ctx.strokeStyle = '#D2AC68'
+    ctx.lineWidth = 9.4
     ctx.stroke()
+    pipePath()
     ctx.strokeStyle = '#8A6432'
-    ctx.lineWidth = 5.4
+    ctx.lineWidth = 6.6
     ctx.stroke()
+    pipePath()
     ctx.strokeStyle = OIL_MID
-    ctx.lineWidth = 4.2
+    ctx.lineWidth = 5.0
     ctx.stroke()
-    // 油流小珠（按压时从左向右流）
+    // 油流小珠（按压时沿 U 形管：小活塞缸底 ↓ → 底座水平 → 大活塞缸底 ↑）
     if (flow > 0.01) {
+      const vert = Math.abs(py - yTop)
+      const horiz = Math.abs(BIG_X - SMALL_X)
+      const total = vert * 2 + horiz
       for (let i = 0; i < 4; i += 1) {
         const t = ((flow * 1.2 + i / 4) % 1 + 1) % 1
-        const x = SMALL_X + (BIG_X - SMALL_X) * t
+        const d = t * total
+        let x
+        let y
+        if (d <= vert) {
+          x = SMALL_X
+          y = yTop + d
+        } else if (d <= vert + horiz) {
+          x = SMALL_X + (d - vert)
+          y = py
+        } else {
+          x = BIG_X
+          y = py - (d - vert - horiz)
+        }
         ctx.beginPath()
-        ctx.arc(x, py, 1.9, 0, Math.PI * 2)
+        ctx.arc(x, y, 1.9, 0, Math.PI * 2)
         ctx.fillStyle = 'rgba(255,246,200,0.95)'
         ctx.fill()
       }
     }
+    ctx.restore()
   }
   ctx.restore()
 }

@@ -914,7 +914,7 @@ export default function PascalPrincipleScene() {
               {liveItems.map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5, whiteSpace: 'nowrap' }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5, whiteSpace: compact ? 'nowrap' : 'normal' }}>{v}</b>
                 </div>
               ))}
             </div>
