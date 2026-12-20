@@ -14,12 +14,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'measureSpeed',
     name: '测量平均速度',
-    description: '用刻度尺和秒表测量物体沿斜面运动的平均速度',
+    objective: '用刻度尺和停表测小车的平均速度',
+    description: '用刻度尺和停表测量小车沿斜面下滑的平均速度',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 1,
     grade: '八年级',
-    tags: ['刻度尺', '秒表', 'v=s/t'],
+    tags: ['刻度尺', '停表', '斜面', 'v=s/t'],
     examLevel: '★★',
   },
   {
