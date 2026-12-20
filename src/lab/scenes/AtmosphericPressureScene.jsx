@@ -1,597 +1,1024 @@
-import { useRef, useEffect, useState } from 'react'
-import { eventToCanvas } from '../utils/pointerPos'
+/**
+ * AtmosphericPressureScene.jsx — 「大气压强」场景（Tab1 三小类四步演示 + Tab2 自己动手）
+ *
+ * Tab1 分三个小类（用户要求 Tab1 内分三个小类，每个小类各自 4 步演示 + 右侧六栏 RichText）：
+ *   A 托里拆利实验（水银气压计 / 大气压的测量）
+ *      ① 认器材（水银槽 / 玻璃管 / 水银 / 刻度尺逐项点亮）
+ *      ② 降到 760 mm（灌满 1 m 玻璃管 → 放开 → 下降 → 停在 760.2 mm，管顶真空）
+ *      ③ 粗细 / 倾斜（Ø8/16/24 mm 管径 h 不变；倾斜 0→30°，h 不变、斜长 L 变长）
+ *      ④ 易错辨析（斜长≠竖直高度 / 粗管≠更高 / 混入空气偏小）
+ *   B 海拔与气压（海拔越高气压越低）
+ *      ① 情境（同一只气压计从海平面带到珠峰，读数会变吗？）
+ *      ② 逐档升高（0 → 3000 → 6000 → 8848 → 9000 m，读数同步变化）
+ *      ③ 读数据（ISA 曲线 + 5 个海拔的读数）
+ *      ④ 应用与易错（高原煮饭用高压锅；12 m/mmHg 只是近地面近似）
+ *   C 马德堡半球（大气压存在且很大）
+ *      ① 历史与器材（1654 年、直径 35.5 cm、每边 8 匹共 16 匹马）
+ *      ② 抽成真空（球内 101.3 → 0 kPa，外部大气压箭头压紧半球）
+ *      ③ 算一算（S = πR² = 0.1257 m²，Δp = 101325 Pa，F ≈ 12733 N ≈ 12.7 kN）
+ *      ④ 易错辨析（是“压”不是“吸”；F ∝ R²；不真空则 F 变小）
+ * 画法统一来自 atmosphericRig.js（托里拆利 0.34 px/mm、马德堡 3.2 px/cm，1:1 实物折算）；
+ * 物理口径统一来自 atmosphericModel.js。右侧六栏 RichText 关键文字 **加粗**（每段 ≤2 处）。
+ */
+import React, { useEffect, useRef, useState } from 'react'
+import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
+import NbAtmosphericLab from './NbAtmosphericLab'
+import {
+  altitudeInfo, formatKpa, formatHgMm, formatMmH, formatAlt, ALT_DEMO_STAGES, AIR_LEAK_PA,
+} from './atmosphericModel'
+import {
+  drawAtmRoom, drawTorricelli, drawAltSky, drawAltitudeScene, drawAltitudeCurve,
+  drawMagdeburg, drawMagPump, drawMagHistory, MAG_PPC,
+} from './atmosphericRig'
+import { card, txt, tagC } from './densityRig'
 
-const STD_ATM_PA = 101325
-const STD_HG_MM = 760
-const RHO_HG = 13600
-const G_ACC = 9.8
-const AIR_LEAK_RATIO = 0.30
+const DESIGN_W = 720
+const DESIGN_H = 480
+const MONO = 'Consolas, "Courier New", monospace'
+const C_RED = '#C62828'
+const C_BLUE = '#1565C0'
+const C_TEAL = '#00695C'
+const C_PURPLE = '#6A1B9A'
+const C_ORANGE = '#E65100'
+const C_GREEN = '#2E7D32'
 
-function pressureToHgMm(pa) { return pa / (RHO_HG * G_ACC) * 1000 }
-function altitudeToHgMm(m) { return Math.max(0, STD_HG_MM - m / 12) }
+const SUBS = [
+  { key: 'torricelli', pill: 'A 托里拆利', name: '托里拆利实验' },
+  { key: 'altitude', pill: 'B 海拔与气压', name: '海拔与气压' },
+  { key: 'magdeburg', pill: 'C 马德堡半球', name: '马德堡半球' },
+]
 
+const STEPS = {
+  torricelli: [
+    { short: '① 认器材', name: '认器材' },
+    { short: '② 降到760', name: '水银柱降到 760 mm' },
+    { short: '③ 粗细/倾斜', name: '管径与倾斜' },
+    { short: '④ 易错辨析', name: '易错辨析' },
+  ],
+  altitude: [
+    { short: '① 情境', name: '情境提问' },
+    { short: '② 逐档升高', name: '逐档升高海拔' },
+    { short: '③ 读数据', name: '读数据找规律' },
+    { short: '④ 应用易错', name: '应用与易错' },
+  ],
+  magdeburg: [
+    { short: '① 历史器材', name: '历史与器材' },
+    { short: '② 抽成真空', name: '抽成真空' },
+    { short: '③ 算一算', name: '算一算拉力' },
+    { short: '④ 易错辨析', name: '易错辨析' },
+  ],
+}
+
+/* 每类 4 步的时长（秒） */
+const DUR = {
+  torricelli: [4.2, 6.2, 7.2, 6.4],
+  altitude: [4.0, 8.0, 5.4, 5.0],
+  magdeburg: [4.6, 6.0, 7.0, 6.2],
+}
+
+/* ==================== 六栏 RichText（每小类一套；每段 ** 加粗 ≤2 处） ==================== */
+const LESSON = {
+  torricelli: {
+    purpose: '测定**大气压强**的值，认识**托里拆利实验**（水银气压计）。',
+    principle: '管内水银柱产生的压强等于大气压：**p外 = ρ汞 g h**（管内真空时）。\nρ汞 = 13.6×10³ kg/m³，g = 9.8 N/kg → h = p外/(ρg) = 101325/(13600×9.8) ≈ **0.760 m = 760 mm**。\n水银柱高度是**竖直高度差 h**：倾斜时斜长 L = h/cosθ 变长，但 h 不变。',
+    apparatus: '**水银槽**（Ø200 mm）、**玻璃管**（长 1000 mm、内径 Ø16 mm，一端封闭）、**水银**（ρ = 13.6×10³ kg/m³）、**刻度尺**（0–100 cm）。',
+    guide: [
+      [
+        '逐项点亮器材：**水银槽 → 玻璃管 → 水银 → 刻度尺**。',
+        '玻璃管**灌满水银**，堵住管口倒插进槽内（管口没入液面下约 26 mm），放开手指。',
+        '管内水银下降后**停在 760 mm**：管顶空出的一段是**真空**。',
+      ],
+      [
+        '灌满 1 m 玻璃管 → 放开 → 管内水银下降。',
+        '下降过程：重力使水银下落，大气压从槽面托住液柱，**越降越慢**。',
+        '最后停在 **760.2 mm**（课本记 760 mm）：它产生的压强正好等于 1 标准大气压。',
+      ],
+      [
+        '**换管径**：Ø8 → Ø16 → Ø24 mm（管长都是 1000 mm）→ h 都是 760.2 mm。',
+        '**倾斜玻璃管**：θ 0° → 30° → 竖直高度 h 不变，斜长 L = h/cosθ 变长。',
+        '结论：h 只由 **p外、ρ汞、g** 决定，与管径、倾斜无关。',
+      ],
+      [
+        '✗ 倾斜时变长的是**斜长 L**，大气压仍按竖直高度 h 算，**不能读 L**。',
+        '✗ 换粗管水银变多，**液柱高度不变**——h 与管粗细无关。',
+        '✗ 管内混入空气：p外 = p气 + ρgh → h 变小（示意 p气 = 20 kPa → h = 610.2 mm），**测得值偏小**。',
+      ],
+    ],
+    notes: [
+      [
+        '水银有毒：实验在通风处进行，洒落用硫粉覆盖；课堂教学可用**水银气压计**代替。',
+        '管顶必须是**真空**、管口**不能离开液面**，否则空气进入 → h 变小。',
+      ],
+      [
+        '**倒插时堵住管口**，管口没入液面以下再放开。',
+        '读数时视线与**管内水银面齐平**，量槽内液面到管内液面的竖直高度。',
+      ],
+      [
+        '**只改一个条件**：换管径时不倾斜，倾斜时管径不变。',
+        '倾斜角 ≤ 35°：p外 105 kPa 时斜长最大 ≈ 962 mm，仍小于管长 1000 mm，管顶仍是真空。',
+      ],
+      [
+        '判断依据：**p外 = p气 + ρgh**（管内无空气时 p气 = 0）。',
+        '长管装水做实验：h = p外/(ρ水 g) ≈ **10.3 m**，所以用水银而不用水。',
+      ],
+    ],
+    conclusion: [
+      '**大气压强**托住 760 mm 高的水银柱：p₀ = ρ汞 g h₀ = **1.013×10⁵ Pa**（标准大气压）。',
+      '1 标准大气压 = **760 mmHg** = **1.013×10⁵ Pa**（101.325 kPa）。',
+      '托里拆利实验：**h 与管径、倾斜无关**；h = p外/(ρ汞 g)。',
+      '混入空气 → **测得值偏小**；管口离开液面 → 水银柱下降到底（管内外液面相平）。',
+    ],
+    foot: '口径：ρ汞 = 13.6×10³ kg/m³，g = 9.8 N/kg → 1 mmHg = 133.28 Pa；p外 = 101.325 kPa → h₀ = 760.24 mm（课本记 760 mm）；p外 = ρgh + p气（真空时 p气 = 0）；倾斜角 ≤ 35° 时斜长 L ≤ 961.8 mm ＜ 管长 1000 mm',
+  },
+  altitude: {
+    purpose: '探究**大气压随海拔**的变化规律，解释高原气压低的现象。',
+    principle: '大气压是**空气的重力**产生的：海拔越高，上方空气柱越短、空气越稀薄 → **气压越低**。\n国际标准大气（ISA，海平面 15 ℃）：p(h) = 101325·(1 − 2.25577×10⁻⁵·h)^5.25588（0–11 km）。\n近地面约 **每升高 10–12 m 降 1 mmHg**，但越高降得越慢（不是线性）。',
+    apparatus: '**水银气压计**（挂板式，0–100 kPa，可读 mmHg）、**海拔标尺**（0–9000 m）、**高山情境**（海平面、黄山、拉萨、珠峰）。',
+    guide: [
+      [
+        '同一只气压计从**海平面**（0 m）带到高山：只改海拔。',
+        '气压计挂板 0–100 kPa（0–760 mmHg），左侧海拔标尺与小旗指示当前海拔。',
+        '问题：海拔越高，读数**变大还是变小**？',
+      ],
+      [
+        '海拔逐档升高：0 → 3000 → 6000 → 8848 → 9000 m。',
+        '同时读气压计：**101.3 → 70.1 → 47.2 → 31.4 → 30.7 kPa**。',
+        '海拔升高，水银柱高度**单调降低**（760 → 526 → 354 → 236 → 231 mmHg）。',
+      ],
+      [
+        '读出各海拔气压：3000 m → 70.1 kPa；6000 m → 47.2 kPa；8848 m → 31.4 kPa。',
+        '6000 m 处气压约为海平面的 **46.6%**；珠峰峰顶约 **31%**。',
+        '气压随海拔**升高而降低**，且低处降得快、高处降得慢。',
+      ],
+      [
+        '✓ 规律：**海拔越高，大气压越低**（不是越高越大）。',
+        '✗ 口诀「每 12 m 降 1 mmHg」只适合近地面：珠峰 8848 m 实际 236 mmHg，按线性会错算成 22 mmHg。',
+        '✓ 应用：高原煮饭用**高压锅**；吸管、拔火罐、钢笔吸墨都靠**大气压**。',
+      ],
+    ],
+    notes: [
+      [
+        '只改**海拔**一个量：同一只气压计、温度按 ISA 15 ℃ 不变。',
+        '实际大气压还受天气影响，本实验用 **ISA 标准大气模型**。',
+      ],
+      [
+        '读数随海拔变化**要等稳定**（抬升过程有过渡）。',
+        '海拔单位 m；气压同时显示 kPa 与 mmHg（1 mmHg = 133.28 Pa）。',
+      ],
+      [
+        '用**等间距海拔**（0/3000/6000/9000 m）看数值变化快慢。',
+        'ISA 是标准模型：真实气压随天气有 ±数 kPa 波动。',
+      ],
+      [
+        '记住因果链：**高海拔 → 低气压 → 水的沸点低**。',
+        '760 mmHg 是 1 标准大气压的常用记法；按 g = 9.8 算得 760.24 mmHg。',
+      ],
+    ],
+    conclusion: [
+      '大气压随海拔升高而**降低**：空气柱变短、变稀薄 → 压强变小。',
+      '标准大气下：0 m 101.3 kPa；3000 m 70.1 kPa；6000 m 47.2 kPa；8848 m 31.4 kPa。',
+      '**海拔越高，大气压越低**（递减，且高处降得慢）。',
+      '高原气压低 → 水的沸点低 → 用**高压锅**；海拔越高，空气越稀薄。',
+    ],
+    foot: '口径：国际标准大气 ISA（海平面 15 ℃，0–11 km）：p(h) = 101325·(1 − 2.25577×10⁻⁵·h)^5.25588；0 m 101.3 kPa/760 mmHg、3000 m 70.1/526、6000 m 47.2/354、8848 m 31.4/236、9000 m 30.7/231；实际气压随天气有 ±数 kPa 波动',
+  },
+  magdeburg: {
+    purpose: '证明**大气压存在且很大**，会用 **F = Δp·S** 估算拉开马德堡半球所需的力。',
+    principle: '两半球合拢抽成真空后，外面的大气压从四面八方把半球**压紧**：F = Δp·S = (p外 − p内)·πR²。\nR = 20 cm、真空：S = πR² ≈ 0.1257 m²，Δp ≈ 101325 Pa → F ≈ **1.27×10⁴ N ≈ 12.7 kN**。\n半径 ×2 → 面积 ×4 → 压力 ×4，故 **F ∝ R²**。',
+    apparatus: '**马德堡半球**（铜质空心半球，可换 R = 10 / 20 / 30 cm）、**橡胶密封圈**、**抽气筒**（带软管接气阀）、**拉力装置 / 马**。',
+    guide: [
+      [
+        '1654 年，德国马德堡市市长**格里克**当众表演。',
+        '两只直径 **35.5 cm** 的空心铜半球合拢抽成真空，每边 **8 匹马**共 16 匹向两边拉。',
+        '结果：两半球被大气压紧紧压住，**16 匹马才拉开**。',
+      ],
+      [
+        '合上两半球，装好密封圈，抽气筒接到右半球气阀。',
+        '抽气：球内气压 101.3 kPa → **0 kPa（真空）**，紫色空气分子逐渐被抽走。',
+        '抽气后，外部大气压从四面八方把半球**压紧**（红色箭头）。',
+      ],
+      [
+        '受力面积：S = πR² = π×(0.20 m)² ≈ **0.1257 m²**。',
+        '压强差：Δp = p外 − p内 = 101325 − 0 = **101325 Pa**。',
+        'F = Δp·S ≈ 101325×0.1257 ≈ **12733 N ≈ 12.7 kN**（约 1.27 t 物体的重力）。',
+      ],
+      [
+        '✓ 半球不是被“吸”住的：是**外部大气压**把它们压在一起（内部真空没有气体压）。',
+        '✗ 半径 ×2，拉力不是 ×2：面积 ×4 → **拉力 ×4**（F ∝ R²）：R = 10/20/30 cm → 3.2/12.7/28.6 kN。',
+        '✗ 没抽成真空也能拉开：Δp = p外 − p内 变小，所需拉力 F = Δp·S 变小。',
+      ],
+    ],
+    notes: [
+      [
+        '**历史事实**：1654 年、马德堡、直径 35.5 cm、每边 8 匹共 16 匹马。',
+        '16 匹马是历史事件，不等于理论最小拉力（与实际密封、摩擦、马匹有关）。',
+      ],
+      [
+        '抽气前先**检查气密性**：密封圈要压紧，软管接紧气阀。',
+        '**球内不能有空气**：抽得越空 Δp 越大，F 越大。',
+      ],
+      [
+        '半径用 m 代入：R = 20 cm = **0.20 m**；1 cm² = 10⁻⁴ m²。',
+        '这是**理想模型**：F 是拉开所需最小拉力，不计密封圈摩擦、半球自重；吨按 g = 10 N/kg 折算。',
+      ],
+      [
+        '结论的适用条件：**大气压存在且很大**，来自 p外 = 1.013×10⁵ Pa。',
+        '液体沸点随气压降低而降低：高原气压低 → 水的沸点低于 100 ℃。',
+      ],
+    ],
+    conclusion: [
+      '大气压**存在且很大**：马德堡半球实验直接证明了大气压的巨大压力。',
+      '抽成真空后，外部大气压把两半球压紧：**Δp = p外 ≈ 101.3 kPa**。',
+      'F = Δp·S = (p外 − p内)·πR²；标准大气压、R = 20 cm、真空 → **F ≈ 1.27×10⁴ N ≈ 12.7 kN**。',
+      '大气压很大：**F ∝ R²（S）**，与球内气压 p内 有关（p内 ↑ → Δp ↓ → F ↓）。',
+    ],
+    foot: '口径：p外 = 101.325 kPa，F = Δp·S = (p外 − p内)·πR²（拉开最小拉力，理想模型不计摩擦）；R = 20 cm 真空：S = 1256.64 cm² = 0.1257 m²，F = 12732.8 N ≈ 12.7 kN；R = 10/30 cm → 3183 N / 28649 N；吨按 g = 10 N/kg 折算；历史：1654 年、直径 35.5 cm、每边 8 匹共 16 匹马',
+  },
+}
+
+const HANDS_ON = {
+  goal: '用托里拆利装置、水银气压计、马德堡半球三张实验台，自己探究大气压的测量（p = ρgh）、大气压随海拔的变化（ISA 模型）、大气压的大小（F = Δp·S）',
+  apparatus: [
+    '托里拆利装置：水银槽（Ø200 mm）、玻璃管（1000 mm，内径 Ø8/16/24 mm）、水银、刻度尺（0–100 cm）',
+    '海拔与气压：水银气压计挂板（0–100 kPa / mmHg）、海拔标尺（0–9000 m）与高山情境',
+    '马德堡半球：左半球、右半球（R = 10/20/30 cm）、橡胶密封圈 + 气阀、抽气筒（软管接气阀）与拉力滑杆',
+  ],
+  steps: [
+    '子台 A 托里拆利：按顺序装配 水银槽 → 玻璃管 → 水银 → 刻度尺，调外界气压 / 管径 / 倾角 / 混入空气，点「📏 读数」再「✓ 记录」，对比三类结论',
+    '子台 B 海拔与气压：拖动海拔滑块或点快捷点（海平面 / 黄山 / 拉萨 / 珠峰），记录至少 3 个不同海拔',
+    '子台 C 马德堡半球：按顺序装配 左半球 → 右半球 → 密封圈 → 抽气筒，先「👐 空球轻拉」检查，再设半径与球内气压 →「🕳 抽气」→ 读数 / 调拉力「💪 用力拉」→「✓ 记录」→「✓ 得出结论」',
+    '每张子台点「✓ 得出结论」，核对：托里拆利 h 与管径/倾斜无关、混空气偏小；海拔越高气压越低；F = Δp·πR² 且 F ∝ R²',
+  ],
+  note: '每次只改一个量（托里拆利：换管径时不倾斜；马德堡：同一 R 换球内气压、或同一气压换 R）；换条件后必须重新「读数 / 抽气」才能记录。',
+}
+
+/* ---------------- 音效（叮） ---------------- */
+let audioCtx = null
+function ensureAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = typeof window !== 'undefined' && (window.AudioContext || window.webkitAudioContext)
+      if (AC) audioCtx = new AC()
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume()
+  } catch { /* ignore */ }
+}
+function ding(vol = 1) {
+  try {
+    ensureAudio()
+    if (!audioCtx) return
+    const mk = (freq, t0, dur) => {
+      const o = audioCtx.createOscillator()
+      const g = audioCtx.createGain()
+      o.type = 'sine'
+      o.frequency.value = freq
+      g.gain.setValueAtTime(0.07 * vol, audioCtx.currentTime + t0)
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t0 + dur)
+      o.connect(g)
+      g.connect(audioCtx.destination)
+      o.start(audioCtx.currentTime + t0)
+      o.stop(audioCtx.currentTime + t0 + dur)
+    }
+    mk(1568, 0, 0.16)
+    mk(2093, 0.07, 0.22)
+  } catch { /* ignore */ }
+}
+
+/* ---------------- 辅助 ---------------- */
+function clamp(v, a = 0, b = 1) { return Math.max(a, Math.min(b, v)) }
+function easeInOut(p) { return p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p) }
+function easeOutCubic(p) { return 1 - Math.pow(1 - p, 3) }
+
+function wrapLines(ctx, text, maxW) {
+  const tokens = []
+  let ascii = ''
+  for (const ch of text) {
+    if (/[A-Za-z0-9\u2080-\u209c.\-+×/%=≈()]/.test(ch)) ascii += ch
+    else {
+      if (ascii) { tokens.push(ascii); ascii = '' }
+      tokens.push(ch)
+    }
+  }
+  if (ascii) tokens.push(ascii)
+  const lines = []
+  let cur = ''
+  for (const tk of tokens) {
+    if (cur && ctx.measureText(cur + tk).width > maxW && !/^[，。；、：）」』！？·→]$/.test(tk)) {
+      lines.push(cur.replace(/\s+$/, ''))
+      cur = tk === ' ' ? '' : tk
+    } else cur += tk
+  }
+  if (cur.trim()) lines.push(cur.replace(/\s+$/, ''))
+  return lines
+}
+
+/* 通用信息卡：标题（可折行）+ 若干行（自动折行），返回卡片高度 */
+function drawPanel(ctx, x, y, w, { title, lines = [], bg = 'rgba(255,248,231,0.95)', stroke = '#E6C37A', color = '#8A5A00', titleFs = 11.6, fs = 8.8, lineH = 12.6, pad = 9 }) {
+  ctx.save()
+  ctx.font = `800 ${titleFs}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`
+  const tl = wrapLines(ctx, title, w - pad * 2)
+  ctx.font = `700 ${fs}px system-ui, "PingFang SC", "Microsoft YaHei", sans-serif`
+  const all = []
+  for (const ln of lines) for (const l of wrapLines(ctx, ln, w - pad * 2)) all.push(l)
+  const h = pad + tl.length * (titleFs + 4) + (all.length ? 3 + all.length * lineH : 0) + pad - 4
+  ctx.restore()
+  card(ctx, x, y, w, h, { r: 12, fill: bg, stroke, lw: 1.3 })
+  let ty = y + pad + titleFs * 0.52
+  for (const ln of tl) {
+    txt(ctx, ln, x + pad, ty, { color, fs: titleFs, weight: 800 })
+    ty += titleFs + 4
+  }
+  ty += 3
+  for (const ln of all) {
+    txt(ctx, ln, x + pad, ty, { color: '#455A64', fs, weight: 700 })
+    ty += lineH
+  }
+  return h
+}
+
+function drawBanner(ctx, title, sub, w = 300) {
+  card(ctx, -344, -232, w, 56, { r: 12 })
+  txt(ctx, title, -330, -212, { color: '#263238', fs: 14.4, weight: 800 })
+  if (sub) txt(ctx, sub, -330, -192, { color: '#E65100', fs: 9.6, weight: 700 })
+}
+
+/* ==================== 演示派生状态 ==================== */
+const TORR_H0 = 760.24
+const TORR_H_LEAK = 610.18
+const HL_TXT = {
+  trough: ['① 水银槽', ['陶瓷槽 Ø200 mm、深 65 mm', '槽内盛水银到槽口下约 10 mm']],
+  tube: ['② 玻璃管', ['长 1000 mm、内径 Ø16 mm，一端封闭', '管口浸入液面下约 26 mm（不能离开液面）']],
+  mercury: ['③ 水银', ['ρ = 13.6×10³ kg/m³，密度大 → 液柱只有 760 mm', '若用水：h ≈ 10.3 m，所以要用水银']],
+  ruler: ['④ 刻度尺', ['0–100 cm 立在槽右侧', '读数：槽内液面 → 管内水银面的竖直高度 h']],
+}
+const T3_TXT = [
+  { t: '✗ 倾斜：h 变了吗？', l: ['竖直高度 h 仍是 760.2 mm', '变长的是斜长 L ≈ 928 mm', '读数只量竖直高度差 h'] },
+  { t: '✗ 换粗管：水银更多更高？', l: ['Ø8 / Ø16 / Ø24 mm：h 都是 760.2 mm', 'h = p外/(ρ汞 g)，与管粗细无关', '管粗只是水银更多、更重'] },
+  { t: '✗ 管内混入空气', l: ['p外 = p气 + ρgh → h 变小', '示意 p气 = 20 kPa → h = 610.2 mm', '测得大气压偏小；管顶必须是真空'] },
+]
+const ALT3_TXT = [
+  { t: '✓ 规律：海拔越高 → 气压越低', l: ['空气柱变短、变稀薄 → p 变小', '0 m 101.3 kPa → 8848 m 31.4 kPa', '方向别记反：不是越高越大'] },
+  { t: '✗ 「每 12 m 降 1 mmHg」不能算珠峰', l: ['只是近地面近似', '8848 m 实际 236 mmHg', '按线性会错算成 22 mmHg'] },
+  { t: '✓ 应用都在用大气压', l: ['高原煮饭：用高压锅（沸点低）', '吸管喝饮料、拔火罐、钢笔吸墨', '活塞式抽水机、离心水泵'] },
+]
+const MAG3_TXT = [
+  { t: '✓ 半球是被“压”住的，不是被“吸”住的', l: ['球内抽成真空，没有气体从里面吸', '外面大气压从四面八方压紧半球', 'Δp = p外 − p内 ≈ 101.3 kPa'] },
+  { t: '✗ 半径 ×2，拉力不是 ×2', l: ['S = πR²：R ×2 → S ×4', 'F = Δp·S → F ×4（F ∝ R²）', 'R = 10 / 20 / 30 cm → 3.2 / 12.7 / 28.6 kN'] },
+  { t: '✗ 没抽成真空也能拉开', l: ['球内有空气：Δp = p外 − p内 变小', 'F = Δp·S 变小 → 容易拉开', '抽得越空 Δp 越大，F 越大'] },
+]
+
+function demoState(sub, step, t, run) {
+  const D = DUR[sub]
+  const done = run && t >= D[step]
+  if (sub === 'torricelli') {
+    if (step === 0) {
+      return { done, hl: ['trough', 'tube', 'mercury', 'ruler'][Math.min(3, Math.floor(t / 1.0))] }
+    }
+    if (step === 1) {
+      const p = clamp((t - 1.0) / 4.4)
+      const h = 1000 - (1000 - TORR_H0) * easeOutCubic(p)
+      return { done, h, settled: p >= 1 }
+    }
+    if (step === 2) {
+      const idx = Math.min(3, Math.floor(t / 1.8))
+      const local = t - idx * 1.8
+      const tilt = idx === 3 ? 30 * easeInOut(clamp(local / 1.2)) : 0
+      const tubeMm = idx < 3 ? [8, 16, 24][idx] : 16
+      return { done, idx, tubeMm, tilt }
+    }
+    const idx = Math.min(2, Math.floor(t / 2.13))
+    const local = t - idx * 2.13
+    const leaking = idx === 2
+    const p = leaking ? easeInOut(clamp((local - 0.2) / 1.2)) : 0
+    return { done, idx, leak: leaking, gasPa: leaking ? AIR_LEAK_PA : 0, h: TORR_H0 - (TORR_H0 - TORR_H_LEAK) * p, tilt: idx === 0 ? 25 : 0, tubeMm: idx === 1 ? 24 : 16 }
+  }
+  if (sub === 'altitude') {
+    if (step === 0) return { done, altM: 0 }
+    if (step === 1) {
+      const ST = ALT_DEMO_STAGES
+      const idx = Math.min(4, Math.floor(t / 1.55))
+      const local = t - idx * 1.55
+      const p = easeInOut(clamp(local / 1.0))
+      const altM = idx >= 4 ? ST[4] : ST[idx] + (ST[idx + 1] - ST[idx]) * p
+      return { done, idx, altM }
+    }
+    if (step === 2) return { done, altM: 8848, shown: Math.min(5, Math.max(1, Math.floor(t / 1.0) + 1)) }
+    const idx = Math.min(2, Math.floor(t / 1.65))
+    return { done, idx, altM: 8848 }
+  }
+  if (step === 0) return { done, pull: 0.5 }
+  if (step === 1) {
+    const p = easeInOut(clamp((t - 0.4) / 4.0))
+    return { done, curKpa: 101.325 * (1 - p), pump: t > 0.4 && t < 4.4, pumping: t >= 0.4 && p < 1 }
+  }
+  if (step === 2) {
+    const rows = [0, 1, 2, 3].filter((i) => t >= 0.8 + i * 1.4).length
+    return { done, rows }
+  }
+  const idx = Math.min(2, Math.floor(t / 2.05))
+  return { done, idx }
+}
+
+/* ==================== A 托里拆利（720×480 设计坐标） ==================== */
+const TX_T = -40
+const TY_T = 150
+const TABLE_T = 172
+function drawTorrT1(ctx, st, step, clock) {
+  drawAtmRoom(ctx, 720, 480, TABLE_T)
+  ctx.save()
+  ctx.translate(TX_T, TY_T)
+  let geo
+  if (step === 0) {
+    geo = drawTorricelli(ctx, { hMm: TORR_H0, tubeMm: 16, tiltDeg: 0, clock, showRuler: true, showArrows: true, showLabels: true, showMouthTag: true, hl: st.hl })
+  } else if (step === 1) {
+    geo = drawTorricelli(ctx, { hMm: st.h, tubeMm: 16, tiltDeg: 0, clock, showRuler: true, showArrows: true, showLabels: true })
+  } else if (step === 2) {
+    geo = drawTorricelli(ctx, { hMm: TORR_H0, tubeMm: st.tubeMm, tiltDeg: st.tilt, clock, showRuler: true, showArrows: true, showLabels: true })
+  } else {
+    geo = drawTorricelli(ctx, { hMm: st.h, tubeMm: st.tubeMm || 16, tiltDeg: st.tilt, leak: st.leak, gasPa: st.gasPa, clock, showRuler: true, showArrows: true, showLabels: true })
+  }
+  ctx.restore()
+
+  // h 数值浮签
+  const tagX = TX_T + geo.bracketX
+  const tagY = TABLE_T + 22
+  if (step === 1) {
+    if (st.settled) tagC(ctx, tagX, tagY, 'h = 760.2 mm · 停止下降', { bg: 'rgba(255,235,238,0.97)', stroke: '#EF9A9A', color: '#C62828', fs: 9.8, h: 20, padX: 10 })
+    else if (st.h >= 999) tagC(ctx, tagX, tagY, '灌满 1000 mm（堵住管口）', { bg: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1', fs: 9.4, h: 20, padX: 10 })
+    else tagC(ctx, tagX, tagY, `下降中… h = ${st.h.toFixed(0)} mm`, { bg: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1', fs: 9.6, h: 20, padX: 10 })
+  } else if (step === 2) {
+    const L = st.tilt > 0.5 ? TORR_H0 / Math.cos((st.tilt * Math.PI) / 180) : TORR_H0
+    tagC(ctx, tagX, tagY, st.tilt > 0.5 ? `h = 760.2 mm（不变）· L = ${formatMmH(L)}` : `h = 760.2 mm · Ø${st.tubeMm} mm`, { bg: 'rgba(255,235,238,0.97)', stroke: '#EF9A9A', color: '#C62828', fs: 9.6, h: 20, padX: 10 })
+  } else if (step === 3) {
+    tagC(ctx, tagX, tagY, `h = ${formatMmH(st.h)}${st.leak ? '（混入空气）' : ''}`, { bg: st.leak ? 'rgba(243,229,245,0.97)' : 'rgba(255,235,238,0.97)', stroke: st.leak ? '#CE93D8' : '#EF9A9A', color: st.leak ? '#4A148C' : '#C62828', fs: 9.8, h: 20, padX: 10 })
+  } else {
+    tagC(ctx, tagX, tagY, 'h = ?（装好后点读数）', { bg: 'rgba(246,248,250,0.97)', stroke: '#CFD8DC', color: '#78909C', fs: 9.2, h: 20, padX: 10 })
+  }
+
+  // 左上标题钩子 + 右侧信息卡
+  if (step === 0) {
+    drawBanner(ctx, '🔬 托里拆利实验', '1 m 玻璃管灌满水银倒插，为什么只降到 760 mm？', 290)
+    const info = HL_TXT[st.hl]
+    drawPanel(ctx, 106, 6, 234, { title: info[0], lines: info[1] })
+  } else if (step === 1) {
+    drawBanner(ctx, '🌊 放开手指：水银下降', '重力使水银下落，大气压托住液柱 → 越降越慢', 290)
+    drawPanel(ctx, 106, 0, 234, {
+      title: st.settled ? '停在 760 mm：p外 = ρ汞 g h' : '水银为什么只降到 760 mm？',
+      lines: st.settled
+        ? ['h₀ = p外/(ρg) = 101325/(13600×9.8) ≈ 760.2 mm', '管顶空出的一段没有空气 → 真空', '课本记作 760 mm = 1 标准大气压']
+        : ['重力使水银下落；大气压从槽面托住液柱', '越降越慢，最后静止：ρgh = p外', '管顶空出的一段没有空气 → 真空'],
+    })
+  } else if (step === 2) {
+    drawBanner(ctx, '📏 换管径 / 倾斜：h 变不变？', 'Ø8 → Ø16 → Ø24 mm；再把玻璃管倾斜到 30°', 290)
+    if (st.idx < 3) {
+      drawPanel(ctx, 106, -10, 234, {
+        title: `换管径：Ø${st.tubeMm} mm（管长 1000 mm）`,
+        lines: ['竖直高度 h = 760.2 mm（不变）', '管粗水银多，但托起的高度不变', 'h = p外/(ρ汞 g)：与管径无关'],
+      })
+    } else {
+      const L = TORR_H0 / Math.cos((st.tilt * Math.PI) / 180)
+      drawPanel(ctx, 106, -10, 234, {
+        title: `倾斜：θ = ${st.tilt.toFixed(0)}°`,
+        lines: [`竖直高度 h = 760.2 mm（不变）`, `斜长 L = h/cosθ = ${formatMmH(L)}（变长）`, '变长的是斜长，大气压没有变大'],
+        bg: 'rgba(227,242,253,0.95)', stroke: '#90CAF9', color: '#0D47A1',
+      })
+    }
+  } else {
+    drawBanner(ctx, '⚠️ 易错辨析', '斜长≠竖直高度 · 粗管≠更高 · 混空气偏小', 290)
+    const info = T3_TXT[st.idx]
+    drawPanel(ctx, 106, 0, 234, {
+      title: info.t, lines: info.l,
+      bg: 'rgba(255,235,238,0.95)', stroke: '#EF9A9A', color: '#C62828',
+    })
+  }
+}
+
+/* ==================== B 海拔与气压 ==================== */
+function drawAltT1(ctx, st, step, clock) {
+  drawAltSky(ctx)
+  const showGauge = step === 0 || step === 1
+  drawAltitudeScene(ctx, { altM: st.altM, clock, showGauge, showScale: true })
+  const info = altitudeInfo(st.altM)
+  if (step === 0) {
+    drawBanner(ctx, '⛰ 同一只气压计，读数会变吗？', '从海平面（0 m）带到珠峰（8848 m）', 300)
+    drawPanel(ctx, 0, -30, 222, {
+      title: '海平面 0 m',
+      lines: [`大气压 ${formatKpa(info.pressurePa)}（${formatHgMm(info.hgMm)}）`, '只改海拔，气压计是同一只', '猜一猜：带到珠峰，读数变大还是变小？'],
+    })
+  } else if (step === 1) {
+    drawBanner(ctx, '⛰ 逐档升高海拔', `第 ${st.idx + 1}/5 档：0 → 3000 → 6000 → 8848 → 9000 m`, 300)
+    drawPanel(ctx, 0, -56, 222, {
+      title: `海拔 ${formatAlt(info.altM)}`,
+      lines: [`大气压 ${formatKpa(info.pressurePa)}`, `水银柱 ${formatHgMm(info.hgMm)}`, `第 ${st.idx + 1} / 5 档（ISA 标准大气）`],
+      bg: 'rgba(227,242,253,0.95)', stroke: '#90CAF9', color: '#0D47A1',
+    })
+  } else if (step === 2) {
+    drawBanner(ctx, '📉 读数据：海拔 ↑ 气压 ↓', 'ISA 标准大气 · 0–9000 m 五个海拔读数', 300)
+    card(ctx, 118, -224, 224, 186, { r: 12, fill: 'rgba(255,255,255,0.96)', stroke: '#D6E0EA', lw: 1.3 })
+    drawAltitudeCurve(ctx, 128, -216, 204, 118, st.altM, '大气压随海拔的变化（ISA）')
+    const rows = [
+      [0, '101.3 kPa', '760 mmHg'],
+      [3000, '70.1 kPa', '526 mmHg'],
+      [6000, '47.2 kPa', '354 mmHg'],
+      [8848, '31.4 kPa', '236 mmHg'],
+      [9000, '30.7 kPa', '231 mmHg'],
+    ]
+    const n = st.shown
+    rows.forEach((r, i) => {
+      if (i >= n) return
+      const yy = -86 + i * 9.4
+      txt(ctx, `${r[0]} m`.padEnd(8), 136, yy, { color: '#00695C', fs: 7.6, weight: 800, font: MONO })
+      txt(ctx, r[1], 214, yy, { color: '#1565C0', fs: 7.6, weight: 800, align: 'center', font: MONO })
+      txt(ctx, r[2], 294, yy, { color: '#E65100', fs: 7.6, weight: 800, align: 'center', font: MONO })
+    })
+    drawPanel(ctx, 118, -30, 224, {
+      title: '规律：海拔越高，大气压越低', lines: ['6000 m 约为海平面的 46.6%', '珠峰峰顶约为海平面的 31%', '低处降得快，高处降得慢（非线性）'],
+      bg: 'rgba(232,245,233,0.95)', stroke: '#81C784', color: '#1B5E20',
+    })
+  } else {
+    drawBanner(ctx, '⚠️ 应用与易错', '海拔越高 → 气压越低 → 水的沸点越低', 300)
+    const inf = ALT3_TXT[st.idx]
+    drawPanel(ctx, 20, -40, 312, {
+      title: inf.t, lines: inf.l, titleFs: 11.2, fs: 9.4, lineH: 14,
+      bg: 'rgba(255,248,231,0.95)', stroke: '#E6C37A', color: '#8A5A00',
+    })
+  }
+}
+
+/* ==================== C 马德堡半球 ==================== */
+const MAG_BX = -76
+const MAG_BY = 48
+const MAG_R = 20 * MAG_PPC // 64 px（R = 20 cm，3.2 px/cm）
+function drawMagT1(ctx, st, step, clock) {
+  if (step === 0) {
+    drawAtmRoom(ctx, 720, 480, 200)
+    drawMagHistory(ctx, { clock, pull: st.pull, showAll: true })
+    card(ctx, -344, -232, 688, 44, { r: 12 })
+    txt(ctx, '🐴 1654 年 · 马德堡半球实验：16 匹马才拉开', -326, -210, { color: '#263238', fs: 14.6, weight: 800 })
+    drawPanel(ctx, 34, -152, 292, {
+      title: '历史与器材', lines: ['德国马德堡市市长格里克当众表演', '两只直径 35.5 cm 空心铜半球合拢抽成真空', '每边 8 匹马、共 16 匹马向两边拉', '结果：大气压把两半球紧紧压在一起'],
+      titleFs: 10.6, fs: 8.8, lineH: 12,
+    })
+    return
+  }
+  drawAtmRoom(ctx, 720, 480, 188)
+  const hook = { x: MAG_BX + MAG_R * 0.64, y: MAG_BY - MAG_R * 0.68 }
+  if (step === 1) {
+    const cur = st.curKpa
+    ctx.save()
+    ctx.translate(MAG_BX, MAG_BY)
+    drawMagdeburg(ctx, {
+      rCm: 20, clock, pressureArrows: true, cutaway: true,
+      showAir: cur > 0.6, airFrac: cur / 101.325, vacuum: cur <= 0.6,
+    })
+    ctx.restore()
+    drawMagPump(ctx, hook.x, hook.y, { pump: st.pump, clock })
+    drawBanner(ctx, '🕳 抽成真空：球内 101.3 → 0 kPa', '抽气筒把球内空气抽走；外部大气压从四面八方压紧半球', 400)
+    drawPanel(ctx, 54, -20, 286, {
+      title: st.pumping ? `抽气中… p内 = ${cur.toFixed(1)} kPa` : (cur <= 0.6 ? '已抽成真空：p内 ≈ 0 kPa' : '接好抽气筒，准备抽气'),
+      lines: [`球外大气压 p外 = 101.3 kPa（不变）`, `压强差 Δp = p外 − p内 = ${(101.325 - cur).toFixed(1)} kPa`, '紫色小点 = 球内空气分子，越抽越少', cur <= 0.6 ? '红色箭头：外部大气压把两半球压紧' : '球内还有空气时 Δp 较小，还压不紧'],
+      bg: 'rgba(243,229,245,0.95)', stroke: '#CE93D8', color: '#4A148C',
+    })
+    return
+  }
+  // step 2 / 3：真空半球
+  ctx.save()
+  ctx.translate(MAG_BX, MAG_BY)
+  drawMagdeburg(ctx, { rCm: 20, clock, pressureArrows: true, cutaway: true, vacuum: true })
+  ctx.restore()
+  if (step === 2) {
+    drawBanner(ctx, '🧮 算一算：拉开要多大拉力？', 'R = 20 cm、真空：F = Δp·S = Δp·πR²', 340)
+    const rows = [
+      ['① 受力面积 S = πR²', 'S = π × (0.20 m)² ≈ 0.1257 m² = 1256.64 cm²'],
+      ['② 压强差 Δp = p外 − p内', 'Δp = 101325 Pa − 0 Pa = 101325 Pa'],
+      ['③ 拉力 F = Δp · S', 'F ≈ 101325 × 0.1257 ≈ 12733 N ≈ 12.7 kN'],
+      ['④ 相当于多重？', '≈ 1.27 t 物体的重力（g = 10 N/kg）'],
+    ]
+    card(ctx, 18, -150, 322, 246, { r: 12, fill: 'rgba(255,255,255,0.96)', stroke: '#D6E0EA', lw: 1.3 })
+    txt(ctx, 'F = Δp·S = (p外 − p内)·πR²', 179, -132, { color: '#263238', fs: 12.4, weight: 800, align: 'center' })
+    rows.forEach((r, i) => {
+      if (i >= st.rows) return
+      const yy = -106 + i * 52
+      txt(ctx, r[0], 34, yy, { color: '#00695C', fs: 10, weight: 800 })
+      txt(ctx, r[1], 34, yy + 17, { color: i === 3 ? '#E65100' : '#37474F', fs: 9.4, weight: 800, font: MONO })
+    })
+    if (st.rows === 4) {
+      txt(ctx, '理想模型（不计摩擦与自重）：1.27 t 是按 g = 10 折算的重力', 179, 81, { color: '#8A5A00', fs: 8.2, weight: 700, align: 'center' })
+    }
+  } else {
+    drawBanner(ctx, '⚠️ 易错辨析', '是“压”不是“吸” · F ∝ R² · 不真空 F 变小', 340)
+    const inf = MAG3_TXT[st.idx]
+    drawPanel(ctx, 54, -50, 286, {
+      title: inf.t, lines: inf.l, titleFs: 11, fs: 9.2, lineH: 13.6,
+      bg: 'rgba(255,235,238,0.95)', stroke: '#EF9A9A', color: '#C62828',
+    })
+  }
+}
+
+function drawScene(ctx, st, sub, step, clock) {
+  if (sub === 'torricelli') drawTorrT1(ctx, st, step, clock)
+  else if (sub === 'altitude') drawAltT1(ctx, st, step, clock)
+  else drawMagT1(ctx, st, step, clock)
+}
+
+/* ================================================================== */
 export default function AtmosphericPressureScene() {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900)
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined' && window.innerHeight > window.innerWidth)
+  useEffect(() => {
+    const onResize = () => {
+      setCompact(window.innerWidth <= 900)
+      setPortrait(window.innerHeight > window.innerWidth)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
+  const [tab, setTab] = useState(initialTab)
+  const [labKey, setLabKey] = useState(0)
+  const S = useRef({ tab: initialTab, sub: 'torricelli', step: 0, t: 0, run: false, dinged: false })
   const canvasRef = useRef(null)
-  const animRef = useRef(null)
-  const [mode, setMode] = useState('torricelli')
-  const [extKpa, setExtKpa] = useState(STD_ATM_PA / 1000)
-  const [tubeTilt, setTubeTilt] = useState(false)
-  const [tubeWidth, setTubeWidth] = useState(26)
-  const [airLeak, setAirLeak] = useState(false)
-  const [tubeFailed, setTubeFailed] = useState(false)
-  const [altitude, setAltitude] = useState(0)
-  const [sphereRadius, setSphereRadius] = useState(20)
-  const [innerKpa, setInnerKpa] = useState(0)
-  const [_tick, setTick] = useState(0) // 强制React刷新（面板实时数据）
+  const animRef = useRef(0)
+  const lastKey = useRef('')
+  const compactRef = useRef(compact)
+  compactRef.current = compact
+  const [, setTick] = useState(0)
+  const bump = () => setTick((x) => x + 1)
 
-  const S = useRef({
-    curHg: 760, tgtHg: 760, curAlt: 0, tgtAlt: 0,
-    pullF: 0, pulling: false, separated: false, sep: 0,
-    phase: 0,
-    tiltAnim: 0, tgtTilt: 0,   // 倾斜角动画
-    offsetAnim: 0, tgtOffset: 0, // 管深度偏移动画
-    failAnim: 0,
-    dragging: false, dragType: null, dragStartX: 0, dragStartY: 0, dragStartTilt: 0,
-  })
-
-  // 物理
-  const extPa = extKpa * 1000
-  const h0_mm = pressureToHgMm(extPa)
-  const pGasPa = airLeak ? AIR_LEAK_RATIO * extPa : 0
-  const h_mm = tubeFailed ? 0 : pressureToHgMm(extPa - pGasPa)
-  const theta = S.current.tiltAnim
-  const L_mm = tubeTilt ? h_mm / Math.cos(theta) : h_mm
-
-  // 马德堡
-  const extPaM = (S.current.curHg / STD_HG_MM) * STD_ATM_PA
-  const intPaM = innerKpa * 1000
-  const deltaPa = Math.max(0, extPaM - intPaM)
-  const sphereA = Math.PI * (sphereRadius * 1e-2) ** 2
-  const reqF = deltaPa * sphereA
-  const isStd = Math.abs(extPaM - STD_ATM_PA) < 500
-  const isVac = intPaM < 500
-
-  // 模式切换
   useEffect(() => {
-    const s = S.current
-    if (mode === 'torricelli') { s.tgtHg = STD_HG_MM; s.tgtOffset = 0; s.tgtTilt = 0; setTubeFailed(false) }
-    else if (mode === 'altitude') { s.tgtAlt = altitude; s.tgtHg = altitudeToHgMm(altitude) }
-    else if (mode === 'magdeburg') { s.pullF = 0; s.separated = false; s.sep = 0 }
-  }, [mode])
-
-  useEffect(() => { if (mode === 'torricelli') S.current.tgtHg = h_mm }, [mode, h_mm])
-  useEffect(() => { if (mode === 'altitude') { S.current.tgtAlt = altitude; S.current.tgtHg = altitudeToHgMm(altitude) } }, [mode, altitude])
-  useEffect(() => {
-    const s = S.current
-    s.tgtTilt = tubeTilt ? 0.45 : 0
-    // 倾斜时自动下压管口，保证整个椭圆切面浸没
-    const autoOffset = tubeWidth / 2 * Math.sin(s.tgtTilt) + 6
-    s.tgtOffset = tubeTilt ? autoOffset : 0
-  }, [tubeTilt, tubeWidth])
-  useEffect(() => { setTubeFailed(false); S.current.tgtOffset = 0 }, [extKpa, airLeak])
-
-  // 渲染循环 + 拖拽
-  useEffect(() => {
+    if (tab !== 1) return undefined
     const canvas = canvasRef.current
-    if (!canvas) return
+    if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
-    let W = 0, H = 0
-    function resize() {
-      const r = { width: canvas.clientWidth, height: canvas.clientHeight }
-      const dpr = devicePixelRatio || 1
-      canvas.width = Math.max(1, r.width * dpr)
-      canvas.height = Math.max(1, r.height * dpr)
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      W = r.width; H = r.height
+    const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
+    const resize = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      R.k = k
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      R.W = width / k
+      R.H = height / k
     }
     resize()
+    window.addEventListener('resize', resize)
 
-    const loop = () => {
+    let last = performance.now()
+    const loop = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
       const s = S.current
-      s.phase += 0.016
-      s.curHg += (s.tgtHg - s.curHg) * 0.05
-      s.curAlt += (s.tgtAlt - s.curAlt) * 0.05
-      s.tiltAnim += (s.tgtTilt - s.tiltAnim) * 0.15
-      // 每4帧强制React刷新，同步面板角度数据
-      if (Math.floor(s.phase * 60) % 4 === 0) setTick(t => t + 1)
-      // 倾斜越大，管子自动下扎越深，保证管口椭圆切面全部浸没
-      const autoDepth = tubeWidth / 2 * Math.sin(s.tiltAnim) + 6
-      if (s.tiltAnim > 0.02) s.tgtOffset = Math.max(s.tgtOffset, autoDepth)
-      s.offsetAnim += (s.tgtOffset - s.offsetAnim) * 0.12
-      if (tubeFailed) s.failAnim = Math.min(1, s.failAnim + 0.02)
-      else s.failAnim = Math.max(0, s.failAnim - 0.05)
-
-      if (mode === 'magdeburg') {
-        if (s.pulling && !s.separated) { s.pullF += 1.2; if (s.pullF >= reqF && reqF > 0) s.separated = true }
-        else if (!s.pulling && !s.separated) { s.pullF *= 0.93; if (s.pullF < 0.5) s.pullF = 0 }
-        if (s.separated) s.sep += (120 - s.sep) * 0.04
-        else s.sep = Math.min(8, s.pullF / Math.max(1, reqF) * 8)
+      if (s.run) {
+        s.t += dt
+        const dur = DUR[s.sub][s.step] || 0
+        if (s.t >= dur) s.t = dur
       }
+      const st = demoState(s.sub, s.step, s.t, s.run)
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.restore()
+      ctx.save()
+      ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, { ...st, t: s.t }, s.sub, s.step, now / 1000)
+      ctx.restore()
 
-      try {
-        ctx.clearRect(0, 0, W, H)
-        ctx.fillStyle = '#f8f8f8'; ctx.fillRect(0, 0, W, H)
-        if (mode === 'torricelli') drawTorr(ctx, W, H, s, { h0_mm, h_mm, pGasPa, tubeTilt, airLeak, tubeFailed, tubeWidth, extKpa })
-        else if (mode === 'altitude') drawAlt(ctx, W, H, s)
-        else if (mode === 'magdeburg') drawMag(ctx, W, H, s, { sphereRadius, extPaM, deltaPa, reqF, isStd, isVac })
-      } catch (e) { console.error(e) }
-
+      if (s.run && st.done && !s.dinged) {
+        s.dinged = true
+        ding(1)
+      }
+      const key = `${s.sub}|${s.step}|${st.done ? 1 : 0}|${st.hl || ''}|${st.idx != null ? st.idx : ''}|${st.settled ? 1 : 0}|${st.rows != null ? st.rows : ''}|${st.shown != null ? st.shown : ''}|${Math.floor(s.t * 8)}`
+      if (key !== lastKey.current) {
+        lastKey.current = key
+        bump()
+      }
       animRef.current = requestAnimationFrame(loop)
     }
-    loop()
-
-    // 拖拽
-    function pos(e) { return eventToCanvas(canvas, e) }
-    function layout() {
-      const tankY = H * 0.72, tbX = W * 0.42 + 35, tbY = tankY + S.current.offsetAnim
-      return { tankY, tbX, tbY }
-    }
-    function hitTest(mx, my) {
-      if (mode !== 'torricelli' || tubeFailed) return null
-      const { tbX, tbY } = layout()
-      const a = S.current.tiltAnim, cosA = Math.cos(a), sinA = Math.sin(a)
-      const tLen = 260
-      const topX = tbX - sinA * tLen, topY = tbY - cosA * tLen
-      if (Math.hypot(mx - topX, my - topY) < 35) return 'rotate'
-      const dx = mx - tbX, dy = my - tbY
-      const along = -dx * sinA + -dy * cosA, perp = Math.abs(dx * cosA - dy * sinA)
-      if (along > 10 && along < tLen && perp < 28) return 'drag'
-      return null
-    }
-    function onDown(e) {
-      const p = pos(e), hit = hitTest(p.x, p.y)
-      if (hit) {
-        const s = S.current; s.dragging = true; s.dragType = hit
-        s.dragStartX = p.x; s.dragStartY = p.y; s.dragStartTilt = s.tgtTilt
-        canvas.style.cursor = hit === 'rotate' ? 'crosshair' : 'grabbing'
-        e.preventDefault()
-      }
-    }
-    function onMove(e) {
-      const p = pos(e), s = S.current
-      if (s.dragging) {
-        if (s.dragType === 'rotate') {
-          const { tbX, tbY } = layout()
-          const a = Math.atan2(tbX - p.x, tbY - p.y)
-          const clampedAngle = Math.max(0, Math.min(Math.PI / 3, a))
-          s.tgtTilt = clampedAngle
-          // 倾斜越大，管子自动下扎越深，保证管口椭圆切面全部浸没
-          const autoDepth = tubeWidth / 2 * Math.sin(clampedAngle) + 6
-          s.tgtOffset = Math.max(s.tgtOffset, autoDepth)
-        } else if (s.dragType === 'drag') {
-          const dy = p.y - s.dragStartY
-          s.tgtOffset = Math.max(0, Math.min(40, dy))
-          if (s.tgtOffset > 35) setTubeFailed(true)
-        }
-        e.preventDefault()
-      } else {
-        const hit = hitTest(p.x, p.y)
-        canvas.style.cursor = hit === 'rotate' ? 'crosshair' : hit === 'drag' ? 'grab' : 'default'
-      }
-    }
-    function onUp() { S.current.dragging = false; S.current.dragType = null; canvas.style.cursor = 'default' }
-
-    canvas.addEventListener('mousedown', onDown); canvas.addEventListener('mousemove', onMove)
-    canvas.addEventListener('mouseup', onUp); canvas.addEventListener('mouseleave', onUp)
-    canvas.addEventListener('touchstart', onDown, { passive: false }); canvas.addEventListener('touchmove', onMove, { passive: false })
-    canvas.addEventListener('touchend', onUp)
-    window.addEventListener('resize', resize)
+    animRef.current = requestAnimationFrame(loop)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null
+    if (ro) ro.observe(canvas)
     return () => {
-      canvas.removeEventListener('mousedown', onDown); canvas.removeEventListener('mousemove', onMove)
-      canvas.removeEventListener('mouseup', onUp); canvas.removeEventListener('mouseleave', onUp)
-      canvas.removeEventListener('touchstart', onDown); canvas.removeEventListener('touchmove', onMove)
-      canvas.removeEventListener('touchend', onUp)
-      window.removeEventListener('resize', resize)
       if (animRef.current) cancelAnimationFrame(animRef.current)
+      window.removeEventListener('resize', resize)
+      if (ro) ro.disconnect()
     }
-  }, [mode, sphereRadius, extPa, intPaM, deltaPa, reqF, isStd, isVac, h0_mm, h_mm, pGasPa, tubeTilt, airLeak, tubeWidth, extKpa, tubeFailed])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
 
-  const resetTube = () => { setTubeFailed(false); S.current.tgtOffset = 0; S.current.failAnim = 0 }
-  const resetSphere = () => { const s = S.current; s.pullF = 0; s.separated = false; s.sep = 0; s.pulling = false }
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    lastKey.current = ''
+    bump()
+  }
+  function chooseSub(k) {
+    const s = S.current
+    if (s.sub === k) return
+    s.sub = k
+    s.step = 0
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    lastKey.current = ''
+    bump()
+  }
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
+  }
+  function resetAll() {
+    if (S.current.tab === 2) {
+      setLabKey((k) => k + 1)
+      bump()
+      return
+    }
+    chooseStep(0)
+  }
+
+  const s = S.current
+  const sub = s.sub
+  const step = s.step
+  const st = demoState(sub, step, s.t, s.run)
+  const { done } = st
+  const running = s.run && !done
+  const L = LESSON[sub]
+
+  function primaryFn() {
+    ensureAudio()
+    const cur = S.current
+    const d = DUR[cur.sub][cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
+    } else {
+      cur.t = d
+      cur.run = true
+    }
+    bump()
+  }
+
+  const PRIMARY_IDLE = {
+    torricelli: ['▶ 演示：认器材（水银槽 → 玻璃管 → 水银 → 刻度尺）', '▶ 演示：灌满 → 放开 → 水银降到 760 mm', '▶ 演示：Ø8 → Ø16 → Ø24 mm，再倾斜到 30°', '▶ 演示：易错辨析（斜长 / 粗管 / 混空气）'],
+    altitude: ['▶ 演示：同一只气压计，从海平面带到珠峰会怎样？', '▶ 演示：海拔 0 → 3000 → 6000 → 8848 → 9000 m', '▶ 演示：读数据找规律（101.3 → 31.4 kPa）', '▶ 演示：应用与易错（高压锅 / 12 m 口诀）'],
+    magdeburg: ['▶ 演示：1654 年马德堡半球（16 匹马）', '▶ 演示：抽气 101.3 → 0 kPa，外部大气压压紧半球', '▶ 演示：算一算 F = Δp·S ≈ 12.7 kN', '▶ 演示：易错辨析（压不是吸 / F ∝ R²）'],
+  }
+  const PRIMARY_RUN = {
+    torricelli: ['正在演示：逐项点亮器材…', '正在演示：水银下降 → 停在 760 mm…', '正在演示：换管径 → 倾斜…', '正在演示：三个易错点…'],
+    altitude: ['正在演示：海平面 0 m 情境…', '正在演示：海拔逐档升高…', '正在演示：读出五个海拔的气压…', '正在演示：应用与易错…'],
+    magdeburg: ['正在演示：1654 年历史场景…', '正在演示：抽气 → 真空 → 压紧…', '正在演示：面积 → 压强差 → 拉力…', '正在演示：三个易错点…'],
+  }
+  const primaryLabel = !s.run ? PRIMARY_IDLE[sub][step] : done ? '↺ 再演示一次' : PRIMARY_RUN[sub][step]
+
+  /* ---- 顶栏实时数据（compact 3 项 / 桌面 3 项） ---- */
+  let liveItems
+  if (sub === 'torricelli') {
+    if (step === 0) {
+      liveItems = [['水银槽', 'Ø200 mm', C_TEAL], ['玻璃管', '1000 mm', C_BLUE], ['水银', 'ρ = 13.6 g/cm³', C_ORANGE]]
+    } else if (step === 1) {
+      liveItems = [['管内水银', st.settled ? '760.2 mm' : `下降中 ${st.h.toFixed(0)} mm`, C_BLUE], ['管顶', '真空', C_PURPLE], ['外界气压', '101.3 kPa', C_RED]]
+    } else if (step === 2) {
+      const Ls = st.tilt > 0.5 ? TORR_H0 / Math.cos((st.tilt * Math.PI) / 180) : TORR_H0
+      liveItems = [['管径 / 倾角', `Ø${st.tubeMm} mm · θ${st.tilt.toFixed(0)}°`, C_TEAL], ['竖直高度 h', '760.2 mm', C_BLUE], ['斜长 L', formatMmH(Ls), C_ORANGE]]
+    } else {
+      liveItems = [['易错点', `${st.idx + 1}/3`, C_RED], ['竖直高度 h', formatMmH(st.h), C_BLUE], ['管内', st.leak ? '混入空气 20 kPa' : '真空', C_PURPLE]]
+    }
+  } else if (sub === 'altitude') {
+    const info = altitudeInfo(st.altM)
+    if (step === 0) {
+      liveItems = [['海拔', '0 m', C_TEAL], ['大气压', formatKpa(info.pressurePa), C_BLUE], ['水银柱', formatHgMm(info.hgMm), C_ORANGE]]
+    } else if (step === 1) {
+      liveItems = [['海拔', formatAlt(info.altM), C_TEAL], ['大气压', formatKpa(info.pressurePa), C_BLUE], ['水银柱', formatHgMm(info.hgMm), C_ORANGE]]
+    } else if (step === 2) {
+      liveItems = [['海拔', '8848 m', C_TEAL], ['大气压', '31.4 kPa', C_BLUE], ['读数点', `${st.shown}/5`, C_ORANGE]]
+    } else {
+      liveItems = [['规律', '海拔↑ → 气压↓', C_BLUE], ['近地面', '≈12 m/mmHg', C_ORANGE], ['高原煮饭', '用高压锅', C_GREEN]]
+    }
+  } else if (step === 0) {
+    liveItems = [['年份', '1654 年', C_TEAL], ['半球', '直径 35.5 cm', C_ORANGE], ['拉开的马', '16 匹', C_PURPLE]]
+  } else if (step === 1) {
+    const cur = st.curKpa
+    liveItems = [['球内气压', `${cur.toFixed(1)} kPa`, C_PURPLE], ['大气压', '101.3 kPa', C_RED], ['压强差 Δp', `${(101.325 - cur).toFixed(1)} kPa`, C_BLUE]]
+  } else if (step === 2) {
+    liveItems = [['受力面积 S', '0.1257 m²', C_PURPLE], ['压强差 Δp', '101325 Pa', C_BLUE], ['所需拉力 F', '≈ 12.7 kN', C_ORANGE]]
+  } else {
+    liveItems = [['易错点', `${st.idx + 1}/3`, C_RED], ['本质', '大气压“压”紧', C_RED], ['F = Δp·πR²', 'F ∝ R²', C_ORANGE]]
+  }
+
+  const title = '大气压强'
+  const subName = SUBS.find((x) => x.key === sub).name
+  const compactLive = compact ? liveItems.map(([k, v, c]) => [k, v, c]) : liveItems
+
+  if (tab === 2) {
+    return (
+      <SceneShell
+        title={title}
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={HANDS_ON}
+      >
+        <NbAtmosphericLab key={labKey} />
+      </SceneShell>
+    )
+  }
 
   return (
-    <div style={st.container}>
-      <div style={st.header}>
-        <span style={st.title}>大气压强</span>
-        <span style={st.grade}>八年级</span>
-        <span style={st.formula}>p₀ = ρgh</span>
-      </div>
-      <div style={st.body}>
-        <div style={st.sidebar}>
-          <div style={st.card}>
-            <div style={st.cardTitle}>🔬 实验模式</div>
-            {[{ k: 'torricelli', l: '托里拆利实验', d: '水银气压计' },
-              { k: 'altitude', l: '海拔与气压', d: '气压随海拔变化' },
-              { k: 'magdeburg', l: '马德堡半球', d: '气压差原理' }].map(m => (
-              <button key={m.k} onClick={() => setMode(m.k)}
-                style={{ ...st.modeBtn, background: mode === m.k ? '#4A90D9' : '#f5f5f5', color: mode === m.k ? '#fff' : '#555', borderColor: mode === m.k ? '#4A90D9' : '#ddd' }}>
-                <div style={{ fontWeight: 600, fontSize: 12 }}>{m.l}</div>
-                <div style={{ fontSize: 10, opacity: 0.8 }}>{m.d}</div>
+    <SceneShell
+      title={title}
+      tab={tab}
+      onTabChange={changeTab}
+      onReset={resetAll}
+      tab1Label="📊 实验演示"
+      tab2Label="🔧 自己动手"
+    >
+      <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow} data-role="sub-rail">
+              <div style={styles.subRail}>
+                {SUBS.map((x) => (
+                  <button
+                    key={x.key}
+                    type="button"
+                    data-sub={x.key}
+                    style={{ ...styles.railBtn, ...(sub === x.key ? styles.railOn : null) }}
+                    onClick={() => chooseSub(x.key)}
+                  >
+                    {x.pill}
+                  </button>
+                ))}
+              </div>
+              <div style={styles.subRail}>
+                {STEPS[sub].map((item, i) => (
+                  <button
+                    key={item.short}
+                    type="button"
+                    data-step={i}
+                    style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
+                    {item.short}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {PRIMARY_IDLE[sub][step]}
               </button>
-            ))}
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
           </div>
-          <div style={st.card}>
-            <div style={st.cardTitle}>🎛️ 实验控制</div>
-            {mode === 'torricelli' && (<>
-              <div style={st.sliderGroup}>
-                <div style={st.sliderLabel}><span>外界大气压</span><span style={st.valBlue}>{extKpa.toFixed(1)} kPa</span></div>
-                <input type="range" min={40} max={120} step={0.5} value={extKpa} onChange={e => setExtKpa(+e.target.value)} style={{ ...st.slider, accentColor: '#4A90D9' }} />
-                <div style={st.range}>{(extPa / STD_ATM_PA * STD_HG_MM).toFixed(0)} mmHg</div>
+        </div>
+
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 12.8 } : null) }}>{compact ? '🧪 大气压强' : `🧪 大气压强 · ${subName}`}</div>
+                <div style={styles.panelSub}>{compact ? `${subName} · 第 ${step + 1}/4 步` : `${subName} · 第 ${step + 1}/4 步 · 控制变量法`}</div>
               </div>
-              <div style={st.readonlyBox}>
-                <span style={{ fontSize: 11, color: '#666' }}>真空理论高度 h₀</span>
-                <span style={{ fontSize: 18, fontWeight: 700, color: '#E6A800' }}>{h0_mm.toFixed(1)} mm</span>
-                <span style={{ fontSize: 9, color: '#aaa' }}>课本取760mm，微差来自ρ=13600, g=9.8取值</span>
-              </div>
-              <div style={st.sliderGroup}>
-                <div style={st.sliderLabel}><span>玻璃管粗细</span><span style={st.valBlue}>{tubeWidth}px</span></div>
-                <input type="range" min={16} max={50} step={2} value={tubeWidth} onChange={e => setTubeWidth(+e.target.value)} style={{ ...st.slider, accentColor: '#4A90D9' }} />
-                <div style={st.range}>验证：管粗细改变，竖直高度h不变</div>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6 }}>
-                <label style={st.cbLabel}><input type="checkbox" checked={tubeTilt} onChange={e => setTubeTilt(e.target.checked)} /><span>玻璃管倾斜（可拖管顶旋转）</span></label>
-                <label style={st.cbLabel}><input type="checkbox" checked={airLeak} onChange={e => setAirLeak(e.target.checked)} /><span>管内混入空气</span></label>
-              </div>
-              <div style={{ fontSize: 10, color: '#4A90D9', marginTop: 8 }}>💡 拖管身下压 · 拖管顶旋转</div>
-              {tubeFailed && (<div style={{ marginTop: 8 }}>
-                <div style={{ fontSize: 11, color: '#f44336', fontWeight: 700 }}>❌ 管口脱离液面，水银全部流出，实验失效！</div>
-                <button onClick={resetTube} style={{ ...st.resetBtn, marginTop: 6, width: '100%' }}>🔄 重新实验</button>
-              </div>)}
-            </>)}
-            {mode === 'altitude' && (
-              <div style={st.sliderGroup}>
-                <div style={st.sliderLabel}><span>海拔</span><span style={st.valGreen}>{altitude} m</span></div>
-                <input type="range" min={0} max={9000} step={100} value={altitude} onChange={e => setAltitude(+e.target.value)} style={{ ...st.slider, accentColor: '#4CAF50' }} />
+              <span style={styles.badge}>八年级</span>
+            </div>
+
+            <div style={styles.subRow} data-role="subs">
+              {SUBS.map((x) => (
+                <button
+                  key={x.key}
+                  type="button"
+                  data-sub={x.key}
+                  style={{ ...styles.subBtn, ...(sub === x.key ? styles.subOn : null), ...(compact ? styles.subBtnCompact : null) }}
+                  onClick={() => chooseSub(x.key)}
+                >
+                  {x.pill}
+                </button>
+              ))}
+            </div>
+
+            {!compact && (
+              <div style={styles.stepRow}>
+                {STEPS[sub].map((item, i) => (
+                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
+                ))}
               </div>
             )}
-            {mode === 'magdeburg' && (<>
-              <div style={st.sliderGroup}>
-                <div style={st.sliderLabel}><span>半球半径</span><span style={st.valOrange}>{sphereRadius} cm</span></div>
-                <input type="range" min={10} max={30} step={1} value={sphereRadius} onChange={e => { setSphereRadius(+e.target.value); resetSphere() }} style={{ ...st.slider, accentColor: '#FF9800' }} />
-              </div>
-              <div style={st.sliderGroup}>
-                <div style={st.sliderLabel}><span>球内气压</span><span style={st.valPurple}>{innerKpa.toFixed(1)} kPa</span></div>
-                <input type="range" min={0} max={Math.max(1, extPaM / 1000)} step={0.5} value={Math.min(innerKpa, extPaM / 1000)} onChange={e => { setInnerKpa(+e.target.value); resetSphere() }} style={{ ...st.slider, accentColor: '#9C27B0' }} />
-                {isVac && <div style={{ fontSize: 10, color: '#4A90D9', marginTop: 2 }}>🔵 球内接近真空</div>}
-              </div>
-              {!isStd && <div style={st.nonStd}>⚠ 当前为<strong>非标准大气压</strong></div>}
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                <button onMouseDown={() => { if (!S.current.separated) S.current.pulling = true }} onMouseUp={() => { S.current.pulling = false }} onMouseLeave={() => { S.current.pulling = false }} onTouchStart={e => { e.preventDefault(); if (!S.current.separated) S.current.pulling = true }} onTouchEnd={() => { S.current.pulling = false }} style={{ ...st.pullBtn, opacity: S.current.separated ? 0.5 : 1 }} disabled={S.current.separated}>🤏 {S.current.separated ? '已分开！' : '按住拉动'}</button>
-                {S.current.separated && <button onClick={resetSphere} style={st.resetBtn}>🔄 重新合上</button>}
-              </div>
-            </>)}
-          </div>
-          <div style={st.card}>
-            <div style={st.cardTitle}>📝 知识要点</div>
-            {mode === 'torricelli' && (<>
-              <div style={st.note}>① 托里拆利实验，历史上第一次测出大气压强的数值</div>
-              <div style={st.note}>② 标准大气压对应 760 mm 高水银柱</div>
-              <div style={st.note}>③ 玻璃管上方近乎真空（托里拆利真空），存在微量水银饱和蒸汽，初中简化为真空</div>
-              <div style={st.note}>④ 水银柱高度是<strong>竖直高度差</strong>，与管粗细、倾斜、上下移动无关。前提：管口始终不能离开液面</div>
-              <div style={st.note}>⑤ 玻璃管倾斜：竖直高度不变，但管内水银<strong>斜向液柱长度变大</strong></div>
-              <div style={st.note}>⑥ 管内混入空气 → p外=p气+ρgh → 水银柱变小 → 测量值偏小</div>
-            </>)}
-            {mode === 'altitude' && (<><div style={st.note}>① 海拔越高，气压越低</div><div style={st.note}>② 每升高约12m，气压降低1mmHg</div></>)}
-            {mode === 'magdeburg' && (<><div style={st.note}>① 马德堡半球实验1654年</div><div style={st.note}>② F=Δp·S，标准大气压+真空需16匹马</div><div style={st.note}>③ 大气压朝各个方向都存在</div></>)}
-          </div>
-        </div>
-        <div style={st.canvasArea}><canvas ref={canvasRef} style={st.canvas} /></div>
-        <div className="scene-side" style={st.rightPanel}>
-          <div style={st.panelCard}>
-            <div style={st.panelTitle}>📊 大气压分析</div>
-            <div style={st.section}><div style={st.sectionLabel}>标准大气压（常量）</div><div style={st.eq}>p₀ = 1.013×10⁵ Pa = 760 mmHg</div></div>
-            <div style={st.section}><div style={st.sectionLabel}>当前外部气压</div><div style={st.bigVal}>{(extPa / 1000).toFixed(1)} kPa</div><div style={st.subVal}>{(extPa / STD_ATM_PA * STD_HG_MM).toFixed(0)} mmHg</div></div>
-            {mode === 'torricelli' && (<>
-              <div style={st.section}><div style={st.sectionLabel}>真空理论高度 h₀</div><div style={st.calcBox}>h₀ = p/(ρg) = <strong>{h0_mm.toFixed(1)}</strong> mm<div style={{ fontSize: 9, color: '#aaa', marginTop: 2 }}>课本取760mm，微差来自ρ/g取值</div></div></div>
-              {airLeak && (<>
-                <div style={st.section}><div style={st.sectionLabel}>管内气体压强</div><div style={{ fontSize: 14, fontWeight: 700, color: '#9C27B0' }}>{(pGasPa / 1000).toFixed(1)} kPa</div></div>
-                <div style={st.section}><div style={st.sectionLabel}>分压公式</div><div style={st.calcBox}>p外 = p_gas + ρgh<br />h = (p外−p_gas)/(ρg) = <strong style={{ color: '#FF6B6B' }}>{h_mm.toFixed(1)} mm</strong></div></div>
-              </>)}
-              {!airLeak && <div style={st.section}><div style={st.sectionLabel}>实际竖直高度 h</div><div style={{ fontSize: 16, fontWeight: 700, color: '#E6A800' }}>{h_mm.toFixed(1)} mm</div></div>}
-              {tubeTilt && !tubeFailed && (
-                <div style={st.section}><div style={st.sectionLabel}>倾斜管液柱</div>
-                  <div style={{ fontSize: 12, color: '#555' }}>倾斜角 θ = <strong>{(theta * 180 / Math.PI).toFixed(1)}°</strong></div>
-                  <div style={{ fontSize: 12, color: '#555', marginTop: 2 }}>竖直高度 h = <strong>{h_mm.toFixed(1)}</strong> mm（不变）</div>
-                  <div style={{ fontSize: 12, color: '#FF9800', marginTop: 2 }}>斜向液柱 L = h/cosθ = <strong>{L_mm.toFixed(1)}</strong> mm（变长）</div>
+
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+              {compactLive.map(([k, v, color]) => (
+                <div key={k} style={styles.liveItem}>
+                  <span>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5, whiteSpace: compact ? 'nowrap' : 'normal' }}>{v}</b>
                 </div>
-              )}
-              <div style={st.warning}>⚠ 水银柱高度是<strong>竖直高度</strong>，与管粗细、倾斜无关<br />前提：管口始终不离开水银槽液面<br />⚠ 若管口离开液面，水银全部流出，实验失效</div>
-            </>)}
-            {mode === 'altitude' && (<>
-              <div style={st.section}><div style={st.sectionLabel}>海拔信息</div>
-                <R label="海拔" v={`${altitude} m`} c="#4CAF50" />
-                <R label="气压" v={`${(Math.max(0, STD_HG_MM - altitude / 12)).toFixed(0)} mmHg`} c="#4A90D9" />
-                <R label="" v={`${(Math.max(0, STD_HG_MM - altitude / 12) / STD_HG_MM * STD_ATM_PA / 1000).toFixed(1)} kPa`} c="#4A90D9" />
-              </div>
-            </>)}
-            {mode === 'magdeburg' && (<>
-              <div style={st.section}><div style={st.sectionLabel}>球内气压</div><div style={{ fontSize: 16, fontWeight: 700, color: '#9C27B0' }}>{innerKpa.toFixed(1)} kPa</div></div>
-              <div style={st.section}><div style={st.sectionLabel}>拉开所需拉力</div><div style={st.forceBox}><span style={{ fontSize: 22, fontWeight: 700, color: '#f44336' }}>{reqF >= 1000 ? (reqF / 1000).toFixed(2) + ' kN' : reqF.toFixed(1) + ' N'}</span><span style={{ fontSize: 10, color: '#999' }}>≈ {(reqF / 9.8).toFixed(0)} kgf</span></div></div>
-              {isStd && isVac && <div style={st.historyBox}>🐴 标准大气压+真空 → 需16匹马！</div>}
-            </>)}
-            {mode !== 'torricelli' && <div style={st.warning}>⚠ 760mmHg是海平面标准值。</div>}
+              ))}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0"><RichText text={L.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={L.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={L.apparatus} /></Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {L.guide[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {L.notes[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={L.conclusion[step]} /></div></Section>
           </div>
-        </div>
+
+          <div style={styles.sideFooter}>
+            <button
+              type="button"
+              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
+            </button>
+            <div style={styles.footNote}>{L.foot}</div>
+          </div>
+        </aside>
       </div>
-    </div>
+    </SceneShell>
   )
 }
 
-function R({ label, v, c }) { return <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}><span style={{ color: '#666' }}>{label}</span><span style={{ color: c, fontWeight: 700 }}>{v}</span></div> }
-
-/* ==================== 托里拆利 ==================== */
-function drawTorr(ctx, W, H, s, p) {
-  if (W < 10 || H < 10) return
-  const { h0_mm, h_mm, pGasPa, airLeak, tubeFailed, tubeWidth } = p
-
-  const tankCX = W * 0.42, tankY = H * 0.72, tankW = 170, tankH = 50
-  const maxPx = H * 0.48
-  const h0px = Math.max(0, Math.min(h0_mm / 800 * maxPx, maxPx))
-  const hpx = Math.max(0, Math.min(h_mm / 800 * maxPx, maxPx))
-  const tw = tubeWidth
-  const angle = Math.max(0, Math.min(s.tiltAnim, Math.PI / 3))
-  const cosA = Math.cos(angle) || 1, sinA = Math.sin(angle) || 0
-  const tbX = tankCX + 35, tbY = tankY + Math.max(0, s.offsetAnim || 0)
-  const failScale = tubeFailed ? Math.max(0, 1 - (s.failAnim || 0)) : 1
-  const actualHpx = Math.max(0, hpx * failScale)
-  const tLen = Math.min(h0px / cosA + 30, maxPx * 1.3)
-
-  // ---- 水银槽 ----
-  ctx.fillStyle = '#b0b0b0'
-  ctx.beginPath(); ctx.roundRect(tankCX - tankW / 2, tankY, tankW, tankH, [0, 0, 8, 8]); ctx.fill()
-  ctx.strokeStyle = '#888'; ctx.lineWidth = 2
-  ctx.beginPath(); ctx.roundRect(tankCX - tankW / 2, tankY, tankW, tankH, [0, 0, 8, 8]); ctx.stroke()
-  const hgG = ctx.createLinearGradient(0, tankY, 0, tankY + tankH)
-  hgG.addColorStop(0, '#c0c0c0'); hgG.addColorStop(1, '#999')
-  ctx.fillStyle = hgG; ctx.fillRect(tankCX - tankW / 2 + 4, tankY + 2, tankW - 8, tankH - 6)
-
-  // 液面基准线
-  ctx.strokeStyle = 'rgba(100, 150, 255, 0.5)'; ctx.lineWidth = 1.5; ctx.setLineDash([8, 5])
-  ctx.beginPath(); ctx.moveTo(16, tankY + 2); ctx.lineTo(W - 16, tankY + 2); ctx.stroke(); ctx.setLineDash([])
-  ctx.fillStyle = 'rgba(100, 150, 255, 0.6)'; ctx.font = '9px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom'
-  ctx.fillText('← 槽液面基准线', 18, tankY - 2)
-
-  // 大气压箭头（只在槽液面）
-  for (let i = 0; i < 3; i++) {
-    const ax = tankCX - tankW / 2 + 10 + i * ((tankW - 20) / 2)
-    ctx.strokeStyle = '#4A90D9'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(ax, tankY - 22); ctx.lineTo(ax, tankY - 4); ctx.stroke()
-    ctx.fillStyle = '#4A90D9'
-    ctx.beginPath(); ctx.moveTo(ax, tankY - 2); ctx.lineTo(ax - 5, tankY - 10); ctx.lineTo(ax + 5, tankY - 10); ctx.closePath(); ctx.fill()
-  }
-  ctx.fillStyle = '#4A90D9'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
-  ctx.fillText('大气压 p₀ 压迫液面', tankCX, tankY - 26)
-
-  // ---- 玻璃管壁（旋转绘制）----
-  ctx.save(); ctx.translate(tbX, tbY); ctx.rotate(-angle)
-  ctx.strokeStyle = '#666'; ctx.lineWidth = 2.5
-  ctx.beginPath(); ctx.moveTo(-tw / 2, 0); ctx.lineTo(-tw / 2, -tLen); ctx.moveTo(tw / 2, 0); ctx.lineTo(tw / 2, -tLen); ctx.stroke()
-  ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-tw / 2 - 2, -tLen); ctx.lineTo(tw / 2 + 2, -tLen); ctx.stroke()
-  ctx.restore()
-
-  // ---- 管内水银（多边形方案：顶面水平，侧壁贴紧管内壁）----
-  if (actualHpx > 0.5) {
-    const hgSurfaceY = tbY - actualHpx // 水银液面世界Y（水平，不随管倾斜）
-
-    // 倾斜管壁的四角（世界坐标）
-    const mouthLx = tbX - cosA * tw / 2, mouthLy = tbY + sinA * tw / 2
-    const mouthRx = tbX + cosA * tw / 2, mouthRy = tbY - sinA * tw / 2
-
-    // 水银液面与左右管壁的交点（水平线 y=hgSurfaceY 切管壁）
-    const tL = (mouthLy - hgSurfaceY) / cosA
-    const tR = (mouthRy - hgSurfaceY) / cosA
-    const surfLx = mouthLx - sinA * tL, surfLy = hgSurfaceY
-    const surfRx = mouthRx - sinA * tR, surfRy = hgSurfaceY
-
-    // 水银多边形：管口左 → 沿左壁上到液面 → 水平跨到右壁交点 → 沿右壁下到管口右
-    ctx.beginPath()
-    ctx.moveTo(mouthLx, mouthLy)   // 管口左
-    ctx.lineTo(surfLx, surfLy)     // 左壁与液面交点
-    ctx.lineTo(surfRx, surfRy)     // 右壁与液面交点（水平液面）
-    ctx.lineTo(mouthRx, mouthRy)   // 管口右
-    ctx.closePath()
-
-    const hgG2 = ctx.createLinearGradient(surfLx, hgSurfaceY, surfRx, hgSurfaceY)
-    hgG2.addColorStop(0, '#aaa'); hgG2.addColorStop(0.5, '#d0d0d0'); hgG2.addColorStop(1, '#aaa')
-    ctx.fillStyle = hgG2
-    ctx.fill()
-    // 液面高光线
-    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(surfLx, surfLy); ctx.lineTo(surfRx, surfRy); ctx.stroke()
-
-    // 管顶内容（空气分子/真空标注）
-    const midX = (surfLx + surfRx) / 2
-    const tubeTopY = tbY - cosA * tLen
-    const airTop = tubeTopY + 6
-    const airBottom = hgSurfaceY
-    if (airLeak && !tubeFailed && failScale > 0.99 && airBottom - airTop > 20) {
-      const airCenterY = (airTop + airBottom) / 2
-      ctx.fillStyle = 'rgba(200, 220, 255, 0.2)'
-      ctx.fillRect(midX - tw / 3, airTop, tw * 2 / 3, airBottom - airTop)
-      ctx.fillStyle = 'rgba(100, 150, 220, 0.6)'
-      for (let i = 0; i < 14; i++) {
-        const dx = midX + Math.sin(s.phase * 1.8 + i * 2.3) * (tw / 3 - 3)
-        const dy = airTop + (airBottom - airTop) * (0.1 + (i / 14) * 0.8)
-        ctx.beginPath(); ctx.arc(dx, dy, 1.8, 0, Math.PI * 2); ctx.fill()
-      }
-      ctx.fillStyle = '#9C27B0'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'
-      ctx.fillText('空气↓', midX, airCenterY - 4)
-      ctx.fillText(`${(pGasPa / 1000).toFixed(1)}kPa`, midX, airCenterY + 10)
-    } else if (!airLeak && h_mm > 10 && !tubeFailed) {
-      ctx.fillStyle = '#4A90D9'; ctx.font = '11px sans-serif'; ctx.textAlign = 'center'
-      ctx.fillText('真空', midX, (airTop + airBottom) / 2)
-    }
-  }
-
-  // ---- 失败提示 ----
-  if (tubeFailed && s.failAnim > 0.3) {
-    ctx.fillStyle = 'rgba(244, 67, 54, 0.9)'; ctx.font = 'bold 15px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('❌ 管口脱离液面，水银全部流回，实验失效！', W / 2, H * 0.12)
-  }
-
-  // ---- 世界坐标标注 ----
-  if (h_mm > 2 && !tubeFailed && failScale > 0.99) {
-    const hgSurfaceY = tbY - actualHpx // 水银液面世界Y（水平）
-
-    // ① 黄色斜向虚线（沿管轴，从管口到水银面交点）
-    if (angle > 0.02) {
-      // 水银面与管中心线的交点
-      const tCenter = (tbY - hgSurfaceY) / cosA
-      const endX = tbX - sinA * tCenter
-      const endY = hgSurfaceY
-      ctx.strokeStyle = '#FF9800'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4])
-      ctx.beginPath(); ctx.moveTo(tbX, tbY); ctx.lineTo(endX, endY); ctx.stroke(); ctx.setLineDash([])
-      const lx = (tbX + endX) / 2 - 20, ly = (tbY + endY) / 2
-      ctx.fillStyle = '#FF9800'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'
-      const deg = (angle * 180 / Math.PI).toFixed(1)
-      ctx.fillText(`θ = ${deg}°`, lx, ly - 10)
-      ctx.fillText(`L = h/cosθ`, lx, ly + 4)
-      ctx.fillText(`= ${(h_mm / Math.cos(angle)).toFixed(1)} mm`, lx, ly + 18)
-    }
-
-    // ② 红色竖直虚线（从水银面垂直向下到槽液面）
-    const redX = tbX + (angle > 0.02 ? -sinA * (actualHpx / cosA) : 0) + tw / 2 + 20
-    ctx.strokeStyle = '#FF4444'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4])
-    ctx.beginPath(); ctx.moveTo(redX, hgSurfaceY); ctx.lineTo(redX, tankY + 2); ctx.stroke(); ctx.setLineDash([])
-    ctx.beginPath(); ctx.moveTo(redX - 5, hgSurfaceY); ctx.lineTo(redX + 5, hgSurfaceY)
-    ctx.moveTo(redX - 5, tankY + 2); ctx.lineTo(redX + 5, tankY + 2); ctx.stroke()
-    ctx.fillStyle = '#FF4444'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillText(`h = ${h_mm.toFixed(1)} mm`, redX + 8, (hgSurfaceY + tankY + 2) / 2)
-    ctx.font = '10px sans-serif'; ctx.fillText('（竖直高度）', redX + 8, (hgSurfaceY + tankY + 2) / 2 + 15)
-
-    // ③ 水银液面水平参考线（从管内延伸到右侧）
-    ctx.strokeStyle = 'rgba(100, 150, 255, 0.25)'; ctx.lineWidth = 1; ctx.setLineDash([6, 4])
-    const refLeftX = tbX - Math.cos(angle) * tw / 2 - 2
-    ctx.beginPath(); ctx.moveTo(refLeftX, hgSurfaceY); ctx.lineTo(W - 16, hgSurfaceY); ctx.stroke(); ctx.setLineDash([])
-    ctx.fillStyle = 'rgba(100, 150, 255, 0.5)'; ctx.font = '9px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'
-    ctx.fillText(`液面水平`, W - 20, hgSurfaceY - 3)
-  }
-
-  // 标题
-  ctx.fillStyle = '#333'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-  ctx.fillText('托里拆利实验', W / 2, H * 0.02)
-  ctx.fillStyle = '#888'; ctx.font = '11px sans-serif'
-  ctx.fillText(airLeak ? 'p外 = p_gas + ρgh' : 'p₀ = ρgh → h = p/(ρg)', W / 2, H * 0.02 + 18)
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
 }
 
-/* ---- 海拔与气压 ---- */
-function drawAlt(ctx, W, H, s) {
-  const cx = W / 2, mB = H * 0.8, mT = H * 0.15
-  const altNorm = Math.max(0, Math.min(s.curAlt / 9000, 1))
-  const pY = mB - altNorm * (mB - mT) // 红点Y坐标
-  const curHg = Math.max(0, s.curHg) // 气压钳位≥0
-
-  // 天空渐变
-  const sky = ctx.createLinearGradient(0, 0, 0, mB)
-  sky.addColorStop(0, '#87CEEB'); sky.addColorStop(1, '#e8f4f8')
-  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, mB)
-
-  // 山体
-  ctx.fillStyle = '#8B7355'
-  ctx.beginPath()
-  ctx.moveTo(cx - W * 0.35, mB); ctx.lineTo(cx - 20, mT)
-  ctx.lineTo(cx + 20, mT); ctx.lineTo(cx + W * 0.35, mB)
-  ctx.closePath(); ctx.fill()
-  // 雪顶
-  ctx.fillStyle = '#fff'
-  ctx.beginPath()
-  ctx.moveTo(cx - 30, mT + 30); ctx.lineTo(cx - 20, mT)
-  ctx.lineTo(cx + 20, mT); ctx.lineTo(cx + 30, mT + 30)
-  ctx.closePath(); ctx.fill()
-
-  // 左侧纵轴刻度线（0m/3000m/6000m/9000m）
-  for (let a = 0; a <= 9000; a += 3000) {
-    const y = mB - (a / 9000) * (mB - mT)
-    ctx.strokeStyle = 'rgba(0,0,0,0.2)'; ctx.lineWidth = 1; ctx.setLineDash([5, 5])
-    ctx.beginPath(); ctx.moveTo(50, y); ctx.lineTo(W - 90, y); ctx.stroke(); ctx.setLineDash([])
-    ctx.fillStyle = '#555'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillText(`${a}m`, 12, y)
-  }
-
-  // 红色海拔标记点（严格对应当前海拔高度）
-  const pX = cx + 40
-  ctx.fillStyle = '#FF6B6B'
-  ctx.beginPath(); ctx.arc(pX, pY - 16, 7, 0, Math.PI * 2); ctx.fill()
-  ctx.beginPath()
-  ctx.moveTo(pX, pY - 9); ctx.lineTo(pX - 8, pY + 5); ctx.lineTo(pX + 8, pY + 5)
-  ctx.closePath(); ctx.fill()
-  // 海拔标注
-  ctx.fillStyle = '#FF6B6B'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-  ctx.fillText(`海拔：${s.curAlt.toFixed(0)} m`, pX + 16, pY - 24)
-  // 气压标注
-  const curPa = curHg / STD_HG_MM * STD_ATM_PA
-  ctx.fillStyle = '#4A90D9'; ctx.font = '12px sans-serif'
-  ctx.fillText(`气压：${(curPa / 1000).toFixed(1)} kPa (${curHg.toFixed(0)} mmHg)`, pX + 16, pY - 6)
-
-  // 右侧蓝色气压计液柱（顶部白色=真空，蓝色=气压液柱）
-  const bX = W - 70, bW = 30, bB = mB - 20, bT = mT + 20, bH = bB - bT
-  const fillRatio = Math.max(0, Math.min(curHg / STD_HG_MM, 1)) // 0m满格，高空缩短
-  const fillH = bH * fillRatio
-
-  // 白色背景（真空区域）
-  ctx.fillStyle = '#f8f8f8'; ctx.fillRect(bX, bT, bW, bH)
-  // 蓝色液柱（从底部向上）
-  if (fillH > 0) {
-    const bG = ctx.createLinearGradient(0, bB - fillH, 0, bB)
-    bG.addColorStop(0, '#4A90D9'); bG.addColorStop(1, '#2196F3')
-    ctx.fillStyle = bG; ctx.fillRect(bX, bB - fillH, bW, fillH)
-  }
-  // 边框
-  ctx.strokeStyle = '#333'; ctx.lineWidth = 1.5; ctx.strokeRect(bX, bT, bW, bH)
-  // 标签
-  ctx.fillStyle = '#333'; ctx.font = '10px sans-serif'; ctx.textAlign = 'center'
-  ctx.textBaseline = 'bottom'; ctx.fillText('气压', bX + bW / 2, bT - 4)
-  ctx.textBaseline = 'top'; ctx.fillText(`${curHg.toFixed(0)}mmHg`, bX + bW / 2, bB + 4)
-  // 真空标注
-  if (fillH > 30) {
-    ctx.fillStyle = '#ccc'; ctx.font = '9px sans-serif'; ctx.textBaseline = 'middle'
-    ctx.fillText('真空', bX + bW / 2, bT + 10)
-  }
-}
-
-/* ---- 马德堡 ---- */
-function drawMag(ctx, W, H, s, p) {
-  const { sphereRadius, deltaPa: _deltaPa, reqF, isStd, isVac } = p
-  const cx = W / 2, cy = H * 0.42, r = Math.max(50, sphereRadius * 2.8), sep = s.sep
-  ctx.fillStyle = '#333'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('马德堡半球实验', cx, H * 0.04)
-  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; for (const sd of [-1, 1]) { const hx = cx + sd * sep; const x1 = hx + Math.cos(a) * (r + 22), y1 = cy + Math.sin(a) * (r + 22), x2 = hx + Math.cos(a) * (r + 6), y2 = cy + Math.sin(a) * (r + 6); ctx.strokeStyle = 'rgba(74,144,217,0.4)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.fillStyle = 'rgba(74,144,217,0.4)'; ctx.beginPath(); ctx.arc(x2, y2, 3, 0, Math.PI * 2); ctx.fill() } }
-  for (const sd of [-1, 1]) { const hx = cx + sd * sep; ctx.fillStyle = '#888'; ctx.beginPath(); if (sd < 0) ctx.arc(hx, cy, r, Math.PI * 0.5, Math.PI * 1.5); else ctx.arc(hx, cy, r, -Math.PI * 0.5, Math.PI * 0.5); ctx.closePath(); ctx.fill(); ctx.strokeStyle = '#555'; ctx.lineWidth = 2.5; ctx.beginPath(); if (sd < 0) ctx.arc(hx, cy, r, Math.PI * 0.5, Math.PI * 1.5); else ctx.arc(hx, cy, r, -Math.PI * 0.5, Math.PI * 0.5); ctx.closePath(); ctx.stroke() }
-  if (sep < 3) { ctx.strokeStyle = '#444'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r); ctx.stroke() }
-  if (s.pullF > 2 && !s.separated) { for (const sd of [-1, 1]) { const x = cx + sd * (sep + r + 12); const len = Math.min(60, s.pullF / Math.max(1, reqF) * 60); ctx.strokeStyle = s.pullF >= reqF ? '#4CAF50' : '#FF6B6B'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x, cy); ctx.lineTo(x + sd * len, cy); ctx.stroke(); ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(x + sd * len, cy); ctx.lineTo(x + sd * (len - 8), cy - 5); ctx.lineTo(x + sd * (len - 8), cy + 5); ctx.closePath(); ctx.fill(); ctx.font = 'bold 11px sans-serif'; ctx.textAlign = sd > 0 ? 'left' : 'right'; ctx.fillText(`F=${s.pullF.toFixed(0)}N`, x + sd * (len + 4), cy - 6) } }
-  if (s.separated) { ctx.fillStyle = '#4CAF50'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('🔓 半球已分开！', cx, cy + r + 28) }
-  else if (s.pullF > 2) { ctx.fillStyle = '#FF6B6B'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(`🔒 拉力不足（还差 ${Math.max(0, reqF - s.pullF).toFixed(0)} N）`, cx, cy + r + 28) }
-  else { ctx.fillStyle = '#888'; ctx.font = '12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('按住"拉动"按钮', cx, cy + r + 28) }
-  if (isStd && isVac && !s.separated) { ctx.fillStyle = '#E65100'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('🐴 标准大气压+真空 → 需16匹马！', cx, cy + r + 48) }
-}
-
-/* ==================== 样式 ==================== */
-const st = {
-  container: { display: 'flex', flexDirection: 'column', height: '100vh', background: '#f0f0f0', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
-  header: { display: 'flex', alignItems: 'center', gap: 12, padding: '8px 16px', background: '#fff', borderBottom: '1px solid #ddd', flexShrink: 0 },
-  title: { fontSize: 16, fontWeight: 700, color: '#333' }, grade: { fontSize: 11, color: '#fff', background: '#4A90D9', borderRadius: 4, padding: '2px 8px' },
-  formula: { fontSize: 13, fontWeight: 600, color: '#E6A800', fontFamily: 'serif', marginLeft: 'auto' },
-  body: { flex: 1, display: 'flex', overflow: 'hidden' },
-  sidebar: { width: 260, flexShrink: 0, display: 'flex', flexDirection: 'column', gap: 8, padding: 10, overflow: 'auto', borderRight: '1px solid #ddd', background: '#fafafa' },
-  card: { background: '#fff', borderRadius: 8, padding: 12, border: '1px solid #e0e0e0' }, cardTitle: { fontSize: 13, fontWeight: 700, color: '#333', marginBottom: 10 },
-  modeBtn: { display: 'block', width: '100%', padding: '8px 10px', marginBottom: 6, borderRadius: 6, border: '1px solid #ddd', cursor: 'pointer', textAlign: 'left' },
-  sliderGroup: { marginBottom: 12 }, sliderLabel: { display: 'flex', justifyContent: 'space-between', fontSize: 12, color: '#444', marginBottom: 4 },
-  valBlue: { color: '#4A90D9', fontWeight: 700 }, valGreen: { color: '#4CAF50', fontWeight: 700 }, valOrange: { color: '#FF9800', fontWeight: 700 }, valPurple: { color: '#9C27B0', fontWeight: 700 },
-  slider: { width: '100%' }, range: { fontSize: 10, color: '#999', marginTop: 2 },
-  readonlyBox: { display: 'flex', flexDirection: 'column', gap: 2, background: '#FFF8E1', borderRadius: 6, padding: '8px 12px', marginTop: 4, border: '1px solid #FFE082' },
-  cbLabel: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#444', cursor: 'pointer' },
-  nonStd: { fontSize: 10, color: '#E65100', background: '#FFF3E0', borderRadius: 4, padding: '5px 8px', border: '1px solid #FFE0B2', marginBottom: 8 },
-  pullBtn: { flex: 1, padding: '12px', borderRadius: 6, border: '1px solid #FF9800', background: '#FFF3E0', color: '#E65100', fontWeight: 700, fontSize: 13, cursor: 'pointer' },
-  resetBtn: { padding: '10px 14px', borderRadius: 6, border: '1px solid #4A90D9', background: '#E3F2FD', color: '#1565C0', fontWeight: 600, fontSize: 12, cursor: 'pointer' },
-  note: { fontSize: 11, color: '#555', lineHeight: 1.6, marginBottom: 5 },
-  canvasArea: { flex: 1, display: 'flex', overflow: 'hidden', background: '#fff' }, canvas: { flex: 1, width: '100%' },
-  rightPanel: { width: 260, flexShrink: 0, padding: 10, overflow: 'auto', borderLeft: '1px solid #ddd', background: '#fafafa' },
-  panelCard: { background: '#fff', borderRadius: 8, padding: 14, border: '1px solid #e0e0e0' }, panelTitle: { fontSize: 14, fontWeight: 700, color: '#333', marginBottom: 12 },
-  section: { marginBottom: 14 }, sectionLabel: { fontSize: 10, fontWeight: 700, color: '#888', marginBottom: 6, textTransform: 'uppercase', letterSpacing: 1 },
-  bigVal: { fontSize: 24, fontWeight: 700, color: '#4A90D9' }, subVal: { fontSize: 12, color: '#888', marginTop: 2 },
-  eq: { fontSize: 12, color: '#555', fontFamily: 'serif', marginBottom: 2 },
-  calcBox: { background: '#f8f8f8', borderRadius: 6, padding: '8px 12px', fontFamily: 'serif', fontSize: 13, color: '#333', lineHeight: 1.8 },
-  forceBox: { display: 'flex', flexDirection: 'column', gap: 2, background: '#FFF8E1', borderRadius: 6, padding: '10px 12px', alignItems: 'center' },
-  historyBox: { fontSize: 11, color: '#E65100', background: '#FFF8E1', borderRadius: 6, padding: '8px 10px', border: '1px solid #FFE082', marginBottom: 10, lineHeight: 1.5 },
-  warning: { fontSize: 10, color: '#E65100', background: '#FFF3E0', borderRadius: 4, padding: '6px 8px', lineHeight: 1.5, border: '1px solid #FFE0B2' },
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 6, flex: '0 0 auto' },
+  subRail: { display: 'flex', gap: 4, flexWrap: 'wrap' },
+  side: {
+    width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  subRow: { display: 'flex', gap: 5, marginBottom: 8, flexWrap: 'wrap' },
+  subBtn: { flex: '1 1 30%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 10.4, cursor: 'pointer', whiteSpace: 'nowrap' },
+  subBtnCompact: { flex: '1 1 0', minWidth: 0, fontSize: 9.2, padding: '6px 1px' },
+  subOn: { flex: '1 1 30%', border: '1.5px solid #00897B', background: '#E0F2F1', color: '#00695C', borderRadius: 7, padding: '6px 2px', fontSize: 10.4, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4, marginBottom: 6 },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }

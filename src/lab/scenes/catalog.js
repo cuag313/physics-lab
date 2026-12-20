@@ -86,12 +86,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'atmosphericPressure',
     name: '大气压强',
-    description: '托里拆利实验、马德堡半球、标准大气压',
+    objective: '探究大气压强的测量、大小与变化',
+    description: '托里拆利实验测大气压、海拔与气压（ISA 标准大气）、马德堡半球（F = Δp·S）：三类四步演示 + 三子台实验台',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 2,
     grade: '八年级',
-    tags: ['托里拆利', '760mmHg', '标准大气压', '马德堡半球'],
+    tags: ['托里拆利', '760mmHg', '大气压与海拔', '马德堡半球'],
     examLevel: '★★★',
   },
   {
