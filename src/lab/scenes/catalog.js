@@ -62,13 +62,14 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'liquidPressure',
     name: '探究液体内部压强',
-    description: '用U形管压强计探究液体压强与深度、密度的关系',
+    objective: '探究液体内部压强与深度、密度的关系',
+    description: '用U形管压强计（转换法）探究液体压强与深度、方向、液体密度的关系，归纳 p = ρgh',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 2,
     grade: '八年级',
-    tags: ['U形管', '深度', '液体密度'],
-    examLevel: '★★',
+    tags: ['U形管压强计', '深度', '方向', '液体密度'],
+    examLevel: '★★★',
   },
   {
     key: 'pascalPrinciple',
