@@ -37,11 +37,12 @@ describe('pressureModel · 器材口径与几何', () => {
     expect(TABLE.topCm).toBeGreaterThan(2 * HOOK.diaCm)
   })
 
-  it('海绵 24×16×6 cm；凹陷上限 4.50 cm 小于海绵厚度（不触底）', () => {
+  it('海绵 24×16×6 cm；凹陷上限 3.00 cm 不超过桌腿长 4 cm（桌面不没入海绵）', () => {
     expect(SPONGE).toEqual({ lCm: 24, wCm: 16, hCm: 6 })
-    expect(INDENT_MAX_CM).toBe(4.5)
+    expect(INDENT_MAX_CM).toBe(3.0)
+    expect(INDENT_MAX_CM).toBeLessThanOrEqual(TABLE.legHCm * 0.75 + 1e-9)
     expect(INDENT_MAX_CM).toBeLessThan(SPONGE.hCm)
-    expect(SPONGE_K_CM_PER_PA).toBeCloseTo(0.0006, 12)
+    expect(SPONGE_K_CM_PER_PA).toBeCloseTo(0.0004, 12)
   })
 
   it('ORIENTS 两条：正放 legs、倒放 top', () => {
@@ -101,16 +102,17 @@ describe('pressureModel · 压力 / 压强 / 凹陷深度', () => {
     }
   })
 
-  it('凹陷深度 = k·p：正放 3.00 / 3.75 / 4.50 cm', () => {
-    expect(indentCm('legs', 0)).toBeCloseTo(3.0, 9)
-    expect(indentCm('legs', 1)).toBeCloseTo(3.75, 9)
-    expect(indentCm('legs', 2)).toBeCloseTo(4.5, 9)
+  it('凹陷深度 = k·p：正放 2.00 / 2.50 / 3.00 cm（最大时四腿仍露 1 cm）', () => {
+    expect(indentCm('legs', 0)).toBeCloseTo(2.0, 9)
+    expect(indentCm('legs', 1)).toBeCloseTo(2.5, 9)
+    expect(indentCm('legs', 2)).toBeCloseTo(3.0, 9)
+    expect(TABLE.legHCm - indentCm('legs', 2)).toBeCloseTo(1.0, 9)
   })
 
-  it('凹陷深度：倒放 0.1875 / 0.234375 / 0.28125 cm（很浅，与真实观感一致）', () => {
-    expect(indentCm('top', 0)).toBeCloseTo(0.1875, 9)
-    expect(indentCm('top', 1)).toBeCloseTo(0.234375, 9)
-    expect(indentCm('top', 2)).toBeCloseTo(0.28125, 9)
+  it('凹陷深度：倒放 0.125 / 0.15625 / 0.1875 cm（很浅，与真实观感一致）', () => {
+    expect(indentCm('top', 0)).toBeCloseTo(0.125, 9)
+    expect(indentCm('top', 1)).toBeCloseTo(0.15625, 9)
+    expect(indentCm('top', 2)).toBeCloseTo(0.1875, 9)
   })
 
   it('凹陷深度随压力单调增、随面积增大而减小，且从不超过上限/海绵厚度', () => {
@@ -155,6 +157,8 @@ describe('pressureModel · 格式化', () => {
     expect(formatArea(null)).toBe('—')
     expect(formatForce(2.5)).toBe('2.5 N')
     expect(formatIndent(3)).toBe('3.00 cm')
+    expect(formatIndent(0.125)).toBe('0.13 cm')
+    expect(formatIndent(0.15625)).toBe('0.16 cm')
     expect(formatIndent(0.1875)).toBe('0.19 cm')
     expect(formatIndent(null)).toBe('—')
   })
@@ -171,7 +175,7 @@ describe('pressureModel · 记录与结论判定', () => {
     expect(r.forceN).toBeCloseTo(2.5, 9)
     expect(r.areaCm2).toBe(4.0)
     expect(r.pressurePa).toBeCloseTo(6250, 6)
-    expect(r.indentCm).toBeCloseTo(3.75, 9)
+    expect(r.indentCm).toBeCloseTo(2.5, 9)
     expect(makeRecord('bad', 1)).toBeNull()
   })
 

@@ -5,7 +5,7 @@
  * 四步（抖音对标：反差钩子、控制变量、数据逐组出现、结论带「…一定时」）：
  *   ① 认器材（海绵 / 小桌 / 砝码 / 刻度尺 逐项点亮）
  *   ② 探究受力面积（压力 2.0 N 不变：正放 4.0 cm² → 倒放 64.0 cm²，p 5.00 kPa vs 312.5 Pa）
- *   ③ 探究压力（始终正放：0/1/2 个钩码 → F 2.0/2.5/3.0 N，p 5.00/6.25/7.50 kPa，凹陷 3.00/3.75/4.50 cm）
+ *   ③ 探究压力（始终正放：0/1/2 个钩码 → F 2.0/2.5/3.0 N，p 5.00/6.25/7.50 kPa，凹陷 2.00/2.50/3.00 cm）
  *   ④ 易错辨析（受力面积算错 / 压力≠重力 / 转换法 / 「切去一半」不能用）
  * 右侧六栏（实验目的 / 原理 / 器材 / 操作步骤 / 注意事项 / 实验结论）全部走 RichText，关键文字 **加粗**（每段 ≤2 处）。
  */
@@ -18,7 +18,7 @@ import {
   formatPa, formatArea, formatForce, formatIndent,
 } from './pressureModel'
 import {
-  SX, TOP_Y, SPONGE_W, RIM_Y, tableGeom,
+  SX, TOP_Y, SPONGE_W, TOP_DX, TOP_DY, RIM_Y, RULER_X, tableGeom,
   drawPressureRoom, drawBench, drawTable, card, txt, rr, tagC,
 } from './pressureRig'
 
@@ -89,13 +89,13 @@ const STEP_GUIDE = [
     '钩码每只 **0.5 N**（50 g），最多加 2 只；刻度尺量凹陷深度。',
   ],
   [
-    '保持压力不变（不加钩码，F = 2.0 N），小桌**正放**（四腿朝下）：S = 4.0 cm²，凹陷 **3.00 cm**。',
-    '只把朝向改为**倒放**（桌面朝下）：S = 64.0 cm²，凹陷 **0.19 cm**。',
+    '保持压力不变（不加钩码，F = 2.0 N），小桌**正放**（四腿朝下）：S = 4.0 cm²，凹陷 **2.00 cm**。',
+    '只把朝向改为**倒放**（桌面朝下）：S = 64.0 cm²，凹陷 **0.13 cm**。',
     '比较：压力相同时，**受力面积越小，压力作用效果越明显**。',
   ],
   [
     '保持**受力面积不变**（小桌始终正放，S = 4.0 cm²）。',
-    '三次凹陷：**3.00 → 3.75 → 4.50 cm**（压力 2.0 → 2.5 → 3.0 N）。',
+    '三次凹陷：**2.00 → 2.50 → 3.00 cm**（压力 2.0 → 2.5 → 3.0 N）。',
     '比较：受力面积相同时，**压力越大，压力作用效果越明显**。',
   ],
   [
@@ -126,8 +126,8 @@ const STEP_NOTES = [
 
 const CONCLUSION = [
   '器材：小桌 2.0 N、钩码 0.5 N/只 → 压力 F = **2.0 / 2.5 / 3.0 N**；受力面积 S：正放 **4.0 cm²**、倒放 64.0 cm²。',
-  '压力一定（2.0 N）：正放 4.0 cm² → 凹陷 3.00 cm；倒放 64.0 cm² → 凹陷 0.19 cm。**受力面积越小，作用效果越明显**。',
-  '受力面积一定（4.0 cm²）：压力 2.0 → 3.0 N，凹陷 3.00 → 3.75 → 4.50 cm，p 5.00 → 6.25 → 7.50 kPa。**压力越大，作用效果越明显**。',
+  '压力一定（2.0 N）：正放 4.0 cm² → 凹陷 2.00 cm；倒放 64.0 cm² → 凹陷 0.13 cm。**受力面积越小，作用效果越明显**。',
+  '受力面积一定（4.0 cm²）：压力 2.0 → 3.0 N，凹陷 2.00 → 2.50 → 3.00 cm，p 5.00 → 6.25 → 7.50 kPa。**压力越大，作用效果越明显**。',
   '压力的作用效果与**压力大小**和**受力面积**有关；压强 **p = F/S**，单位 Pa（1 Pa = 1 N/m²）。',
 ]
 
@@ -267,10 +267,10 @@ function drawStep0(ctx, st, clock) {
 
   if (st.hl >= 0 && st.hl <= 3) {
     const rings = [
-      [SX - 116, TOP_Y - 32, SPONGE_W + 26, 92], // 海绵
-      [g.fx - 44, g.slabTopY - 16, 100, 60], // 小桌
+      [SX - SPONGE_W / 2 - 8, TOP_Y - TOP_DY - 10, SPONGE_W + TOP_DX + 16, TOP_DY + 92], // 海绵（三面体）
+      [g.fx - 42, g.slabTopY - 18, 116, 66], // 小桌
       [g.weightCxs[0] - 16, g.weightBaseY - 34, 32, 38], // 钩码
-      [SX + SPONGE_W / 2 + 2, RIM_Y - 8, 26, 72], // 刻度尺
+      [RULER_X - 6, RIM_Y - 10, 28, 76], // 刻度尺
     ]
     const names = ['海绵（24×16×6 cm）', '小桌（重 2.0 N）', '钩码（0.5 N/只，2 只）', '刻度尺（0–6 cm）']
     const r = rings[st.hl]
@@ -496,7 +496,7 @@ function drawStep3(ctx) {
   txt(ctx, '✗ 8×8 = 64 cm² 是倒放时桌面的受力面积', -330, -110, { color: '#B71C1C', fs: 9.0, weight: 700 })
   // 迷你实验图（正放压入海绵）
   ctx.save()
-  ctx.translate(-287, -95)
+  ctx.translate(-281, -95)
   ctx.scale(0.42, 0.42)
   drawBench(ctx, { orient: 'legs', weights: 0, showRuler: false, showForce: false, showPressure: false })
   ctx.restore()
@@ -548,7 +548,7 @@ function drawStep3(ctx) {
   ctx.moveTo(28, deskY)
   ctx.lineTo(126, deskY)
   ctx.stroke()
-  ctx.translate(86.2, -103.7)
+  ctx.translate(86.2, -100)
   ctx.scale(0.6, 0.6)
   drawTable(ctx, tableGeom('legs', 0, 0))
   ctx.restore()
@@ -559,18 +559,18 @@ function drawStep3(ctx) {
   ctx.lineWidth = 2.2
   ctx.lineCap = 'round'
   ctx.beginPath()
-  ctx.moveTo(ax, -104)
-  ctx.lineTo(ax, -79)
+  ctx.moveTo(ax, -100)
+  ctx.lineTo(ax, -75)
   ctx.stroke()
   ctx.fillStyle = '#C62828'
   ctx.beginPath()
-  ctx.moveTo(ax, -71.5)
-  ctx.lineTo(ax - 4.4, -80.5)
-  ctx.lineTo(ax + 4.4, -80.5)
+  ctx.moveTo(ax, -67.5)
+  ctx.lineTo(ax - 4.4, -76.5)
+  ctx.lineTo(ax + 4.4, -76.5)
   ctx.closePath()
   ctx.fill()
   ctx.restore()
-  txt(ctx, 'F手', 82, -90, { color: '#C62828', fs: 9.2, weight: 800 })
+  txt(ctx, 'F手', 82, -88, { color: '#C62828', fs: 9.2, weight: 800 })
   txt(ctx, '✓ 水平静止：F = G（数值相等）', 124, -62, { color: '#2E6B23', fs: 8.8, weight: 800 })
   txt(ctx, '压力 ⊥ 接触面，作用在受力面上', 124, -44, { color: '#455A64', fs: 8.6, weight: 700 })
   txt(ctx, '施力、受力物体都不同 → 不是同一个力', 124, -26, { color: '#455A64', fs: 8.6, weight: 700 })
@@ -745,8 +745,8 @@ export default function PressureEffectScene() {
   ]
   const PRIMARY_RUN = [
     '正在演示：逐项点亮器材…',
-    '正在演示：3.00 cm → 0.19 cm…',
-    '正在演示：3.00 → 3.75 → 4.50 cm…',
+    '正在演示：2.00 cm → 0.13 cm…',
+    '正在演示：2.00 → 2.50 → 3.00 cm…',
     '正在演示：易错点与结论…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
@@ -770,7 +770,7 @@ export default function PressureEffectScene() {
         ['压强公式', 'p = F/S', C_GREEN],
       ]
 
-  const footNote = `口径：g 取 10 N/kg · 小桌 ${TABLE.weightN.toFixed(1)} N（200 g）· 钩码 0.5 N/只 · 正放 S = 4.0 cm² / 倒放 S = 64.0 cm² · p = F/S · 凹陷深度为教学示意（弹性限度内 d = 0.060 cm/kPa × p）`
+  const footNote = `口径：g 取 10 N/kg · 小桌 ${TABLE.weightN.toFixed(1)} N（200 g）· 钩码 0.5 N/只 · 正放 S = 4.0 cm² / 倒放 S = 64.0 cm² · p = F/S · 凹陷深度为教学示意（弹性限度内 d = 0.040 cm/kPa × p，上限 3.00 cm）`
   const title = '探究压力作用效果的影响因素'
 
   if (tab === 2) {
