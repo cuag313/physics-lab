@@ -227,7 +227,6 @@ function drawScene(ctx, L, S, clock) {
     drawEnergyApparatus(ctx, L, {
       parts: ALL_ON, powered: on, disp: S.disp, dots: shown, massG, clock,
       hand: S.sub === 'idle' || S.sub === 'powered',
-      letters: S.sub === 'stopped',
     })
     // 右侧读数
     const tNow = S.sub === 'idle' ? 0 : S.simT
@@ -259,18 +258,21 @@ function drawScene(ctx, L, S, clock) {
       pass: Math.abs(errPct) <= TOL_PCT,
     })
     y += 72
-    // 步骤提示卡
-    rr(ctx, px, y, pw, 62, 11)
+    // 步骤提示卡（高度按行数算：标题 + 4 行 + 上下留白，末行不再溢出卡片）
+    const steps = ['① 先接通电源：计时器 50 Hz 振动打点', '② 待打点稳定，再释放纸带（顺序不能反）', '③ 重锤带着纸带自由下落，纸带留下点迹', '④ 取下纸带：点选 A、B 两点 → 算 v → 记录']
+    const stepLH = 12.4
+    const stepH = 16 + steps.length * stepLH + 6
+    rr(ctx, px, y, pw, stepH, 11)
     ctx.fillStyle = 'rgba(255,248,231,0.95)'; ctx.fill()
     ctx.strokeStyle = '#FFE0A3'; ctx.lineWidth = 1.1; ctx.stroke()
-    txt(ctx, '🧭 操作顺序', px + 12, y + 14, { color: '#8A5A00', fs: 9.6, weight: 900 })
-    const steps = ['① 先接通电源：计时器 50 Hz 振动打点', '② 待打点稳定，再释放纸带（顺序不能反）', '③ 重锤带着纸带自由下落，纸带留下点迹', '④ 取下纸带：点选 A、B 两点 → 算 v → 记录']
+    txt(ctx, '🧭 操作顺序', px + 12, y + 15, { color: '#8A5A00', fs: 9.6, weight: 900 })
     steps.forEach((ln, i) => {
       const on2 = (S.sub === 'idle' && i === 0) || (S.sub === 'powered' && i === 1) || (S.sub === 'moving' && i === 2) || (S.sub === 'stopped' && i === 3)
-      txt(ctx, ln, px + 12, y + 28 + i * 11.6, { color: on2 ? '#E65100' : '#A1887F', fs: 8.6, weight: on2 ? 900 : 700 })
+      txt(ctx, ln, px + 12, y + 15 + (i + 1) * stepLH - 1.4, { color: on2 ? '#E65100' : '#A1887F', fs: 8.6, weight: on2 ? 900 : 700 })
     })
     drawEStatus(ctx, L, S.msg, S.tone)
-    txt(ctx, `50 Hz · T = 0.02 s · 画面慢放 ${SLOW_X}×（非真实时间）· 阻力 F_f = 0.054 N`, L.right - 14, L.bottom - 14, { color: '#B0BEC5', fs: 7.8, weight: 700, align: 'right' })
+    // 口径脚注放在状态条上方一行（状态条在 bottom−34..−10，长消息会横向盖住同一行的脚注）
+    txt(ctx, `50 Hz · T = 0.02 s · 画面慢放 ${SLOW_X}×（非真实时间）· 阻力 F_f = 0.054 N`, L.right - 14, L.bottom - 44, { color: '#B0BEC5', fs: 7.8, weight: 700, align: 'right' })
     return
   }
 

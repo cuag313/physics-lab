@@ -56,7 +56,7 @@ export function eGhostBox(L, part) {
     case 'supply': return { x: G.psuX - 5, y: G.psuY - 5, w: E_Y.PSU_W + 10, h: E_Y.PSU_H + 10 }
     case 'tape': return { x: G.xt - 12, y: E_Y.TAPE_TOP0 - 6, w: 24, h: E_Y.TAPE_H + 12 }
     case 'weight': return { x: G.xt - 13, y: E_Y.CLIP0 - 10, w: 26, h: 40 }
-    default: return { x: G.xt + 12, y: E_Y.HOLE - 2, w: 22, h: 96 }
+    default: return { x: G.xt + 19, y: E_Y.HOLE - 2, w: 21, h: 96 }
   }
 }
 
@@ -164,16 +164,16 @@ function drawSupply(ctx, L, powered, clock) {
   ctx.moveTo(X + W - 18, Y + 22)
   ctx.lineTo(X + W - 13.5, Y + 17.5)
   ctx.strokeStyle = '#ECEFF1'; ctx.lineWidth = 1.3; ctx.stroke()
-  // 电源指示灯
+  // 指示灯挪到「学生电源」字样与旋钮之间的空隙，光晕不再压住「源」字
   const pulse = 0.6 + 0.4 * Math.sin(clock * 5)
   if (powered) {
     ctx.beginPath()
-    ctx.arc(X + W - 36, Y + 14, 6.5, 0, Math.PI * 2)
+    ctx.arc(X + 58, Y + 15, 5, 0, Math.PI * 2)
     ctx.fillStyle = `rgba(102,255,140,${0.2 + 0.12 * pulse})`
     ctx.fill()
   }
   ctx.beginPath()
-  ctx.arc(X + W - 36, Y + 14, 3, 0, Math.PI * 2)
+  ctx.arc(X + 58, Y + 15, 2.4, 0, Math.PI * 2)
   ctx.fillStyle = powered ? `rgba(120,255,150,${0.8 + 0.2 * pulse})` : '#3E4A52'
   ctx.fill()
   // 顶部接线柱（红 / 黑）+ 底座
@@ -186,7 +186,8 @@ function drawSupply(ctx, L, powered, clock) {
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.8; ctx.stroke()
   }
   term(p0, '#E53935'); term(p1, '#1C1F22')
-  txt(ctx, powered ? '已通电' : '未通电', X + W / 2, Y + H - 6, { color: powered ? '#66FF9C' : '#8FA0AD', fs: 7.6, weight: 800, align: 'center' })
+  // 状态字在银色下边框上：用深色字（亮绿/浅灰在浅底上看不清）
+  txt(ctx, powered ? '已通电' : '未通电', X + W / 2, Y + H - 6, { color: powered ? '#1B5E20' : '#455A64', fs: 7.6, weight: 800, align: 'center' })
 }
 
 /* ================================================================== */
@@ -228,7 +229,8 @@ function drawStand(ctx, L) {
   // 底座护套（立杆根部）
   rr(ctx, xs - 6, rodB - 10, 12, 10, 2)
   ctx.fillStyle = '#455A64'; ctx.fill()
-  txt(ctx, '铁架台', xs - 40, T + 2, { color: '#FFD9A6', fs: 8.6, weight: 800, align: 'right' })
+  // 护套贴桌面处留空：标注放在底座右上方的暗场里，不被橙色桌面盖住
+  txt(ctx, '铁架台', xs + 12, T - 20, { color: '#FFD9A6', fs: 8.6, weight: 800 })
 }
 
 /* ================================================================== */
@@ -287,11 +289,11 @@ function drawTicker(ctx, L, powered, clock) {
     ctx.lineTo(xt + 14 + amp, y0 + 24)
     ctx.stroke()
   }
-  // 指示灯 + 铭牌
-  ctx.beginPath(); ctx.arc(x0 + 7, y0 + H - 8, 2.6, 0, Math.PI * 2)
+  // 指示灯（左上角，避开纸带与铭牌）
+  ctx.beginPath(); ctx.arc(x0 + 5.5, y0 + 5.5, 2.3, 0, Math.PI * 2)
   ctx.fillStyle = powered ? '#69F0AE' : '#4B5A63'; ctx.fill()
-  txt(ctx, '打点计时器', x0 + 12, y0 + H - 8, { color: '#37474F', fs: 7.4, weight: 800 })
-  txt(ctx, '50 Hz', x0 + E_Y.TICKER_W - 4, y0 + 13, { color: '#546E7A', fs: 6.6, weight: 800, font: MONO, align: 'right' })
+  // 铭牌写在机壳外的暗场里（纸带从机壳正中穿过，写在壳上必被压住/与刻度尺叠字）
+  txt(ctx, '打点计时器', xs - 10, y0 + 4, { color: '#E3EAEF', fs: 8.6, weight: 800, align: 'right' })
 }
 
 /* ================================================================== */
@@ -299,7 +301,8 @@ function drawTicker(ctx, L, powered, clock) {
 /* ================================================================== */
 function drawRuler(ctx, L) {
   const G = eGeom(L)
-  const rx = G.xt + 13
+  // 贴在计时器右侧（xt+22 起），不与机壳（右沿 xt+19.5）重叠，0 刻度线完整可见
+  const rx = G.xt + 22
   const ry = E_Y.HOLE - 2
   const rw = 15
   const rh = 92
@@ -378,7 +381,8 @@ function drawTapeAndWeight(ctx, L, o, parts) {
     ctx.beginPath(); ctx.ellipse(xt, wy + 0.6, 5.2, 1.6, 0, 0, Math.PI * 2)
     ctx.fillStyle = '#E8EEF2'; ctx.fill()
     if (!o.hideLabels) {
-      txt(ctx, `重锤 ${o.massG || 300} g`, xt + 12, wy + 8, { color: '#E3EAEF', fs: 8.8, weight: 800 })
+      // 写在刻度尺（右沿 xt+37）之外，释放前重锤位置高时也不会压在尺面上
+      txt(ctx, `重锤 ${o.massG || 300} g`, xt + 41, wy + 8, { color: '#E3EAEF', fs: 8.8, weight: 800 })
     }
   }
 }
