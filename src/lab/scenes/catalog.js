@@ -691,12 +691,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'parallelogramRule',
     name: '验证力的平行四边形定则',
-    description: '等效替代法验证力的合成规则',
+    objective: '用等效替代法验证力的合成定则',
+    description: '等效替代法验证力的合成规律：两测力计拉结点到O，一测力计拉回O，作平行四边形对比 F 与 F′',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 2,
     grade: '高一',
-    tags: ['等效替代', '合力', '分力'],
+    tags: ['等效替代', '力的合成', '平行四边形定则'],
     examLevel: '★★',
   },
   {
