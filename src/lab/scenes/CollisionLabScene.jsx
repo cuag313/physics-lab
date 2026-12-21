@@ -1,861 +1,1021 @@
-import { useRef, useEffect, useState, useCallback } from 'react'
-
 /**
- * CollisionLabScene — 碰撞实验室（双Tab合并版）
+ * CollisionLabScene.jsx — 碰撞实验室（力学 · 课标外增强 · PhET Collision Lab 同款 · 一维碰撞与恢复系数 e）
  *
- * Tab1: 探究动量守恒（课标基础版）— 气垫导轨方案，简化交互
- * Tab2: 碰撞实验室（增强版）— PhET风格，拖拽/矢量/多次碰撞
- *
- * 共享物理引擎：substep碰撞检测 + 恢复系数e
+ * Tab1「📊 实验演示」对标抖音同知识点视频（四步）：
+ *   ① 等质量弹性对撞（1 kg ↔ 1 kg，+2 / −1 m/s，e = 100%）：速度互换 → p前 = p后 = 1.00 kg·m/s，Ek 2.5 J 不变。
+ *   ② 只改恢复系数 e（100% → 50% → 0%）：动能损失 0% / 67.5% / 90.0%，p 恒为 1.00；e = 0 粘合同速 +0.50 m/s。
+ *   ③ 只改质量（e = 100%，v₁ = +2，v₂ = 0）：重撞轻 3→1（+1.00 / +3.00）、等质量 1→1（0 / +2.00）、轻撞重 1→3（−1.00 / +1.00）。
+ *   ④ 易错辨析：恢复系数算法 / e = 0 不是停下（等质量一静一动粘合 v′ = +1.00 m/s）/ 动量守恒 ≠ 动能守恒。
+ * Tab2「🔧 自己动手」= NbCollisionLab（PhET 亮色画布：4 件错序装配 + 滑块 / 预设 + 播放暂停回起点 + 三类碰撞记录闸门）。
+ * 物理口径全部来自 collisionModel.js；画法来自 collisionRig.js；右侧六栏用 RichText（**加粗** 只给条件/数值/易错词）。
  */
+import React, { useRef, useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
+import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
+import NbCollisionLab from './NbCollisionLab'
+import {
+  POST_MAX, simulate, stateAt, typeOfE,
+} from './collisionModel'
+import {
+  collisionLayout, cGeom, drawCollisionStage, drawCChart, drawEStatus, drawETag,
+} from './collisionRig'
+import { rr, txt, FONT, MONO } from './densityRig'
 
-// ================================================================
-//  物理核心
-// ================================================================
-
-const W = 800, H = 280
-const X0 = 40, X1 = W - 40
-const PXM = (X1 - X0) / 10
-const TRACK_Y = H * 0.5
-const BALL_R_BASE = 14, BALL_R_SCALE = 8
-const ballR = m => BALL_R_BASE + Math.cbrt(m) * BALL_R_SCALE
-const w2s = wx => X0 + wx * PXM
-const s2w = sx => (sx - X0) / PXM
-
-function makeBall(m, x, v, color, label) {
-  return { m, x, v, color, label, r: m * 0.18, dp: 0 }
+const C = {
+  blue: '#1565C0', orange: '#E65100', green: '#2E7D32', purple: '#6A1B9A',
+  red: '#C62828', teal: '#00897B', ink: '#263238', gray: '#78909C',
 }
-function snap(balls) { return JSON.parse(JSON.stringify(balls)) }
+const sgn = (v, d = 2) => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(d)}`
+const pctTxt = (e) => `${Math.round(e * 100)}%`
 
-function lighten(h, p) { const n = parseInt(h.slice(1), 16); return `rgb(${Math.min(255, (n >> 16) + Math.round(255 * p / 100))},${Math.min(255, ((n >> 8) & 0xff) + Math.round(255 * p / 100))},${Math.min(255, (n & 0xff) + Math.round(255 * p / 100))})` }
-function darken(h, p) { const n = parseInt(h.slice(1), 16); return `rgb(${Math.max(0, (n >> 16) - Math.round(255 * p / 100))},${Math.max(0, ((n >> 8) & 0xff) - Math.round(255 * p / 100))},${Math.max(0, (n & 0xff) - Math.round(255 * p / 100))})` }
+/* ---------------- 模型数据（模块级，rAF 内只读） ---------------- */
+const P0 = { m1: 1, m2: 1, v1: 2, v2: -1, e: 1 }
+const RUN0 = simulate(P0) // ① 等质量弹性对撞
+const E_RUNS = [1, 0.5, 0].map((e) => simulate({ m1: 1, m2: 1, v1: 2, v2: -1, e })) // ② 只改 e
+const M_RUNS = [
+  { tag: '①', name: '重撞轻', m1: 3, m2: 1, col: '#1565C0', run: simulate({ m1: 3, m2: 1, v1: 2, v2: 0, e: 1 }) },
+  { tag: '②', name: '等质量', m1: 1, m2: 1, col: '#00897B', run: simulate({ m1: 1, m2: 1, v1: 2, v2: 0, e: 1 }) },
+  { tag: '③', name: '轻撞重', m1: 1, m2: 3, col: '#6A1B9A', run: simulate({ m1: 1, m2: 3, v1: 2, v2: 0, e: 1 }) },
+]
+const RUN3 = simulate({ m1: 1, m2: 1, v1: 2, v2: 0, e: 0 }) // ④ e = 0 一静一动（粘合同速 +1.00）
 
-// ================================================================
-//  主组件
-// ================================================================
+/* ---------------- 时间线（全部由模型派生） ---------------- */
+// ① 等质量弹性对撞
+const T0 = { GO: 0.7, POST: 1.5 }
+T0.COL = T0.GO + RUN0.tCol
+T0.FORM = T0.COL + T0.POST + 0.15
+T0.CMP = T0.FORM + 1.9
+T0.CONC = T0.CMP + 1.6
 
-export default function CollisionLabScene({ defaultTab }) {
-  const [activeTab, setActiveTab] = useState(defaultTab || 'conservation') // 'conservation' | 'lab'
+// ② e 三连发（100% → 50% → 0%）
+const C1_PRE = 0.35
+const C1_POST = 1.45
+const C1 = []
+{
+  let acc = 0.35
+  E_RUNS.forEach((run) => {
+    const dur = C1_PRE + run.tCol + C1_POST
+    C1.push({ run, e: run.e, t0: acc, colT: acc + C1_PRE + run.tCol, endT: acc + dur })
+    acc += dur
+  })
+}
+const T1 = { CHART: C1[2].endT + 0.25 }
+T1.CONC = T1.CHART + 1.9
 
-  return (
-    <div style={s.container}>
-      {/* Tab切换 */}
-      <div style={s.tabBar}>
-        <button style={activeTab === 'conservation' ? s.tabActive : s.tab} onClick={() => setActiveTab('conservation')}>探究动量守恒</button>
-        <button style={activeTab === 'lab' ? s.tabActive : s.tab} onClick={() => setActiveTab('lab')}>碰撞实验室</button>
-      </div>
-      {activeTab === 'conservation' ? <ConservationTab /> : <LabTab />}
-    </div>
-  )
+// ③ 质量比三连发（3→1 / 1→1 / 1→3）
+const C2_POST = 1.2
+const C2 = []
+{
+  let acc = 0.3
+  M_RUNS.forEach((m) => {
+    const dur = 0.3 + m.run.tCol + C2_POST
+    C2.push({ ...m, t0: acc, colT: acc + 0.3 + m.run.tCol, endT: acc + dur })
+    acc += dur
+  })
+}
+const T2 = { BARS: C2[2].endT + 0.25 }
+T2.CONC = T2.BARS + 1.9
+
+// ④ 易错辨析
+const T4 = { GO: 0.4, POST: 1.35 }
+T4.COL = T4.GO + RUN3.tCol
+T4.CLIP = T4.COL + T4.POST
+const T4_ERR = [0.5, 3.4, 6.2]
+const T4_CONC = 8.3
+
+const DUR = [
+  T0.CONC + 1.4,
+  T1.CONC + 1.5,
+  T2.CONC + 1.5,
+  9.8,
+]
+
+/* ---------------- 音效（失败静默） ---------------- */
+let audioCtx = null
+function ensureAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (AC) audioCtx = new AC()
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume()
+  } catch { /* ignore */ }
+}
+function ding(vol = 1) {
+  try {
+    ensureAudio()
+    if (!audioCtx) return
+    const mk = (f, at, dur, g0) => {
+      const o = audioCtx.createOscillator()
+      const g = audioCtx.createGain()
+      o.type = 'sine'
+      o.frequency.value = f
+      g.gain.setValueAtTime(0.0001, audioCtx.currentTime + at)
+      g.gain.exponentialRampToValueAtTime(g0 * vol, audioCtx.currentTime + at + 0.015)
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + at + dur)
+      o.connect(g); g.connect(audioCtx.destination)
+      o.start(audioCtx.currentTime + at); o.stop(audioCtx.currentTime + at + dur + 0.02)
+    }
+    mk(1568, 0, 0.12, 0.06)
+    mk(2093, 0.08, 0.16, 0.05)
+  } catch { /* ignore */ }
 }
 
-// ================================================================
-//  Tab1: 探究动量守恒（课标基础版）
-// ================================================================
+/* ---------------- 侧栏文案（RichText：**加粗** 只给条件/数值/易错词） ---------------- */
+const LESSON = {
+  purpose: '认识一维碰撞：用**恢复系数 e** 区分弹性、非弹性与完全非弹性碰撞，看动量与动能怎样变化。',
+  principle: '光滑水平面上两球沿同一直线碰撞：**动量守恒与 e 无关**\n**m₁v₁ + m₂v₂ = m₁v₁′ + m₂v₂′**\n**恢复系数 e = (v₂′ − v₁′) / (v₁ − v₂) = 分离速度 / 接近速度**（0 ≤ e ≤ 1）。\n碰后速度（v₁ > v₂ 时）：**v₁′ = [(m₁ − e·m₂)v₁ + (1 + e)m₂v₂] / (m₁ + m₂)**，v₂′ 同理（1 ↔ 2 互换）。\n动能损失：**ΔEk = ½·μ·(1 − e²)·(v₁ − v₂)²**，μ = m₁m₂/(m₁ + m₂)。\n**e = 1** 弹性（动能守恒）；**0 < e < 1** 非弹性（部分损失）；**e = 0** 完全非弹性（粘合同速，损失最大）。',
+  apparatus: '①**光滑水平轨道**（0–10 m，带刻度尺，无摩擦）\n②**小球 A、B**（红 / 蓝，半径随质量增大）\n③**速度矢量**（绿正红负）与**动量箭头**（紫）\n④**质心标记 ×**（合外力为零，匀速前进）\n⑤**恢复系数调节器 e**（0–100%，PhET 同款）',
+}
 
-function ConservationTab() {
-  const canvasRef = useRef(null)
-  const animRef = useRef(null)
-  const rendererRef = useRef(null)
+const STEPS = [
+  { short: '① 等质量对撞' },
+  { short: '② 恢复系数 e' },
+  { short: '③ 质量比对照' },
+  { short: '④ 易错结论' },
+]
+const TOP_TITLE = [
+  '① 等质量弹性对撞：碰后两球竟然互换速度？',
+  '② 只改恢复系数 e：碰后动能丢了多少？',
+  '③ 换个质量再碰：等质量 / 重撞轻 / 轻撞重',
+  '④ 易错辨析：这三个坑你踩过几个？',
+]
+const RIGHT_TIP = [
+  '力学 · 选择性必修一 · 碰撞（增强）',
+  'e = 分离速度 / 接近速度',
+  'e = 100% · v₂ = 0 · v₁ = +2 m/s',
+  '0 ≤ e ≤ 1 · 动量总是守恒',
+]
+const CHIPS = [
+  ['m₁ = m₂ = 1.0 kg', 'v₁ = +2.0 m/s', 'v₂ = −1.0 m/s', 'e = 100%'],
+  ['只改 e：100% → 50% → 0%', 'm₁ = m₂ = 1 kg', 'v₁ = +2，v₂ = −1 m/s'],
+  ['e = 100% · v₂ = 0', '重撞轻 3→1', '等质量 1→1', '轻撞重 1→3'],
+  ['① e 的算法', '② e = 0 不是停下', '③ 动量守恒 ≠ 动能守恒'],
+]
 
-  const stateRef = useRef({
-    m1: 0.5, m2: 0.5,
-    v1: 2, v2: -1,
-    v1_before: 0, v2_before: 0,
-    v1_after: 0, v2_after: 0,
-    collisionType: 'elastic', // 'elastic' | 'inelastic'
-    phase: 'setup', // 'setup' | 'moving' | 'done'
-    x1: -3, x2: 2,
-    time: 0,
-    p1_before: 0, p2_before: 0, p_total_before: 0,
-    p1_after: 0, p2_after: 0, p_total_after: 0,
-    records: [],
+const STEP_GUIDE = [
+  [
+    '规定**向右为正**：球 A（1.0 kg）在 2.5 m 处，v₁ = **+2.0 m/s**；球 B（1.0 kg）在 6.5 m 处，v₂ = **−1.0 m/s**。',
+    '光滑轨道无摩擦：碰前两球**匀速靠近**，接近速度 v₁ − v₂ = **3.0 m/s**，e = **100%**（弹性）。',
+    '碰撞瞬间：等质量弹性正碰 → **速度互换**：v₁′ = **−1.00 m/s**、v₂′ = **+2.00 m/s**。',
+    '碰后：p前 = 1×2 + 1×(−1) = **1.00**；p后 = 1×(−1) + 1×2 = **1.00 kg·m/s**；Ek前 = Ek后 = **2.5 J** → 动量和动能都守恒。',
+  ],
+  [
+    '控制变量：m₁ = m₂ = 1 kg、v₁ = +2 m/s、v₂ = −1 m/s 不变，**只改恢复系数 e**：100% → 50% → 0%。',
+    'e = **100%**（弹性）：v₁′ = −1.00、v₂′ = +2.00 m/s，动能损失 **0%**。',
+    'e = **50%**（部分弹性）：v₁′ = −0.25、v₂′ = +1.25 m/s，动能损失 **67.5%**。',
+    'e = **0%**（完全非弹性）：两球**粘在一起**以共同速度 **+0.50 m/s** 前进，动能损失 **90.0%**；三种情况 p前 = p后 = 1.00 kg·m/s。',
+  ],
+  [
+    'e = 100%、v₂ = 0（B 静止）、v₁ = +2 m/s 不变，只改质量：先看**重撞轻 3 kg → 1 kg**。',
+    '重撞轻：v₁′ = **+1.00**、v₂′ = **+3.00 m/s**（A 同向前进，B 被撞飞）→ p前 = p后 = **6.00 kg·m/s**。',
+    '等质量（1 → 1）：v₁′ = **0**、v₂′ = **+2.00 m/s**（A 停住，速度传给 B）。',
+    '轻撞重（1 → 3）：v₁′ = **−1.00 m/s**（**反弹**，取负）、v₂′ = **+1.00 m/s** → p前 = p后 = 2.00 kg·m/s；三组动能都守恒。',
+  ],
+  [
+    '易错①：恢复系数**不是**「碰后速度 ÷ 碰前速度」，而是**分离速度 ÷ 接近速度**：e = (v₂′ − v₁′)/(v₁ − v₂)。',
+    '易错②：e = 0 **不是**「碰后都停下」：两球粘在一起，以共同速度 v′ = **p前/(m₁ + m₂)** 前进（本例 +1.00 m/s）。',
+    '易错③：**动量守恒 ≠ 动能守恒**：0 ≤ e ≤ 1 时动量总守恒；动能只在 **e = 1** 时守恒，e = 0 损失最大。',
+    '结论：一维碰撞 m₁v₁ + m₂v₂ = **m₁v₁′ + m₂v₂′**（普适）；e = 1 弹性（Ek 守恒）、0 < e < 1 非弹性（Ek 减少）、e = 0 完全非弹性（同速）。',
+  ],
+]
+
+const STEP_NOTES = [
+  [
+    '速度是**矢量**：先规定向右为正，向左的 v₂ = −1.0 m/s 与碰后反弹的**负速度**都要带负号。',
+    '画面按 **1× 真实时间**播放：碰后只节选 1.5 s，两球不会撞到轨道端。',
+    '球半径 r = (0.18 + 0.16·∛m) m 随质量增大；e 越小球缘描边越粗（PhET 的“弹性层”约定）。',
+  ],
+  [
+    '**只改 e，其他量不变**（控制变量）：m₁、m₂、v₁、v₂ 都保持 1 kg、1 kg、+2、−1 m/s。',
+    'e = 0.5 时动能损失 **67.5%**，不是 50%：系统质心动能不变，损失的是相对运动动能。',
+    'e = 0 时两球**同速**前进：v′ = p前/(m₁ + m₂) = 1.00/2 = **+0.50 m/s**，不是停下。',
+  ],
+  [
+    '三种情况 e 都是 **100%**（弹性）：**动能也守恒**；速度反向时一定要带负号。',
+    '轻撞重时 A **反弹**向左（v₁′ = −1.00 m/s），动量 p₁′ = −1.00 kg·m/s 取负。',
+    '重撞轻时 A 不会反弹（v₁′ = +1.00 m/s），仍沿原方向前进——结果由质量比决定。',
+  ],
+  [
+    '恢复系数 e = 分离速度 / 接近速度，范围 **0 ≤ e ≤ 1**；e > 1 或 e < 0 都不符合实际。',
+    '碰撞时内力远大于外力（系统合外力为零）动量守恒；本模型是光滑水平面、无摩擦、无转动。',
+    '结论表述：**任何碰撞动量都守恒**；弹性碰撞动能守恒，非弹性碰撞动能减少。',
+  ],
+]
+
+const CONCLUSION = [
+  '等质量弹性正碰（e = 1）：**速度互换**（v₁′ = −1.00、v₂′ = +2.00 m/s）；p前 = p后 = **1.00 kg·m/s**，Ek前 = Ek后 = **2.5 J** → 动量和动能都守恒。',
+  '只改恢复系数 e：100% / 50% / 0% → 动能损失 **0% / 67.5% / 90.0%**，但三种情况 p前 = p后 = **1.00 kg·m/s** → 动量守恒与 e 无关，动能随 e 减小而减少；e = 0 时粘合同速 **+0.50 m/s**。',
+  'e = 1、v₂ = 0 的三组：重撞轻（+1.00 / +3.00）、等质量（0 / +2.00）、轻撞重（−1.00 / +1.00 m/s）；三组 p前 = p后，动能也守恒 → 等质量传速度、重撞轻同向、轻撞重反弹。',
+  '**任何一维碰撞（0 ≤ e ≤ 1）动量都守恒**：m₁v₁ + m₂v₂ = m₁v₁′ + m₂v₂′；**恢复系数 e = (v₂′ − v₁′)/(v₁ − v₂)**：e = 1 弹性（动能守恒）、0 < e < 1 非弹性（动能减少）、e = 0 完全非弹性（粘合同速，动能损失最大）。',
+]
+
+const HANDS_ON = {
+  goal: `自己动手：按顺序装配 4 件（光滑水平轨道 → 球 A → 球 B → 质心标记）→ 调质量 m₁、m₂（0.5–5.0 kg）、初速度 v₁、v₂（−4.0～+4.0 m/s）与弹性系数 e（0–100%）或点预设 → 「▶ 播放」看两球碰撞（1× 真实时间）→ 读 p前 / p后、e 实测、动能损失与碰前碰后条形图 → 「📌 记录结果」→ 弹性（e = 100%）、部分弹性（0 < e < 100%）、完全非弹性（e = 0%）三类各至少 1 组后「✓ 得出结论」。`,
+  apparatus: ['光滑水平轨道（0–10 m，带刻度尺）', '球 A（红，默认 1.0 kg）、球 B（蓝，默认 1.0 kg）', '质心标记 ×', '速度矢量 / 动量箭头（可开关）', '参数控制：m₁、m₂、v₁、v₂、e（PhET 同款）'],
+  steps: [
+    '按 ①光滑水平轨道 → ②球 A → ③球 B → ④质心标记 的顺序装配 4 件器材（乱序点错会提示）。',
+    '调参数：拖滑块改 m₁、m₂、v₁、v₂、e，或点预设（等质量弹性 / 重撞轻 / 轻撞重 / 完全非弹性）与 e 快捷挡（100% / 50% / 0%）。',
+    '点「▶ 播放」（可 ⏸ 暂停 / ↺ 回起点）：两球匀速靠近 → 碰撞 → 碰后分开或粘合（e 越小球缘描边越粗）。',
+    '看读数与条形图：p前 = p后？e 实测 = (v₂′ − v₁′)/(v₁ − v₂)？动能损失多少？e = 0 时两球同速前进。',
+    '碰好后点「📌 记录结果」（同参数去重）→ 三类碰撞各测 1 组 → 点「✓ 得出结论」。',
+  ],
+  note: `口径：光滑水平轨道 0–10 m，x₁ = 2.5 m、x₂ = 6.5 m，向右为正；球半径 r = 0.18 + 0.16·∛m（m）；两球 v₁ > v₂ 才会相遇，否则提示「没有相遇」；碰后演示到球碰轨道端或最多 ${POST_MAX} s（1× 真实时间）；e = 0 粘合同速（Stick）；e 实测 = (v₂′ − v₁′)/(v₁ − v₂)；同一组参数不重复记录。`,
+}
+
+/* ---------------- 画布辅助 ---------------- */
+function drawTopBar(ctx, L, title, chips, tip) {
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.55)'
+  ctx.shadowBlur = 6
+  txt(ctx, title, L.left + 16, L.top + 22, { color: '#FFFFFF', fs: 14.6, weight: 900 })
+  ctx.restore()
+  let cx = L.left + 16
+  const cy = L.top + 44
+  ctx.save()
+  ctx.font = `800 9.4px ${FONT}`
+  chips.forEach((s) => {
+    const tw = ctx.measureText(s).width + 18
+    rr(ctx, cx, cy - 10, tw, 20, 10)
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1; ctx.stroke()
+    txt(ctx, s, cx + tw / 2, cy + 0.5, { color: '#ECEFF1', fs: 9.4, weight: 800, align: 'center' })
+    cx += tw + 6
+  })
+  ctx.font = `700 9.4px ${FONT}`
+  const tw2 = ctx.measureText(tip).width
+  ctx.restore()
+  if (cx + 16 + tw2 <= L.right - 14 && cx + 10 < cGeom(L).panelX) {
+    txt(ctx, tip, L.right - 14, L.top + 22, { color: '#B0BEC5', fs: 9.4, weight: 700, align: 'right' })
+  }
+}
+
+function wrap(ctx, text, maxW, fs, weight = 700) {
+  // 按“词”切行：数字 / 公式（1.00、kg·m/s、e = 0.5 等）保持完整，不被拆到两行；中文逐字可断
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${FONT}`
+  const TOKEN = /[A-Za-z0-9₀-₉′+\-−.=/%·×]+|\s+|[^\sA-Za-z0-9₀-₉′+\-−.=/%·×]+/g
+  const tokens = text.match(TOKEN) || []
+  const out = []
+  let line = ''
+  const flush = () => { if (line.trim()) out.push(line.trim()); line = '' }
+  for (const tk of tokens) {
+    if (/^\s+$/.test(tk)) { if (line) line += ' '; continue }
+    if (ctx.measureText(line + tk).width <= maxW) { line += tk; continue }
+    if (ctx.measureText(tk).width > maxW) {
+      flush()
+      let seg = ''
+      for (const ch of tk) {
+        if (ctx.measureText(seg + ch).width > maxW && seg) { out.push(seg); seg = ch } else seg += ch
+      }
+      line = seg
+    } else {
+      flush(); line = tk
+    }
+  }
+  flush()
+  ctx.restore()
+  return out
+}
+
+/** 步骤清单卡（浅黄底），返回高度 */
+function drawStepsCard(ctx, x, y, w, title, lines, activeIdx) {
+  const lh = 12.8
+  const h = 16 + lines.length * lh + 6
+  rr(ctx, x, y, w, h, 11)
+  ctx.fillStyle = 'rgba(255,248,231,0.96)'; ctx.fill()
+  ctx.strokeStyle = '#FFE0A3'; ctx.lineWidth = 1.1; ctx.stroke()
+  txt(ctx, title, x + 12, y + 15, { color: '#8A5A00', fs: 9.6, weight: 900 })
+  lines.forEach((ln, i) => {
+    const on = i === activeIdx
+    txt(ctx, ln, x + 12, y + 15 + (i + 1) * lh - 0.4, { color: on ? '#E65100' : '#A1887F', fs: 8.4, weight: on ? 900 : 700 })
+  })
+  return h
+}
+
+/** 占位卡（与真实卡同高，避免布局跳动） */
+function drawPlaceholder(ctx, x, y, w, h, title, hint) {
+  rr(ctx, x, y, w, h, 11)
+  ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill()
+  ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1; ctx.stroke()
+  txt(ctx, title, x + 11, y + 14, { color: '#90A4AE', fs: 9.8, weight: 900 })
+  txt(ctx, hint, x + w / 2, y + h / 2 + 8, { color: '#B0BEC5', fs: 9, weight: 700, align: 'center' })
+}
+
+/** 计算过程卡（碰后揭晓），固定行高 */
+function drawFormulaCard(ctx, x, y, w, { title, lines, on, hint }) {
+  const lh = 13
+  const h = 20 + lines.length * lh + 8
+  rr(ctx, x, y, w, h, 11)
+  ctx.fillStyle = on ? 'rgba(232,245,233,0.97)' : 'rgba(255,255,255,0.55)'; ctx.fill()
+  ctx.strokeStyle = on ? '#66BB6A' : '#DDE5ED'; ctx.lineWidth = on ? 1.5 : 1; ctx.stroke()
+  txt(ctx, title, x + 11, y + 14, { color: on ? '#1B5E20' : '#90A4AE', fs: 10, weight: 900 })
+  if (!on) {
+    txt(ctx, hint || '碰后揭晓…', x + w / 2, y + h / 2 + 9, { color: '#B0BEC5', fs: 9, weight: 700, align: 'center' })
+    return h
+  }
+  lines.forEach((ln, i) => {
+    txt(ctx, ln, x + 11, y + 26 + i * lh, { color: i === lines.length - 1 ? '#1B5E20' : '#2E7D32', fs: 9.2, weight: 800, font: MONO })
+  })
+  return h
+}
+
+/** 三行对照卡（每行：标题 + 右值 + 第 2 行算式），rows 由调用方准备 */
+function drawClipRows(ctx, x, y, w, { title, sub, rows }) {
+  const rowH = 38
+  const h = 20 + (sub ? 12 : 0) + rows.length * rowH + 4
+  rr(ctx, x, y, w, h, 11)
+  ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
+  ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
+  txt(ctx, title, x + 11, y + 14, { color: '#263238', fs: 9.8, weight: 900 })
+  let ry = y + 26
+  if (sub) { txt(ctx, sub, x + 11, ry, { color: '#78909C', fs: 7.9, weight: 700 }); ry += 12 }
+  rows.forEach((r, i) => {
+    const yy = ry + i * rowH
+    rr(ctx, x + 7, yy, w - 14, rowH - 4, 7)
+    ctx.fillStyle = r.done ? (r.tint || 'rgba(235,248,236,0.94)') : '#F4F6F8'; ctx.fill()
+    ctx.strokeStyle = r.done ? (r.border || '#C8E6C9') : '#E0E7EE'; ctx.lineWidth = 0.9; ctx.stroke()
+    ctx.fillStyle = r.done ? r.col : '#B0BEC5'
+    rr(ctx, x + 11, yy + 5, 3, rowH - 14, 1.5); ctx.fill()
+    txt(ctx, r.title, x + 19, yy + 10.5, { color: r.done ? '#263238' : '#90A4AE', fs: 8.8, weight: 900 })
+    txt(ctx, r.done ? r.right : '待演示', x + w - 12, yy + 10.5, { color: r.done ? (r.rcol || '#1B5E20') : '#B0BEC5', fs: 8.2, weight: 900, align: 'right', font: r.rcol ? FONT : MONO })
+    txt(ctx, r.done ? r.line : r.hint, x + 19, yy + 24.5, { color: r.done ? '#37474F' : '#B0BEC5', fs: 8.2, weight: r.done ? 800 : 700, font: r.done ? MONO : FONT })
+  })
+  return h
+}
+
+/* ================================================================== */
+/* 第 ① 步：等质量弹性对撞                                                */
+/* ================================================================== */
+function drawStep0(ctx, L, t) {
+  const G = cGeom(L)
+  const P = { x: G.panelX, w: G.panelW }
+  const started = t >= T0.GO
+  const tSim = started ? Math.min(t - T0.GO, RUN0.tCol + T0.POST) : 0
+  const st = stateAt(RUN0, tSim)
+  const flash = started && Math.abs(tSim - RUN0.tCol) < 0.07 ? 1 - Math.abs(tSim - RUN0.tCol) / 0.07 : 0
+  drawCollisionStage(ctx, L, G, {
+    theme: 'dark', m1: 1, m2: 1, e: 1, x1: st.x1, x2: st.x2, v1: st.v1, v2: st.v2,
+    showVec: true, showMom: false, showCom: false, flash,
+  })
+  let tag = '规定向右为正：A +2.0 m/s → ｜ B −1.0 m/s ←'
+  if (t >= T0.COL + 0.25) tag = '✓ 碰后：A −1.00 ← ｜ B +2.00 m/s →（速度互换）'
+  drawETag(ctx, G.x0 + 6, L.top + 62, tag, { bg: 'rgba(255,248,231,0.95)', fs: 8.8 })
+
+  let y = L.top + 62
+  const act = t < T0.GO ? 0 : t < T0.COL ? 1 : t < T0.COL + 0.45 ? 2 : 3
+  y += drawStepsCard(ctx, P.x, y, P.w, '🎬 演示步骤', [
+    '① 开局：A 在 2.5 m（+2 m/s），B 在 6.5 m（−1 m/s）',
+    '② 光滑轨道：两球匀速靠近，接近速度 3.0 m/s',
+    '③ 碰撞（等质量、e = 100%）：观察碰后两球的速度',
+    '④ 算一算：比较碰前、碰后的总动量与总动能',
+  ], act) + 8
+
+  // 计算过程卡（碰后揭晓）
+  const fLines = [
+    'v₁：+2.00 → −1.00 m/s',
+    'v₂：−1.00 → +2.00 m/s',
+    'p前 = 1×2 + 1×(−1) = 1.00',
+    'p后 = 1×(−1) + 1×2 = 1.00 kg·m/s',
+    'Ek前 = 2.5 J → Ek后 = 2.5 J',
+  ]
+  y += drawFormulaCard(ctx, P.x, y, P.w, { title: '🧮 速度 → 动量 → 动能', lines: fLines, on: t >= T0.FORM, hint: '碰后揭晓速度与动量…' }) + 8
+
+  // 对比条卡
+  if (t >= T0.CMP) {
+    drawCChart(ctx, P.x, y, P.w, {
+      title: '📊 碰前 vs 碰后', legend: ['碰前', '碰后'], cA: '#1E88E5', cB: '#FB8C00',
+      rows: [
+        { label: '动量 p', a: RUN0.pBefore, b: RUN0.pAfter, note: `Δ ${RUN0.pErrPct < 0.005 ? '0.00' : sgn(RUN0.pErrPct)}%`, ok: true },
+        { label: '动能 Ek', a: RUN0.ekBefore, b: RUN0.ekAfter, note: `损失 ${RUN0.ekLossPct.toFixed(1)}%`, ok: true },
+      ],
+    })
+  } else {
+    drawPlaceholder(ctx, P.x, y, P.w, 78, '📊 碰前 vs 碰后', '碰后揭晓对比条…')
+  }
+
+  // 状态条
+  let msg; let tone = 'info'
+  if (t < T0.GO) { msg = '两颗质量相同的球迎面对撞：A 在左 +2.0 m/s，B 在右 −1.0 m/s（规定向右为正）'; tone = 'info' }
+  else if (t < T0.COL) { msg = '碰前：光滑轨道无摩擦，两球匀速靠近（A +2.00 m/s、B −1.00 m/s），接近速度 3.0 m/s'; tone = 'info' }
+  else if (t < T0.COL + 0.45) { msg = '碰撞！等质量 + 弹性（e = 100%，缓冲弹簧片）→ 速度互换：A 变 −1.00 m/s、B 变 +2.00 m/s'; tone = 'warn' }
+  else if (t < T0.FORM) { msg = '碰后：A 向左 −1.00 m/s，B 向右 +2.00 m/s —— 等质量弹性正碰，两球交换速度'; tone = 'info' }
+  else if (t < T0.CMP) { msg = '算一算：p前 = 1×2 + 1×(−1) = 1.00；p后 = 1×(−1) + 1×2 = 1.00 kg·m/s；Ek前 = Ek后 = 2.5 J ✓'; tone = 'ok' }
+  else if (t < T0.CONC) { msg = '看对比条：动量条一样长、动能条也一样长 → 弹性碰撞动量和动能都守恒'; tone = 'ok' }
+  else { msg = '结论：等质量弹性正碰 → 速度互换；p前 = p后 = 1.00 kg·m/s，Ek前 = Ek后 = 2.5 J ✓'; tone = 'ok' }
+  drawEStatus(ctx, L, msg, tone)
+}
+
+/* ================================================================== */
+/* 第 ② 步：只改恢复系数 e（100% → 50% → 0%）                            */
+/* ================================================================== */
+function drawStep1(ctx, L, t) {
+  const G = cGeom(L)
+  const P = { x: G.panelX, w: G.panelW }
+  let idx = 0
+  for (let i = 0; i < C1.length; i += 1) if (t >= C1[i].t0) idx = i
+  const c = C1[idx]
+  const tSim = Math.max(0, Math.min(t - c.t0, c.run.tCol + C1_POST))
+  const st = stateAt(c.run, tSim)
+  const flash = Math.abs(tSim - c.run.tCol) < 0.07 ? 1 - Math.abs(tSim - c.run.tCol) / 0.07 : 0
+  drawCollisionStage(ctx, L, G, {
+    theme: 'dark', m1: 1, m2: 1, e: c.e, x1: st.x1, x2: st.x2, v1: st.v1, v2: st.v2,
+    showVec: true, showMom: false, showCom: false, flash,
+  })
+  const pct = pctTxt(c.e)
+  const colDone = tSim >= c.run.tCol
+  let tag = `e = ${pct}（${typeOfE(c.e).name}）：两球靠近中…`
+  if (colDone) {
+    tag = c.run.stuck
+      ? `e = 0%：粘合同速 v′ = ${sgn(c.run.vCommon)} m/s ｜ 损失 ${c.run.ekLossPct.toFixed(1)}%`
+      : `e = ${pct}：v₁′ ${sgn(c.run.v1p)} ｜ v₂′ ${sgn(c.run.v2p)} m/s ｜ 损失 ${c.run.ekLossPct.toFixed(1)}%`
+  }
+  drawETag(ctx, G.x0 + 6, L.top + 62, tag, { bg: 'rgba(255,248,231,0.95)', fs: 8.8 })
+
+  const reveals = C1.map((x) => t >= x.colT + 0.2)
+  let y = L.top + 62
+  const rows = E_RUNS.map((run, i) => {
+    const ty = typeOfE(run.e)
+    const col = ty.id === 'elastic' ? '#2E7D32' : ty.id === 'partial' ? '#FB8C00' : '#C62828'
+    return {
+      col, done: reveals[i],
+      title: `e = ${pctTxt(run.e)} ｜ ${ty.name}`,
+      line: run.stuck ? `共同速度 v′ ${sgn(run.vCommon)} m/s（粘合）` : `v₁′ ${sgn(run.v1p)} ｜ v₂′ ${sgn(run.v2p)} m/s`,
+      right: `Ek 损失 ${run.ekLossPct.toFixed(1)}%`,
+      rcol: i === 0 ? '#1B5E20' : '#B71C1C',
+      hint: 'v₁′ = ?　v₂′ = ?　Ek 损失 = ?',
+    }
+  })
+  y += drawClipRows(ctx, P.x, y, P.w, {
+    title: '🎚 只改恢复系数 e（三连发）',
+    sub: 'm₁ = m₂ = 1 kg · v₁ = +2 · v₂ = −1 m/s（控制变量）',
+    rows,
+  }) + 8
+
+  // 动能对比条
+  const chartRows = E_RUNS.map((run, i) => {
+    const ok = reveals[i]
+    return {
+      label: `e=${pctTxt(run.e)}`,
+      a: ok ? run.ekAfter : 0, b: ok ? run.ekBefore : 0, max: run.ekBefore,
+      note: ok ? `损失 ${run.ekLossPct.toFixed(1)}%` : '待演示',
+      ok: ok ? (i === 0) : null,
+      cA: ok ? '#2E7D32' : '#CFD8DC', cB: ok ? '#9E9E9E' : '#CFD8DC',
+    }
+  })
+  drawCChart(ctx, P.x, y, P.w, {
+    title: '📊 动能 Ek：碰后 vs 碰前（J）', legend: ['碰后 Ek', '碰前 Ek'], cA: '#2E7D32', cB: '#9E9E9E', rows: chartRows,
   })
 
-  const [collisionType, setCollisionType] = useState('elastic')
-  const [phase, setPhase] = useState('setup')
-  const [, forceUpdate] = useState(0)
-
-  const doUpdatePhysics = useCallback(() => {
-    const s = stateRef.current
-    /* 碰撞判定后原本立刻冻结位置，弹性碰撞就停在接触点——看起来像"粘在一起"。
-       这里让两球按碰撞后的速度再继续运动 2 秒，弹性会明显分开，非弹性则一起滑走。 */
-    if (s.phase === 'done' && s.afterLeft > 0) {
-      const dt2 = 1 / 60
-      s.afterLeft = Math.max(0, s.afterLeft - dt2)
-      s.x1 += s.v1 * dt2
-      s.x2 += s.v2 * dt2
-      if (Math.abs(s.x1) > 7 || Math.abs(s.x2) > 7) s.afterLeft = 0
-      return
-    }
-    if (s.phase !== 'moving') return
-    const dt = 1 / 60
-    s.time += dt
-    s.x1 += s.v1 * dt
-    s.x2 += s.v2 * dt
-    const gap = 0.8
-    if (s.x1 + gap / 2 >= s.x2 - gap / 2 && s.x1 < s.x2) {
-      if (s.collisionType === 'elastic') {
-        const m1 = s.m1, m2 = s.m2, v1 = s.v1, v2 = s.v2
-        s.v1_after = ((m1 - m2) * v1 + 2 * m2 * v2) / (m1 + m2)
-        s.v2_after = ((m2 - m1) * v2 + 2 * m1 * v1) / (m1 + m2)
-        s.v1 = s.v1_after; s.v2 = s.v2_after
-      } else {
-        const V = (s.m1 * s.v1 + s.m2 * s.v2) / (s.m1 + s.m2)
-        s.v1_after = V; s.v2_after = V
-        s.v1 = V; s.v2 = V
-      }
-      s.p1_before = s.m1 * s.v1_before
-      s.p2_before = s.m2 * s.v2_before
-      s.p_total_before = s.p1_before + s.p2_before
-      s.p1_after = s.m1 * s.v1_after
-      s.p2_after = s.m2 * s.v2_after
-      s.p_total_after = s.p1_after + s.p2_after
-      s.afterLeft = 2
-      s.phase = 'done'
-      setPhase('done')
-    }
-    forceUpdate(n => n + 1)
-  }, [])
-
-  const doRender = useCallback(() => {
-    const renderer = rendererRef.current
-    if (!renderer) return
-    const ctx = renderer.ctx
-    const w = renderer.screenW, h = renderer.screenH
-    ctx.save()
-    /* 手机横屏画布窄：导轨按可用宽度放大，别缩在中间一小段；桌面仍用原来的 60 px/m */
-    const scale = w < 900 ? Math.max(40, Math.min(96, w / 15)) : renderer.scale
-    const wts = (wx, wy) => [w / 2 + wx * scale, h * 0.55 - wy * scale]
-
-    ctx.fillStyle = '#f8f9fa'; ctx.fillRect(0, 0, w, h)
-
-    // 导轨
-    const [x1t] = wts(-6, 0), [x2t] = wts(6, 0), [, yt] = wts(0, 0)
-    ctx.strokeStyle = '#bbb'; ctx.lineWidth = 6
-    ctx.beginPath(); ctx.moveTo(x1t, yt); ctx.lineTo(x2t, yt); ctx.stroke()
-    ctx.strokeStyle = '#999'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(x1t, yt - 3); ctx.lineTo(x2t, yt - 3); ctx.stroke()
-    // 刻度
-    ctx.fillStyle = '#888'; ctx.font = '9px monospace'; ctx.textAlign = 'center'
-    for (let i = -5; i <= 5; i++) {
-      const [sx] = wts(i, 0)
-      ctx.fillText(`${i}`, sx, yt + 18)
-    }
-
-    const s = stateRef.current
-    // 滑块
-    const drawBlock = (x, m, color) => {
-      const [bx] = wts(x, 0)
-      const bw = m * 60 + 30
-      ctx.fillStyle = color
-      ctx.beginPath(); ctx.roundRect(bx - bw / 2, yt - 40, bw, 35, 4); ctx.fill()
-      ctx.strokeStyle = lighten(color, 30); ctx.lineWidth = 1.5
-      ctx.beginPath(); ctx.roundRect(bx - bw / 2, yt - 40, bw, 35, 4); ctx.stroke()
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center'
-      ctx.fillText(`${m}kg`, bx, yt - 20)
-    }
-    drawBlock(s.x1, s.m1, '#FF6B6B')
-    drawBlock(s.x2, s.m2, '#4ECDC4')
-
-    // 速度箭头
-    const drawV = (x, v, color) => {
-      const [sx] = wts(x, 0)
-      const len = v * scale * 0.5
-      if (Math.abs(len) < 2) return
-      ctx.strokeStyle = color; ctx.lineWidth = 3
-      ctx.beginPath(); ctx.moveTo(sx, yt - 50); ctx.lineTo(sx + len, yt - 50); ctx.stroke()
-      const dir = Math.sign(len)
-      ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(sx + len, yt - 50)
-      ctx.lineTo(sx + len - dir * 8, yt - 54); ctx.lineTo(sx + len - dir * 8, yt - 46)
-      ctx.closePath(); ctx.fill()
-      ctx.font = '10px sans-serif'; ctx.textAlign = 'center'
-      ctx.fillText(`v=${v.toFixed(2)}`, sx + len / 2, yt - 56)
-    }
-    if (s.phase === 'setup' || s.phase === 'moving') {
-      drawV(s.x1, s.v1, '#FF6B6B')
-      drawV(s.x2, s.v2, '#4ECDC4')
-    } else if (s.phase === 'done') {
-      drawV(s.x1, s.v1_after, '#FF6B6B')
-      drawV(s.x2, s.v2_after, '#4ECDC4')
-    }
-
-    /* 手机横屏这块画布只有 200 出头高，240x230 的验证面板会盖掉整条导轨；
-       矮画布只画一行状态条，完整数据交给页面下方的「数据」面板。 */
-    if (h < 400) {
-      const stripW = Math.min(w - 20, 460)
-      const py2 = h - 26
-      ctx.fillStyle = 'rgba(255,255,255,0.92)'
-      ctx.beginPath(); ctx.roundRect(10, py2 - 16, stripW, 24, 6); ctx.fill()
-      ctx.strokeStyle = '#e2e8ee'; ctx.lineWidth = 1
-      ctx.beginPath(); ctx.roundRect(10, py2 - 16, stripW, 24, 6); ctx.stroke()
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = '12px sans-serif'
-      const pB = s.m1 * s.v1 + s.m2 * s.v2
-      ctx.fillStyle = '#E65100'
-      const line = s.phase === 'done'
-        ? 'p总(前)=' + s.p_total_before.toFixed(3) + '   p总(后)=' + s.p_total_after.toFixed(3) + ' kg·m/s'
-        : 'p总 = ' + pB.toFixed(3) + ' kg·m/s   m1v1+m2v2'
-      ctx.fillText(line, 20, py2 - 4)
-      if (s.phase === 'done') {
-        const pct2 = s.p_total_before !== 0 ? Math.abs(s.p_total_before - s.p_total_after) / Math.abs(s.p_total_before) * 100 : 0
-        ctx.fillStyle = pct2 < 1 ? '#4CAF50' : '#FF9800'
-        ctx.fillText('误差 ' + pct2.toFixed(2) + '%', 10 + stripW - 78, py2 - 4)
-      }
-      ctx.textBaseline = 'top'
-      ctx.restore()
-      return
-    }
-
-    // 动量面板
-    const panelW = 240, panelH = 230
-    const px = w - panelW - 16, py = 16
-    ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.beginPath(); ctx.roundRect(px, py, panelW, panelH, 8); ctx.fill()
-    ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(px, py, panelW, panelH, 8); ctx.stroke()
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'
-    ctx.fillText('📊 动量守恒验证', px + 14, py + 20)
-    let yy = py + 42; ctx.font = '11px sans-serif'
-    if (s.phase === 'done') {
-      ctx.fillStyle = '#888'; ctx.fillText('── 碰撞前 ──', px + 14, yy); yy += 18
-      ctx.fillStyle = '#FF6B6B'
-      ctx.fillText(`p₁ = ${s.m1}×${s.v1_before.toFixed(2)} = ${s.p1_before.toFixed(3)} kg·m/s`, px + 14, yy); yy += 16
-      ctx.fillStyle = '#4ECDC4'
-      ctx.fillText(`p₂ = ${s.m2}×${s.v2_before.toFixed(2)} = ${s.p2_before.toFixed(3)} kg·m/s`, px + 14, yy); yy += 18
-      ctx.fillStyle = '#E65100'; ctx.font = 'bold 11px sans-serif'
-      ctx.fillText(`p总(前) = ${s.p_total_before.toFixed(3)} kg·m/s`, px + 14, yy); yy += 22
-      ctx.fillStyle = '#888'; ctx.font = '11px sans-serif'; ctx.fillText('── 碰撞后 ──', px + 14, yy); yy += 18
-      ctx.fillStyle = '#FF6B6B'
-      ctx.fillText(`p₁' = ${s.m1}×${s.v1_after.toFixed(2)} = ${s.p1_after.toFixed(3)}`, px + 14, yy); yy += 16
-      ctx.fillStyle = '#4ECDC4'
-      ctx.fillText(`p₂' = ${s.m2}×${s.v2_after.toFixed(2)} = ${s.p2_after.toFixed(3)}`, px + 14, yy); yy += 18
-      ctx.fillStyle = '#E65100'; ctx.font = 'bold 11px sans-serif'
-      ctx.fillText(`p总(后) = ${s.p_total_after.toFixed(3)} kg·m/s`, px + 14, yy); yy += 22
-      const diff = Math.abs(s.p_total_before - s.p_total_after)
-      ctx.fillStyle = diff < 0.05 ? '#4CAF50' : '#FF9800'; ctx.font = '11px sans-serif'
-      ctx.fillText(`|Δp| = ${diff.toFixed(4)} kg·m/s`, px + 14, yy); yy += 16
-      const pct = s.p_total_before !== 0 ? (diff / Math.abs(s.p_total_before) * 100) : 0
-      ctx.fillText(`误差: ${pct.toFixed(2)}%`, px + 14, yy)
-    } else {
-      ctx.fillStyle = '#888'
-      ctx.fillText(`m₁ = ${s.m1} kg, v₁ = ${s.v1} m/s`, px + 14, yy); yy += 18
-      ctx.fillText(`m₂ = ${s.m2} kg, v₂ = ${s.v2} m/s`, px + 14, yy); yy += 22
-      ctx.fillStyle = '#E65100'
-      ctx.fillText(`p₁ = ${(s.m1 * s.v1).toFixed(3)} kg·m/s`, px + 14, yy); yy += 16
-      ctx.fillText(`p₂ = ${(s.m2 * s.v2).toFixed(3)} kg·m/s`, px + 14, yy); yy += 16
-      ctx.fillText(`p总 = ${(s.m1 * s.v1 + s.m2 * s.v2).toFixed(3)} kg·m/s`, px + 14, yy)
-    }
-
-    // 公式
-    const fy = h - 90
-    ctx.textBaseline = 'top'; ctx.textAlign = 'left'
-    ctx.fillStyle = '#333'; ctx.font = 'bold 14px sans-serif'
-    ctx.fillText('探究动量守恒定律', 16, fy)
-    ctx.fillStyle = '#1565C0'; ctx.font = 'bold 14px serif'
-    ctx.fillText("m₁v₁ + m₂v₂ = m₁v₁' + m₂v₂'", 16, fy + 22)
-    ctx.fillStyle = '#666'; ctx.font = '11px sans-serif'
-    ctx.fillText('① 调整滑块质量和速度  ② 选择碰撞类型  ③ 点击"碰撞"开始', 16, fy + 46)
-
-    ctx.restore()
-  }, [])
-
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const renderer = {
-      canvas, ctx: canvas.getContext('2d'), screenW: 0, screenH: 0, scale: 60,
-      resize() {
-        const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        const dpr = Math.min(devicePixelRatio || 1, 2)
-        canvas.width = rect.width * dpr
-        canvas.height = rect.height * dpr
-        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        this.screenW = rect.width; this.screenH = rect.height
-      },
-    }
-    renderer.resize(); rendererRef.current = renderer
-    const loop = () => { doUpdatePhysics(); doRender(); animRef.current = requestAnimationFrame(loop) }
-    loop()
-    const onResize = () => renderer.resize()
-    window.addEventListener('resize', onResize)
-    return () => { window.removeEventListener('resize', onResize); if (animRef.current) cancelAnimationFrame(animRef.current) }
-  }, [doUpdatePhysics, doRender])
-
-  useEffect(() => { stateRef.current.collisionType = collisionType }, [collisionType])
-
-  const handleStart = useCallback(() => {
-    const s = stateRef.current
-    s.v1_before = s.v1; s.v2_before = s.v2
-    s.x1 = -4; s.x2 = 3; s.time = 0; s.phase = 'moving'
-    setPhase('moving')
-  }, [])
-
-  const handleReset = useCallback(() => {
-    const s = stateRef.current
-    s.x1 = -3; s.x2 = 2; s.time = 0; s.phase = 'setup'
-    s.v1 = 2; s.v2 = -1
-    s.v1_before = 0; s.v2_before = 0
-    s.v1_after = 0; s.v2_after = 0
-    s.p1_before = 0; s.p2_before = 0; s.p_total_before = 0
-    s.p1_after = 0; s.p2_after = 0; s.p_total_after = 0
-    setPhase('setup')
-  }, [])
-
-  const handleRecord = useCallback(() => {
-    const s = stateRef.current
-    if (s.phase !== 'done') return
-    const diff = Math.abs(s.p_total_before - s.p_total_after)
-    const pct = s.p_total_before !== 0 ? (diff / Math.abs(s.p_total_before) * 100) : 0
-    s.records = [...s.records, {
-      id: s.records.length + 1,
-      m1: s.m1, m2: s.m2,
-      v1b: s.v1_before, v2b: s.v2_before,
-      v1a: s.v1_after, v2a: s.v2_after,
-      ptb: s.p_total_before, pta: s.p_total_after,
-      diff, pct,
-      type: s.collisionType === 'elastic' ? '弹性' : '非弹性',
-    }]
-    forceUpdate(n => n + 1)
-  }, [])
-
-  const s_local = stateRef.current
-
-  return (
-    <div style={s.flexCol}>
-      {/* 工具栏 */}
-      <div style={s.toolbar}>
-        <span style={s.title}>探究动量守恒 — 气垫导轨</span>
-        <div style={s.toolbarActions}>
-          {phase !== 'moving' ? (
-            <button style={s.playBtn} onClick={handleStart}>💥 碰撞</button>
-          ) : (
-            <button style={s.pauseBtn} disabled>碰撞中…</button>
-          )}
-          <button style={s.setBtn} onClick={handleReset}>⚙ 重置</button>
-          <button style={s.btn} onClick={handleRecord} disabled={phase !== 'done'}>📝 记录</button>
-          <div style={s.sep} />
-          <label style={s.controlLabel}>
-            m₁：<input type="range" min="0.1" max="2" step="0.1" value={s_local.m1}
-              onChange={(e) => { stateRef.current.m1 = parseFloat(e.target.value); forceUpdate(n => n + 1) }} style={{ width: 70 }} />
-            <span style={s.sliderVal}>{s_local.m1} kg</span>
-          </label>
-          <label style={s.controlLabel}>
-            v₁：<input type="range" min="-3" max="5" step="0.5" value={s_local.v1}
-              onChange={(e) => { stateRef.current.v1 = parseFloat(e.target.value); forceUpdate(n => n + 1) }} style={{ width: 70 }} />
-            <span style={s.sliderVal}>{s_local.v1} m/s</span>
-          </label>
-          <label style={s.controlLabel}>
-            m₂：<input type="range" min="0.1" max="2" step="0.1" value={s_local.m2}
-              onChange={(e) => { stateRef.current.m2 = parseFloat(e.target.value); forceUpdate(n => n + 1) }} style={{ width: 70 }} />
-            <span style={s.sliderVal}>{s_local.m2} kg</span>
-          </label>
-          <label style={s.controlLabel}>
-            v₂：<input type="range" min="-3" max="5" step="0.5" value={s_local.v2}
-              onChange={(e) => { stateRef.current.v2 = parseFloat(e.target.value); forceUpdate(n => n + 1) }} style={{ width: 70 }} />
-            <span style={s.sliderVal}>{s_local.v2} m/s</span>
-          </label>
-          <label style={s.controlLabel}>
-            碰撞：
-            <select value={collisionType} onChange={(e) => setCollisionType(e.target.value)} style={s.select}>
-              <option value="elastic">弹性</option>
-              <option value="inelastic">完全非弹性</option>
-            </select>
-          </label>
-        </div>
-      </div>
-
-      {/* 主区域 */}
-      <div style={s.main}>
-        <canvas ref={canvasRef} style={{ flex: 1, width: '100%' }} />
-      </div>
-
-      {/* 数据记录表 */}
-      {s_local.records.length > 0 && (
-        <div style={s.recordPanel}>
-          <div style={s.recordTitle}>📋 实验记录</div>
-          <div style={s.recordTableWrap}>
-            <table style={s.recordTable}>
-              <thead>
-                <tr>
-                  <th style={s.th}>#</th>
-                  <th style={s.th}>类型</th>
-                  <th style={s.th}>m₁</th>
-                  <th style={s.th}>m₂</th>
-                  <th style={s.th}>v₁(前)</th>
-                  <th style={s.th}>v₂(前)</th>
-                  <th style={s.th}>v₁'(后)</th>
-                  <th style={s.th}>v₂'(后)</th>
-                  <th style={s.th}>p总(前)</th>
-                  <th style={s.th}>p总(后)</th>
-                  <th style={s.th}>|Δp|</th>
-                  <th style={s.th}>误差%</th>
-                </tr>
-              </thead>
-              <tbody>
-                {s_local.records.map(r => (
-                  <tr key={r.id}>
-                    <td style={s.td}>{r.id}</td>
-                    <td style={s.td}>{r.type}</td>
-                    <td style={s.td}>{r.m1}</td>
-                    <td style={s.td}>{r.m2}</td>
-                    <td style={s.td}>{r.v1b.toFixed(2)}</td>
-                    <td style={s.td}>{r.v2b.toFixed(2)}</td>
-                    <td style={s.td}>{r.v1a.toFixed(2)}</td>
-                    <td style={s.td}>{r.v2a.toFixed(2)}</td>
-                    <td style={s.td}>{r.ptb.toFixed(3)}</td>
-                    <td style={s.td}>{r.pta.toFixed(3)}</td>
-                    <td style={{ ...s.td, color: r.diff < 0.05 ? '#4CAF50' : '#FF9800' }}>{r.diff.toFixed(4)}</td>
-                    <td style={{ ...s.td, color: r.pct < 5 ? '#4CAF50' : '#FF9800' }}>{r.pct.toFixed(2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* 底部说明 */}
-      <div style={s.desc}>
-        <b>实验：探究动量守恒定律</b>
-        <span style={{ marginLeft: 12, color: '#666', fontSize: 13 }}>调整滑块质量和速度，选择碰撞类型，点击"碰撞"开始。验证碰撞前后总动量守恒：m₁v₁ + m₂v₂ = m₁v₁' + m₂v₂'。</span>
-      </div>
-    </div>
-  )
+  // 状态条
+  let msg; let tone = 'info'
+  const cur = c
+  const curPct = pct
+  if (t >= T1.CONC) {
+    msg = '结论：p前 = p后 恒为 1.00 kg·m/s（与 e 无关）；动能损失 0% → 67.5% → 90.0%，e 越小损失越大，e = 0 时两球同速粘合 ✓'
+    tone = 'ok'
+  } else if (t >= T1.CHART) {
+    msg = '看动能条：e = 100% 碰后与碰前一样长（守恒）；e = 50% 只剩 32.5%；e = 0 只剩 10% —— 但三组 p前 = p后 都是 1.00'
+    tone = 'ok'
+  } else if (tSim >= cur.run.tCol + 0.35) {
+    msg = cur.run.stuck
+      ? `e = 0%（完全非弹性）：两球粘合同速 v′ = ${sgn(cur.run.vCommon)} m/s 前进，动能损失 ${cur.run.ekLossPct.toFixed(1)}%；p前 = p后 = ${cur.run.pBefore.toFixed(3)} ✓`
+      : `e = ${curPct}%：碰后 v₁′ = ${sgn(cur.run.v1p)}、v₂′ = ${sgn(cur.run.v2p)} m/s，动能损失 ${cur.run.ekLossPct.toFixed(1)}%；p前 = p后 = ${cur.run.pAfter.toFixed(3)} ✓`
+    tone = idx === 0 ? 'ok' : 'warn'
+  } else if (tSim >= cur.run.tCol) {
+    msg = cur.run.stuck
+      ? '碰撞！e = 0%：完全非弹性 → 两球粘在一起同速前进（不是停住）'
+      : `碰撞！e = ${curPct}%：碰后分离速度 = ${sgn(cur.run.eCheck)} × 接近速度 3.00 m/s = ${Math.abs(cur.run.v2p - cur.run.v1p).toFixed(2)} m/s`
+    tone = 'warn'
+  } else if (t >= C1[0].t0) {
+    msg = `e = ${curPct}%（${typeOfE(cur.e).name}）：两球匀速靠近，接近速度 v₁ − v₂ = 3.00 m/s（m、v 都不变，只改 e）`
+    tone = 'info'
+  } else {
+    msg = '只改一个量：恢复系数 e（100% → 50% → 0%），其他不变：m₁ = m₂ = 1 kg、v₁ = +2 m/s、v₂ = −1 m/s'
+    tone = 'info'
+  }
+  drawEStatus(ctx, L, msg, tone)
 }
 
-// ================================================================
-//  Tab2: 碰撞实验室（增强版）
-// ================================================================
+/* ================================================================== */
+/* 第 ③ 步：只改质量（重撞轻 3→1 / 等质量 1→1 / 轻撞重 1→3）              */
+/* ================================================================== */
+function drawStep2(ctx, L, t) {
+  const G = cGeom(L)
+  const P = { x: G.panelX, w: G.panelW }
+  let idx = 0
+  for (let i = 0; i < C2.length; i += 1) if (t >= C2[i].t0) idx = i
+  const c = C2[idx]
+  const tSim = Math.max(0, Math.min(t - c.t0, c.run.tCol + C2_POST))
+  const st = stateAt(c.run, tSim)
+  const flash = Math.abs(tSim - c.run.tCol) < 0.07 ? 1 - Math.abs(tSim - c.run.tCol) / 0.07 : 0
+  drawCollisionStage(ctx, L, G, {
+    theme: 'dark', m1: c.m1, m2: c.m2, e: 1, x1: st.x1, x2: st.x2, v1: st.v1, v2: st.v2,
+    showVec: true, showMom: false, showCom: false, flash,
+  })
+  const colDone = tSim >= c.run.tCol
+  let tag = `当前：${c.tag} ${c.name} — ${c.m1} kg 撞 ${c.m2} kg（e = 100%）`
+  if (colDone) tag = `${c.tag} ${c.name} 碰后：v₁′ ${sgn(c.run.v1p)} ｜ v₂′ ${sgn(c.run.v2p)} m/s`
+  drawETag(ctx, G.x0 + 6, L.top + 62, tag, { bg: 'rgba(255,248,231,0.95)', fs: 8.8 })
 
-function LabTab() {
-  const canvasRef = useRef(null)
-  const animRef = useRef(null)
-  const rendererRef = useRef(null)
+  const reveals = C2.map((x) => t >= x.colT + 0.2)
+  let y = L.top + 62
+  const rows = C2.map((m, i) => ({
+    col: m.col, done: reveals[i],
+    title: `${m.tag} ${m.name} ${m.m1} kg → ${m.m2} kg`,
+    line: `v₁′ ${sgn(m.run.v1p)} ｜ v₂′ ${sgn(m.run.v2p)} m/s`,
+    right: `p前 = p后 ${m.run.pAfter.toFixed(2)} ✓`,
+    hint: 'v₁′ = ?　v₂′ = ?',
+  }))
+  y += drawClipRows(ctx, P.x, y, P.w, {
+    title: '🎯 三组弹性碰撞（v₁ = +2 m/s，v₂ = 0）',
+    rows,
+  }) + 8
 
-  const ballsRef = useRef([
-    makeBall(1, 2.5, 1.5, '#00BCD4', '1'),
-    makeBall(1, 7.5, -1.5, '#E91E63', '2'),
-  ])
-  const initSnapRef = useRef(snap(ballsRef.current))
-  const stateRef = useRef({ eCoeff: 1.0, simT: 0, running: false, DT: 1 / 180 })
-  const interRef = useRef({ mode: null, target: null, dragOff: 0 })
-
-  const [running, setRunning] = useState(false)
-  const [eCoeff, setECoeff] = useState(1.0)
-  const [simT, setSimT] = useState(0)
-  const [showVel, setShowVel] = useState(true)
-  const [showMom, setShowMom] = useState(false)
-  const [showKE, setShowKE] = useState(false)
-  const [showCOM, setShowCOM] = useState(false)
-  const [showVals, setShowVals] = useState(false)
-  const [, forceUpdate] = useState(0)
-
-  const physicsStep = useCallback(() => {
-    const s = stateRef.current
-    const balls = ballsRef.current
-    const b1 = balls[0], b2 = balls[1]
-    const v1b = b1.v, v2b = b2.v
-    const gap = b1.r + b2.r
-    const subSteps = 5, subDT = s.DT / subSteps
-
-    for (let i = 0; i < subSteps; i++) {
-      b1.x += b1.v * subDT
-      b2.x += b2.v * subDT
-      const dx = b2.x - b1.x
-      if (Math.abs(dx) < gap) {
-        const relV = b1.v - b2.v
-        if ((dx > 0 && relV > 0) || (dx < 0 && relV < 0)) {
-          const overlap = gap - Math.abs(dx)
-          if (dx > 0) { b1.x -= overlap / 2; b2.x += overlap / 2 } else { b1.x += overlap / 2; b2.x -= overlap / 2 }
-          const m1 = b1.m, m2 = b2.m, e = s.eCoeff
-          const v1n = (m1 * v1b + m2 * v2b + m2 * e * (v2b - v1b)) / (m1 + m2)
-          const v2n = (m1 * v1b + m2 * v2b + m1 * e * (v1b - v2b)) / (m1 + m2)
-          b1.dp = m1 * (v1n - v1b); b2.dp = m2 * (v2n - v2b)
-          b1.v = v1n; b2.v = v2n
-          break
-        }
-      }
+  const barRows = C2.map((m, i) => {
+    const ok = reveals[i]
+    return {
+      label: `${m.m1}→${m.m2}`,
+      a: ok ? m.run.pBefore : 0, b: ok ? m.run.pAfter : 0,
+      note: ok ? `Δ ${m.run.pErrPct < 0.005 ? '0.00' : sgn(m.run.pErrPct)}%` : '待演示',
+      ok: ok ? true : null,
+      cA: ok ? '#1E88E5' : '#CFD8DC', cB: ok ? '#FB8C00' : '#CFD8DC',
     }
+  })
+  drawCChart(ctx, P.x, y, P.w, {
+    title: '📊 总动量 p：碰前 vs 碰后', legend: ['碰前', '碰后'], cA: '#1E88E5', cB: '#FB8C00', rows: barRows,
+  })
 
-    for (const b of balls) {
-      if (b.x - b.r < 0) { b.x = b.r; b.v = Math.abs(b.v) }
-      if (b.x + b.r > 10) { b.x = 10 - b.r; b.v = -Math.abs(b.v) }
+  let msg; let tone = 'info'
+  const CUR_MSG = {
+    0: '重撞轻 3→1：A 继续以 +1.00 m/s 前进，B 以 +3.00 m/s 冲出；p前 = p后 = 6.00 kg·m/s、Ek 都是 6.00 J ✓',
+    1: '等质量 1→1：A 停住（v₁′ = 0），B 以 +2.00 m/s 前进 —— 速度传递；p前 = p后 = 2.00 kg·m/s、Ek 都是 2.00 J ✓',
+    2: '轻撞重 1→3：A 反弹向左（v₁′ = −1.00 m/s，取负），B 以 +1.00 m/s 前进；p后 = −1.00 + 3.00 = 2.00 kg·m/s ✓',
+  }
+  if (t >= T2.CONC) {
+    msg = '结论：等质量 → 交换速度；重撞轻 → 都向前；轻撞重 → A 反弹。三组 p前 = p后、Ek前 = Ek后（e = 1）✓'
+    tone = 'ok'
+  } else if (t >= T2.BARS) {
+    msg = '看动量条：三组碰前碰后都等长（p 守恒）；e = 100% 弹性碰撞，动能也都守恒（Ek 条同样等长）'
+    tone = 'ok'
+  } else if (tSim >= c.run.tCol + 0.35) {
+    msg = CUR_MSG[idx]
+    tone = 'ok'
+  } else if (tSim >= c.run.tCol) {
+    msg = `碰撞！${c.name}：${c.m1} kg 撞 ${c.m2} kg，e = 100% → 观察两球碰后速度方向`
+    tone = 'warn'
+  } else if (t >= C2[0].t0) {
+    msg = `弹性碰撞（e = 100%）：${c.tag} ${c.name} —— ${c.m1} kg 撞 ${c.m2} kg，v₁ = +2、v₂ = 0（B 静止）`
+    tone = 'info'
+  } else {
+    msg = '三组弹性碰撞，只改质量：重撞轻 3→1、等质量 1→1、轻撞重 1→3（e = 100%，v₁ = +2 m/s，v₂ = 0）'
+    tone = 'info'
+  }
+  drawEStatus(ctx, L, msg, tone)
+}
+
+/* ================================================================== */
+/* 第 ④ 步：易错辨析 + 结论                                              */
+/* ================================================================== */
+const ERRS = [
+  {
+    title: '✗ 易错① 恢复系数 e 算错',
+    bad: '把 e 当成「碰后速度 ÷ 碰前速度」，或忘了它是分离速度 / 接近速度',
+    good: 'e = (v₂′ − v₁′)/(v₁ − v₂)：例 (1.25 − (−0.25))/(2 − (−1)) = 1.5/3 = 0.50 ✓',
+  },
+  {
+    title: '✗ 易错② e = 0 就当「两球都停下」',
+    bad: '完全非弹性不是停下：两球粘在一起，以共同速度前进',
+    good: '等质量一静一动：v′ = p前/(m₁ + m₂) = 2/2 = +1.00 m/s，动能损失 50%',
+  },
+  {
+    title: '✗ 易错③ 动量守恒 = 动能守恒',
+    bad: '任何碰撞动量都守恒；动能只在 e = 1 时守恒',
+    good: 'e = 0.5 损失 67.5%、e = 0 损失 90.0%，但 p前 = p后 = 1.00 kg·m/s ✓',
+  },
+]
+
+function drawStep3(ctx, L, t) {
+  const G = cGeom(L)
+  const P = { x: G.panelX, w: G.panelW }
+  const started = t >= T4.GO
+  const tSim = started ? Math.min(t - T4.GO, RUN3.tCol + T4.POST) : 0
+  const st = stateAt(RUN3, tSim)
+  const flash = started && Math.abs(tSim - RUN3.tCol) < 0.07 ? 1 - Math.abs(tSim - RUN3.tCol) / 0.07 : 0
+  drawCollisionStage(ctx, L, G, {
+    theme: 'dark', m1: 1, m2: 1, e: 0, x1: st.x1, x2: st.x2, v1: st.v1, v2: st.v2,
+    showVec: true, showMom: false, showCom: false, flash,
+  })
+  let tag = 'e = 0：1 kg（+2 m/s）撞静止 1 kg —— 碰后会怎样？'
+  if (tSim >= RUN3.tCol) tag = '✓ 粘合后同速 +1.00 m/s 前进（不是停下！）'
+  drawETag(ctx, G.x0 + 6, L.top + 62, tag, { bg: 'rgba(255,248,231,0.95)', fs: 8.8 })
+
+  let y = L.top + 62
+  ERRS.forEach((e, i) => {
+    const on = t >= T4_ERR[i]
+    const ch = 104
+    rr(ctx, P.x, y, P.w, ch, 11)
+    ctx.fillStyle = on ? 'rgba(255,255,255,0.98)' : 'rgba(255,255,255,0.45)'; ctx.fill()
+    ctx.strokeStyle = on ? '#EF9A9A' : '#DDE5ED'; ctx.lineWidth = on ? 1.4 : 1; ctx.stroke()
+    txt(ctx, e.title, P.x + 12, y + 16, { color: on ? C.red : '#B0BEC5', fs: 10.2, weight: 900 })
+    if (on) {
+      txt(ctx, '✗', P.x + 18, y + 36, { color: C.red, fs: 9.6, weight: 900, align: 'center' })
+      wrap(ctx, e.bad, P.w - 48, 9.0).slice(0, 2).forEach((ln, k) => txt(ctx, ln, P.x + 28, y + 35 + k * 13, { color: '#B71C1C', fs: 9.0, weight: 700 }))
+      txt(ctx, '✓', P.x + 18, y + 72, { color: C.green, fs: 9.6, weight: 900, align: 'center' })
+      wrap(ctx, e.good, P.w - 48, 9.0).slice(0, 2).forEach((ln, k) => txt(ctx, ln, P.x + 28, y + 72 + k * 13, { color: '#1B5E20', fs: 9.0, weight: 900 }))
+    } else {
+      txt(ctx, '稍后揭晓…', P.x + 14, y + 44, { color: '#B0BEC5', fs: 9, weight: 700 })
     }
-    s.simT += s.DT
+    y += ch + 8
+  })
+  const onC = t >= T4_CONC
+  rr(ctx, P.x, y, P.w, 46, 11)
+  ctx.fillStyle = onC ? 'rgba(232,245,233,0.97)' : 'rgba(255,255,255,0.5)'; ctx.fill()
+  ctx.strokeStyle = onC ? '#66BB6A' : '#DDE5ED'; ctx.lineWidth = onC ? 1.5 : 1; ctx.stroke()
+  if (onC) {
+    txt(ctx, '✓ 结论：动量总是守恒，动能看 e', P.x + P.w / 2, y + 17, { color: '#1B5E20', fs: 10.6, weight: 900, align: 'center' })
+    txt(ctx, 'e = 1 弹性 ｜ 0 < e < 1 非弹性 ｜ e = 0 完全非弹性', P.x + P.w / 2, y + 33, { color: '#2E7D32', fs: 9.0, weight: 700, align: 'center' })
+  } else {
+    txt(ctx, `易错辨析 ${T4_ERR.filter((x) => t >= x).length}/3 …`, P.x + P.w / 2, y + 23, { color: '#90A4AE', fs: 9.6, weight: 800, align: 'center' })
+  }
+
+  const nErr = T4_ERR.filter((x) => t >= x).length
+  let msg; let tone = 'warn'
+  if (nErr === 0) { msg = '快问快答：下面三个说法错在哪里？（先看动画：e = 0，等质量一静一动）'; tone = 'info' }
+  else if (nErr === 1) { msg = '易错①：恢复系数 e = (v₂′ − v₁′)/(v₁ − v₂) = 分离速度 / 接近速度，不是「碰后速度 ÷ 碰前速度」'; tone = 'warn' }
+  else if (nErr === 2) { msg = '易错②：e = 0 不是停下！两球粘合同速前进：v′ = p前/(m₁ + m₂) = 2/2 = +1.00 m/s（动能损失 50%）'; tone = 'warn' }
+  else if (!onC) { msg = '易错③：动量守恒 ≠ 动能守恒 —— e = 0.5 损失 67.5%、e = 0 损失 90.0%，但 p前 = p后 = 1.00 kg·m/s'; tone = 'warn' }
+  else { msg = '结论：任何一维碰撞动量都守恒 m₁v₁ + m₂v₂ = m₁v₁′ + m₂v₂′；只有 e = 1 时动能守恒，e 越小损失越大 ✓'; tone = 'ok' }
+  drawEStatus(ctx, L, msg, tone)
+}
+
+/* ---------------- 总调度 ---------------- */
+function drawScene(ctx, L, step, t) {
+  if (step === 0) drawStep0(ctx, L, t)
+  else if (step === 1) drawStep1(ctx, L, t)
+  else if (step === 2) drawStep2(ctx, L, t)
+  else drawStep3(ctx, L, t)
+  drawTopBar(ctx, L, TOP_TITLE[step], CHIPS[step], RIGHT_TIP[step])
+}
+
+/* ================================================================== */
+/* React 组件                                                          */
+/* ================================================================== */
+export default function CollisionLabScene() {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900)
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
+  useEffect(() => {
+    const onResize = () => {
+      setCompact(window.innerWidth <= 900)
+      setPortrait(window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  const renderFrame = useCallback(() => {
-    const renderer = rendererRef.current
-    if (!renderer) return
-    const ctx = renderer.ctx
-    const scale = renderer.screenW / W
-    ctx.save()
-    ctx.scale(scale, scale)
-
-    ctx.fillStyle = '#f8f9fa'; ctx.fillRect(0, 0, W, H)
-    drawTrack(ctx)
-
-    if (showCOM) {
-      const b1 = ballsRef.current[0], b2 = ballsRef.current[1]
-      const com = (b1.m * b1.x + b2.m * b2.x) / (b1.m + b2.m)
-      const csx = w2s(com)
-      ctx.strokeStyle = '#FF9800'; ctx.lineWidth = 2; ctx.setLineDash([5, 4])
-      ctx.beginPath(); ctx.moveTo(csx, TRACK_Y - 55); ctx.lineTo(csx, TRACK_Y + 25); ctx.stroke()
-      ctx.setLineDash([])
-      ctx.fillStyle = '#FF9800'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'
-      ctx.fillText('质心', csx, TRACK_Y - 58)
-    }
-    for (const b of ballsRef.current) drawBall(ctx, b)
-    if (showVel) for (const b of ballsRef.current) { const R = ballR(b.m); drawArrow(ctx, b, b.v * 35, '#4CAF50', `v=${b.v.toFixed(2)}`, -R - 14) }
-    if (showMom) for (const b of ballsRef.current) { const R = ballR(b.m); drawArrow(ctx, b, b.m * b.v * 22, '#2196F3', `p=${(b.m * b.v).toFixed(2)}`, -R - 32) }
-    if (showKE) {
-      const bl = ballsRef.current
-      const maxEk = Math.max(0.5 * bl[0].m * bl[0].v ** 2, 0.5 * bl[1].m * bl[1].v ** 2, 1)
-      for (let i = 0; i < 2; i++) {
-        const b = bl[i]; const ek = 0.5 * b.m * b.v * b.v
-        const bh = (ek / maxEk) * 40; const bsx = w2s(b.x) - 12; const by = TRACK_Y + 28
-        ctx.fillStyle = i === 0 ? 'rgba(0,188,212,0.45)' : 'rgba(233,30,99,0.45)'
-        ctx.fillRect(bsx, by - bh, 24, bh)
-        ctx.fillStyle = '#555'; ctx.font = '9px monospace'; ctx.textAlign = 'center'
-        ctx.fillText(`${ek.toFixed(2)}J`, bsx + 12, by + 12)
-      }
-    }
-    if (showVals) {
-      const b1 = ballsRef.current[0], b2 = ballsRef.current[1]
-      const p1 = b1.m * b1.v, p2 = b2.m * b2.v, ek1 = 0.5 * b1.m * b1.v ** 2, ek2 = 0.5 * b2.m * b2.v ** 2
-      ctx.fillStyle = 'rgba(255,255,255,0.93)'
-      ctx.beginPath(); ctx.roundRect(W - 260, 6, 254, 68, 5); ctx.fill()
-      ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1
-      ctx.beginPath(); ctx.roundRect(W - 260, 6, 254, 68, 5); ctx.stroke()
-      ctx.font = '11px Consolas,monospace'; ctx.textAlign = 'left'
-      ctx.fillStyle = '#00838F'
-      ctx.fillText(`球1: m=${b1.m.toFixed(1)} v=${b1.v.toFixed(2)} p=${p1.toFixed(2)} Ek=${ek1.toFixed(2)}`, W - 254, 22)
-      ctx.fillStyle = '#C2185B'
-      ctx.fillText(`球2: m=${b2.m.toFixed(1)} v=${b2.v.toFixed(2)} p=${p2.toFixed(2)} Ek=${ek2.toFixed(2)}`, W - 254, 38)
-      ctx.fillStyle = '#555'
-      ctx.fillText(`总: p=${(p1 + p2).toFixed(3)} Ek=${(ek1 + ek2).toFixed(3)} e=${stateRef.current.eCoeff.toFixed(2)}`, W - 254, 56)
-    }
-
-    ctx.restore()
-    setSimT(stateRef.current.simT)
-  }, [showVel, showMom, showKE, showCOM, showVals])
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
+  const [tab, setTab] = useState(initialTab)
+  const [labKey, setLabKey] = useState(0)
+  const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false })
+  const canvasRef = useRef(null)
+  const animRef = useRef(0)
+  const lastKey = useRef('')
+  const [, setTick] = useState(0)
+  const bump = () => setTick((x) => x + 1)
+  const compactRef = useRef(compact)
+  compactRef.current = compact
 
   useEffect(() => {
+    if (tab !== 1) return undefined
     const canvas = canvasRef.current
-    if (!canvas) return
-    const renderer = {
-      canvas, ctx: canvas.getContext('2d'), screenW: 0, screenH: 0,
-      resize() {
-        const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.scale(devicePixelRatio, devicePixelRatio)
-        this.screenW = rect.width; this.screenH = rect.height
-      },
-    }
-    renderer.resize(); rendererRef.current = renderer
-
-    const loop = () => {
-      if (stateRef.current.running) for (let i = 0; i < 3; i++) physicsStep()
-      renderFrame()
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    let last = performance.now()
+    const loop = (now) => {
+      const s = S.current
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      if (s.run) {
+        s.t += dt
+        const dur = DUR[s.step] || 0
+        if (s.t >= dur) s.t = dur
+      }
+      const done = s.run && s.t >= DUR[s.step]
+      const w = canvas.clientWidth
+      const h = canvas.clientHeight
+      if (w && h) {
+        const dpr = Math.min(devicePixelRatio || 1, 2)
+        const cw = Math.round(w * dpr)
+        const ch = Math.round(h * dpr)
+        if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+        const L = collisionLayout(w, h)
+        const sc = L.k * dpr
+        ctx.save()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        ctx.setTransform(sc, 0, 0, sc, canvas.width / 2, canvas.height / 2)
+        try {
+          drawScene(ctx, L, s.step, s.t)
+        } catch (err) {
+          // 首屏出错时把原因画出来，避免静默停帧
+          ctx.fillStyle = '#B71C1C'
+          ctx.font = '12px sans-serif'
+          ctx.fillText(String(err && err.message ? err.message : err), -320, -200)
+        }
+        ctx.restore()
+      }
+      if (s.run && done && !s.dinged) {
+        s.dinged = true
+        ding(1)
+      }
+      const key = `${s.step}|${done ? 1 : 0}|${s.run ? 1 : 0}|${Math.floor(s.t * 10)}`
+      if (key !== lastKey.current) {
+        lastKey.current = key
+        flushSync(bump)
+      }
       animRef.current = requestAnimationFrame(loop)
     }
-    loop()
-
-    const handleResize = () => renderer.resize()
-    window.addEventListener('resize', handleResize)
-    return () => { window.removeEventListener('resize', handleResize); if (animRef.current) cancelAnimationFrame(animRef.current) }
-  }, [physicsStep, renderFrame])
-
-  // Canvas交互
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-
-    const getXY = (e) => {
-      const r = canvas.getBoundingClientRect()
-      const scale = rendererRef.current.screenW / W
-      return [(e.clientX - r.left) / scale, (e.clientY - r.top) / scale]
+    animRef.current = requestAnimationFrame(loop)
+    return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
 
-    const onDown = (e) => {
-      const [sx, sy] = getXY(e)
-      for (let i = 0; i < 2; i++) {
-        const b = ballsRef.current[i], R = ballR(b.m), bx = w2s(b.x), by = TRACK_Y - R
-        const aEnd = bx + b.v * 35
-        if (Math.abs(sy - (by - 14 - R)) < 14 && sx >= Math.min(bx, aEnd) - 8 && sx <= Math.max(bx, aEnd) + 8) {
-          interRef.current = { mode: 'v', target: i, dragOff: 0 }; return
-        }
-        if (Math.hypot(sx - bx, sy - by) < R + 6) {
-          interRef.current = { mode: 'b', target: i, dragOff: sx - bx }; return
-        }
-      }
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    lastKey.current = ''
+    bump()
+  }
+
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
+  }
+
+  function resetAll() {
+    if (S.current.tab === 2) {
+      setLabKey((k) => k + 1)
+      bump()
+      return
     }
+    chooseStep(0)
+  }
 
-    const onMove = (e) => {
-      const [sx, sy] = getXY(e)
-      const inter = interRef.current
-      if (!inter.mode) {
-        let hov = false
-        for (const b of ballsRef.current) {
-          const R = ballR(b.m), bx = w2s(b.x), by = TRACK_Y - R
-          const aEnd = bx + b.v * 35
-          if (Math.abs(sy - (by - 14 - R)) < 14 && sx >= Math.min(bx, aEnd) - 8 && sx <= Math.max(bx, aEnd) + 8) { hov = true; break }
-          if (Math.hypot(sx - bx, sy - by) < R + 6) { hov = true; break }
-        }
-        canvas.style.cursor = hov ? 'grab' : 'default'; return
-      }
-      if (inter.mode === 'b') {
-        const b = ballsRef.current[inter.target]
-        b.x = Math.max(b.r, Math.min(10 - b.r, s2w(sx - inter.dragOff)))
-      } else if (inter.mode === 'v') {
-        ballsRef.current[inter.target].v = Math.max(-10, Math.min(10, (sx - w2s(ballsRef.current[inter.target].x)) / 35))
-        forceUpdate(n => n + 1)
-      }
+  const s = S.current
+  const step = s.step
+  const done = s.run && s.t >= DUR[step]
+  const running = s.run && !done
+  const t = s.t
+
+  function primaryFn() {
+    ensureAudio()
+    const cur = S.current
+    const d = DUR[cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
+    } else {
+      cur.t = d
+      cur.run = true
     }
+    bump()
+  }
 
-    const onUp = () => { interRef.current = { mode: null, target: null, dragOff: 0 } }
+  const PRIMARY_IDLE = [
+    '▶ 演示：等质量弹性对撞 → 碰后速度互换 → 比较 p 与 Ek',
+    '▶ 演示：只改恢复系数 e（100% → 50% → 0%）→ 动能丢了多少',
+    '▶ 演示：只改质量（3→1 / 1→1 / 1→3，弹性）→ 碰后速度',
+    '▶ 演示：三个易错说法逐条辨析 → 结论：动量总是守恒',
+  ]
+  const PRIMARY_RUN = [
+    '正在演示：两球靠近 → 碰撞 → 速度互换 → 算 p、Ek…',
+    '正在演示：e = 100% → 50% → 0% 三连发（1× 真实时间）…',
+    '正在演示：重撞轻 → 等质量 → 轻撞重（1× 真实时间）…',
+    '正在演示：e = 0 粘合动画 + 易错 ①→②→③ 逐条揭晓…',
+  ]
+  const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
 
-    canvas.addEventListener('mousedown', onDown)
-    canvas.addEventListener('mousemove', onMove)
-    canvas.addEventListener('mouseup', onUp)
-    canvas.addEventListener('mouseleave', onUp)
-    return () => { canvas.removeEventListener('mousedown', onDown); canvas.removeEventListener('mousemove', onMove); canvas.removeEventListener('mouseup', onUp); canvas.removeEventListener('mouseleave', onUp) }
-  }, [])
+  // 侧栏 live 卡（3 项）
+  let liveItems
+  if (step === 0) {
+    const pushed = t >= T0.GO
+    liveItems = [
+      ['状态', !pushed ? '待播放' : t < T0.COL ? '两球靠近中…' : '已碰撞 ✓', t >= T0.COL ? C.orange : C.gray],
+      ['碰后速度', t >= T0.COL + 0.25 ? 'v₁′ −1.00 ｜ v₂′ +2.00 m/s' : '—', t >= T0.COL + 0.25 ? C.blue : C.gray],
+      ['动量 / 动能', t >= T0.CMP ? 'p前 = p后 ｜ Ek 不变 ✓' : t >= T0.FORM ? 'p前 = p后 = 1.00' : '—', t >= T0.CMP ? C.green : C.gray],
+    ]
+  } else if (step === 1) {
+    const rev = C1.filter((x) => t >= x.colT + 0.2).length
+    const cur = E_RUNS[Math.max(0, Math.min(rev, 3) - 1)]
+    liveItems = [
+      ['已演示 e', rev > 0 ? `已揭晓 ${rev} / 3（${[0, 1, 2].slice(0, rev).map((i) => pctTxt(E_RUNS[i].e)).join(' / ')}）` : '准备中…', rev >= 3 ? C.green : C.orange],
+      ['当前碰后速度', rev > 0 ? (cur.stuck ? `v′ = ${sgn(cur.vCommon)} m/s（同速）` : `v₁′ ${sgn(cur.v1p)} ｜ v₂′ ${sgn(cur.v2p)} m/s`) : '—', rev > 0 ? C.blue : C.gray],
+      ['动能损失', rev > 0 ? E_RUNS.slice(0, rev).map((r) => `${r.ekLossPct.toFixed(1)}%`).join(' / ') : '—', rev > 0 ? C.purple : C.gray],
+    ]
+  } else if (step === 2) {
+    const rev = C2.filter((x) => t >= x.colT + 0.2).length
+    const curM = C2[Math.max(0, Math.min(rev, 2) - 1)]
+    liveItems = [
+      ['已演示组数', `${rev} / 3 组`, rev >= 3 ? C.green : C.blue],
+      ['当前组合', t < C2[0].t0 ? '准备中…' : t < T2.BARS ? `${curM.tag} ${curM.name} ${curM.m1}→${curM.m2} kg` : '三组测完', t < T2.BARS ? C.orange : C.green],
+      ['碰后速度', rev > 0 ? `v₁′ ${sgn(curM.run.v1p)} ｜ v₂′ ${sgn(curM.run.v2p)} m/s` : '—', rev > 0 ? C.blue : C.gray],
+    ]
+  } else {
+    const nErr = T4_ERR.filter((x) => t >= x).length
+    liveItems = [
+      ['易错① 恢复系数', nErr >= 1 ? 'e = 分离/接近速度' : '待揭晓', nErr >= 1 ? C.red : C.gray],
+      ['易错② e = 0', nErr >= 2 ? '粘合同速，不是停下' : '待揭晓', nErr >= 2 ? C.red : C.gray],
+      ['易错③ 动量≠动能', nErr >= 3 ? '仅 e = 1 时 Ek 守恒' : '待揭晓', nErr >= 3 ? C.red : C.gray],
+    ]
+  }
 
-  const togglePlay = useCallback(() => {
-    stateRef.current.running = !stateRef.current.running
-    setRunning(stateRef.current.running)
-  }, [])
+  const footNote = compact
+    ? '口径：光滑轨道 10 m；v₁ > v₂ 才相遇；e = 分离/接近速度；1× 真实时间；三类碰撞各测 1 组'
+    : `口径：光滑水平轨道 10 m（x₁ = 2.5 m、x₂ = 6.5 m，向右为正），无摩擦、无转动；球半径 r = 0.18 + 0.16·∛m（m）；一维碰撞 v₁′ = [(m₁ − e·m₂)v₁ + (1 + e)m₂v₂]/(m₁ + m₂)，v₂′ 互换 1↔2；e = (v₂′ − v₁′)/(v₁ − v₂)；ΔEk = ½·μ(1 − e²)(v₁ − v₂)²；e = 0 粘合同速；动画 1× 真实时间，碰后节选（t≤1.5 s）；三类碰撞（e = 1 / 0 < e < 1 / e = 0）各至少 1 组。`
+  const title = '碰撞实验室'
 
-  const doSet = useCallback(() => {
-    stateRef.current.running = false; setRunning(false)
-    stateRef.current.simT = 0; setSimT(0)
-    stateRef.current.eCoeff = 1.0; setECoeff(1.0)
-    ballsRef.current = [makeBall(1, 2.5, 1.5, '#00BCD4', '1'), makeBall(1, 7.5, -1.5, '#E91E63', '2')]
-    initSnapRef.current = snap(ballsRef.current)
-    forceUpdate(n => n + 1)
-  }, [])
-
-  const doStep = useCallback(() => {
-    stateRef.current.running = false; setRunning(false)
-    for (let i = 0; i < 3; i++) physicsStep()
-    forceUpdate(n => n + 1)
-  }, [physicsStep])
-
-  const handleECoeff = useCallback((val) => {
-    stateRef.current.eCoeff = val / 100; setECoeff(val / 100)
-  }, [])
-
-  const preset = useCallback((type) => {
-    const mk = makeBall
-    if (type === 'equal') ballsRef.current = [mk(1, 2.5, 2, '#00BCD4', '1'), mk(1, 7.5, -1, '#E91E63', '2')]
-    if (type === 'heavy') ballsRef.current = [mk(4, 2, 1, '#00BCD4', '1'), mk(0.5, 8, -2, '#E91E63', '2')]
-    if (type === 'small') ballsRef.current = [mk(0.5, 2, 3, '#00BCD4', '1'), mk(4, 8, 0, '#E91E63', '2')]
-    if (type === 'same') ballsRef.current = [mk(1, 2, 3, '#00BCD4', '1'), mk(1, 5, 1, '#E91E63', '2')]
-    initSnapRef.current = snap(ballsRef.current); forceUpdate(n => n + 1)
-  }, [])
-
-  const updateBall = useCallback((idx, prop, val) => {
-    ballsRef.current[idx][prop] = val
-    initSnapRef.current = snap(ballsRef.current)
-    forceUpdate(n => n + 1)
-  }, [])
+  if (tab === 2) {
+    return (
+      <SceneShell
+        title={title}
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={HANDS_ON}
+      >
+        <NbCollisionLab key={labKey} />
+      </SceneShell>
+    )
+  }
 
   return (
-    <div style={s.flexCol}>
-      {/* 工具栏 */}
-      <div style={s.toolbar}>
-        <span style={s.title}>碰撞实验室 — 一维碰撞</span>
-        <div style={s.toolbarActions}>
-          <button style={running ? s.pauseBtn : s.playBtn} onClick={togglePlay}>{running ? '⏸ 暂停' : '▶ 播放'}</button>
-          <button style={s.setBtn} onClick={doSet}>⚙ Set</button>
-          <div style={s.sep} />
-          <button style={s.btn} onClick={doStep}>⏭</button>
-          <div style={s.sep} />
-          <span style={{ fontSize: 12, color: '#777' }}>弹性:</span>
-          <input type="range" min="0" max="100" step="1" value={Math.round(eCoeff * 100)}
-            onChange={(e) => handleECoeff(parseInt(e.target.value))}
-            style={{ width: 80, accentColor: '#FF9800' }} />
-          <span style={{ fontSize: 12, fontWeight: 700, color: '#E53935', minWidth: 32 }}>{Math.round(eCoeff * 100)}%</span>
-          <span style={s.timer}>t = {simT.toFixed(3)} s</span>
-        </div>
-      </div>
-
-      {/* 主区域 */}
-      <div style={s.main}>
-        <canvas ref={canvasRef} style={{ width: '100%', height: '100%' }} />
-
-        {/* 右侧面板 */}
-        <div style={s.sidePanel}>
-          <div style={s.panel}>
-            <div style={s.panelTitle}>显示</div>
-            <label style={s.chk}><input type="checkbox" checked={showVel} onChange={e => setShowVel(e.target.checked)} /> 速度</label>
-            <label style={s.chk}><input type="checkbox" checked={showMom} onChange={e => setShowMom(e.target.checked)} /> 动量</label>
-            <label style={s.chk}><input type="checkbox" checked={showKE} onChange={e => setShowKE(e.target.checked)} /> 动能</label>
-            <label style={s.chk}><input type="checkbox" checked={showCOM} onChange={e => setShowCOM(e.target.checked)} /> 质心</label>
-            <label style={s.chk}><input type="checkbox" checked={showVals} onChange={e => setShowVals(e.target.checked)} /> 数值</label>
-          </div>
-          <div style={s.panel}>
-            <div style={s.panelTitle}>预设</div>
-            <button style={s.presetBtn} onClick={() => preset('equal')}>等质量</button>
-            <button style={s.presetBtn} onClick={() => preset('heavy')}>大撞小</button>
-            <button style={s.presetBtn} onClick={() => preset('small')}>小撞大</button>
-            <button style={s.presetBtn} onClick={() => preset('same')}>同向追碰</button>
+    <SceneShell
+      title={title}
+      tab={tab}
+      onTabChange={changeTab}
+      onReset={resetAll}
+      tab1Label="📊 实验演示"
+      tab2Label="🔧 自己动手"
+    >
+      <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  data-step={i}
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              <button
+                type="button"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {PRIMARY_IDLE[step]}
+              </button>
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
           </div>
         </div>
-      </div>
 
-      {/* 参数面板 */}
-      <div style={s.bottomRow}>
-        <div style={s.params}>
-          <div style={s.paramsTitle}>球 1（青色）</div>
-          <div style={s.paramGroup}>
-            <span style={{ ...s.lbl, color: '#00BCD4' }}>m₁</span>
-            <input type="range" min="0.1" max="5" step="0.1" value={ballsRef.current[0].m}
-              onChange={e => updateBall(0, 'm', parseFloat(e.target.value))} style={{ flex: 1 }} />
-            <input type="number" min="0.1" max="10" step="0.1" value={ballsRef.current[0].m}
-              onChange={e => { const v = parseFloat(e.target.value); if (!isNaN(v)) updateBall(0, 'm', v) }} style={s.numInput} />
-            <span style={s.unit}>kg</span>
-          </div>
-          <div style={s.paramGroup}>
-            <span style={{ ...s.lbl, color: '#00BCD4' }}>v₁</span>
-            <input type="range" min="-5" max="5" step="0.1" value={ballsRef.current[0].v}
-              onChange={e => updateBall(0, 'v', parseFloat(e.target.value))} style={{ flex: 1 }} />
-            <input type="number" min="-10" max="10" step="0.1" value={parseFloat(ballsRef.current[0].v.toFixed(1))}
-              onChange={e => { const v = parseFloat(e.target.value); if (!isNaN(v)) updateBall(0, 'v', v) }} style={s.numInput} />
-            <span style={s.unit}>m/s</span>
-          </div>
-        </div>
-        <div style={s.params}>
-          <div style={s.paramsTitle}>球 2（粉色）</div>
-          <div style={s.paramGroup}>
-            <span style={{ ...s.lbl, color: '#E91E63' }}>m₂</span>
-            <input type="range" min="0.1" max="5" step="0.1" value={ballsRef.current[1].m}
-              onChange={e => updateBall(1, 'm', parseFloat(e.target.value))} style={{ flex: 1 }} />
-            <input type="number" min="0.1" max="10" step="0.1" value={ballsRef.current[1].m}
-              onChange={e => { const v = parseFloat(e.target.value); if (!isNaN(v)) updateBall(1, 'm', v) }} style={s.numInput} />
-            <span style={s.unit}>kg</span>
-          </div>
-          <div style={s.paramGroup}>
-            <span style={{ ...s.lbl, color: '#E91E63' }}>v₂</span>
-            <input type="range" min="-5" max="5" step="0.1" value={ballsRef.current[1].v}
-              onChange={e => updateBall(1, 'v', parseFloat(e.target.value))} style={{ flex: 1 }} />
-            <input type="number" min="-10" max="10" step="0.1" value={parseFloat(ballsRef.current[1].v.toFixed(1))}
-              onChange={e => { const v = parseFloat(e.target.value); if (!isNaN(v)) updateBall(1, 'v', v) }} style={s.numInput} />
-            <span style={s.unit}>m/s</span>
-          </div>
-        </div>
-      </div>
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5 } : null) }}>{compact ? '碰撞实验室' : '⚙️ 碰撞实验室'}</div>
+                <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '一维碰撞 · 恢复系数 e · p 与 Ek' : '光滑水平轨道 · 两球一维碰撞 · 恢复系数 e 0–100% · 动量与动能对比'}</div>
+              </div>
+              <span style={styles.badge}>增强 · 课标外</span>
+            </div>
 
-      {/* 实验说明 */}
-      <div style={s.desc}>
-        <b>碰撞实验室</b>
-        <span style={{ marginLeft: 12, color: '#666', fontSize: 13 }}>
-          拖拽球体或速度箭头调整参数，调节恢复系数e，播放观察碰撞过程
-        </span>
+            {!compact && (
+              <div style={styles.stepRow}>
+                {STEPS.map((item, i) => (
+                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+              {liveItems.map(([k, v, color]) => (
+                <div key={k} style={styles.liveItem}>
+                  <span>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 13.2, whiteSpace: 'normal', lineHeight: 1.35 }}>{v}</b>
+                </div>
+              ))}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
+          </div>
+
+          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
+            <button
+              type="button"
+              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
+            </button>
+            <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
+          </div>
+        </aside>
       </div>
-    </div>
+    </SceneShell>
   )
 }
 
-// ================================================================
-//  Canvas绘制函数
-// ================================================================
-
-function drawTrack(ctx) {
-  const y = TRACK_Y
-  ctx.strokeStyle = '#bbb'; ctx.lineWidth = 4
-  ctx.beginPath(); ctx.moveTo(X0, y); ctx.lineTo(X1, y); ctx.stroke()
-  ctx.lineWidth = 5
-  ctx.beginPath(); ctx.moveTo(X0, y - 18); ctx.lineTo(X0, y + 18); ctx.stroke()
-  ctx.beginPath(); ctx.moveTo(X1, y - 18); ctx.lineTo(X1, y + 18); ctx.stroke()
-  ctx.fillStyle = '#777'; ctx.font = '11px Consolas,monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-  for (let m = 0; m <= 10; m++) {
-    const sx = w2s(m); ctx.strokeStyle = '#aaa'; ctx.lineWidth = m % 5 === 0 ? 2 : 1
-    const tl = m % 5 === 0 ? 12 : 6
-    ctx.beginPath(); ctx.moveTo(sx, y + 2); ctx.lineTo(sx, y + 2 + tl); ctx.stroke()
-    if (m % 2 === 0) ctx.fillText(`${m}`, sx, y + 16)
-  }
-  const rx1 = w2s(0.5), rx2 = w2s(1.0)
-  ctx.strokeStyle = '#E91E63'; ctx.lineWidth = 2
-  ctx.beginPath(); ctx.moveTo(rx1, y - 30); ctx.lineTo(rx2, y - 30); ctx.stroke()
-  ctx.beginPath(); ctx.moveTo(rx1, y - 36); ctx.lineTo(rx1, y - 24); ctx.stroke()
-  ctx.beginPath(); ctx.moveTo(rx2, y - 36); ctx.lineTo(rx2, y - 24); ctx.stroke()
-  ctx.fillStyle = '#C2185B'; ctx.font = 'bold 11px sans-serif'
-  ctx.fillText('0.5 m', (rx1 + rx2) / 2, y - 44)
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>
+        <span style={{ ...styles.sectionBar, background: color }} />
+        {title}
+      </div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
 }
 
-function drawBall(ctx, b) {
-  const sx = w2s(b.x), sy = TRACK_Y, R = ballR(b.m)
-  ctx.fillStyle = 'rgba(0,0,0,0.12)'
-  ctx.beginPath(); ctx.ellipse(sx + 2, sy - R + 5, R * 0.85, R * 0.4, 0, 0, Math.PI * 2); ctx.fill()
-  const g = ctx.createRadialGradient(sx - R * 0.3, sy - R * 0.3, R * 0.1, sx, sy - R, R)
-  g.addColorStop(0, lighten(b.color, 50)); g.addColorStop(0.6, b.color); g.addColorStop(1, darken(b.color, 40))
-  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy - R, R, 0, Math.PI * 2); ctx.fill()
-  ctx.strokeStyle = darken(b.color, 60); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy - R, R, 0, Math.PI * 2); ctx.stroke()
-  ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(R * 0.8)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-  ctx.fillText(b.label, sx, sy - R)
-  ctx.fillStyle = '#333'; ctx.font = '11px sans-serif'
-  ctx.fillText(`${b.m.toFixed(1)}kg`, sx, sy + 4)
-}
-
-function drawArrow(ctx, b, len, color, label, yOffset) {
-  if (Math.abs(len) < 3) return
-  const sx = w2s(b.x), sy = TRACK_Y + yOffset, ex = sx + len, angle = len > 0 ? 0 : Math.PI, al = 7
-  ctx.strokeStyle = color; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, sy); ctx.stroke()
-  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(ex, sy)
-  ctx.lineTo(ex - al * Math.cos(angle - 0.4), sy - al * Math.sin(angle - 0.4))
-  ctx.lineTo(ex - al * Math.cos(angle + 0.4), sy - al * Math.sin(angle + 0.4))
-  ctx.closePath(); ctx.fill()
-  ctx.fillStyle = color; ctx.font = '10px Consolas,monospace'; ctx.textAlign = 'center'
-  ctx.fillText(label, (sx + ex) / 2, sy - 6)
-}
-
-// ================================================================
-//  样式
-// ================================================================
-
-const s = {
-  container: { display: 'flex', flexDirection: 'column', height: '100vh', background: '#e8e8e8', color: '#333', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
-  flexCol: { display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' },
-  // Tab栏
-  tabBar: { display: 'flex', background: '#f0f0f0', borderBottom: '2px solid #ddd', flexShrink: 0 },
-  tab: { flex: 1, padding: '10px 16px', fontSize: 14, fontWeight: 600, background: 'transparent', border: 'none', borderBottom: '3px solid transparent', color: '#888', cursor: 'pointer', transition: 'all 0.15s' },
-  tabActive: { flex: 1, padding: '10px 16px', fontSize: 14, fontWeight: 600, background: '#fff', border: 'none', borderBottom: '3px solid #4A90D9', color: '#333', cursor: 'pointer' },
-  // 工具栏
-  toolbar: { minHeight: 44, background: '#f5f5f5', borderBottom: '1px solid #ccc', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 12px', flexShrink: 0, flexWrap: 'wrap', gap: 6 },
-  title: { fontSize: 14, fontWeight: 600 },
-  toolbarActions: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  btn: { background: '#4A90D9', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 12px', fontSize: 12, cursor: 'pointer' },
-  playBtn: { background: '#4A90D9', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 14px', fontSize: 13, cursor: 'pointer', fontWeight: 600, minWidth: 70 },
-  pauseBtn: { background: '#E53935', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 14px', fontSize: 13, cursor: 'pointer', fontWeight: 600, minWidth: 70 },
-  setBtn: { background: '#7B1FA2', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 12px', fontSize: 12, cursor: 'pointer' },
-  sep: { width: 1, height: 20, background: '#ccc' },
-  timer: { fontFamily: 'Consolas,monospace', fontSize: 13, marginLeft: 8 },
-  controlLabel: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#555' },
-  sliderVal: { color: '#4A90D9', fontWeight: 600, minWidth: 40, fontSize: 12 },
-  select: { background: '#fff', color: '#333', border: '1px solid #ccc', borderRadius: 4, padding: '3px 6px', fontSize: 12 },
-  // 主区域
-  main: { flex: 1, display: 'flex', overflow: 'hidden', background: '#fff', position: 'relative' },
-  sidePanel: { width: 180, display: 'flex', flexDirection: 'column', gap: 8, padding: 8, background: '#f9f9f9', borderLeft: '1px solid #ddd', flexShrink: 0 },
-  panel: { background: '#fff', border: '1px solid #ddd', borderRadius: 6, padding: 8 },
-  panelTitle: { fontSize: 12, fontWeight: 600, color: '#444', marginBottom: 4, paddingBottom: 3, borderBottom: '1px solid #eee' },
-  chk: { display: 'flex', alignItems: 'center', gap: 4, margin: '2px 0', fontSize: 12, cursor: 'pointer' },
-  presetBtn: { display: 'inline-block', padding: '3px 8px', margin: '2px 3px 2px 0', fontSize: 11, border: '1px solid #bbb', borderRadius: 4, background: '#fafafa', cursor: 'pointer' },
-  // 参数面板
-  bottomRow: { display: 'flex', gap: 10, padding: '6px 12px', background: '#f0f0f0', borderTop: '1px solid #ccc', flexWrap: 'wrap' },
-  params: { background: '#fff', border: '1px solid #ddd', borderRadius: 6, padding: '8px 12px', flex: 1, minWidth: 280 },
-  paramsTitle: { fontSize: 12, fontWeight: 600, color: '#444', marginBottom: 4 },
-  paramGroup: { display: 'flex', alignItems: 'center', gap: 5, margin: '3px 0', fontSize: 12 },
-  lbl: { minWidth: 20, fontWeight: 700, fontSize: 12 },
-  numInput: { width: 48, padding: '2px 4px', border: '1px solid #ccc', borderRadius: 3, fontSize: 12, textAlign: 'center' },
-  unit: { color: '#999', fontSize: 11 },
-  // 记录表
-  recordPanel: { background: '#fff', borderTop: '1px solid #ddd', padding: '8px 12px', maxHeight: 180, overflow: 'auto' },
-  recordTitle: { fontSize: 13, fontWeight: 600, marginBottom: 6 },
-  recordTableWrap: { overflowX: 'auto' },
-  recordTable: { borderCollapse: 'collapse', fontSize: 11, width: '100%' },
-  th: { background: '#f0f0f0', padding: '4px 8px', border: '1px solid #ddd', fontWeight: 600, whiteSpace: 'nowrap' },
-  td: { padding: '3px 8px', border: '1px solid #eee', whiteSpace: 'nowrap', textAlign: 'center' },
-  // 底部说明
-  desc: { padding: '8px 14px', background: '#fff', borderTop: '1px solid #ddd', fontSize: 13, flexShrink: 0 },
+/* ================================================================== */
+/* 样式（v2.2：全幅场景画布 + 加宽侧栏，与 MomentumConservationScene 同一套） */
+/* ================================================================== */
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#2B3136', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
+    background: 'linear-gradient(180deg, #FFFFFF 0%, #FAFCFE 100%)', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-8px 0 24px rgba(38,50,56,0.06)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
+  badge: { fontSize: 11, fontWeight: 700, color: '#6A1B9A', background: '#F3E5F5', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
+  stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
+  sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
+  sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
+  sectionBody: { fontSize: 13.5, lineHeight: 1.8, color: '#37474F', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 20 },
+  ul: { margin: 0, paddingLeft: 19 },
+  liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '11px 13px', marginTop: 2, marginBottom: 4 },
+  liveCardCompact: { gridTemplateColumns: 'repeat(3, 1fr)', padding: '7px 9px', gap: 6 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EC,#FFEFD6)', color: '#E65100', borderRadius: 11, padding: '12px 10px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 10px rgba(251,140,0,0.16)', lineHeight: 1.45 },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 8, fontSize: 11, lineHeight: 1.6, color: '#90A4AE', textAlign: 'left' },
 }

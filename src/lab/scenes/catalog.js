@@ -752,7 +752,8 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'collisionLab',
     name: '碰撞实验室',
-    description: 'PhET风格一维碰撞仿真：弹性/非弹性碰撞，拖拽交互，恢复系数调节，矢量可视化',
+    objective: '探究一维碰撞的恢复系数与动能',
+    description: 'PhET风格一维碰撞：恢复系数 e 可调，弹性/非弹性/完全非弹性三类碰撞，动量与动能对比并记录结论',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 3,
