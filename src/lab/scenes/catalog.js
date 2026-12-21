@@ -653,6 +653,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'uniformAccel',
     name: '研究匀变速直线运动',
+    objective: '用打点计时器探究匀变速直线运动',
     description: '打点计时器纸带实验：求瞬时速度、逐差法求加速度',
     category: 'mechanics',
     subCategory: '高中力学',
