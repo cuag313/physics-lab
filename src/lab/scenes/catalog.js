@@ -727,12 +727,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'energyConservation',
     name: '验证机械能守恒定律',
-    description: '纸带实验：不需要测质量，比较动能增量和势能减少量',
+    objective: '验证只有重力做功时机械能守恒',
+    description: '自由落体法（打点计时器 + 纸带 + 重锤）：Tab1 四步演示（先通电后释放 → 放大读数条中间时刻法求 v → 逐点算 Ek/Ep/E总 与 E–h 三线 → 易错三卡）；Tab2 按 NB 写实实验台 6 件错序装配 + 选重锤 100/200/300 g + 点选 A、B 记录 ≥3 组，|误差| ≤ 5% 得出结论（m 约去不必测质量，阻力使 ΔEk 略小于 ΔEp）',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 3,
     grade: '高一',
-    tags: ['机械能守恒', '纸带', '阻力误差'],
+    tags: ['机械能守恒', '打点计时器', '中间时刻法', '阻力误差'],
     examLevel: '★★★',
   },
   {

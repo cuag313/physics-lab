@@ -1,652 +1,875 @@
-import { useRef, useEffect, useState, useCallback } from 'react'
-
 /**
- * EnergyConservationScene — 验证机械能守恒定律
+ * EnergyConservationScene.jsx — 验证机械能守恒定律（力学第 19 项 · 高中力学 · 必修二）
  *
- * 重锤自由落体 + 打点计时器纸带
- * 逐点计算 Ek=½mv², Ep=mgh, 验证 ΔEk ≈ −ΔEp
- * E-h 图像：三条曲线直观展示能量转化
+ * Tab1「📊 实验演示」对标抖音同知识点实验视频（四步）：
+ *   ① 认识器材 · 先通电后释放：铁架台 + 打点计时器 + 学生电源 + 纸带 + 重锤；
+ *      接通电源（指示灯亮）→ 释放纸带，重锤拖着纸带下落、点迹由密变疏。
+ *   ② 纸带读点 · 中间时刻法求 v：放大读数条（横向纸带 + 毫米刻度尺），取 A=点 2、B=点 10，
+ *      v_A = (s₃ − s₁)/(2T)、v_B = (s₁₁ − s₉)/(2T)，Δh = s_B − s_A。
+ *   ③ 逐点算 · E–h 三线：表格逐行落账（h、v、Ek、Ep、E总），E–h 图三条线（Ek↑、Ep↓、E总 近水平）；
+ *      ½v²–h 斜率 9.62 ≈ g（偏小 1.8%）。
+ *   ④ 易错辨析：先放后通电 / 用 gt 或前段平均速度求 v / 重锤越轻越好或必须测质量。
+ * Tab2「🔧 自己动手」= NbEnergyLab（NB 同款写实实验台，6 件错序装配 + 放大读数条点选 A、B）。
+ * 物理口径全部来自 energyModel.js；画法来自 energyRig.js；右侧六栏用 RichText（**加粗** 只给条件/数值/易错词）。
  */
-export default function EnergyConservationScene() {
-  const canvasRef = useRef(null)
-  const animRef = useRef(null)
-  const rendererRef = useRef(null)
-  const lastTimeRef = useRef(0)
+import React, { useRef, useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
+import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
+import NbEnergyLab from './NbEnergyLab'
+import {
+  G, T_DOT, TAPE_DOTS, TOL_PCT, MASS_DEFAULT, MIN_TRIALS,
+  accelOf, makeTape, velAt, velFromPrev, analyzePair, energySeries, slopeOf,
+} from './energyModel'
+import {
+  energyLayout, eGeom, E_Y, drawEnergyApparatus, drawTapeStrip, stripGeom,
+  drawEnergyGraph, drawEnergyCompare, drawECards, drawEStatus, drawETag,
+} from './energyRig'
+import { rr, txt, FONT, MONO } from './densityRig'
 
-  const sim = useRef({
-    height: 2.0,
-    g: 9.8,
-    mass: 1.0,
-    running: false,
-    paused: false,
-    time: 0,
-    ballY: 0,
-    ballV: 0,
-    points: [],
-    rawPoints: [],    // 原始打点（50Hz）
-    analysis: null,
-    airDrag: false,
-    dragCoeff: 0.05,
-    speedMultiplier: 1,
-    landed: false,
-    pointStep: 5,     // 计数点步长
-    screenW: 0, screenH: 0,
+const C = {
+  blue: '#1565C0', orange: '#E65100', green: '#2E7D32', purple: '#6A1B9A',
+  red: '#C62828', teal: '#00897B', ink: '#263238', gray: '#78909C',
+}
+
+/* ---------------- 模型数据（模块级，rAF 内只读） ---------------- */
+const A_DEMO = accelOf({ massG: MASS_DEFAULT })
+const TAPE = makeTape({ massG: MASS_DEFAULT })
+const S_MAX = TAPE.dots[TAPE.dots.length - 1].s
+const SERIES = energySeries(TAPE)
+const PAIR = analyzePair(TAPE, 2, 10) // A=点 2、B=点 10
+const SLOPE = slopeOf([0, ...SERIES.map((p) => p.s)], [0, ...SERIES.map((p) => p.ek)])
+const PAIR100 = analyzePair(makeTape({ massG: 100 }), 2, 10)
+const V8_TRUE = velAt(TAPE, 8).v
+const V8_WRONG = velFromPrev(TAPE, 8).v
+const T_REAL = (TAPE_DOTS - 1) * T_DOT // 0.24 s
+const E_DROP_PCT = ((SERIES[0].etot - SERIES[SERIES.length - 1].etot) / SERIES[0].etot) * 100
+const PICK_PTS = [2, 4, 6, 8, 10, 11].map((i) => SERIES.find((p) => p.i === i))
+const ALL_PARTS = { stand: true, ticker: true, supply: true, tape: true, weight: true, ruler: true }
+
+/* ---------------- 步骤时长 ---------------- */
+const DUR = [9.2, 10.6, 10.6, 9.6]
+const T_PWR = 2.6
+const T_REL = 3.6
+const T_FALL = 1.7
+const T1 = { A: 1.0, B: 3.2, H: 5.0, vA: 5.8, vB: 7.4, cmp: 9.0 }
+const T2_ROWS = 7.4
+const T3_ERR = [0.4, 3.4, 6.4]
+const T3_CONC = 8.8
+
+/* ---------------- 音效（失败静默） ---------------- */
+let audioCtx = null
+function ensureAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (AC) audioCtx = new AC()
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume()
+  } catch { /* ignore */ }
+}
+function ding(vol = 1) {
+  try {
+    ensureAudio()
+    if (!audioCtx) return
+    const mk = (f, at, dur, g0) => {
+      const o = audioCtx.createOscillator()
+      const g = audioCtx.createGain()
+      o.type = 'sine'
+      o.frequency.value = f
+      g.gain.setValueAtTime(0.0001, audioCtx.currentTime + at)
+      g.gain.exponentialRampToValueAtTime(g0 * vol, audioCtx.currentTime + at + 0.015)
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + at + dur)
+      o.connect(g); g.connect(audioCtx.destination)
+      o.start(audioCtx.currentTime + at); o.stop(audioCtx.currentTime + at + dur + 0.02)
+    }
+    mk(1568, 0, 0.12, 0.06)
+    mk(2093, 0.08, 0.16, 0.05)
+  } catch { /* ignore */ }
+}
+
+/* ---------------- 侧栏文案（RichText：**加粗** 只给条件/数值/易错词） ---------------- */
+const LESSON = {
+  purpose: '验证只有重力做功时，重锤减少的重力势能等于增加的动能，即**机械能守恒**。',
+  principle: '重锤从静止**自由下落**，下落 h 时：\n减少的重力势能 **ΔEp = mgh**，增加的动能 **ΔEk = ½mv²**。\n若机械能守恒：**mgh = ½mv²**，约去 m 只需验证 **gh = ½v²**（不必测质量）。\n瞬时速度用**中间时刻法**：\n**v_n = (s_{n+1} − s_{n−1}) / (2T)**，T = 0.02 s（s 为从点 0 量起的位移）。',
+  apparatus: '①**铁架台**（带铁夹）\n②**电磁打点计时器**（50 Hz）\n③**学生电源**（4–6 V 交流）\n④**纸带**、**重锤**（100 / 200 / 300 g）\n⑤**毫米刻度尺**（读数到 0.1 mm）',
+}
+
+const STEPS = [
+  { short: '① 器材·释放' },
+  { short: '② 纸带求 v' },
+  { short: '③ E–h 三线' },
+  { short: '④ 易错辨析' },
+]
+const TOP_TITLE = [
+  '① 认识器材：为什么必须「先通电、后释放」？',
+  '② 纸带读点：纸带上没有速度计，v 怎么求？',
+  '③ 逐点算：重力势能减少多少，动能就增加多少？',
+  '④ 易错辨析：三个常错说法，你中招了吗？',
+]
+const RIGHT_TIP = ['高一 · 必修二 · 验证机械能守恒定律', `${TAPE_DOTS} 个点 · T = 0.02 s · 重锤 ${MASS_DEFAULT} g`, '中间时刻法 v = Δs / (2T) · E–h 三线', `误差 ≤ ${TOL_PCT}% · 至少 ${MIN_TRIALS} 组合格`]
+const CHIPS = [
+  ['50 Hz · T = 0.02 s', `重锤 ${MASS_DEFAULT} g`, '铁架台 + 计时器 + 电源'],
+  ['A = 点 2', 'B = 点 10', 'Δh = 18.47 cm'],
+  ['Ek 升 · Ep 降', 'E总 近水平', '斜率 9.63 ≈ g'],
+  ['① 先通电后释放', '② 中间时刻法', '③ m 约去不必测'],
+]
+
+const STEP_GUIDE = [
+  [
+    '装器材：**铁架台**立杆固定**打点计时器**，**学生电源**红黑导线接计时器；**纸带**穿过限位孔，下端用夹子挂**重锤**，手竖直提住纸带上端。',
+    '**先接通电源**（50 Hz，每 0.02 s 打一点），待打点稳定后再**松开纸带**。',
+    '重锤拖着纸带**自由下落**：点 0 是释放点（v₀ = 0），点迹**由密变疏**。',
+    '选点迹清晰、第 1、2 点间距**接近 2 mm** 的纸带（本台 300 g 纸带为 1.9 mm ✓）。',
+  ],
+  [
+    '把纸带放大，用**毫米刻度尺**从点 0 量起：s_A = **0.77 cm**（点 2），s_B = **19.24 cm**（点 10），Δh = **18.47 cm**。',
+    '求 A 点速度：v_A = (s₃ − s₁)/(2T) = (0.0173 − 0.0019) m ÷ 0.04 s = **0.385 m/s**。',
+    '求 B 点速度：v_B = (s₁₁ − s₉)/(2T) = (0.2328 − 0.1558) m ÷ 0.04 s = **1.925 m/s**。',
+    '首末点（点 0、点 12）没有前后两点，**不能用**中间时刻法。',
+  ],
+  [
+    '逐点算：v_n = (s_{n+1} − s_{n−1})/(2T)，**Ek = ½v²**，以纸带最低点为零势能面 **Ep = g(h_max − h)**（每 1 kg）。',
+    '随 h 增大：**Ek 单调增**、**Ep 单调减**，两者之和 **E总** 近似不变（2.715 → 2.676 J/kg，只降 **1.5%**）。',
+    '作 **½v²–h 图像**：过原点直线，斜率 k = **9.63 m/s²** ≈ g = 9.8 m/s²（偏小 **1.8%**，阻力做负功）。',
+    '结论：误差允许范围内 **mgh = ½mv²**，机械能守恒。',
+  ],
+  [
+    '易错①：**先释放纸带、后接通电源** → 开头没有点，点 0 不是释放点（v₀ ≠ 0），不能用 gh = ½v²。',
+    '易错②：用 **v = gt** 或 **v = √(2gh)** 是把待验证的结论当已知；用 (s_n − s_{n−1})/T 偏小（本台第 8 点 1.440 vs 1.538 m/s）。',
+    '易错③：**m 约去不必测质量**；重锤应选**质量大、体积小**的，阻力占比小（100 g 误差 5.5% 超限，300 g 仅 1.7%）。',
+    '阻力使 **ΔEk 略小于 ΔEp**（纸带与限位孔摩擦、空气阻力做负功），所以结论要写「在误差允许范围内」。',
+  ],
+]
+
+const STEP_NOTES = [
+  [
+    '⚠ 必须**先接通电源、后释放纸带**，顺序反了开头没有点或点 0 不是释放点。',
+    '计时器接 **4–6 V 交流**电源（50 Hz），不能用直流；纸带竖直、不歪斜以减小摩擦。',
+    '本台显示为课堂示意：画面慢放，**非真实时间**（真实下落 0.24 s）。',
+  ],
+  [
+    '**首末点不能选**：中间时刻法需要该点前后各一个点；选内部点且两点间距 **≥ 5 cm**。',
+    '刻度尺读数估读到 **0.1 mm**，时间 T = 0.02 s 不要代错成 0.1 s。',
+    '不能用 v = gt、v = √(2gh) 求速度（等于拿结论证结论）。',
+  ],
+  [
+    'Ek、Ep 都按**每 1 kg** 计（单位 J/kg），质量 m 在 gh = ½v² 中约去，不必测质量。',
+    '零势能面要选定并前后一致（本台取纸带最低点）；E总 有微小下降是阻力，不是“算错”。',
+    '斜率 k 比 g 略小是系统误差（阻力），不是「机械能不守恒」。',
+  ],
+  [
+    '阻力不可避免，只能**减小**（重锤质量大、体积小；纸带竖直；限位孔光滑），不能消除。',
+    '重锤质量越大，阻力占比越小、误差越小；但 m 本身不出现在验证式里。',
+    '结论表述要带前提：**在误差允许范围内**、**只有重力做功**（阻力很小）。',
+  ],
+]
+
+const CONCLUSION = [
+  `器材装齐、先通电后释放：重锤 ${MASS_DEFAULT} g 拖着纸带自由下落，${TAPE_DOTS} 个点由密变疏，点 0 是释放点（v₀ = 0），最后一点位移 **${(S_MAX * 100).toFixed(2)} cm**。`,
+  `A = 点 2、B = 点 10：Δh = **18.47 cm**，v_A = **0.385 m/s**，v_B = **1.925 m/s**；ΔEp/m = **1.810 J/kg**，ΔEk/m = **1.779 J/kg**，ΔEk 比 ΔEp 小 **${PAIR.errPct.toFixed(2)}%**（≤ ${TOL_PCT}% 合格）。`,
+  `E–h 三线：Ek 升、Ep 降，**E总 只降 ${E_DROP_PCT.toFixed(1)}%**；½v²–h 斜率 **${SLOPE.toFixed(2)} m/s²** ≈ g（偏小 ${(((G - SLOPE) / G) * 100).toFixed(1)}%）→ 误差允许范围内 **mgh = ½mv²**。`,
+  `**只有重力做功**（阻力很小）时，减少的重力势能等于增加的动能：**机械能守恒**。阻力使 ΔEk 略小于 ΔEp；质量 m 约去，**不必测量质量**；重锤应选质量大、体积小的（100 g 误差 ${PAIR100.errPct.toFixed(2)}% 超限，300 g 仅 ${PAIR.errPct.toFixed(2)}%）。`,
+]
+
+const HANDS_ON = {
+  goal: `自己动手：6 件器材错序装配 → 选重锤 100 / 200 / 300 g → 先「🔌 接通电源」再「✋ 释放纸带」→ 取下纸带，在放大读数条上点选 A、B 两个内部计数点（间距 ≥ 5 cm）→ 中间时刻法求 v_A、v_B → 比较 ΔEp 与 ΔEk 并记录 → 至少 ${MIN_TRIALS} 组合格记录（|误差| ≤ ${TOL_PCT}%）后得出结论。`,
+  apparatus: ['铁架台（带铁夹）', '电磁打点计时器（50 Hz）', '学生电源', '纸带', '重锤（100 / 200 / 300 g）', '毫米刻度尺'],
+  steps: [
+    '按 ①铁架台 → ②打点计时器 → ③学生电源 → ④纸带 → ⑤重锤 → ⑥毫米刻度尺 的顺序装配 6 件器材（乱序点错会提示）。',
+    '选重锤质量 → 点「🔌 接通电源」→ 再点「✋ 释放纸带」（先释放后通电会被拦错）。',
+    '重锤下落、纸带打点（画面慢放，非真实时间）→ 点「✂ 取下纸带」。',
+    '在放大读数条上依次点选 A、B 两点（首末点、同点、间距 < 5 cm 都会被拦错），点「📌 计算并记录」。',
+    '可换一对点或「↻ 重打一条纸带」换重锤再测，合格满 3 组后点「✓ 得出结论」。',
+  ],
+  note: `口径：g = 9.8 m/s²，50 Hz（T = 0.02 s），纸带 ${TAPE_DOTS} 个点；阻力合力 F_f = 0.054 N → a = g − F_f/m（100 / 200 / 300 g → 9.260 / 9.530 / 9.620 m/s²）；v_n = (s_{n+1} − s_{n−1})/(2T)；ΔEp/m = g·Δh、ΔEk/m = ½(v_B² − v_A²)；读数 0.1 mm、放大读数条 1 mm ≈ 1 px；|误差| ≤ 5% 合格，至少 3 组；同一重锤 + 同一区间不重复计数；画面慢放约 4.8×，非真实时间。`,
+}
+
+/* ---------------- 画布辅助 ---------------- */
+function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v }
+function fillBg(ctx, L) { ctx.fillStyle = '#2B3136'; ctx.fillRect(L.left, L.top, L.W, L.H) }
+
+/** Tab1 右侧面板：比 Tab2 更宽（房间暗场下用亮色卡片浮层） */
+function tabPanel(L) {
+  const pw = Math.max(330, Math.min(420, L.W - 300))
+  return { x: L.right - pw - 14, w: pw }
+}
+
+function drawTopBar(ctx, L, title, chips, tip) {
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.55)'
+  ctx.shadowBlur = 6
+  txt(ctx, title, L.left + 16, L.top + 22, { color: '#FFFFFF', fs: 14.6, weight: 900 })
+  ctx.restore()
+  // chips
+  let cx = L.left + 16
+  const cy = L.top + 44
+  ctx.save()
+  ctx.font = `800 9.4px ${FONT}`
+  chips.forEach((s) => {
+    const tw = ctx.measureText(s).width + 18
+    rr(ctx, cx, cy - 10, tw, 20, 10)
+    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1; ctx.stroke()
+    txt(ctx, s, cx + tw / 2, cy + 0.5, { color: '#ECEFF1', fs: 9.4, weight: 800, align: 'center' })
+    cx += tw + 6
   })
+  // 右上提示：只有放得下才画
+  ctx.font = `700 9.4px ${FONT}`
+  const tw2 = ctx.measureText(tip).width
+  ctx.restore()
+  if (cx + 16 + tw2 <= L.right - 14) {
+    txt(ctx, tip, L.right - 14, L.top + 22, { color: '#B0BEC5', fs: 9.4, weight: 700, align: 'right' })
+  }
+}
 
-  const liveRef = useRef(null)
-  const [running, setRunning] = useState(false)
-  const [paused, setPaused] = useState(false)
-  const [slowMode, setSlowMode] = useState(false)
-  const [, uiTick] = useState(0)
+function wrap(ctx, text, maxW, fs, weight = 700) {
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${FONT}`
+  const out = []
+  let line = ''
+  for (const ch of text) {
+    if (ctx.measureText(line + ch).width > maxW && line) { out.push(line); line = ch } else line += ch
+  }
+  if (line) out.push(line)
+  ctx.restore()
+  return out
+}
+
+function panelCard(ctx, x, y, w, title, color = C.ink) {
+  rr(ctx, x, y, w, 42, 11)
+  ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
+  ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
+  ctx.fillStyle = color
+  rr(ctx, x + 12, y + 13, 4, 16, 2); ctx.fill()
+  txt(ctx, title, x + 22, y + 21.5, { color, fs: 11.4, weight: 900 })
+  return y + 42
+}
+
+/* ================================================================== */
+/* 第①步：认识器材 · 先通电后释放                                       */
+/* ================================================================== */
+function drawStep0(ctx, L, t, clock) {
+  const powered = t >= T_PWR && t < T_REL + T_FALL + 0.35
+  const hand = t < T_REL
+  let disp = 0
+  if (t >= T_REL) {
+    const p = clamp01((t - T_REL) / T_FALL)
+    const simT = p * T_REAL
+    disp = p >= 1 ? S_MAX : 0.5 * A_DEMO * simT * simT
+  }
+  const dots = t >= T_REL ? TAPE.dots.filter((d) => d.s <= disp + 1e-6).map((d) => ({ i: d.i, s: d.s })) : []
+  drawEnergyApparatus(ctx, L, { parts: ALL_PARTS, powered, disp, dots, massG: MASS_DEFAULT, clock, hand })
+  const P = tabPanel(L)
+  let y = L.top + 62
+  // 操作顺序清单
+  const steps = [
+    { at: -1, txt: '铁架台固定计时器，纸带穿过限位孔，下端挂重锤' },
+    { at: 0.9, txt: '手竖直提住纸带上端，重锤静止在计时器下方' },
+    { at: T_PWR, txt: '先接通 50 Hz 电源，待打点稳定（指示灯亮）' },
+    { at: T_REL, txt: '松开纸带：重锤拖着纸带自由下落，点迹由密变疏' },
+    { at: T_REL + T_FALL, txt: '纸带打完：点 0 是释放点，共 13 个点' },
+  ]
+  rr(ctx, P.x, y, P.w, 44 + steps.length * 19 + 8, 11)
+  ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
+  ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
+  ctx.fillStyle = C.orange; rr(ctx, P.x + 12, y + 13, 4, 16, 2); ctx.fill()
+  txt(ctx, '🧭 操作顺序：先通电、后释放', P.x + 22, y + 21.5, { color: C.orange, fs: 11.4, weight: 900 })
+  steps.forEach((st, i) => {
+    const on = t >= st.at
+    const yy = y + 44 + i * 19 + 8
+    ctx.beginPath(); ctx.arc(P.x + 22, yy, 6.5, 0, Math.PI * 2)
+    ctx.fillStyle = on ? C.green : 'rgba(176,190,197,0.35)'; ctx.fill()
+    txt(ctx, on ? '✓' : String(i + 1), P.x + 22, yy + 0.5, { color: on ? '#FFFFFF' : '#607D8B', fs: 7.8, weight: 900, align: 'center' })
+    txt(ctx, st.txt, P.x + 34, yy + 0.5, { color: on ? '#263238' : '#90A4AE', fs: 9.4, weight: on ? 800 : 600 })
+  })
+  y += 44 + steps.length * 19 + 8 + 8
+  // 本台口径
+  y = panelCard(ctx, P.x, y, P.w, `🔎 本台口径（重锤 ${MASS_DEFAULT} g）`, C.blue) + 4
+  const info = [
+    `重力加速度 g = ${G} m/s²；计时器 50 Hz → T = ${T_DOT} s`,
+    `阻力合力 F_f = 0.054 N → a = g − F_f/m = ${A_DEMO.toFixed(3)} m/s²`,
+    `13 个点覆盖下落 ${(S_MAX * 100).toFixed(2)} cm，点 0 与点 1 间距 ${(TAPE.dots[1].s * 1000).toFixed(1)} mm ≈ 2 mm`,
+    `画面为课堂慢放，非真实时间（真实下落 ${T_REAL.toFixed(2)} s）`,
+  ]
+  rr(ctx, P.x, y, P.w, info.length * 15 + 14, 11)
+  ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
+  ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
+  info.forEach((ln, i) => txt(ctx, ln, P.x + 12, y + 15 + i * 15, { color: '#37474F', fs: 9.2, weight: 700 }))
+  y += info.length * 15 + 14 + 8
+  // 选纸带判据
+  if (t >= T_REL + T_FALL) {
+    rr(ctx, P.x, y, P.w, 52, 11)
+    ctx.fillStyle = 'rgba(232,245,233,0.96)'; ctx.fill()
+    ctx.strokeStyle = '#A5D6A7'; ctx.lineWidth = 1.1; ctx.stroke()
+    txt(ctx, '✓ 这条纸带可用', P.x + 12, y + 14, { color: C.green, fs: 9.8, weight: 900 })
+    txt(ctx, '点迹清晰、在同一直线上；点 0 与点 1 间距 1.9 mm ≈ 2 mm', P.x + 12, y + 30, { color: '#2E7D32', fs: 9, weight: 700 })
+    txt(ctx, '→ 说明点 0 就是释放点（v₀ = 0）', P.x + 12, y + 43, { color: '#2E7D32', fs: 9, weight: 800 })
+  }
+  // 状态条
+  let msg
+  let tone = 'info'
+  if (t < T_PWR) { msg = '器材装好：计时器固定在铁架台上，纸带穿过限位孔，手竖直提住纸带上端'; tone = 'info' }
+  else if (t < T_REL) { msg = '电源已接通：计时器 50 Hz 振动打点（每 0.02 s 一点）… 手先别松开纸带'; tone = 'ok' }
+  else if (t < T_REL + T_FALL) { msg = '释放纸带：重锤拖着纸带自由下落，点迹由密变疏（画面慢放，非真实时间）'; tone = 'warn' }
+  else { msg = '纸带打好了：13 个点，点 0 是释放点（v₀ = 0）· 下一步：放大纸带、中间时刻法求速度'; tone = 'ok' }
+  drawEStatus(ctx, L, msg, tone)
+}
+
+/* ================================================================== */
+/* 第②步：纸带读点 · 中间时刻法求 v                                     */
+/* ================================================================== */
+function drawStep1(ctx, L, t, clock) {
+  const A = t >= T1.A ? 2 : null
+  const B = t >= T1.B ? 10 : null
+  const dots = TAPE.dots.map((d) => ({ i: d.i, s: d.s, big: d.i === 2 || d.i === 10 }))
+  drawEnergyApparatus(ctx, L, { parts: ALL_PARTS, powered: false, disp: S_MAX, dots, massG: MASS_DEFAULT, clock, hand: false })
+  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, A == null ? '纸带：从点 0 向下数' : B == null ? '已选 A = 点 2，再选 B' : 'A = 点 2 · B = 点 10', { bg: 'rgba(255,248,231,0.95)', fs: 9 })
+  const P = tabPanel(L)
+  const sw = Math.min(P.w, 400)
+  const sx = P.x + (P.w - sw) / 2
+  const sy = L.top + 60
+  const geom = stripGeom({ x: sx, y: sy, w: sw, tape: TAPE })
+  const hint = A == null ? '放大纸带 + 毫米刻度尺：先读点 A（点 2）'
+    : B == null ? 's_A = 0.77 cm ✓ 再读点 B（点 10）'
+      : t < T1.H ? 'Δh = s_B − s_A = 18.47 cm'
+        : t < T1.vA ? '求 A 点速度：v_A = (s₃ − s₁)/(2T)'
+          : t < T1.vB ? `v_A = ${PAIR.vA.toFixed(3)} m/s ✓ 再求 B 点速度`
+            : `v_B = ${PAIR.vB.toFixed(3)} m/s ✓ 比较 ΔEp 与 ΔEk`
+  drawTapeStrip(ctx, geom, {
+    tape: TAPE, A, B, showMarks: true, title: `放大读数条（重锤 ${MASS_DEFAULT} g · ${TAPE_DOTS} 个点）`,
+    hint, hintTone: (A != null && B != null) ? C.green : '#607D8B',
+  })
+  let y = sy + geom.cardH + 8
+  y = drawECards(ctx, sx, y, sw, [
+    { label: 's_A（点 2）', value: A == null ? '—' : `${TAPE.dots[2].s.toFixed(4)} m`, color: C.blue, sub: A == null ? '' : `${(TAPE.dots[2].s * 100).toFixed(2)} cm` },
+    { label: 's_B（点 10）', value: B == null ? '—' : `${TAPE.dots[10].s.toFixed(4)} m`, color: C.orange, sub: B == null ? '' : `${(TAPE.dots[10].s * 100).toFixed(2)} cm` },
+    { label: 'v_A（中间时刻）', value: t < T1.vA ? '—' : `${PAIR.vA.toFixed(3)} m/s`, color: C.teal, sub: '(s₃ − s₁) / 2T' },
+    { label: 'v_B（中间时刻）', value: t < T1.vB ? '—' : `${PAIR.vB.toFixed(3)} m/s`, color: C.purple, sub: '(s₁₁ − s₉) / 2T' },
+  ])
+  y += 8
+  const pair = t >= T1.cmp ? { dEp: PAIR.dEp, dEk: PAIR.dEk, errPct: PAIR.errPct } : null
+  drawEnergyCompare(ctx, sx, y, sw, { pair, pass: Math.abs(PAIR.errPct) <= TOL_PCT })
+  y += 72
+  // 公式卡
+  const lines = []
+  if (t >= T1.vA) lines.push(`v_A = (s₃ − s₁)/(2T) = (${TAPE.dots[3].s.toFixed(4)} − ${TAPE.dots[1].s.toFixed(4)}) ÷ ${(2 * T_DOT).toFixed(2)} = ${PAIR.vA.toFixed(3)} m/s`)
+  if (t >= T1.vB) lines.push(`v_B = (s₁₁ − s₉)/(2T) = (${TAPE.dots[11].s.toFixed(4)} − ${TAPE.dots[9].s.toFixed(4)}) ÷ ${(2 * T_DOT).toFixed(2)} = ${PAIR.vB.toFixed(3)} m/s`)
+  if (t >= T1.cmp) lines.push(`Δh = s_B − s_A = ${PAIR.dh.toFixed(4)} m → ΔEp/m = g·Δh = ${PAIR.dEp.toFixed(3)} J/kg；ΔEk/m = ½(v_B² − v_A²) = ${PAIR.dEk.toFixed(3)} J/kg`)
+  if (!lines.length) lines.push('中间时刻的瞬时速度 = 这段时间内的平均速度：v_n = (s_{n+1} − s_{n−1}) / (2T)')
+  const fh = 16 + lines.length * 14
+  rr(ctx, sx, y, sw, fh, 10)
+  ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
+  ctx.strokeStyle = t >= T1.cmp ? '#A5D6A7' : '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
+  lines.forEach((ln, i) => {
+    ctx.save()
+    ctx.font = `800 9.4px ${MONO}`
+    const fs = Math.min(9.4, (9.4 * (sw - 24)) / Math.max(1, ctx.measureText(ln).width))
+    ctx.restore()
+    txt(ctx, ln, sx + 12, y + 16 + i * 14, { color: i === lines.length - 1 && t >= T1.cmp ? C.green : '#37474F', fs, weight: 800, font: MONO })
+  })
+  let msg
+  let tone = 'info'
+  if (t < T1.A) { msg = '把纸带放大，配毫米刻度尺：从点 0 起逐点读数，先找点 A（点 2）'; tone = 'info' }
+  else if (t < T1.B) { msg = `点 A = 点 2：s_A = ${(TAPE.dots[2].s * 100).toFixed(2)} cm（不能用点 0：它是释放点，没有前一个点）`; tone = 'info' }
+  else if (t < T1.H) { msg = `点 B = 点 10：s_B = ${(TAPE.dots[10].s * 100).toFixed(2)} cm → Δh = s_B − s_A = ${PAIR.dhCm.toFixed(2)} cm（≥ 5 cm，够大）`; tone = 'info' }
+  else if (t < T1.vB) { msg = '中间时刻法：v_A = (s₃ − s₁)/(2T)——用 A 点前后相邻两点的位移，T = 0.02 s'; tone = 'warn' }
+  else if (t < T1.cmp) { msg = `v_B = (s₁₁ − s₉)/(2T) = ${PAIR.vB.toFixed(3)} m/s；不能用 v = gt 或 v = √(2gh) 代替读数`; tone = 'warn' }
+  else { msg = `ΔEp/m = ${PAIR.dEp.toFixed(3)} J/kg，ΔEk/m = ${PAIR.dEk.toFixed(3)} J/kg：ΔEk 比 ΔEp 小 ${PAIR.errPct.toFixed(2)}%（阻力做负功）✓`; tone = 'ok' }
+  drawEStatus(ctx, L, msg, tone)
+}
+
+/* ================================================================== */
+/* 第③步：逐点算 · E–h 三线                                            */
+/* ================================================================== */
+function drawStep2(ctx, L, t, clock) {
+  drawEnergyApparatus(ctx, L, {
+    parts: ALL_PARTS, powered: false, disp: S_MAX,
+    dots: TAPE.dots.map((d) => ({ i: d.i, s: d.s, big: d.i === 2 || d.i === 10 })),
+    massG: MASS_DEFAULT, clock, hand: false,
+  })
+  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, '同一条纸带：逐点算 Ek、Ep、E总', { fs: 9 })
+  const P = tabPanel(L)
+  let y = L.top + 60
+  const prog = clamp01(t / T2_ROWS)
+  const gh = 186
+  drawEnergyGraph(ctx, P.x, y, P.w, gh, { series: SERIES, prog, title: 'E–h 图像（每 1 kg；以纸带最低点为零势能面）' })
+  y += gh + 6
+  // 表格
+  const rows = PICK_PTS
+  const rh = 24 + rows.length * 13.5 + 6
+  rr(ctx, P.x, y, P.w, rh, 10)
+  ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
+  ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
+  const cols380 = [24, 68, 130, 196, 260, 326]
+  const kx = P.w / 380
+  const colW = cols380.map((cx) => P.x + cx * kx)
+  const heads = ['点', 'h(cm)', 'v(m/s)', 'Ek(J/kg)', 'Ep(J/kg)', 'E总(J/kg)']
+  heads.forEach((hTxt, i) => txt(ctx, hTxt, colW[i], y + 13, { color: '#607D8B', fs: 8.2, weight: 900, align: i === 0 ? 'left' : 'right' }))
+  ctx.strokeStyle = '#E3EAF2'; ctx.lineWidth = 0.8
+  ctx.beginPath(); ctx.moveTo(P.x + 8, y + 21); ctx.lineTo(P.x + P.w - 8, y + 21); ctx.stroke()
+  const shown = Math.min(rows.length, Math.floor(prog * rows.length + 1e-6))
+  rows.forEach((r, k) => {
+    const yy = y + 34 + k * 13.5
+    if (k >= shown) return
+    const vals = [String(r.i), r.sCm.toFixed(2), r.v.toFixed(3), r.ek.toFixed(3), r.ep.toFixed(3), r.etot.toFixed(3)]
+    vals.forEach((v, i) => txt(ctx, v, colW[i], yy + 4, { color: i === 5 ? C.green : i === 3 ? C.orange : i === 4 ? C.blue : '#37474F', fs: 8.6, weight: i === 0 ? 900 : 800, align: i === 0 ? 'left' : 'right', font: MONO }))
+  })
+  y += rh + 6
+  // 总结卡
+  const doneP = t >= T2_ROWS
+  rr(ctx, P.x, y, P.w, 74, 10)
+  ctx.fillStyle = doneP ? 'rgba(232,245,233,0.97)' : 'rgba(255,255,255,0.96)'; ctx.fill()
+  ctx.strokeStyle = doneP ? '#A5D6A7' : '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
+  if (!doneP) {
+    txt(ctx, `逐点计算结果：已录入 ${shown}/${rows.length} 个点（描点中…）`, P.x + 12, y + 18, { color: '#546E7A', fs: 9.4, weight: 800 })
+    txt(ctx, '随 h 增大：Ek 单调增、Ep 单调减；看两者之和 E总 怎么变？', P.x + 12, y + 38, { color: '#78909C', fs: 9, weight: 700 })
+  } else {
+    txt(ctx, `✓ ½v²–h 图像斜率 k = ${SLOPE.toFixed(2)} m/s² ≈ g = ${G} m/s²（偏小 ${(((G - SLOPE) / G) * 100).toFixed(1)}%，阻力）`, P.x + 12, y + 17, { color: C.green, fs: 9.4, weight: 900 })
+    txt(ctx, `✓ E总 从 ${SERIES[0].etot.toFixed(3)} 只降到 ${SERIES[SERIES.length - 1].etot.toFixed(3)} J/kg（降 ${E_DROP_PCT.toFixed(1)}%）→ 近似守恒`, P.x + 12, y + 35, { color: C.green, fs: 9.4, weight: 800 })
+    txt(ctx, '✓ 误差允许范围内 mgh = ½mv²，即机械能守恒', P.x + 12, y + 55, { color: '#1B5E20', fs: 10, weight: 900 })
+  }
+  let msg
+  let tone = 'info'
+  if (!doneP) { msg = `逐点算（每 1 kg）：v_n 用中间时刻法，Ek = ½v²，Ep = g(h_max − h)，E总 = Ek + Ep —— 已录入 ${shown}/6 个点`; tone = 'info' }
+  else { msg = `E总 几乎是一条水平线（只降 ${E_DROP_PCT.toFixed(1)}%）；½v²–h 斜率 ${SLOPE.toFixed(2)} ≈ g → 减少的重力势能转化成了动能 ✓`; tone = 'ok' }
+  drawEStatus(ctx, L, msg, tone)
+}
+
+/* ================================================================== */
+/* 第④步：易错辨析                                                      */
+/* ================================================================== */
+function drawStep3(ctx, L, t, clock) {
+  drawEnergyApparatus(ctx, L, {
+    parts: ALL_PARTS, powered: false, disp: S_MAX,
+    dots: TAPE.dots.map((d) => ({ i: d.i, s: d.s, big: d.i === 2 || d.i === 10 })),
+    massG: MASS_DEFAULT, clock, hand: false,
+  })
+  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, `对照纸带：${MASS_DEFAULT} g · 点 2–10 · 误差 ${PAIR.errPct.toFixed(2)}%`, { fs: 9 })
+  const P = tabPanel(L)
+  let y = L.top + 60
+  const errs = [
+    {
+      title: '✗ 易错① 先释放纸带，后接通电源',
+      bad: '开头没有点，点 0 不是释放点（v₀ ≠ 0），mgh = ½mv² 不能直接用。',
+      good: '先接通电源，待打点稳定后再释放纸带。',
+    },
+    {
+      title: '✗ 易错② 用 v = gt、v = √(2gh) 求速度',
+      bad: `等于把待验证的结论当已知；用 (s_n − s_{n−1})/T 偏小：第 8 点 ${V8_WRONG.toFixed(3)} vs ${V8_TRUE.toFixed(3)} m/s。`,
+      good: '用中间时刻法 v_n = (s_{n+1} − s_{n−1}) / (2T)。',
+    },
+    {
+      title: '✗ 易错③ 重锤越轻越好 / 必须测质量',
+      bad: `m 约去不必测；100 g 阻力占比大，误差 ${PAIR100.errPct.toFixed(2)}% > ${TOL_PCT}%。`,
+      good: `选质量大、体积小的重锤：300 g 误差仅 ${PAIR.errPct.toFixed(2)}% ✓`,
+    },
+  ]
+  errs.forEach((e, i) => {
+    const on = t >= T3_ERR[i]
+    const ch = 106
+    rr(ctx, P.x, y, P.w, ch, 11)
+    ctx.fillStyle = on ? 'rgba(255,255,255,0.98)' : 'rgba(255,255,255,0.45)'; ctx.fill()
+    ctx.strokeStyle = on ? '#EF9A9A' : '#DDE5ED'; ctx.lineWidth = on ? 1.4 : 1; ctx.stroke()
+    txt(ctx, e.title, P.x + 12, y + 16, { color: on ? C.red : '#B0BEC5', fs: 10.4, weight: 900 })
+    if (on) {
+      txt(ctx, '✗', P.x + 18, y + 36, { color: C.red, fs: 9.6, weight: 900, align: 'center' })
+      wrap(ctx, e.bad, P.w - 48, 9.2).slice(0, 2).forEach((ln, k) => txt(ctx, ln, P.x + 28, y + 36 + k * 13.5, { color: '#B71C1C', fs: 9.2, weight: 700 }))
+      txt(ctx, '✓', P.x + 18, y + 72, { color: C.green, fs: 9.6, weight: 900, align: 'center' })
+      wrap(ctx, e.good, P.w - 48, 9.4).slice(0, 2).forEach((ln, k) => txt(ctx, ln, P.x + 28, y + 72 + k * 13.5, { color: '#1B5E20', fs: 9.4, weight: 900 }))
+    } else {
+      txt(ctx, '稍后揭晓…', P.x + 14, y + 44, { color: '#B0BEC5', fs: 9, weight: 700 })
+    }
+    y += ch + 8
+  })
+  // 结论条
+  const onC = t >= T3_CONC
+  rr(ctx, P.x, y, P.w, 46, 11)
+  ctx.fillStyle = onC ? 'rgba(232,245,233,0.97)' : 'rgba(255,255,255,0.5)'; ctx.fill()
+  ctx.strokeStyle = onC ? '#66BB6A' : '#DDE5ED'; ctx.lineWidth = onC ? 1.5 : 1; ctx.stroke()
+  if (onC) {
+    txt(ctx, '✓ 结论：误差允许范围内 mgh = ½mv²', P.x + P.w / 2, y + 17, { color: '#1B5E20', fs: 11, weight: 900, align: 'center' })
+    txt(ctx, '阻力使 ΔEk 略小于 ΔEp；只有重力做功时机械能守恒', P.x + P.w / 2, y + 33, { color: '#2E7D32', fs: 9.2, weight: 700, align: 'center' })
+  } else {
+    txt(ctx, `易错辨析 ${T3_ERR.filter((x) => t >= x).length}/3 …`, P.x + P.w / 2, y + 23, { color: '#90A4AE', fs: 9.6, weight: 800, align: 'center' })
+  }
+  const nErr = T3_ERR.filter((x) => t >= x).length
+  let msg
+  let tone = 'warn'
+  if (nErr === 0) { msg = '快问快答：下面三个说法错在哪里？'; tone = 'info' }
+  else if (nErr === 1) { msg = '易错① 顺序反了：点 0 不是释放点 → mgh = ½mv² 失效'; tone = 'warn' }
+  else if (nErr === 2) { msg = '易错② 速度只能从纸带读：v_n = (s_{n+1} − s_{n−1})/(2T)，不能用 gt 或相邻段平均'; tone = 'warn' }
+  else if (!onC) { msg = '易错③ 质量 m 约去不必测；重锤选质量大、体积小的，减小阻力占比'; tone = 'warn' }
+  else { msg = '结论：只有重力做功（阻力很小）时，机械能守恒：mgh = ½mv² ✓'; tone = 'ok' }
+  drawEStatus(ctx, L, msg, tone)
+}
+
+/* ---------------- 总调度 ---------------- */
+function drawScene(ctx, L, step, t, clock) {
+  fillBg(ctx, L)
+  if (step === 0) drawStep0(ctx, L, t, clock)
+  else if (step === 1) drawStep1(ctx, L, t, clock)
+  else if (step === 2) drawStep2(ctx, L, t, clock)
+  else drawStep3(ctx, L, t, clock)
+  drawTopBar(ctx, L, TOP_TITLE[step], CHIPS[step], RIGHT_TIP[step])
+}
+
+/* ================================================================== */
+/* React 组件                                                          */
+/* ================================================================== */
+export default function EnergyConservationScene() {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900)
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
+  useEffect(() => {
+    const onResize = () => {
+      setCompact(window.innerWidth <= 900)
+      setPortrait(window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
+  const [tab, setTab] = useState(initialTab)
+  const [labKey, setLabKey] = useState(0)
+  const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false })
+  const canvasRef = useRef(null)
+  const animRef = useRef(0)
+  const lastKey = useRef('')
+  const [, setTick] = useState(0)
+  const bump = () => setTick((x) => x + 1)
+  const compactRef = useRef(compact)
+  compactRef.current = compact
 
   useEffect(() => {
+    if (tab !== 1) return undefined
     const canvas = canvasRef.current
-    if (!canvas) return
-    const renderer = createRenderer(canvas)
-    rendererRef.current = renderer
-    lastTimeRef.current = performance.now()
-
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    let last = performance.now()
     const loop = (now) => {
-      const dt = Math.min((now - lastTimeRef.current) / 1000, 0.05)
-      lastTimeRef.current = now
-      updatePhysics(dt)
-      renderFrame(renderer)
+      const s = S.current
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      if (s.run) {
+        s.t += dt
+        const dur = DUR[s.step] || 0
+        if (s.t >= dur) s.t = dur
+      }
+      const done = s.run && s.t >= DUR[s.step]
+      const w = canvas.clientWidth
+      const h = canvas.clientHeight
+      if (w && h) {
+        const dpr = Math.min(devicePixelRatio || 1, 2)
+        const cw = Math.round(w * dpr)
+        const ch = Math.round(h * dpr)
+        if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+        const L = energyLayout(w, h)
+        const sc = L.k * dpr
+        ctx.save()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        ctx.setTransform(sc, 0, 0, sc, canvas.width / 2, canvas.height / 2)
+        try {
+          drawScene(ctx, L, s.step, s.t, now / 1000)
+        } catch (err) {
+          // 首屏出错时把原因画出来，避免静默停帧
+          ctx.fillStyle = '#B71C1C'
+          ctx.font = '12px sans-serif'
+          ctx.fillText(String(err && err.message ? err.message : err), -280, -200)
+        }
+        ctx.restore()
+      }
+      if (s.run && done && !s.dinged) {
+        s.dinged = true
+        ding(1)
+      }
+      const key = `${s.step}|${done ? 1 : 0}|${s.run ? 1 : 0}|${Math.floor(s.t * 10)}`
+      if (key !== lastKey.current) {
+        lastKey.current = key
+        flushSync(bump)
+      }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-
-    const onResize = () => renderer.resize()
-    window.addEventListener('resize', onResize)
-    return () => { window.removeEventListener('resize', onResize); if (animRef.current) cancelAnimationFrame(animRef.current) }
-  }, [])
-
-  function createRenderer(canvas) {
-    const r = { canvas, ctx: canvas.getContext('2d'), screenW: 0, screenH: 0,
-      resize() {
-        const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        canvas.width = rect.width * devicePixelRatio
-        canvas.height = rect.height * devicePixelRatio
-        this.ctx.scale(devicePixelRatio, devicePixelRatio)
-        this.screenW = rect.width; this.screenH = rect.height
-        sim.current.screenW = rect.width; sim.current.screenH = rect.height
-      },
-      clear() { this.ctx.clearRect(0, 0, this.screenW, this.screenH) },
+    return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current)
     }
-    r.resize(); return r
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
+
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    lastKey.current = ''
+    bump()
   }
 
-  // ═══════════════════════════════════════
-  // 物理引擎
-  // ═══════════════════════════════════════
-  function updatePhysics(dt) {
-    const s = sim.current
-    if (!s.running || s.paused || s.landed) return
-
-    const speedMul = s.speedMultiplier || 1
-    const realDt = dt * speedMul
-    const g = s.g
-
-    // 加速度（阻力参与计算）
-    let a = g
-    if (s.airDrag && s.ballV > 0) {
-      a = g - (s.dragCoeff / s.mass) * s.ballV
-      if (a < 0) a = 0  // 阻力不超过重力
-    }
-
-    // 积分更新（不用理想公式，保证阻力影响位置和速度）
-    s.ballV += a * realDt
-    s.ballY -= s.ballV * realDt
-    s.time += realDt
-
-    // 打点（50Hz 真实时间，用积分值记录到 rawPoints）
-    const f = 50, T = 1 / f
-    const expected = Math.floor(s.time / T) + 1
-    while (s.rawPoints.length < expected && !s.landed) {
-      if (s.ballY <= 0) break
-      s.rawPoints.push({ t: s.time, y: Math.max(0, s.ballY), v: s.ballV })
-    }
-
-    // 按计数点步长生成 points
-    s.points = []
-    for (let i = 0; i < s.rawPoints.length; i += s.pointStep) {
-      s.points.push(s.rawPoints[i])
-    }
-    // 确保包含最后一个点
-    if (s.rawPoints.length > 0 && s.points[s.points.length - 1] !== s.rawPoints[s.rawPoints.length - 1]) {
-      s.points.push(s.rawPoints[s.rawPoints.length - 1])
-    }
-
-    // 落地检测
-    if (s.ballY <= 0) {
-      s.ballY = 0; s.landed = true
-      s.running = false
-      setRunning(false)
-      analyzeData()
-    }
-
-    liveRef.current = {
-      h: Math.max(0, s.ballY), v: s.ballV,
-      Ep: s.g * Math.max(0, s.ballY),
-      Ek: 0.5 * s.ballV * s.ballV,
-      E_total: 0.5 * s.ballV * s.ballV + s.g * Math.max(0, s.ballY),
-      t: s.time,
-    }
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
   }
 
-  function analyzeData() {
-    const s = sim.current
-    const g = s.g
-    const pts = s.points  // 已按 pointStep 筛选
-    if (pts.length < 2) return
-
-    const E0 = g * s.height
-
-    // 包含初始状态（t=0, v=0, h=h₀）作为基准
-    const allPts = [{ t: 0, y: s.height, v: 0 }, ...pts]
-
-    const results = allPts.map((p) => {
-      const Ep = g * p.y
-      const Ek = 0.5 * p.v * p.v
-      const E_total = Ep + Ek
-      const dEp = E0 - Ep
-      const dEk = Ek - 0
-      const err = dEp > 0.01 ? Math.abs(dEk - dEp) / dEp * 100 : 0
-      return { h: p.y, v: p.v, Ep, Ek, E_total, dEp, dEk, err, t: p.t }
-    })
-
-    sim.current.analysis = results
-  }
-
-  // ═══════════════════════════════════════
-  // 渲染
-  // ═══════════════════════════════════════
-  function renderFrame(renderer) {
-    renderer.clear()
-    drawScene(renderer)
-    drawGraph(renderer)
-    drawDataPanel(renderer)
-  }
-
-  // ── 场景（左侧）：从上往下落 ──
-  function drawScene(r) {
-    const ctx = r.ctx
-    const s = sim.current
-    const w = r.screenW, h = r.screenH
-    const groundY = h * 0.85
-    const topY = h * 0.08
-    const fallH = groundY - topY
-
-    // 地面
-    ctx.fillStyle = '#e8ecf0'
-    ctx.fillRect(0, groundY, w, h - groundY)
-    ctx.strokeStyle = '#b0bec5'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(40, groundY); ctx.lineTo(w * 0.5, groundY); ctx.stroke()
-
-    // 高度刻度尺
-    const rulerX = 50
-    ctx.strokeStyle = '#b0bec5'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(rulerX, topY); ctx.lineTo(rulerX, groundY); ctx.stroke()
-    ctx.fillStyle = 'rgba(100,100,100,0.4)'; ctx.font = '9px monospace'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'
-    const hStep = s.height <= 2 ? 0.5 : 1
-    for (let hm = 0; hm <= s.height + 0.01; hm += hStep) {
-      const py = groundY - (hm / s.height) * fallH
-      ctx.beginPath(); ctx.moveTo(rulerX - 4, py); ctx.lineTo(rulerX + 4, py); ctx.stroke()
-      ctx.fillText(`${hm.toFixed(1)}`, rulerX - 6, py)
-    }
-    ctx.fillStyle = '#666'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center'
-    ctx.save(); ctx.translate(rulerX - 22, topY + fallH / 2); ctx.rotate(-Math.PI / 2)
-    ctx.fillText('h (m)', 0, 0); ctx.restore()
-
-    // 打点计时器
-    const tapeX = w * 0.28
-    ctx.fillStyle = '#546E7A'
-    ctx.beginPath(); ctx.roundRect(tapeX - 22, topY - 6, 44, 24, 4); ctx.fill()
-    ctx.strokeStyle = '#37474F'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(tapeX - 22, topY - 6, 44, 24, 4); ctx.stroke()
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 9px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('50Hz打点', tapeX, topY + 6)
-
-    // 纸带
-    const tapeW = 28
-    ctx.fillStyle = 'rgba(245,240,224,0.12)'
-    ctx.fillRect(tapeX - tapeW / 2, topY + 18, tapeW, groundY - topY - 18)
-    ctx.strokeStyle = 'rgba(200,190,170,0.3)'; ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.moveTo(tapeX - tapeW / 2, topY + 18); ctx.lineTo(tapeX - tapeW / 2, groundY)
-    ctx.moveTo(tapeX + tapeW / 2, topY + 18); ctx.lineTo(tapeX + tapeW / 2, groundY)
-    ctx.stroke()
-
-    // 纸带打点（从上往下，间距随速度增大）
-    if (s.points.length > 0) {
-      for (let i = 0; i < s.points.length; i++) {
-        const p = s.points[i]
-        const fallen = s.height - p.y
-        const dotY = topY + 18 + (fallen / s.height) * (groundY - topY - 18)
-        if (dotY > groundY) continue
-        const maxV = s.g * Math.sqrt(2 * s.height / s.g)
-        const alpha = 0.4 + (p.v / maxV) * 0.6
-        ctx.fillStyle = `rgba(30, 136, 229, ${Math.min(1, alpha)})`
-        ctx.beginPath(); ctx.arc(tapeX + (i % 2 === 0 ? -3 : 3), dotY, 2.5, 0, Math.PI * 2); ctx.fill()
-        if (i % 10 === 0) {
-          ctx.fillStyle = 'rgba(100,110,120,0.6)'; ctx.font = '8px monospace'; ctx.textAlign = 'left'
-          ctx.fillText(`${i}`, tapeX + tapeW / 2 + 3, dotY + 3)
-        }
-      }
-    }
-
-    // 重锤
-    const hammerFallen = s.height - s.ballY
-    const hammerY = topY + 18 + (hammerFallen / s.height) * (groundY - topY - 18)
-    const hammerX = tapeX
-    if (hammerY < groundY - 5) {
-      ctx.fillStyle = '#D32F2F'
-      ctx.beginPath(); ctx.roundRect(hammerX - 9, hammerY, 18, 22, 3); ctx.fill()
-      ctx.strokeStyle = '#B71C1C'; ctx.lineWidth = 1
-      ctx.beginPath(); ctx.roundRect(hammerX - 9, hammerY, 18, 22, 3); ctx.stroke()
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 8px sans-serif'
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(`${(s.mass * 1000).toFixed(0)}g`, hammerX, hammerY + 11)
-    }
-
-    // 高度标注
-    if (s.ballY > 0.05) {
-      const hLineY = hammerY + 11
-      ctx.strokeStyle = 'rgba(79,195,247,0.4)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3])
-      ctx.beginPath(); ctx.moveTo(rulerX + 6, hLineY); ctx.lineTo(hammerX - 14, hLineY); ctx.stroke()
-      ctx.setLineDash([])
-      ctx.fillStyle = '#4FC3F7'; ctx.font = '10px sans-serif'; ctx.textAlign = 'left'
-      ctx.fillText(`h=${s.ballY.toFixed(2)}m`, hammerX + 14, hLineY + 3)
-    }
-
-    // 速度箭头
-    if (s.running && s.ballV > 0.3) {
-      const vLen = Math.min(50, s.ballV * 5)
-      const vy = hammerY + 24
-      ctx.strokeStyle = '#4CAF50'; ctx.lineWidth = 2.5
-      ctx.beginPath(); ctx.moveTo(hammerX, vy); ctx.lineTo(hammerX, vy + vLen); ctx.stroke()
-      ctx.fillStyle = '#4CAF50'
-      ctx.beginPath(); ctx.moveTo(hammerX, vy + vLen); ctx.lineTo(hammerX - 4, vy + vLen - 6); ctx.lineTo(hammerX + 4, vy + vLen - 6); ctx.closePath(); ctx.fill()
-      ctx.font = '9px sans-serif'; ctx.textAlign = 'left'
-      ctx.fillText(`v=${s.ballV.toFixed(1)}m/s`, hammerX + 10, vy + vLen / 2)
-    }
-
-    // 慢动作指示（在场景区左上角，不遮挡数据面板）
-    if (s.speedMultiplier && s.speedMultiplier < 1) {
-      ctx.fillStyle = 'rgba(255,152,0,0.9)'; ctx.font = 'bold 11px sans-serif'
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-      ctx.fillText(`🐌 ${s.speedMultiplier}x 慢动作`, w * 0.15, topY + 20)
-    }
-
-    // 教学提示
-    ctx.fillStyle = 'rgba(100,110,120,0.5)'; ctx.font = '9px sans-serif'
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('打点周期 T=0.02s，可选取计数点', rulerX + 10, groundY + 8)
-    if (s.airDrag) {
-      ctx.fillStyle = 'rgba(255,152,0,0.6)'
-      ctx.fillText('存在阻力：ΔEk < −ΔEp', rulerX + 10, groundY + 22)
-    }
-  }
-
-  // ── E-h 图像（右上）──
-  function drawGraph(r) {
-    const ctx = r.ctx
-    const s = sim.current
-    const analysis = s.analysis
-    const w = r.screenW
-    const gw = Math.min(240, w * 0.3)
-    const gh = 170
-    const gx = w - gw - 12, gy = 12
-
-    ctx.fillStyle = 'rgba(255,255,255,0.95)'
-    ctx.beginPath(); ctx.roundRect(gx, gy, gw, gh, 8); ctx.fill()
-    ctx.strokeStyle = '#d0d5dd'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(gx, gy, gw, gh, 8); ctx.stroke()
-
-    ctx.fillStyle = '#333'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'left'
-    ctx.fillText('📈 E-h 图像', gx + 10, gy + 16)
-
-    const ox = gx + 40, oy = gy + gh - 22
-    const pw = gw - 55, ph = gh - 40
-
-    // 坐标轴
-    ctx.strokeStyle = '#aaa'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(ox, oy - ph); ctx.lineTo(ox, oy); ctx.lineTo(ox + pw, oy); ctx.stroke()
-
-    ctx.fillStyle = '#666'; ctx.font = '9px sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('h (m) ←高 低→', ox + pw / 2, oy + 14)
-    ctx.save(); ctx.translate(gx + 8, oy - ph / 2); ctx.rotate(-Math.PI / 2)
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('E (J/kg)', 0, 0); ctx.restore()
-
-    if (!analysis || analysis.length < 2) {
-      ctx.fillStyle = 'rgba(139,148,158,0.3)'; ctx.font = '10px sans-serif'
-      ctx.textAlign = 'center'; ctx.fillText('落地后显示', ox + pw / 2, oy - ph / 2)
+  function resetAll() {
+    if (S.current.tab === 2) {
+      setLabKey((k) => k + 1)
+      bump()
       return
     }
-
-    const maxE = analysis[0]?.E_total || s.g * s.height
-    const maxH = s.height
-
-    // 网格 + 刻度（y轴）
-    ctx.strokeStyle = 'rgba(0,0,0,0.06)'; ctx.lineWidth = 0.5
-    ctx.fillStyle = 'rgba(100,100,100,0.5)'; ctx.font = '8px monospace'
-    for (let i = 1; i <= 4; i++) {
-      const ey = maxE * i / 4
-      const py = oy - (ey / maxE) * ph
-      ctx.beginPath(); ctx.moveTo(ox, py); ctx.lineTo(ox + pw, py); ctx.stroke()
-      ctx.textAlign = 'right'; ctx.textBaseline = 'middle'
-      ctx.fillText(ey.toFixed(1), ox - 3, py)
-    }
-
-    // x轴刻度：h 从大到小（左→右）= 从 h₀ 到 0
-    for (let i = 0; i <= 4; i++) {
-      const hx = maxH * (4 - i) / 4  // 左=大h，右=小h
-      const px = ox + (i / 4) * pw
-      if (i > 0 && i < 4) {
-        ctx.strokeStyle = 'rgba(0,0,0,0.06)'; ctx.lineWidth = 0.5
-        ctx.beginPath(); ctx.moveTo(px, oy); ctx.lineTo(px, oy - ph); ctx.stroke()
-      }
-      ctx.fillStyle = 'rgba(100,100,100,0.5)'; ctx.font = '8px monospace'
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-      ctx.fillText(hx.toFixed(1), px, oy + 2)
-    }
-
-    // Ep 曲线（蓝）
-    ctx.strokeStyle = '#1976D2'; ctx.lineWidth = 2; ctx.beginPath()
-    for (let i = 0; i < analysis.length; i++) {
-      const px = ox + ((maxH - analysis[i].h) / maxH) * pw
-      const py = oy - (analysis[i].Ep / maxE) * ph
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
-    }
-    ctx.stroke()
-
-    // Ek 曲线（红）
-    ctx.strokeStyle = '#D32F2F'; ctx.lineWidth = 2; ctx.beginPath()
-    for (let i = 0; i < analysis.length; i++) {
-      const px = ox + ((maxH - analysis[i].h) / maxH) * pw
-      const py = oy - (analysis[i].Ek / maxE) * ph
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
-    }
-    ctx.stroke()
-
-    // E_total 曲线（绿虚线）
-    ctx.strokeStyle = '#388E3C'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); ctx.beginPath()
-    for (let i = 0; i < analysis.length; i++) {
-      const px = ox + ((maxH - analysis[i].h) / maxH) * pw
-      const py = oy - (analysis[i].E_total / maxE) * ph
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py)
-    }
-    ctx.stroke(); ctx.setLineDash([])
-
-    // 图例
-    const lx = gx + 10, ly = gy + gh - 12
-    ctx.font = '9px sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.strokeStyle = '#1976D2'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lx, ly - 6); ctx.lineTo(lx + 14, ly - 6); ctx.stroke()
-    ctx.fillStyle = '#1976D2'; ctx.fillText('Ep', lx + 18, ly - 6)
-    ctx.strokeStyle = '#D32F2F'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(lx + 40, ly - 6); ctx.lineTo(lx + 54, ly - 6); ctx.stroke()
-    ctx.fillStyle = '#D32F2F'; ctx.fillText('Ek', lx + 58, ly - 6)
-    ctx.strokeStyle = '#388E3C'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 2]); ctx.beginPath(); ctx.moveTo(lx + 80, ly - 6); ctx.lineTo(lx + 94, ly - 6); ctx.stroke(); ctx.setLineDash([])
-    ctx.fillStyle = '#388E3C'; ctx.fillText('E总', lx + 98, ly - 6)
+    chooseStep(0)
   }
 
-  // ── 数据面板（左下）──
-  function drawDataPanel(r) {
-    const ctx = r.ctx
-    const s = sim.current
-    const live = liveRef.current
-    const analysis = s.analysis
-    const pw = 220, ph = 280
-    const px = 12, py = 12
+  const s = S.current
+  const step = s.step
+  const done = s.run && s.t >= DUR[step]
+  const running = s.run && !done
+  const t = s.t
 
-    ctx.fillStyle = 'rgba(255,255,255,0.95)'
-    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 8); ctx.fill()
-    ctx.strokeStyle = '#d0d5dd'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 8); ctx.stroke()
-
-    ctx.save()
-    ctx.beginPath(); ctx.rect(px + 2, py + 2, pw - 4, ph - 4); ctx.clip()
-
-    ctx.fillStyle = '#333'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left'
-    ctx.fillText('📊 机械能守恒', px + 12, py + 18)
-
-    let y = py + 34
-    const lx = px + 12
-    ctx.font = '11px sans-serif'
-
-    ctx.fillStyle = '#555'
-    ctx.fillText(`h₀ = ${s.height.toFixed(2)} m`, lx, y); y += 14
-    ctx.fillText(`m = ${(s.mass * 1000).toFixed(0)} g（展示用）`, lx, y); y += 14
-    ctx.fillText(`打点: ${s.rawPoints.length}  计数: ${s.points.length}（每${s.pointStep}点）`, lx, y); y += 14
-    ctx.fillStyle = s.airDrag ? '#FF9800' : '#4CAF50'
-    ctx.fillText(s.airDrag ? `有阻力 k=${s.dragCoeff.toFixed(2)}` : '理想（无阻力）', lx, y); y += 14
-    if (s.airDrag) {
-      ctx.fillStyle = '#FF5722'; ctx.font = '9px sans-serif'
-      ctx.fillText('⚠ 存在阻力损耗，ΔEk 略小于 −ΔEp', lx, y); y += 14
+  function primaryFn() {
+    ensureAudio()
+    const cur = S.current
+    const d = DUR[cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
+    } else {
+      cur.t = d
+      cur.run = true
     }
-    ctx.font = '11px sans-serif'; y += 4
-
-    // 实时数据
-    if (live) {
-      ctx.fillStyle = '#1976D2'
-      ctx.fillText(`Ep = mgh = ${live.Ep.toFixed(3)} J/kg`, lx, y); y += 14
-      ctx.fillStyle = '#D32F2F'
-      ctx.fillText(`Ek = ½mv² = ${live.Ek.toFixed(3)} J/kg`, lx, y); y += 14
-      ctx.fillStyle = '#388E3C'; ctx.font = 'bold 11px sans-serif'
-      ctx.fillText(`E总 = ${live.E_total.toFixed(3)} J/kg`, lx, y); y += 14
-      ctx.font = '11px sans-serif'
-      ctx.fillStyle = '#555'
-      ctx.fillText(`v = ${live.v.toFixed(2)} m/s  h = ${live.h.toFixed(3)} m`, lx, y); y += 14
-      ctx.fillText(`t = ${live.t.toFixed(3)} s`, lx, y); y += 16
-    }
-
-    // 公式
-    ctx.fillStyle = '#FF9800'; ctx.font = '10px sans-serif'
-    ctx.fillText('ΔEk ≈ −ΔEp（无阻力时相等）', lx, y); y += 14
-
-    // 逐点验证表
-    if (analysis && analysis.length > 1) {
-      ctx.fillStyle = '#333'; ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('── ΔEk vs −ΔEp ──', lx, y); y += 13
-      ctx.font = '9px monospace'
-      const show = Math.min(analysis.length, 6)
-      for (let i = 0; i < show; i++) {
-        const a = analysis[i]
-        ctx.fillStyle = '#D32F2F'; ctx.fillText(`ΔEk=${a.dEk.toFixed(3)}`, lx, y)
-        ctx.fillStyle = '#1976D2'; ctx.fillText(`−ΔEp=${a.dEp.toFixed(3)}`, lx + 72, y)
-        ctx.fillStyle = a.err < 3 ? '#4CAF50' : '#FF9800'
-        ctx.fillText(`${a.err.toFixed(1)}%`, lx + 152, y)
-        y += 12
-      }
-    }
-
-    ctx.restore()
+    bump()
   }
 
-  // ═══════════════════════════════════════
-  // 控制
-  // ═══════════════════════════════════════
-  const handleStart = useCallback(() => {
-    const s = sim.current
-    s.ballY = s.height; s.ballV = 0; s.time = 0
-    s.points = []; s.rawPoints = []
-    s.running = true; s.paused = false; s.landed = false; s.analysis = null
-    liveRef.current = null; lastTimeRef.current = performance.now()
-    setRunning(true); setPaused(false)
-  }, [])
+  const PRIMARY_IDLE = [
+    '▶ 演示：装器材 → 接通电源 → 释放纸带看打点',
+    '▶ 演示：放大纸带读 A、B 两点 → 中间时刻法求 v → 比 ΔEp 与 ΔEk',
+    '▶ 演示：逐点算 Ek、Ep、E总 → 作 E–h 三线 → ½v²–h 斜率',
+    '▶ 演示：三个易错说法逐条辨析 → 结论 mgh = ½mv²',
+  ]
+  const PRIMARY_RUN = [
+    '正在演示：先通电、后释放，重锤拖着纸带下落…',
+    '正在演示：读数条放大纸带，取点 A、B，中间时刻法算 v…',
+    '正在演示：逐点落账 + E–h 三线（Ek 升、Ep 降、E总 近水平）…',
+    '正在演示：易错 ①→②→③ 逐条揭晓 + 结论…',
+  ]
+  const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
 
-  const handlePause = useCallback(() => {
-    sim.current.paused = !sim.current.paused
-    setPaused(p => !p)
-  }, [])
+  // 侧栏 live 卡（3 项）
+  let liveItems
+  if (step === 0) {
+    const powered = t >= T_PWR && t < T_REL + T_FALL + 0.35
+    const dispNow = t < T_REL ? 0 : t >= T_REL + T_FALL ? S_MAX : 0.5 * A_DEMO * Math.pow(clamp01((t - T_REL) / T_FALL) * T_REAL, 2)
+    const nDots = t < T_REL ? 0 : Math.min(TAPE_DOTS, TAPE.dots.filter((d) => d.s <= dispNow + 1e-6).length)
+    liveItems = [
+      ['电源', powered ? '已接通 · 50 Hz' : t >= T_REL + T_FALL + 0.35 ? '已断开' : '未接通', powered ? C.green : C.gray],
+      ['纸带点迹', t < T_REL ? '待释放' : `${nDots} / ${TAPE_DOTS} 个点`, t >= T_REL ? C.orange : C.gray],
+      ['落点判据', t >= T_REL + T_FALL ? '点 0–1 间距 1.9 mm ✓' : '先通电，后释放', t >= T_REL + T_FALL ? C.green : C.blue],
+    ]
+  } else if (step === 1) {
+    liveItems = [
+      ['选点 A', t >= T1.A ? '点 2 · s_A = 0.77 cm' : '待读数…', t >= T1.A ? C.blue : C.gray],
+      ['选点 B', t >= T1.B ? '点 10 · s_B = 19.24 cm' : '待读数…', t >= T1.B ? C.orange : C.gray],
+      ['验证', t >= T1.cmp ? `ΔEk 小 ${PAIR.errPct.toFixed(2)}% ✓ 合格` : t >= T1.vB ? 'v_B 已算出 · 待比较' : t >= T1.vA ? 'v_A 已算出' : '—', t >= T1.cmp ? C.green : C.gray],
+    ]
+  } else if (step === 2) {
+    const shown = Math.min(PICK_PTS.length, Math.floor(clamp01(t / T2_ROWS) * PICK_PTS.length + 1e-6))
+    liveItems = [
+      ['已录入', `${shown} / ${PICK_PTS.length} 个点`, shown >= PICK_PTS.length ? C.green : C.blue],
+      ['½v²–h 斜率', t >= T2_ROWS ? `${SLOPE.toFixed(2)} m/s²（偏小 1.8%）` : '描点中…', t >= T2_ROWS ? C.green : C.gray],
+      ['E总 变化', t >= T2_ROWS ? `只降 ${E_DROP_PCT.toFixed(1)}% → 近守恒 ✓` : '—', t >= T2_ROWS ? C.green : C.gray],
+    ]
+  } else {
+    const nErr = T3_ERR.filter((x) => t >= x).length
+    liveItems = [
+      ['易错① 顺序', nErr >= 1 ? '先通电、后释放' : '待揭晓', nErr >= 1 ? C.red : C.gray],
+      ['易错② 求 v', nErr >= 2 ? '中间时刻法 (s_后−s_前)/2T' : '待揭晓', nErr >= 2 ? C.red : C.gray],
+      ['易错③ 质量', nErr >= 3 ? 'm 约去；重锤选重、小体积' : '待揭晓', nErr >= 3 ? C.red : C.gray],
+    ]
+  }
 
-  const handleStop = useCallback(() => {
-    sim.current.running = false; sim.current.paused = false
-    setRunning(false); setPaused(false)
-    analyzeData(); uiTick(n => n + 1)
-  }, [])
+  const footNote = compact
+    ? '口径：g 9.8、50 Hz、300 g 重锤、F_f 0.054 N → a 9.62；ΔEp/m 1.810 vs ΔEk/m 1.779 J/kg（误差 1.73%）；慢放，非真实时间'
+    : `口径：自由落体法。g = 9.8 m/s²；电磁打点计时器 50 Hz（T = 0.02 s）；纸带 ${TAPE_DOTS} 个计时点（点 0 为释放点）；重锤 ${MASS_DEFAULT} g，阻力合力 F_f = 0.054 N → a = g − F_f/m = ${A_DEMO.toFixed(3)} m/s²（100 / 200 g → 9.260 / 9.530 m/s²）；读数 0.1 mm；v_n = (s_{n+1} − s_{n−1})/(2T)；验证 ΔEp/m = g·Δh 与 ΔEk/m = ½(v_B² − v_A²)，|误差| ≤ ${TOL_PCT}% 合格。画面慢放 ${(T_FALL / T_REAL).toFixed(1)}×，非真实时间。`
+  const title = '验证机械能守恒定律'
 
-  const handleReset = useCallback(() => {
-    const s = sim.current
-    s.ballY = 0; s.ballV = 0; s.time = 0
-    s.points = []; s.rawPoints = []
-    s.running = false; s.paused = false; s.landed = false; s.analysis = null
-    liveRef.current = null
-    setRunning(false); setPaused(false)
-  }, [])
-
-  const handleSlowToggle = useCallback(() => {
-    const s = sim.current
-    if (slowMode) { s.speedMultiplier = 1; setSlowMode(false) }
-    else { s.speedMultiplier = 0.2; setSlowMode(true) }
-  }, [slowMode])
-
-  const handleClearPoints = useCallback(() => {
-    sim.current.points = []; sim.current.rawPoints = []; sim.current.analysis = null
-    uiTick(n => n + 1)
-  }, [])
-
-  const handleExportCSV = useCallback(() => {
-    const analysis = sim.current.analysis
-    if (!analysis || analysis.length === 0) return
-    const header = 't(s),h(m),v(m/s),Ep_per_kg(J/kg),Ek_per_kg(J/kg),E_total_per_kg(J/kg),ΔEk(J/kg),−ΔEp(J/kg),误差%'
-    const rows = analysis.map(a => `${a.t.toFixed(4)},${a.h.toFixed(4)},${a.v.toFixed(4)},${a.Ep.toFixed(4)},${a.Ek.toFixed(4)},${a.E_total.toFixed(4)},${a.dEk.toFixed(4)},${a.dEp.toFixed(4)},${a.err.toFixed(2)}`)
-    const csv = header + '\n' + rows.join('\n')
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a'); a.href = url; a.download = `energy_conservation_${Date.now()}.csv`; a.click()
-    URL.revokeObjectURL(url)
-  }, [])
-
-  const s = sim.current
+  if (tab === 2) {
+    return (
+      <SceneShell
+        title={title}
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={HANDS_ON}
+      >
+        <NbEnergyLab key={labKey} />
+      </SceneShell>
+    )
+  }
 
   return (
-    <div style={styles.container}>
-      <div style={styles.topBar}>
-        <span style={styles.title}>验证机械能守恒定律</span>
-        <div style={styles.topActions}>
-          {!running ? (
-            <button style={styles.playBtn} onClick={handleStart}>▶ 释放</button>
-          ) : (
-            <>
-              <button style={styles.pauseBtn} onClick={handlePause}>{paused ? '▶ 继续' : '⏸ 暂停'}</button>
-              <button style={styles.stopBtn} onClick={handleStop}>⏹ 停止</button>
-            </>
+    <SceneShell
+      title={title}
+      tab={tab}
+      onTabChange={changeTab}
+      onReset={resetAll}
+      tab1Label="📊 实验演示"
+      tab2Label="🔧 自己动手"
+    >
+      <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  data-step={i}
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              <button
+                type="button"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {PRIMARY_IDLE[step]}
+              </button>
+            </div>
           )}
-          <button style={styles.setBtn} onClick={handleReset}>⚙ 重置</button>
-          <button style={slowMode ? styles.slowBtnActive : styles.btn} onClick={handleSlowToggle}>🐌 慢动作</button>
-          <div style={styles.sep} />
-          <button style={styles.btn} onClick={handleClearPoints}>🗑 清除</button>
-          <button style={styles.btn} onClick={handleExportCSV}>📥 CSV</button>
-          <div style={styles.sep} />
-          <div style={styles.tabGroup}>
-            <button style={!s.airDrag ? styles.tabOk : styles.tab}
-              onClick={() => { sim.current.airDrag = false; uiTick(n => n + 1) }}>
-              理想
-            </button>
-            <button style={s.airDrag ? styles.tabWarn : styles.tab}
-              onClick={() => { sim.current.airDrag = true; uiTick(n => n + 1) }}>
-              有阻力
-            </button>
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
           </div>
         </div>
-      </div>
 
-      <div style={styles.controlBar}>
-        <label style={styles.controlLabel}>
-          <span style={styles.controlName}>h₀</span>
-          <input type="range" min="0.5" max="5" step="0.1"
-            value={s.height}
-            onChange={(e) => { sim.current.height = parseFloat(e.target.value); uiTick(n => n + 1) }}
-            style={styles.slider} />
-          <input type="number" min="0.5" max="10" step="0.1"
-            value={s.height}
-            onChange={(e) => { sim.current.height = Math.max(0.5, parseFloat(e.target.value) || 0.5); uiTick(n => n + 1) }}
-            style={styles.numInput} />
-          <span style={styles.sliderVal}>m</span>
-        </label>
-        <label style={styles.controlLabel}>
-          <span style={styles.controlName}>m</span>
-          <input type="range" min="0.1" max="2" step="0.05"
-            value={s.mass}
-            onChange={(e) => { sim.current.mass = parseFloat(e.target.value); uiTick(n => n + 1) }}
-            style={styles.slider} />
-          <span style={styles.sliderVal}>{(s.mass * 1000).toFixed(0)}g</span>
-        </label>
-        {s.airDrag && (
-          <label style={styles.controlLabel}>
-            <span style={styles.controlName}>k</span>
-            <input type="range" min="0.1" max="2" step="0.05"
-              value={s.dragCoeff}
-              onChange={(e) => { sim.current.dragCoeff = parseFloat(e.target.value); uiTick(n => n + 1) }}
-              style={styles.slider} />
-            <span style={styles.sliderVal}>{s.dragCoeff.toFixed(2)}</span>
-            <span style={{ fontSize: 9, color: '#999', whiteSpace: 'nowrap' }}>越大误差越大</span>
-          </label>
-        )}
-        <div style={styles.sep} />
-        {[1, 2, 3, 5].map(h => (
-          <button key={h} style={Math.abs(s.height - h) < 0.05 ? styles.tabActive : styles.tab}
-            onClick={() => { sim.current.height = h; uiTick(n => n + 1) }}>
-            {h}m
-          </button>
-        ))}
-        <div style={styles.sep} />
-        <label style={styles.controlLabel}>
-          <span style={styles.controlName}>计数点</span>
-          <select style={styles.select}
-            value={s.pointStep}
-            onChange={(e) => { sim.current.pointStep = parseInt(e.target.value); uiTick(n => n + 1) }}
-            title="每隔N个打点选取一个计数点">
-            <option value="1">每1点</option>
-            <option value="2">每2点</option>
-            <option value="5">每5点</option>
-            <option value="10">每10点</option>
-          </select>
-        </label>
-        <span style={styles.timer}>t = {(liveRef.current?.t ?? 0).toFixed(3)} s</span>
-      </div>
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5 } : null) }}>{compact ? '验证机械能守恒定律' : '⚙️ 验证机械能守恒定律'}</div>
+                <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '打点计时器 · 纸带 · 中间时刻法' : '铁架台 + 打点计时器 + 重锤 + 纸带 · 中间时刻法 · E–h 三线'}</div>
+              </div>
+              <span style={styles.badge}>高一必修二</span>
+            </div>
 
-      <div className="scene-split" style={styles.main}>
-        <canvas ref={canvasRef} style={styles.canvas} />
-      </div>
+            {!compact && (
+              <div style={styles.stepRow}>
+                {STEPS.map((item, i) => (
+                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
+                ))}
+              </div>
+            )}
 
-      <div style={styles.desc}>
-        <b>实验：验证机械能守恒定律</b>
-        <span style={{ marginLeft: 12, color: '#555', fontSize: 13 }}>
-          调整高度，点击"释放"→重锤自由落体→纸带打点→逐点验证 ΔEk ≈ −ΔEp。真实实验受阻力影响，ΔEk 略小于 −ΔEp。
-        </span>
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+              {liveItems.map(([k, v, color]) => (
+                <div key={k} style={styles.liveItem}>
+                  <span>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 15, whiteSpace: 'normal', lineHeight: 1.35 }}>{v}</b>
+                </div>
+              ))}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
+          </div>
+
+          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
+            <button
+              type="button"
+              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
+            </button>
+            <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
+          </div>
+        </aside>
       </div>
-    </div>
+    </SceneShell>
   )
 }
 
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>
+        <span style={{ ...styles.sectionBar, background: color }} />
+        {title}
+      </div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
+
+/* ================================================================== */
+/* 样式（v2.2：全幅场景画布 + 加宽侧栏，与 ProjectileMotionScene 同一套） */
+/* ================================================================== */
 const styles = {
-  container: { display: 'flex', flexDirection: 'column', height: '100vh', maxHeight: '100vh', background: '#e8e8e8', color: '#333', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif', overflow: 'hidden' },
-  topBar: { background: '#f5f5f5', borderBottom: '1px solid #ccc', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 12px', flexShrink: 0, flexWrap: 'wrap', gap: 6 },
-  title: { fontSize: 14, fontWeight: 600, whiteSpace: 'nowrap' },
-  topActions: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  controlBar: { background: '#fafafa', borderBottom: '1px solid #ddd', display: 'flex', alignItems: 'center', padding: '4px 12px', flexShrink: 0, gap: 8, overflowX: 'auto' },
-  controlLabel: { display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, color: '#555', whiteSpace: 'nowrap' },
-  controlName: { fontWeight: 600, color: '#4A90D9', minWidth: 14 },
-  slider: { width: 60, accentColor: '#4A90D9' },
-  numInput: { width: 50, border: '1px solid #ccc', borderRadius: 3, padding: '2px 4px', fontSize: 11, textAlign: 'center' },
-  sliderVal: { color: '#4A90D9', fontWeight: 600, fontSize: 12 },
-  btn: { background: '#fff', color: '#4A90D9', border: '1px solid #ccc', borderRadius: 4, padding: '4px 10px', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap' },
-  slowBtnActive: { background: '#FF9800', color: '#fff', border: '1px solid #FF9800', borderRadius: 4, padding: '4px 10px', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap', fontWeight: 600 },
-  playBtn: { background: '#4A90D9', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 14px', fontSize: 13, cursor: 'pointer', fontWeight: 600 },
-  pauseBtn: { background: '#FF9800', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 12px', fontSize: 13, cursor: 'pointer', fontWeight: 600 },
-  stopBtn: { background: '#E53935', color: '#fff', border: 'none', borderRadius: 4, padding: '5px 12px', fontSize: 13, cursor: 'pointer', fontWeight: 600 },
-  setBtn: { background: '#7B1FA2', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 10px', fontSize: 12, cursor: 'pointer' },
-  sep: { width: 1, height: 18, background: '#ccc', flexShrink: 0 },
-  tabGroup: { display: 'flex', gap: 2 },
-  tab: { background: '#fff', color: '#555', border: '1px solid #ccc', borderRadius: 4, padding: '3px 10px', fontSize: 11, cursor: 'pointer' },
-  tabActive: { background: '#4A90D9', color: '#fff', border: '1px solid #4A90D9', borderRadius: 4, padding: '3px 10px', fontSize: 11, cursor: 'pointer', fontWeight: 600 },
-  tabOk: { background: '#4CAF50', color: '#fff', border: '1px solid #4CAF50', borderRadius: 4, padding: '3px 10px', fontSize: 11, cursor: 'pointer', fontWeight: 600 },
-  tabWarn: { background: '#FF9800', color: '#fff', border: '1px solid #FF9800', borderRadius: 4, padding: '3px 10px', fontSize: 11, cursor: 'pointer', fontWeight: 600 },
-  timer: { fontFamily: 'Consolas,monospace', fontSize: 13, color: '#4A90D9', fontWeight: 600 },
-  main: { flex: 1, display: 'flex', overflow: 'hidden', background: '#fff', position: 'relative', minHeight: 0 },
-  canvas: { flex: 1, width: '100%', display: 'block' },
-  desc: { padding: '6px 14px', background: '#fff', borderTop: '1px solid #ddd', fontSize: 13, flexShrink: 0 },
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#2B3136', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
+    background: 'linear-gradient(180deg, #FFFFFF 0%, #FAFCFE 100%)', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-8px 0 24px rgba(38,50,56,0.06)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
+  badge: { fontSize: 11, fontWeight: 700, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
+  stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
+  sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
+  sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
+  sectionBody: { fontSize: 13.5, lineHeight: 1.8, color: '#37474F', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 20 },
+  ul: { margin: 0, paddingLeft: 19 },
+  liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '11px 13px', marginTop: 2, marginBottom: 4 },
+  liveCardCompact: { gridTemplateColumns: 'repeat(3, 1fr)', padding: '7px 9px', gap: 6 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EC,#FFEFD6)', color: '#E65100', borderRadius: 11, padding: '12px 10px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 10px rgba(251,140,0,0.16)', lineHeight: 1.45 },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 8, fontSize: 11, lineHeight: 1.6, color: '#90A4AE', textAlign: 'left' },
 }
