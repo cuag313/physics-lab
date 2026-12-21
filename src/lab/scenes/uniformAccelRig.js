@@ -362,29 +362,23 @@ function drawCar(ctx, cx) {
 
 /* ---------------- 细绳 + 钩码 ---------------- */
 function drawStringAndHooks(ctx, carRight, dropPx, n) {
-  const { PULLEY_X: PX, PULLEY_Y: PY, PULLEY_R: PR, HOOKS_X: HX, HOOKS_Y0: HY0, CAR_X0: X0, CAR_W: W } = UA_G
-  // 细绳：小车右端 → 滑轮上缘 → 绕到右侧竖直向下 → 钩码
+  const { PULLEY_X: PX, PULLEY_Y: PY, PULLEY_R: PR, HOOKS_X: HX, HOOKS_Y0: HY0 } = UA_G
+  const top = HY0 + dropPx
+  const ringY = top + 1.6 // 钩码挂环中心
+  // 细绳一根画到底：小车右侧车身（车体 y 76..91）→ 滑轮上缘切点 → 包过右侧 → 竖直段到钩码挂环（钩码下落时绳同步变长，不能断在 HY0）
   ctx.save()
   ctx.strokeStyle = '#D7DEE4'
   ctx.lineWidth = 1.5
   ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
   ctx.beginPath()
-  ctx.moveTo(carRight, PY - 14)
+  ctx.moveTo(carRight + 0.6, 82)
   ctx.lineTo(PX, PY - PR)
-  ctx.stroke()
-  // 滑轮上的包角（上 → 右）
-  ctx.beginPath()
-  ctx.arc(PX, PY, PR, -Math.PI / 2, 0.02)
-  ctx.stroke()
-  // 竖直段
-  ctx.beginPath()
-  ctx.moveTo(PX + PR, PY)
-  ctx.lineTo(HX, HY0)
+  ctx.arc(PX, PY, PR, -Math.PI / 2, 0)
+  ctx.lineTo(HX, Math.max(PY + 1, ringY))
   ctx.stroke()
   ctx.restore()
-  void X0; void W
   // 钩码（银色圆柱 + 挂环，1–3 只）
-  const top = HY0 + dropPx
   let y = top
   for (let i = 0; i < n; i += 1) {
     ctx.beginPath()
