@@ -703,12 +703,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'newtonSecondLaw',
     name: '验证牛顿第二定律',
-    description: 'F=ma：控制质量不变改变力，控制力不变改变质量',
+    objective: '探究加速度与力、质量的关系',
+    description: '控制变量法：打点计时器+纸带逐差法测 a；m 一定作 a–F 图像，F 一定作 a–1/m 图像，验证 F = ma',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 3,
     grade: '高一',
-    tags: ['F=ma', '平衡摩擦力', '砂桶质量≪小车质量'],
+    tags: ['F=ma', '平衡摩擦力', '槽码质量≪小车质量', '逐差法', 'a–F 图像', 'a–1/m 图像'],
     examLevel: '★★★',
   },
   {
