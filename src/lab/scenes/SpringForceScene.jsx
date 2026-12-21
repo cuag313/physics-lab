@@ -1,804 +1,1054 @@
-import { useRef, useEffect, useState, useCallback } from 'react'
-import { eventToCanvas } from '../utils/pointerPos'
-
 /**
- * SpringForceScene — 质量与弹簧：基础（双弹簧版）
+ * SpringForceScene.jsx — 探究弹力和弹簧伸长关系（力学第 14 项 · 高中力学 · 必修一）
  *
- * 【双弹簧动力学】两根独立弹簧并排，各自独立振子动力学
- * 【砝码拖拽交互】画布底部货架，拖拽挂载/取下
- * 【参考线拖拽】红色参考线全宽度可拖拽（两弹簧共用）
- *
- * 保留：F=kΔx、F-x采集点、阻尼振动、三栏布局
+ * 【样板结构】SceneShell 双 Tab：
+ *   Tab1「📊 实验演示」：四步演示（对标抖音同知识点优秀视频：钩子问题 → 演示 → 读数/作图 → 结论）
+ *     ① 器材与操作：先测原长（竖直悬挂、不挂钩码，指针 7.00 cm），刻度尺竖直贴近、估读到 0.01 cm；逐只挂钩码看指针下移
+ *     ② 挂钩码、读数：1→5 只钩码（F = 0.5…2.5 N），l = 9.00…17.00 cm，x = l − l₀ = 2.00…10.00 cm
+ *     ③ 作 F-x 图像：逐点描点 → 过原点直线 → 斜率三角形 Δx = 4.00 cm、ΔF = 1.0 N → k = ΔF/Δx = 25.0 N/m → F = kx
+ *     ④ 易错辨析：A 原长取法（水平原长当 l₀）/ B 超过弹性限度钩码越多越好 / C 单位 N/cm 与 N/m
+ *     · 右侧栏六栏 RichText（**加粗** 关键数字/结论）：实验目的 / 原理 / 器材 / 操作步骤 / 注意事项 / 实验结论
+ *   Tab2「🔧 自己动手」：NbSpringForceLab（NB 同款写实实验台：4 件装配 → 测原长 → 挂/取钩码 → 读数记录 → 作 F-x 图像 → 结论闸门）
+ * 口径全部来自 springForceModel.js；画法来自 springForceRig.js（与 Tab2 共用同一套 NB 同款器材，设计坐标 720×480 原点居中）。
  */
+import React, { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
+import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
+import NbSpringForceLab from './NbSpringForceLab'
+import {
+  readingCm, forceN, rowFor, L0_CM, SPRING_K, HOOKS_LIST, MAX_HOOKS, fmtL, fmtX, fmtF,
+} from './springForceModel'
+import { drawSfApparatus, drawSfGraph, SF_ALL_ON } from './springForceRig'
+import { card, txt, rr, tagC, FONT, MONO } from './densityRig'
 
-const MASS_PRESETS = [
-  { label: '250 g', value: 0.250, bw: 54, bh: 60 },   // 大
-  { label: '100 g', value: 0.100, bw: 44, bh: 50 },   // 中
-  { label: '50 g', value: 0.050, bw: 36, bh: 42 },     // 小
+const DESIGN_W = 720
+const DESIGN_H = 480
+
+/* Tab1 左侧演示区（x −344..18，y −122..116）映射 rig 坐标（k = 0.55，整台器材含 5 只钩码全在框内） */
+const VIEW = { k: 0.55, tx: -167, ty: -98 }
+const GRAPH_FRAME = { x: -342, y: -122, w: 360, h: 238 }
+const ANIM = 0.6
+
+const COL = {
+  orange: '#E65100',
+  orangeLt: '#FB8C00',
+  blue: '#1565C0',
+  teal: '#00897B',
+  green: '#2E7D32',
+  purple: '#6A1B9A',
+  red: '#C62828',
+}
+
+const ALL_ROWS = HOOKS_LIST.map((n) => rowFor(n))
+const DUR = [6.6, 7.5, 6.9, 7.8]
+
+/* ① 器材与操作 */
+const S0_MARKS = [1.5, 3.1, 4.7]
+/* ② 挂钩码、读数 */
+const S1_MARKS = [0.5, 1.9, 3.3, 4.7, 6.1]
+const S1_ACCENT = [COL.blue, COL.teal, COL.orange, COL.purple, COL.green]
+/* ③ F-x 图像 */
+const S2_P0 = 0.8
+const S2_SPAN = 5.2
+/* ④ 易错辨析 */
+const S3_SD = 2.6
+const S3 = [
+  {
+    tag: '误区 A', short: 'A', accent: '#C62828',
+    q: '把弹簧水平放在桌面上测的原长当作 l₀？',
+    ans: '✗ 必须测竖直悬挂、不挂钩码时的原长 l₀。',
+    body: '水平放置时弹簧不受自身重力，测得的原长偏短；本实验要测竖直悬挂、不挂钩码稳定时指针的读数 l₀ = 7.00 cm。若误用水平原长，F-x 图线将不过原点（斜率 k 不变）。',
+    calc: '竖直悬挂、不挂钩码：l₀ = 7.00 cm\nx = l − l₀（伸长量，不是 l）\n误把 l 当 x → 图线不过原点',
+    tip: '记住：l₀ 取竖直悬挂、不挂钩码时的读数',
+    negBadge: '🤔 误区 A：原长 l₀ 可以水平测量吗？',
+    posBadge: '✗ 要竖直悬挂、不挂钩码时读 l₀ = 7.00 cm',
+    plate: ['l₀ = 竖直悬挂、不挂钩码时的读数 7.00 cm', 'x = l − l₀：伸长量不是弹簧长度 l'],
+  },
+  {
+    tag: '误区 B', short: 'B', accent: '#E65100',
+    q: '钩码挂得越多越好，超过弹性限度也没关系？',
+    ans: '✗ 必须在弹性限度内：本台最多 5 只（x ≤ 10.00 cm）。',
+    body: '超过弹性限度后弹簧发生塑性形变，撤去钩码也不能恢复原长，弹力与伸长量不再成正比，F-x 图线末端会弯曲，胡克定律不再成立。',
+    calc: '弹性限度：x_max = 12.00 cm\n5 只钩码：F = 2.5 N，x = 10.00 cm < 12 cm ✓\n超过 12 cm：F-x 图线弯曲，k 不再恒定',
+    tip: '记住：在弹性限度内挂钩码，形变才能完全恢复',
+    negBadge: '🤔 误区 B：钩码挂得越多越好吗？',
+    posBadge: '✗ 必须在弹性限度内：最多 5 只，x ≤ 10.00 cm',
+    plate: ['弹性限度内：F = kx 成立，图线是直线', '本台 5 只钩码：x = 10.00 cm < 12.00 cm ✓'],
+  },
+  {
+    tag: '误区 C', short: 'C', accent: '#6A1B9A',
+    q: '算出 k = 0.25 N/cm，就说 k = 0.25 N/m？',
+    ans: '✗ cm 要化成 m：0.25 N/cm = 25.0 N/m。',
+    body: '斜率 ΔF/Δx 若用 N/cm，数值 0.25 表示每伸长 1 cm 弹力增加 0.25 N；1 m = 100 cm，所以 k = 0.25 N/cm × 100 = 25.0 N/m。代入公式前先统一单位。',
+    calc: 'Δx = 4.00 cm = 0.04 m，ΔF = 1.0 N\nk = 1.0 N ÷ 0.04 m = 25.0 N/m\n= 1.0 N ÷ 4.00 cm = 0.25 N/cm（×100）',
+    tip: '记住：cm 化成 m 要 ÷100；0.25 N/cm = 25.0 N/m',
+    negBadge: '🤔 误区 C：0.25 N/cm 就是 k = 0.25 N/m？',
+    posBadge: '✗ cm 化成 m：0.25 N/cm = 25.0 N/m',
+    plate: ['1 m = 100 cm：k = 0.25 N/cm × 100 = 25.0 N/m', 'k = ΔF/Δx = 1.0 N ÷ 0.04 m = 25.0 N/m'],
+  },
 ]
 
-// 弹簧初始状态
-function createSpring(id, kDefault, xPos) {
+/* ---------------- 音效（失败静默） ---------------- */
+let audioCtx = null
+function ensureAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (AC) audioCtx = new AC()
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume()
+  } catch { /* ignore */ }
+}
+function ding(vol = 1) {
+  try {
+    ensureAudio()
+    if (!audioCtx) return
+    const mk = (freq, t0, dur) => {
+      const o = audioCtx.createOscillator()
+      const g = audioCtx.createGain()
+      o.type = 'sine'
+      o.frequency.value = freq
+      g.gain.setValueAtTime(0.07 * vol, audioCtx.currentTime + t0)
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t0 + dur)
+      g.connect(audioCtx.destination)
+      o.start(audioCtx.currentTime + t0)
+      o.stop(audioCtx.currentTime + t0 + dur)
+    }
+    mk(1568, 0, 0.16)
+    mk(2093, 0.07, 0.22)
+  } catch { /* ignore */ }
+}
+
+/* ---------------- 侧栏文案（RichText：**加粗**，简练、关键数字醒目） ---------------- */
+const LESSON = {
+  purpose: '探究**弹簧弹力 F** 与**伸长量 x** 的关系：测出多组 (x, F)，作 **F-x 图像**，求劲度系数 **k**。',
+  principle: '在**弹性限度**内：**F = kx**，伸长量 **x = l − l₀**（指针读数 l − 原长 l₀）。\n**F-x 图像**是**过原点**的倾斜直线 → F 与 x 成**正比**，**斜率 = k**（k = ΔF/Δx）。\n每只钩码 50 g ≈ **0.5 N**；本台 k = **25.0 N/m = 0.25 N/cm**，每挂 1 只伸长 **2.00 cm**。',
+  apparatus: '**悬挂横条**、**弹簧**（带指针、挂钩）、**刻度尺**（毫米分度，0 在上）、**钩码 5 只**（50 g/只 ≈ 0.5 N）、**实验桌**。',
+}
+
+const STEPS = [
+  { short: '① 器材操作', name: '器材与操作' },
+  { short: '② 挂钩码读数', name: '挂钩码、读数' },
+  { short: '③ F-x 图像', name: '作 F-x 图像求 k' },
+  { short: '④ 易错辨析', name: '易错辨析' },
+]
+
+const TOP_TITLE = [
+  '① 器材与操作：为什么要先测竖直悬挂的原长 l₀？',
+  '② 挂钩码、读数：伸长量 x 怎样随钩码数变化？',
+  '③ 作 F-x 图像：斜率为什么就是劲度系数 k？',
+  '④ 易错辨析：原长取法、弹性限度、单位换算',
+]
+const RIGHT_TIP = ['高一 · 必修一 · 弹力', 'F = kx · x = l − l₀', 'k = 25.0 N/m · 每只 2.00 cm', '3 个常见错误说法']
+
+const STEP_GUIDE = [
+  [
+    '器材：**悬挂横条**、**弹簧**（带指针、挂钩）、**刻度尺**（毫米分度，0 在上）、**钩码 5 只**（每只 50 g ≈ **0.5 N**）。',
+    '**不挂钩码**、弹簧竖直悬挂稳定时，平视指针读刻度尺：**l₀ = 7.00 cm**（这就是原长，不能用水平放置的读数）。',
+    '刻度尺**竖直贴近**弹簧但不接触；毫米下再估读一位 → **估读到 0.01 cm**；等弹簧**稳定**后再读数。',
+  ],
+  [
+    '在弹簧下端**逐只挂**钩码（1→5 只）：F = 0.5、1.0、1.5、2.0、2.5 N，每挂一只等弹簧稳定。',
+    '读指针示数 l，算伸长量 **x = l − l₀**：挂 1 只 l = **9.00 cm**、x = **2.00 cm**。',
+    '依次记录：x = **2.00、4.00、6.00、8.00、10.00 cm**，对应 F = **0.5、1.0、1.5、2.0、2.5 N**；最多 5 只（弹性限度内）。',
+  ],
+  [
+    '建立坐标系：横轴伸长量 **x / cm**，纵轴弹力 **F / N**；把 5 组 (x, F) **逐点描出**。',
+    '用直尺把各点连成一条**过原点的倾斜直线**（不在线上的点均匀分布两侧）。',
+    '取斜率三角形：Δx = 4.00 cm、ΔF = 1.0 N → **k = ΔF/Δx = 25.0 N/m = 0.25 N/cm**，得 **F = kx**。',
+  ],
+  [
+    '误区 A：l₀ 必须取**竖直悬挂、不挂钩码**时的读数 7.00 cm，不能把水平测的原长当 l₀。',
+    '误区 B：必须在**弹性限度内**（本台最多 5 只、x ≤ 10.00 cm），超过后图线弯曲、不再是正比。',
+    '误区 C：**cm 化成 m 要 ÷100**；0.25 N/cm = **25.0 N/m**，代入公式前先统一单位。',
+  ],
+]
+
+const STEP_NOTES = [
+  [
+    '**先测原长**再挂钩码：原长是弹簧自身竖直悬挂、不挂钩码时的长度。',
+    '刻度尺竖直、靠近但不接触弹簧；视线与指针**平视**，不斜视。',
+    '整厘米也要写到 0.01 cm：7.00、9.00、11.00 cm；估读到毫米下一位。',
+  ],
+  [
+    '挂上钩码等弹簧**稳定**（不振动）后再读数；不要用手拉弹簧。',
+    '伸长量 **x = l − l₀**：代入的是伸长量，不是弹簧长度 l。',
+    '每只钩码质量 50 g，g = 10 N/kg → **G = 0.5 N**；单位 N 与 cm 不要混用。',
+  ],
+  [
+    '纵轴 F、横轴 x，标清物理量和**单位**；坐标轴刻度要均匀。',
+    '图线要**过原点**（x = 0 时 F = 0），不能连成折线；个别偏离的点舍去或均分两侧。',
+    '取三角形求斜率时两直角边尽量**取大**、用坐标轴刻度读数；**cm ÷ 100 化成 m**。',
+  ],
+  [
+    'l₀ 取竖直悬挂、不挂钩码时的读数（不是水平原长，也不是 l）。',
+    '弹性限度：超过后弹簧不能恢复原长，F 与 x 不再成正比。',
+    '单位：N/cm 数值 ×100 = N/m；Δx 用 m 代入得 N/m。',
+  ],
+]
+
+const CONCLUSION = [
+  '先测**原长**：竖直悬挂、不挂钩码稳定时指针读数 **l₀ = 7.00 cm**；刻度尺竖直贴近，**估读到 0.01 cm**。\n每挂 1 只钩码（**0.5 N**）指针下移 **2.00 cm**：**x = l − l₀**，等稳定再读数。',
+  'n 只钩码（F = 0.5n N）→ 伸长量 **x = 2.00n cm**：x = 2.00 / 4.00 / 6.00 / 8.00 / 10.00 cm。\n**F 加倍，x 也加倍** → 弹力与伸长量成**正比**（弹性限度内）。',
+  '5 个点在一条**过原点**的倾斜直线上：**F 与 x 成正比**，**斜率 = k**。\n斜率三角形 Δx = 4.00 cm、ΔF = 1.0 N → **k = ΔF/Δx = 25.0 N/m = 0.25 N/cm**；**F = kx**（胡克定律）。',
+  '原长取**竖直悬挂、不挂钩码**的读数；钩码不超**弹性限度**（≤5 只）。\n**0.25 N/cm = 25.0 N/m**：cm 化成 m 要 ÷100；F-x 图线过原点、斜率 = k。',
+]
+
+const HANDS_ON = {
+  goal: '在 NB 同款写实实验台上自己动手：4 件器材按顺序装配（悬挂横条 → 刻度尺 → 弹簧 → 钩码 ×5）；先点「📏 测原长 l₀」（不挂钩码，指针 7.00 cm），再点「＋挂 1 只 / ↩ 取下 1 只」调整钩码数（0–5 只，每只 0.5 N，弹簧带过冲-阻尼伸长），等弹簧稳定后点「📌 读数并记录」（同一组去重）；≥4 组后点「📈 作 F-x 图像」进入坐标纸：逐点描点 → 过原点连线 → 斜率三角形 → 读出 k = 25.0 N/m；最后点「✓ 得出结论」',
+  apparatus: [
+    '深灰暗场 + 橙木实验桌（NB 封面同款透视桌面、前围板与桌腿）+ 桌上 5 只银色「50g」钩码（未挂在弹簧上时留在桌上）',
+    '悬挂横条（橙木条，宽 72 px ≈ 4.5 cm）+ 银色螺旋弹簧（11 圈，线圈随伸长变疏，底钩带指针）',
+    '灰色金属刻度尺：竖直紧靠弹簧右侧不接触，0 在上、20 在下，16 px/cm，1 cm 数字 + 0.5 cm 刻度，毫米分度读数估读到 0.01 cm',
+    '每只钩码 50 g ≈ 0.5 N（g = 10 N/kg）；挂钩码后指针下移 2.00 cm/只：n 只 → l = 7.00 + 2.00n cm、x = 2.00n cm',
+    '橙色水平辅助虚线穿过指针高度 + 读数药丸标签 l₀ / l；右上 2×2 读数牌（钩码 n / 原长 l₀ / 指针读数 l / 伸长量 x）',
+    'F-x 坐标纸：横轴 x 0–12 cm（34 px/cm）、纵轴 F 0–3.0 N（72 px/N），数据点 (2.0,0.5)…(10.0,2.5)，过原点橙色直线，斜率三角形 Δx = 4.00 cm、ΔF = 1.0 N，结果卡 k = 25.0 N/m',
+  ],
+  steps: [
+    '按顺序装配 4 件器材（点器材卡或「▶ 装下一件」；顺序不对会有提示，虚线框高亮下一件）',
+    '点「📏 测原长 l₀」：不挂钩码时指针读数 7.00 cm，记为 l₀',
+    '点「＋挂 1 只」：弹簧过冲-阻尼伸长、指针下移 2.00 cm；等弹簧稳定（状态条提示）后点「📌 读数并记录」',
+    '再挂（或取下）钩码到不同只数，重复读数记录，至少测 4 组不同钩码数的数据',
+    '数据够 4 组后点「📈 作 F-x 图像」：看坐标纸逐点描点 → 过原点连线 → 斜率三角形；再点「✓ 得出结论」',
+  ],
+  note: '口径（springForceModel.js 唯一来源）：弹簧竖直悬挂（消除自重影响），不挂钩码时指针读数 l₀ = 7.00 cm；每只钩码 50 g，g = 10 N/kg → 0.5 N/只；劲度系数 k = 25 N/m = 0.25 N/cm，每只钩码使弹簧伸长 Δx = F/k = 2.00 cm；n 只钩码（1..5）：F = 0.5n N、l = 7.00 + 2.00n cm、x = l − l₀ = 2.00n cm；弹性限度 x ≤ 12 cm（5 只钩码伸长 10.00 cm 在限度内）。刻度尺 0 在上、毫米分度，读数估读到 0.01 cm；至少 4 组且已作 F-x 图像才能得出结论。器材外形对照 NB 模板页「弹簧伸长量和拉力的关系」封面折算，PPC = 16 px/cm，与 Tab2 同一套画法。',
+}
+
+/* ================================================================== */
+/* 通用小工具                                                          */
+/* ================================================================== */
+function fillBg(ctx, color = '#EEF3F8') { ctx.fillStyle = color; ctx.fillRect(-360, -240, 720, 480) }
+
+function wrapLines(ctx, text, maxW, fs = 10.6, weight = 700, font = FONT) {
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  const out = []
+  for (const para of String(text).split('\n')) {
+    let cur = ''
+    for (const ch of para) {
+      if (cur && ctx.measureText(cur + ch).width > maxW) {
+        out.push(cur)
+        cur = ch
+      } else {
+        cur += ch
+      }
+    }
+    out.push(cur)
+  }
+  ctx.restore()
+  return out
+}
+
+function fitTxt(ctx, text, maxW, fs, weight = 800, font = FONT) {
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  const w = ctx.measureText(text).width
+  ctx.restore()
+  return w <= maxW ? fs : Math.max(7.2, fs * maxW / w)
+}
+
+/* 弹簧“过冲-阻尼”伸长动画（与 Tab2 同一曲线） */
+function springEase(p) {
+  if (p >= 1) return 1
+  if (p <= 0) return 0
+  return 1 - Math.exp(-5 * p) * Math.cos(p * 2.2 * Math.PI)
+}
+
+/* 按时间标记逐只挂钩码：marks 为每次加挂的时刻 */
+function seqState(t, marks) {
+  let n = 0
+  for (let i = 0; i < marks.length; i += 1) {
+    const m = marks[i]
+    if (t < m) break
+    if (t < m + ANIM) {
+      const from = readingCm(i)
+      const to = readingCm(i + 1)
+      return { n: i + 1, pointerCm: from + (to - from) * springEase((t - m) / ANIM), animating: true }
+    }
+    n = i + 1
+  }
+  return { n, pointerCm: readingCm(n), animating: false }
+}
+
+/* ================================================================== */
+/* 左侧演示区：NB 同款器材（深灰暗场圆角框 + rig 缩放映射）             */
+/* ================================================================== */
+function drawStageRig(ctx, o) {
+  ctx.save()
+  rr(ctx, -344, -122, 362, 238, 12)
+  ctx.clip()
+  const g = ctx.createLinearGradient(0, -122, 0, 116)
+  g.addColorStop(0, '#3A4046')
+  g.addColorStop(0.55, '#30363B')
+  g.addColorStop(1, '#262B30')
+  ctx.fillStyle = g
+  ctx.fillRect(-344, -122, 362, 238)
+  ctx.translate(VIEW.tx, VIEW.ty)
+  ctx.scale(VIEW.k, VIEW.k)
+  drawSfApparatus(ctx, { parts: SF_ALL_ON, ...o })
+  ctx.restore()
+  ctx.save()
+  ctx.strokeStyle = 'rgba(38,50,56,0.22)'
+  ctx.lineWidth = 1.3
+  rr(ctx, -344, -122, 362, 238, 12)
+  ctx.stroke()
+  ctx.restore()
+}
+
+/* 放大的读数牌（设计坐标，压住左侧小药丸不可读的问题） */
+function readCard(ctx, l, xval) {
+  const bx = -150
+  const by = -116
+  const bw = 162
+  const bh = 54
+  card(ctx, bx, by, bw, bh, { r: 9, fill: 'rgba(255,255,255,0.97)', stroke: '#FFB74D', lw: 1.3 })
+  txt(ctx, '指针读数 l', bx + 9, by + 12, { color: '#78909C', fs: 8.6, weight: 800 })
+  txt(ctx, `l = ${l.toFixed(2)} cm`, bx + bw - 9, by + 12, { color: COL.orange, fs: 10.8, weight: 900, align: 'right', font: MONO })
+  txt(ctx, `x = l − l₀ = ${Math.max(0, xval).toFixed(2)} cm`, bx + 9, by + 31, { color: '#1B5E20', fs: 10.2, weight: 800, font: MONO })
+  txt(ctx, '估读到 0.01 cm · 视线平视', bx + 9, by + 45, { color: '#90A4AE', fs: 7.8, weight: 700 })
+}
+
+/* 左侧演示区顶部徽标（自动缩字，宽 ≤ 352） */
+function leftBadge(ctx, text, tone = 'info') {
+  const map = {
+    good: { bg: 'rgba(232,245,233,0.98)', stroke: '#66BB6A', color: '#1B5E20' },
+    calc: { bg: 'rgba(227,242,253,0.98)', stroke: '#64B5F6', color: '#0D47A1' },
+    warn: { bg: 'rgba(255,243,224,0.98)', stroke: '#FFB74D', color: '#BF360C' },
+    bad: { bg: 'rgba(255,235,238,0.98)', stroke: '#EF9A9A', color: '#B71C1C' },
+    info: { bg: 'rgba(255,248,225,0.98)', stroke: '#FFD54F', color: '#6A4A12' },
+  }
+  const t = map[tone] || map.info
+  const fs = fitTxt(ctx, text, 328, 10.4, 800)
+  tagC(ctx, -163, -138, text, { bg: t.bg, stroke: t.stroke, color: t.color, fs, h: 22, weight: 800, padX: 10 })
+}
+
+/* 左侧演示区底部公式板（x −342..18，y 118..182） */
+function plate(ctx, lines, tone = 'info') {
+  if (!lines || !lines.length) return
+  const map = {
+    info: { fill: 'rgba(255,255,255,0.95)', stroke: '#DDE5ED', color: '#455A64' },
+    calc: { fill: 'rgba(227,242,253,0.97)', stroke: '#64B5F6', color: '#0D47A1' },
+    good: { fill: 'rgba(232,245,233,0.97)', stroke: '#66BB6A', color: '#1B5E20' },
+    warn: { fill: 'rgba(255,243,224,0.97)', stroke: '#FFB74D', color: '#BF360C' },
+  }
+  const t = map[tone] || map.info
+  const PY0 = 118
+  const PH0 = 64
+  card(ctx, -342, PY0, 360, PH0, { r: 10, fill: t.fill, stroke: t.stroke, lw: 1.4 })
+  const n = Math.min(3, lines.length)
+  const lh = n === 1 ? 0 : n === 2 ? 22 : 17
+  const y0 = PY0 + PH0 / 2 - ((n - 1) * lh) / 2
+  lines.slice(0, 3).forEach((ln, i) => {
+    const isMono = !/[\u4e00-\u9fa5]/.test(ln)
+    const base = i === 0 ? 12.6 : 10.8
+    const font = isMono ? MONO : FONT
+    const fs = fitTxt(ctx, ln, 334, base, 800, font)
+    txt(ctx, ln, -162, y0 + i * lh, { color: t.color, fs, weight: 800, align: 'center', font })
+  })
+}
+
+/* ---------------- 面板基础（右侧 x 26..336） ---------------- */
+const PANEL = { PX: 26, PY: -158, PW: 310, PH: 346 }
+function panelCard(ctx) {
+  const { PX, PY, PW, PH } = PANEL
+  card(ctx, PX, PY, PW, PH, { r: 12, fill: 'rgba(255,255,255,0.97)' })
+  return PANEL
+}
+function box(ctx, x, y, w, h, { fill = '#F8FAFC', stroke = '#E3EAF2', lw = 1.2, r = 9 } = {}) {
+  card(ctx, x, y, w, h, { r, fill, stroke, lw })
+}
+function panelHead(ctx, title, sub) {
+  const { PX, PY, PW } = panelCard(ctx)
+  txt(ctx, title, PX + 14, PY + 21, { color: '#263238', fs: 11.8, weight: 900 })
+  if (sub) txt(ctx, sub, PX + 14, PY + 38, { color: '#78909C', fs: 9.2, weight: 700 })
+  return { x: PX + 14, w: PW - 28, y0: PY + 52 }
+}
+
+function rowBox(ctx, x, y, w, h, lit, accent, main, sub) {
+  box(ctx, x, y, w, h, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.5 : 1.1, r: 8 })
+  if (lit) { rr(ctx, x, y + 5, 3.6, h - 10, 1.8); ctx.fillStyle = accent; ctx.fill() }
+  txt(ctx, main, x + 11, y + 15, { color: lit ? '#263238' : '#90A4AE', fs: 10.6, weight: 800 })
+  if (sub) txt(ctx, sub, x + 11, y + h - 10, { color: lit ? '#607D8B' : '#B0BEC5', fs: 8.8, weight: 700 })
+}
+
+function rowBig(ctx, x, y, w, h, lit, accent, main, sub, val) {
+  box(ctx, x, y, w, h, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.6 : 1.1, r: 9 })
+  if (lit) { rr(ctx, x, y + 6, 4, h - 12, 2); ctx.fillStyle = accent; ctx.fill() }
+  txt(ctx, main, x + 12, y + 16, { color: lit ? '#263238' : '#90A4AE', fs: 11.2, weight: 900, font: MONO })
+  txt(ctx, sub, x + 12, y + 34, { color: lit ? '#546E7A' : '#B0BEC5', fs: 8.8, weight: 700, font: MONO })
+  const has = val && val !== '—'
+  txt(ctx, val || '—', x + w - 11, y + h - 14, { color: lit && has ? accent : '#B0BEC5', fs: has ? 16.5 : 13, weight: 900, align: 'right', font: MONO })
+}
+
+function noteBox(ctx, x, y, w, h, title, lines, { fill = '#F8FAFC', stroke = '#E3EAF2', color = '#546E7A', titleColor = '#37474F' } = {}) {
+  box(ctx, x, y, w, h, { fill, stroke, lw: 1.1, r: 8 })
+  if (title) txt(ctx, title, x + 9, y + 13, { color: titleColor, fs: 9.2, weight: 900 })
+  lines.forEach((ln, i) => {
+    const fs = fitTxt(ctx, ln, w - 18, 8.8, 700)
+    txt(ctx, ln, x + 9, y + (title ? 29 : 15) + i * 15, { color, fs, weight: 700 })
+  })
+}
+
+/* ================================================================== */
+/* ① 器材与操作                                                        */
+/* ================================================================== */
+function step0View(t) {
+  return seqState(t, S0_MARKS)
+}
+
+function drawStep0(ctx, t) {
+  const v = step0View(t)
+  drawStageRig(ctx, { n: v.n, pointerCm: v.pointerCm, showGuide: true, guideTag: null })
+  readCard(ctx, v.pointerCm, v.pointerCm - L0_CM)
+
+  if (v.n === 0 && !v.animating && t < 1.5) leftBadge(ctx, '🤔 为什么要先测“竖直悬挂、不挂钩码”的原长？', 'info')
+  else if (v.animating) leftBadge(ctx, `＋挂第 ${v.n} 只钩码：F = ${fmtF(forceN(v.n))}，弹簧伸长中…`, 'calc')
+  else leftBadge(ctx, `✓ ${v.n} 只钩码：l = ${fmtL(v.pointerCm)} → x = l − l₀ = ${fmtX(v.pointerCm - L0_CM)}`, 'good')
+
+  const { x, w, y0 } = panelHead(ctx, '① 器材与操作', '先测原长 l₀ → 挂钩码看伸长（等稳定、平视读数）')
+  const rows = [
+    [true, COL.blue, '竖直悬挂、不挂钩码', '指针的读数就是原长 l₀ = 7.00 cm'],
+    [t >= 1.5, COL.orange, '每挂 1 只钩码（0.5 N）：下移 2.00 cm', 'x = l − l₀：伸长量 = 指针读数 − 原长'],
+    [t >= 2.4, COL.teal, '刻度尺竖直贴近弹簧', '不接触、不歪斜；0 刻度在上，毫米分度'],
+    [t >= 1.5 && !v.animating, COL.purple, '等弹簧稳定，视线平视指针', '毫米下再估读一位 → 估读到 0.01 cm'],
+  ]
+  const rh = 42
+  const gap = 7
+  rows.forEach(([lit, accent, main, sub], i) => rowBox(ctx, x, y0 + i * (rh + gap), w, rh, lit, accent, main, sub))
+  const ny = y0 + 4 * (rh + gap) + 1
+  noteBox(ctx, x, ny, w, 188 - ny, '📏 刻度尺怎么读？', [
+    '1 cm 大格 = 10 mm，最小分度 1 mm（毫米刻度）',
+    '毫米下再估读一位 → 读数写到 0.01 cm（如 9.00 cm）',
+    '刻度尺 0 在上、20 在下；指针水平对齐哪条刻度就读哪',
+  ], { fill: '#FFFDE7', stroke: '#FFE082', color: '#6A4A12', titleColor: '#8A5A00' })
+
+  let pl
+  let tone
+  if (v.n === 0 && !v.animating) { pl = ['不挂钩码、竖直悬挂：指针指在 7.00 cm', '原长 l₀ = 7.00 cm（不是水平测的原长）']; tone = 'info' }
+  else if (v.animating) { pl = [`＋挂第 ${v.n} 只钩码：F = ${fmtF(forceN(v.n))}`, '等弹簧稳定、不振动后再读数']; tone = 'info' }
+  else { pl = [`${v.n} 只钩码：F = ${fmtF(forceN(v.n))}，l = ${fmtL(v.pointerCm)}`, `x = l − l₀ = ${fmtL(v.pointerCm)} − 7.00 cm = ${fmtX(v.pointerCm - L0_CM)}`]; tone = 'calc' }
+  plate(ctx, pl, tone)
+}
+
+/* ================================================================== */
+/* ② 挂钩码、读数                                                      */
+/* ================================================================== */
+function step1View(t) {
+  return seqState(t, S1_MARKS)
+}
+
+function drawStep1(ctx, t) {
+  const v = step1View(t)
+  drawStageRig(ctx, { n: v.n, pointerCm: v.pointerCm, showGuide: true, guideTag: null })
+  readCard(ctx, v.pointerCm, v.pointerCm - L0_CM)
+
+  const xNow = v.pointerCm - L0_CM
+  if (t < S1_MARKS[0]) leftBadge(ctx, '🤔 挂上钩码，指针会下移到哪里？', 'info')
+  else if (v.animating) leftBadge(ctx, `＋挂第 ${v.n} 只钩码：F = ${fmtF(forceN(v.n))}，弹簧伸长中…`, 'calc')
+  else leftBadge(ctx, `✓ ${v.n} 只钩码：l = ${fmtL(v.pointerCm)} → x = l − l₀ = ${fmtX(xNow)}`, 'good')
+
+  const { x, w, y0 } = panelHead(ctx, '② 挂钩码、读数记录', 'F = 0.5n N · l = 7.00 + 2.00n cm · x = l − l₀')
+  const rh = 44
+  const gap = 6
+  ALL_ROWS.forEach((r, i) => {
+    const lit = t >= S1_MARKS[i]
+    rowBig(ctx, x, y0 + i * (rh + gap), w, rh, lit, S1_ACCENT[i], `${r.n} 只 · F = ${fmtF(r.F)}`, `l = ${fmtL(r.l)}`, `x = ${fmtX(r.x)}`)
+  })
+  const ny = y0 + 5 * (rh + gap) + 1
+  noteBox(ctx, x, ny, w, 188 - ny, '', [
+    '规律：每多挂 1 只（+0.5 N），伸长量多 2.00 cm',
+    'x = l − l₀（伸长量），不是弹簧长度 l；估读到 0.01 cm',
+  ], { fill: '#E8F5E9', stroke: '#A5D7A7', color: '#1B5E20' })
+
+  let pl
+  let tone
+  if (t < S1_MARKS[0]) { pl = ['挂 1 只钩码：F = 0.5 N', '等弹簧稳定后再读指针示数']; tone = 'info' }
+  else if (v.animating) { pl = [`＋挂第 ${v.n} 只钩码：F = ${fmtF(forceN(v.n))}`, '等弹簧稳定、不振动后再读数']; tone = 'info' }
+  else { pl = [`${v.n} 只钩码：F = ${fmtF(forceN(v.n))} · l = ${fmtL(v.pointerCm)}`, `x = l − l₀ = ${fmtL(v.pointerCm)} − 7.00 cm = ${fmtX(xNow)}`]; tone = 'calc' }
+  plate(ctx, pl, tone)
+}
+
+/* ================================================================== */
+/* ③ 作 F-x 图像                                                       */
+/* ================================================================== */
+function step2View(t) {
+  const raw = (t - S2_P0) / S2_SPAN
+  const p = Math.max(0, Math.min(1, raw))
   return {
-    id, k: kDefault, restLength: 0.20, anchorY: 0.5, xPos,
-    massValue: 0, pos: 0.20, vel: 0, g: 9.8,
+    p,
+    plotting: t >= S2_P0 && p < 0.55,
+    line: p >= 0.55 && p < 0.8,
+    tri: p >= 0.8 && p < 1,
+    done: p >= 1,
   }
 }
 
-export default function SpringForceScene() {
-  const canvasRef = useRef(null)
-  const rafRef = useRef(null)
-  const lastTimeRef = useRef(0)
-  const pausedRef = useRef(false)
+function drawStep2(ctx, t) {
+  const v = step2View(t)
+  drawSfGraph(ctx, { rows: ALL_ROWS, p: v.p, k: SPRING_K, frame: GRAPH_FRAME, showCards: false })
 
-  // 【双弹簧动力学】两根独立弹簧
-  const sim = useRef({
-    springs: [
-      createSpring(1, 25, -0.18),  // 左弹簧
-      createSpring(2, 40, 0.18),   // 右弹簧
-    ],
-    damping: 0.5,
-    showNatural: true, showEquilibrium: true, showMovable: false,
-    movableY: 0.45,
-    paused: false, speedMul: 1,
-    stopwatchRunning: false, stopwatchTime: 0,
-    dataPoints: [],  // {springId, x, y}
-    scale: 500, offsetX: 0, offsetY: 0, screenW: 0, screenH: 0,
-    dragMode: null, dragSpringId: -1, dragMassValue: 0,
-    selectedSpring: 1,
-    shelfX: 0, shelfY: 0,
-    hovered: null,
-    // 【可拖拽刻度尺对象】
-    rulerX: 0, rulerY: 0,
-    defaultRulerX: 0, defaultRulerY: 0,
-    rulerDragOX: 0, rulerDragOY: 0,
+  if (t < S2_P0) leftBadge(ctx, '🤔 怎样直观看出 F 与伸长量 x 的关系？→ 作 F-x 图像', 'info')
+  else if (v.plotting) leftBadge(ctx, '描点：横轴伸长量 x / cm、纵轴弹力 F / N，逐点描出 5 组数据', 'calc')
+  else if (v.line) leftBadge(ctx, '连线：各点在一条过原点的直线上 → F 与 x 成正比', 'calc')
+  else if (v.tri) leftBadge(ctx, '取三角形：Δx = 4.00 cm、ΔF = 1.0 N → k = ΔF/Δx', 'calc')
+  else leftBadge(ctx, '✓ k = ΔF/Δx = 25.0 N/m = 0.25 N/cm → F = kx', 'good')
+
+  const { x, w, y0 } = panelHead(ctx, '③ 作 F-x 图像求 k', '描点 → 过原点连线 → 斜率三角形 → k = ΔF/Δx')
+  const th = 108
+  box(ctx, x, y0, w, th, { fill: '#F8FAFC', stroke: '#E3EAF2', lw: 1.2, r: 9 })
+  txt(ctx, '📋 数据表（l₀ = 7.00 cm）', x + 10, y0 + 12, { color: '#37474F', fs: 9.2, weight: 900 })
+  txt(ctx, ' n    F/N     l/cm    x/cm', x + 12, y0 + 29, { color: '#90A4AE', fs: 9, weight: 700, font: MONO })
+  ALL_ROWS.forEach((r, i) => {
+    const lit = v.p >= i * 0.11
+    txt(ctx, `${r.n}    ${r.F.toFixed(1)}    ${r.l.toFixed(2)}   ${r.x.toFixed(2)}`, x + 12, y0 + 45 + i * 15, {
+      color: lit ? '#1565C0' : '#B0BEC5', fs: 9.6, weight: lit ? 800 : 600, font: MONO,
+    })
   })
+  const ry = y0 + th + 6
+  rowBox(ctx, x, ry, w, 38, v.p >= 0.8, COL.orange, '5 个点在一条直线上，且过原点', 'F 与 x 成正比（F ∝ x）；图线过原点')
+  rowBig(ctx, x, ry + 44, w, 46, v.p >= 0.8, COL.green, 'k = ΔF / Δx', '= 1.0 N ÷ 0.04 m', '25.0 N/m')
+  const ny = ry + 44 + 46 + 6
+  noteBox(ctx, x, ny, w, 188 - ny, '', [
+    'k = 0.25 N/cm × 100 = 25.0 N/m（cm 化成 m）',
+    '每挂 1 只（0.5 N）伸长 2.00 cm：x = F / k',
+    'F-x 图线：过原点的倾斜直线，斜率 = k',
+  ], { fill: '#FFF3E0', stroke: '#FFB74D', color: '#8A5A00' })
 
-  const [k1, setK1] = useState(25)
-  const [k2, setK2] = useState(40)
-  const [damping, setDamping] = useState(0.5)
-  const [showNatural, setShowNatural] = useState(true)
-  const [showEquilibrium, setShowEquilibrium] = useState(true)
-  const [showMovable, setShowMovable] = useState(false)
-  const [paused, setPaused] = useState(false)
-  const [slowMode, setSlowMode] = useState(false)
-  const [selectedSpring, setSelectedSpring] = useState(1)
-  const [eqStates, setEqStates] = useState([false, false])
-  const [, forceUpdate] = useState(0)
-  const triggerRender = useCallback(() => forceUpdate(n => n + 1), [])
-  useEffect(() => { pausedRef.current = paused }, [paused])
+  let pl
+  let tone
+  if (t < S2_P0) { pl = ['建立坐标系：横轴 x / cm，纵轴 F / N', 'x = 0 时 F = 0 → 图线过原点']; tone = 'info' }
+  else if (v.plotting) { pl = ['描点：5 组 (x, F) = (2.0,0.5) … (10.0,2.5)', '点用“×”或“·”标出，旁边可标数值']; tone = 'info' }
+  else if (v.line) { pl = ['连线：五个点在一条过原点的直线上', '→ F 与伸长量 x 成正比（F ∝ x）']; tone = 'calc' }
+  else if (v.tri) { pl = ['斜率三角形：Δx = 4.00 cm，ΔF = 1.0 N', 'k = ΔF/Δx = 1.0 N ÷ 0.04 m']; tone = 'calc' }
+  else { pl = ['k = ΔF/Δx = 1.0 N ÷ 0.04 m = 25.0 N/m', '= 0.25 N/cm → F = kx（胡克定律）']; tone = 'good' }
+  plate(ctx, pl, tone)
+}
 
-  // ============ 坐标 ============
-  function w2s(wx, wy) {
-    const s = sim.current
-    return [s.offsetX + wx * s.scale, s.offsetY + (wy - 0.5) * s.scale]
+/* ================================================================== */
+/* ④ 易错辨析                                                          */
+/* ================================================================== */
+function step3View(t) {
+  const idx = Math.min(S3.length - 1, Math.floor(t / S3_SD))
+  const lt = t - idx * S3_SD
+  return { idx, lt, card: S3[idx], reveal: lt >= 0.9 }
+}
+
+function drawStep3(ctx, t, clock) {
+  const v = step3View(t)
+  const c3 = v.card
+  if (v.idx === 0) {
+    drawStageRig(ctx, { n: 0, pointerCm: L0_CM, showGuide: true, guideTag: null })
+    readCard(ctx, L0_CM, 0)
+  } else if (v.idx === 1) {
+    drawStageRig(ctx, { n: MAX_HOOKS, pointerCm: readingCm(MAX_HOOKS), showGuide: true, guideTag: null })
+    readCard(ctx, readingCm(MAX_HOOKS), readingCm(MAX_HOOKS) - L0_CM)
+  } else {
+    drawSfGraph(ctx, { rows: ALL_ROWS, p: 1, k: SPRING_K, frame: GRAPH_FRAME, showCards: false })
   }
-  function s2w(sx, sy) {
-    const s = sim.current
-    return [(sx - s.offsetX) / s.scale, (sy - s.offsetY) / s.scale + 0.5]
+  void clock
+  leftBadge(ctx, v.reveal ? c3.posBadge : c3.negBadge, v.reveal ? 'good' : 'info')
+
+  const { x, w, y0 } = panelHead(ctx, '④ 易错辨析', '3 个常见错误说法 · 先想一想再看解析')
+  const qh = 60
+  box(ctx, x, y0, w, qh, { fill: '#FFFFFF', stroke: c3.accent, lw: 1.5, r: 9 })
+  rr(ctx, x + 8, y0 + 7, 52, 18, 9)
+  ctx.fillStyle = c3.accent
+  ctx.fill()
+  txt(ctx, c3.tag, x + 34, y0 + 16.5, { color: '#fff', fs: 9.6, weight: 900, align: 'center' })
+  txt(ctx, `${v.idx + 1}/3`, x + w - 10, y0 + 16.5, { color: '#90A4AE', fs: 9, weight: 800, align: 'right', font: MONO })
+  const qLines = wrapLines(ctx, c3.q, w - 20, 10.6, 800)
+  qLines.slice(0, 2).forEach((ln, i) => txt(ctx, ln, x + 10, y0 + 37 + i * 15, { color: '#263238', fs: 10.6, weight: 800 }))
+
+  const ay = y0 + qh + 8
+  const ah = 124
+  box(ctx, x, ay, w, ah, { fill: v.reveal ? '#FAFDFB' : '#F8FAFC', stroke: v.reveal ? '#A5D6A7' : '#E3EAF2', lw: 1.3, r: 9 })
+  if (!v.reveal) {
+    txt(ctx, '🤔 想一想：这个说法对吗？', x + w / 2, ay + 34, { color: '#90A4AE', fs: 11.4, weight: 800, align: 'center' })
+    txt(ctx, '结合左侧演示的读数来判断，稍后揭晓', x + w / 2, ay + 58, { color: '#B0BEC5', fs: 9.2, weight: 700, align: 'center' })
+  } else {
+    txt(ctx, c3.ans, x + 10, ay + 18, { color: '#C62828', fs: fitTxt(ctx, c3.ans, w - 20, 11.2, 900), weight: 900 })
+    const bLines = wrapLines(ctx, c3.body, w - 20, 9.5, 700)
+    bLines.slice(0, 5).forEach((ln, i) => txt(ctx, ln, x + 10, ay + 38 + i * 14.6, { color: '#455A64', fs: 9.5, weight: 700 }))
+  }
+  if (v.reveal) {
+    const cy = ay + ah + 8
+    box(ctx, x, cy, w, 60, { fill: '#F8FAFC', stroke: '#E3EAF2', lw: 1.1, r: 8 })
+    c3.calc.split('\n').slice(0, 3).forEach((ln, i) => {
+      const fs = fitTxt(ctx, ln, w - 20, 8.8, 800, MONO)
+      txt(ctx, ln, x + 10, cy + 13 + i * 16.5, { color: '#37474F', fs, weight: 800, font: MONO })
+    })
+    const ty = cy + 60 + 7
+    box(ctx, x, ty, w, 24, { fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.1, r: 7 })
+    txt(ctx, c3.tip, x + w / 2, ty + 12.5, { color: '#1B5E20', fs: fitTxt(ctx, c3.tip, w - 16, 9.4, 900), weight: 900, align: 'center' })
   }
 
-  // ============ Canvas 初始化 ============
+  if (v.reveal) plate(ctx, c3.plate, 'good')
+  else plate(ctx, ['🤔 先自己判断：这个说法对吗？', '提示：原长怎么测、钩码挂多少、单位换算'], 'info')
+}
+
+/* ---------------- 底栏一句话（跟随演示节拍，不提前剧透） ---------------- */
+function footText(step, t) {
+  if (step === 0) {
+    if (t < S0_MARKS[0]) return '🤔 为什么要先测原长？——原长 l₀ 必须取“竖直悬挂、不挂钩码”时指针的读数：本台 l₀ = 7.00 cm'
+    const v = step0View(t)
+    if (v.animating) return `＋挂第 ${v.n} 只钩码（F = ${fmtF(forceN(v.n))}）：弹簧被拉长、指针下移，等它稳定、不振动后再读数`
+    return `${v.n} 只钩码：指针读数 l = ${fmtL(v.pointerCm)}，伸长量 x = l − l₀ = ${fmtL(v.pointerCm)} − 7.00 cm = ${fmtX(v.pointerCm - L0_CM)}（每一只让弹簧伸长 2.00 cm）`
+  }
+  if (step === 1) {
+    if (t < S1_MARKS[0]) return '🤔 挂上钩码，指针会下移到哪里？——每只钩码 50 g ≈ 0.5 N，先看挂 1 只时指针的读数'
+    const v = step1View(t)
+    if (v.animating) return `＋挂第 ${v.n} 只钩码（F = ${fmtF(forceN(v.n))}）：弹簧正在伸长——等稳定后再读数，读数估读到 0.01 cm`
+    const r = rowFor(v.n)
+    return `${r.n} 只钩码：F = ${fmtF(r.F)}，指针读数 l = ${fmtL(r.l)}，伸长量 x = l − l₀ = ${fmtX(r.x)}——记录这一组`
+  }
+  if (step === 2) {
+    const v = step2View(t)
+    if (t < S2_P0) return '🤔 5 组数据摆在眼前：怎样一眼看出 F 与 x 的关系？——建立 F-x 坐标系，用图像处理数据'
+    if (v.plotting) return '描点：横轴是伸长量 x（cm）、纵轴是弹力 F（N），把 (2.00, 0.5)、(4.00, 1.0)… 逐点描出'
+    if (v.line) return '连线：五个点都在一条过原点的直线上——说明弹力 F 与伸长量 x 成正比'
+    if (v.tri) return '求斜率：取三角形 Δx = 8.00 − 4.00 = 4.00 cm，ΔF = 2.0 − 1.0 = 1.0 N → k = ΔF/Δx'
+    return 'k = ΔF/Δx = 1.0 N ÷ 0.04 m = 25.0 N/m = 0.25 N/cm：F-x 图线过原点、斜率 = k，即 F = kx（胡克定律）'
+  }
+  const v3 = step3View(t)
+  if (v3.reveal) {
+    return [
+      '易错 A：l₀ 必须取竖直悬挂、不挂钩码时的读数 7.00 cm——水平放置测的原长偏短，用它会图线不过原点',
+      '易错 B：必须在弹性限度内挂钩码（本台最多 5 只、x ≤ 10.00 cm）——超过后弹簧不能恢复原长、图线弯曲',
+      '易错 C：0.25 N/cm = 25.0 N/m——cm 化成 m 要 ÷100，代入 k = ΔF/Δx 前先统一单位',
+    ][v3.idx]
+  }
+  return '🤔 想一想：这个说法对吗？结合左侧演示的读数来判断，稍后揭晓正确说法'
+}
+
+function drawStage(ctx, step, t, clock) {
+  if (step === 0) drawStep0(ctx, t)
+  else if (step === 1) drawStep1(ctx, t)
+  else if (step === 2) drawStep2(ctx, t)
+  else drawStep3(ctx, t, clock)
+}
+
+function drawScene(ctx, step, t, clock) {
+  fillBg(ctx)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(-360, -158, 720, 354)
+  ctx.clip()
+  drawStage(ctx, step, t, clock)
+  ctx.restore()
+  drawTopBar(ctx, TOP_TITLE[step], STEPS.map((s) => s.short), step, RIGHT_TIP[step])
+  drawBottom(ctx, footText(step, t), 'good')
+}
+
+/* ---------------- 顶栏 / 底栏 ---------------- */
+function drawTopBar(ctx, title, chips, activeIdx, rightTip) {
+  const x = -344
+  const y = -218
+  const w = 688
+  const h = 60
+  card(ctx, x, y, w, h, { r: 12 })
+  txt(ctx, title, x + 16, y + 19, { color: '#263238', fs: fitTxt(ctx, title, 465, 12.8, 800), weight: 800 })
+  if (rightTip) txt(ctx, rightTip, x + w - 16, y + 19, { color: '#607D8B', fs: 9.2, weight: 700, align: 'right' })
+  const n = chips.length
+  const gap = 8
+  const cw = (w - 32 - gap * (n - 1)) / n
+  chips.forEach((c, i) => {
+    const cx = x + 16 + i * (cw + gap)
+    const cy = y + 36
+    const on = i === activeIdx
+    const done = i < activeIdx
+    rr(ctx, cx, cy, cw, 20, 10)
+    ctx.fillStyle = on ? '#FB8C00' : done ? '#E8F5E9' : '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = on ? '#E65100' : done ? '#A5D6A7' : '#CFD8DC'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    txt(ctx, `${done ? '✓ ' : ''}${c}`, cx + cw / 2, cy + 10.3, {
+      color: on ? '#fff' : done ? '#2E7D32' : '#78909C', fs: 9.2, weight: 800, align: 'center',
+    })
+  })
+}
+
+function drawBottom(ctx, text, tone = 'info') {
+  const x = -344
+  const w = 688
+  const y = 198
+  const h = 34
+  const map = {
+    info: { fill: 'rgba(255,255,255,0.96)', stroke: '#E3EAF2', color: '#37474F' },
+    good: { fill: '#E8F5E9', stroke: '#A5D6A7', color: '#1B5E20' },
+  }
+  const c = map[tone] || map.info
+  card(ctx, x, y, w, h, { r: 10, fill: c.fill, stroke: c.stroke, lw: 1.3 })
+  const lines = wrapLines(ctx, text, w - 28, 11, 800)
+  if (lines.length <= 1) {
+    txt(ctx, lines[0] || '', x + w / 2, y + h / 2 + 0.5, { color: c.color, fs: 11.2, weight: 800, align: 'center' })
+  } else {
+    lines.slice(0, 2).forEach((ln, i) => txt(ctx, ln, x + w / 2, y + 11 + i * 13.5, { color: c.color, fs: 10, weight: 800, align: 'center' }))
+  }
+}
+
+function demoState(step, t, run) {
+  const done = run && t >= DUR[step]
+  return { done }
+}
+
+/* ================================================================== */
+export default function SpringForceScene() {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900)
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
+    const onResize = () => {
+      setCompact(window.innerWidth <= 900)
+      setPortrait(window.innerWidth <= 900 && window.innerHeight > window.innerWidth)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
-    function resize() {
-      const r = { width: canvas.clientWidth, height: canvas.clientHeight }
-      const dpr = devicePixelRatio || 1
-      canvas.width = r.width * dpr
-      canvas.height = r.height * dpr
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      const s = sim.current
-      s.screenW = r.width; s.screenH = r.height
-      s.offsetX = r.width / 2
-      s.offsetY = 50
-      s.scale = Math.min(r.height - 100, 650) / 1.3
-      s.shelfX = r.width / 2 - 70
-      s.shelfY = r.height - 80
-      // 【可拖拽刻度尺对象】初始位置
-      if (!s.rulerX && !s.rulerY) {
-        s.rulerX = s.offsetX + 180
-        s.rulerY = s.offsetY
-        s.defaultRulerX = s.rulerX
-        s.defaultRulerY = s.rulerY
-      }
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
+  const [tab, setTab] = useState(initialTab)
+  const [labKey, setLabKey] = useState(0)
+  // eslint-disable-next-line no-unused-vars
+  const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false })
+  const canvasRef = useRef(null)
+  const animRef = useRef(0)
+  const lastKey = useRef('')
+  const [, setTick] = useState(0)
+  const bump = () => setTick((x) => x + 1)
+  const compactRef = useRef(compact)
+  compactRef.current = compact
+
+  useEffect(() => {
+    if (tab !== 1) return undefined
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
+    const resize = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      R.k = k
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      R.W = width / k
+      R.H = height / k
     }
     resize()
     window.addEventListener('resize', resize)
 
-    function loop(ts) {
-      if (!lastTimeRef.current) lastTimeRef.current = ts
-      const rawDt = Math.min((ts - lastTimeRef.current) / 1000, 0.05)
-      lastTimeRef.current = ts
-      if (!pausedRef.current) {
-        const dt = rawDt * sim.current.speedMul
-        const steps = Math.max(1, Math.ceil(dt / 0.002))
-        const subDt = dt / steps
-        for (let i = 0; i < steps; i++) {
-          stepSpring(sim.current.springs[0], subDt)
-          stepSpring(sim.current.springs[1], subDt)
-        }
-        checkEquilibrium()
+    let last = performance.now()
+    const loop = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      const s = S.current
+      if (s.run) {
+        s.t += dt
+        const dur = DUR[s.step] || 0
+        if (s.t >= dur) s.t = dur
       }
-      if (sim.current.stopwatchRunning && !pausedRef.current) {
-        sim.current.stopwatchTime += rawDt * sim.current.speedMul
+      const st = demoState(s.step, s.t, s.run)
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.restore()
+      ctx.save()
+      ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, s.step, s.t, now / 1000)
+      ctx.restore()
+
+      if (s.run && st.done && !s.dinged) {
+        s.dinged = true
+        ding(1)
       }
-      drawFrame(ctx)
-      rafRef.current = requestAnimationFrame(loop)
+      // 每 0.1 s 或状态切换时刷新右侧栏：画布与 DOM 同帧同值
+      const key = `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 10)}`
+      if (key !== lastKey.current) {
+        lastKey.current = key
+        flushSync(bump)
+      }
+      animRef.current = requestAnimationFrame(loop)
     }
-    rafRef.current = requestAnimationFrame(loop)
+    animRef.current = requestAnimationFrame(loop)
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null
+    if (ro) ro.observe(canvas)
     return () => {
+      if (animRef.current) cancelAnimationFrame(animRef.current)
       window.removeEventListener('resize', resize)
-      if (rafRef.current) cancelAnimationFrame(rafRef.current)
+      if (ro) ro.disconnect()
     }
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
 
-  // ============ 【双弹簧动力学】独立振子物理 ============
-  function stepSpring(sp, dt) {
-    if (sp.massValue <= 0) return
-    const ext = sp.pos - sp.restLength
-    const Fnet = sp.massValue * sp.g - sp.k * ext - sim.current.damping * sp.vel
-    sp.vel += (Fnet / sp.massValue) * dt
-    sp.pos += sp.vel * dt
-    if (sp.pos < sp.restLength * 0.3) { sp.pos = sp.restLength * 0.3; sp.vel = Math.abs(sp.vel) * 0.3 }
-    triggerRender()
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    lastKey.current = ''
+    bump()
   }
 
-  function getEqLen(sp) {
-    return sp.restLength + (sp.massValue * sp.g) / sp.k
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
   }
 
-  // 【采集数据状态判断】
-  function checkEquilibrium() {
-    const s = sim.current
-    const states = s.springs.map(sp => {
-      if (sp.massValue <= 0) return false
-      const eq = getEqLen(sp)
-      return Math.abs(sp.pos - eq) < 0.002 && Math.abs(sp.vel) < 0.005
-    })
-    setEqStates(states)
-  }
-
-  // ============ 画布绘制 ============
-  function drawFrame(ctx) {
-    const s = sim.current
-    const w = s.screenW, h = s.screenH
-    if (!w || !h) return
-    ctx.clearRect(0, 0, w, h)
-    // 浅米黄色背景
-    ctx.fillStyle = '#F5F0E8'
-    ctx.fillRect(0, 0, w, h)
-
-    // 绘制两根弹簧
-    s.springs.forEach(sp => drawOneSpring(ctx, sp))
-
-    // 参考虚线（两弹簧共用原长/平衡各自计算，红线共用）
-    drawRefLines(ctx)
-
-    drawMassShelf(ctx)
-    // 【可拖拽刻度尺对象】尺子绘制在最上层
-    drawRuler(ctx)
-  }
-
-  function drawOneSpring(ctx, sp) {
-    const [ax, ay] = w2s(sp.xPos, sp.anchorY + 0.02)
-    const [, by] = w2s(sp.xPos, sp.anchorY + sp.pos)
-
-    // 挂点
-    ctx.fillStyle = '#37474F'
-    ctx.beginPath(); ctx.arc(ax, ay - 6, 5, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#78909C'
-    ctx.beginPath(); ctx.arc(ax, ay - 6, 2.5, 0, Math.PI * 2); ctx.fill()
-
-    // 弹簧螺旋线圈
-    const springLen = by - ay
-    if (springLen > 5) {
-      const coils = 12
-      const baseAmp = 14
-      const stretch = sp.pos / sp.restLength
-      const amp = baseAmp / Math.max(stretch, 0.4)
-
-      const ext = (sp.pos - sp.restLength) / sp.restLength
-      let color = '#78909C'
-      if (ext > 0.05) color = '#4CAF50'
-      if (ext > 0.3) color = '#FF9800'
-      if (ext > 0.6) color = '#F44336'
-
-      ctx.strokeStyle = color; ctx.lineWidth = 2.5
-      ctx.lineJoin = 'round'; ctx.lineCap = 'round'
-      ctx.beginPath(); ctx.moveTo(ax, ay)
-      const totalSegs = coils * 2
-      const headLen = springLen * 0.05
-      const coilLen = springLen - headLen * 2
-      const segH = coilLen / totalSegs
-      ctx.lineTo(ax, ay + headLen)
-      let cy = ay + headLen
-      for (let i = 0; i < totalSegs; i++) {
-        const xOff = i % 2 === 0 ? -amp : amp
-        cy += segH
-        ctx.lineTo(ax + xOff, cy)
-      }
-      ctx.lineTo(ax, by); ctx.stroke()
-    }
-
-    // 钩子
-    ctx.strokeStyle = '#90A4AE'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(ax, by); ctx.lineTo(ax, by + 10); ctx.stroke()
-
-    // 【PhET‑style砝码canvas绘制函数】灰色金属方块+问号+质量文字
-    if (sp.massValue > 0) {
-      const [mx, my] = w2s(sp.xPos, sp.anchorY + sp.pos)
-      const preset = MASS_PRESETS.find(m => Math.abs(m.value - sp.massValue) < 0.001)
-      const bw = preset ? preset.bw : 48
-      const bh = preset ? preset.bh : 38
-      const bx = mx - bw / 2, by2 = my + 10
-
-      // 挂钩
-      ctx.strokeStyle = '#666'; ctx.lineWidth = 2
-      ctx.beginPath(); ctx.moveTo(mx, by2 - 2); ctx.lineTo(mx, by2 + 6); ctx.stroke()
-
-      drawPhetMassBlock(ctx, bx, by2, bw, bh, sp.massValue)
-    }
-
-    // 标注 Δx 和 F
-    if (sp.massValue > 0) {
-      const disp = sp.pos - sp.restLength
-      const [, restY] = w2s(sp.xPos, sp.anchorY + sp.restLength)
-      const [, curY] = w2s(sp.xPos, sp.anchorY + sp.pos)
-      if (Math.abs(disp) > 0.002) {
-        const annotX = ax - 45
-        ctx.strokeStyle = '#FFD700'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 3])
-        ctx.beginPath(); ctx.moveTo(annotX, restY); ctx.lineTo(annotX, curY); ctx.stroke()
-        ctx.setLineDash([])
-        ctx.fillStyle = '#FFD700'
-        drawArr(ctx, annotX, restY, 'up'); drawArr(ctx, annotX, curY, 'down')
-        ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'right'
-        ctx.fillText(`Δx=${(disp * 100).toFixed(1)}cm`, annotX - 6, (restY + curY) / 2 + 4)
-      }
-      const force = sp.k * Math.max(0, disp)
-      if (force > 0.05) {
-        const fLen = Math.min(force * 2.5, 60)
-        ctx.strokeStyle = '#4CAF50'; ctx.lineWidth = 2
-        ctx.beginPath(); ctx.moveTo(ax + 35, curY); ctx.lineTo(ax + 35, curY - fLen); ctx.stroke()
-        drawArr(ctx, ax + 35, curY - fLen, 'up')
-        ctx.fillStyle = '#4CAF50'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'
-        ctx.fillText(`F=${force.toFixed(2)}N`, ax + 40, curY - fLen / 2)
-      }
-    }
-
-    // 弹簧编号标签
-    const [, labelY] = w2s(sp.xPos, sp.anchorY - 0.08)
-    ctx.fillStyle = sp.id === 1 ? '#E53935' : '#1565C0'
-    ctx.font = 'bold 13px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText(`弹簧 ${sp.id}`, ax, labelY)
-  }
-
-  // 【参考线拖拽】
-  function drawRefLines(ctx) {
-    const s = sim.current
-    const lw = 160
-    s.springs.forEach(sp => {
-      const [lx] = w2s(sp.xPos, 0)
-      if (s.showNatural) {
-        const [, ny] = w2s(sp.xPos, sp.anchorY + sp.restLength)
-        ctx.strokeStyle = '#2196F3'; ctx.lineWidth = 2; ctx.setLineDash([8, 6])
-        ctx.beginPath(); ctx.moveTo(lx - lw / 2, ny); ctx.lineTo(lx + lw / 2, ny); ctx.stroke()
-        ctx.setLineDash([])
-        if (sp.id === 1) { ctx.fillStyle = '#2196F3'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.fillText('原长 L₀', lx - lw / 2 - 50, ny + 4) }
-      }
-      if (s.showEquilibrium && sp.massValue > 0) {
-        const [, ey] = w2s(sp.xPos, sp.anchorY + getEqLen(sp))
-        ctx.strokeStyle = '#4CAF50'; ctx.lineWidth = 2; ctx.setLineDash([8, 6])
-        ctx.beginPath(); ctx.moveTo(lx - lw / 2, ey); ctx.lineTo(lx + lw / 2, ey); ctx.stroke()
-        ctx.setLineDash([])
-        if (sp.id === 1) { ctx.fillStyle = '#4CAF50'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'; ctx.fillText('平衡位置', lx - lw / 2 - 60, ey + 4) }
-      }
-    })
-    // 共用可移动红线
-    if (s.showMovable) {
-      const [lx] = w2s(0, 0); const [, my] = w2s(0, s.movableY)
-      ctx.strokeStyle = '#F44336'; ctx.lineWidth = 2; ctx.setLineDash([6, 4])
-      ctx.beginPath(); ctx.moveTo(lx - 200, my); ctx.lineTo(lx + 200, my); ctx.stroke()
-      ctx.setLineDash([])
-      ctx.fillStyle = '#F44336'
-      ctx.beginPath(); ctx.arc(lx - 200 - 10, my, 7, 0, Math.PI * 2); ctx.fill()
-      ctx.fillStyle = '#fff'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('↕', lx - 200 - 10, my); ctx.textBaseline = 'alphabetic'
-      ctx.fillStyle = '#F44336'; ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'left'
-      ctx.fillText('可移动参考线', lx - 200 - 10, my - 12)
-    }
-  }
-
-  // 刻度尺
-  // 【可拖拽刻度尺对象】黄色竖直刻度尺，可鼠标拖拽移动
-  function drawRuler(ctx) {
-    const s = sim.current
-    const x = s.rulerX
-    const y = s.rulerY
-    const rulerW = 24
-    const rulerH = 360
-    const cmPx = s.scale * 0.01
-
-    // 投影
-    ctx.fillStyle = 'rgba(0,0,0,0.1)'
-    ctx.fillRect(x - rulerW / 2 + 3, y + 3, rulerW, rulerH)
-
-    // 尺子主体（黄色）
-    ctx.fillStyle = '#FFF9C4'
-    ctx.fillRect(x - rulerW / 2, y, rulerW, rulerH)
-    ctx.strokeStyle = '#F9A825'; ctx.lineWidth = 1.5
-    ctx.strokeRect(x - rulerW / 2, y, rulerW, rulerH)
-
-    // 顶部挂孔
-    ctx.fillStyle = '#F9A825'
-    ctx.beginPath(); ctx.arc(x, y + 10, 4, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#FFF9C4'
-    ctx.beginPath(); ctx.arc(x, y + 10, 2, 0, Math.PI * 2); ctx.fill()
-
-    // 刻度线和数字
-    ctx.fillStyle = '#5D4037'
-    ctx.strokeStyle = '#5D4037'
-    ctx.font = '7px sans-serif'
-    ctx.textAlign = 'right'
-    ctx.textBaseline = 'middle'
-    for (let i = 0; y + 22 + i * cmPx < y + rulerH - 5; i++) {
-      const ly = y + 22 + i * cmPx
-      const major = i % 5 === 0
-      ctx.lineWidth = major ? 1 : 0.5
-      ctx.beginPath()
-      ctx.moveTo(x - rulerW / 2 + 2, ly)
-      ctx.lineTo(x - rulerW / 2 + 2 + (major ? 12 : 6), ly)
-      ctx.stroke()
-      if (major && i > 0) {
-        ctx.textAlign = 'right'
-        ctx.fillText(`${i}`, x + rulerW / 2 - 2, ly)
-      }
-    }
-
-    // 底部拖拽提示
-    ctx.fillStyle = 'rgba(0,0,0,0.2)'
-    ctx.font = '7px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText('⠿', x, y + rulerH - 6)
-  }
-
-  // 【PhET‑style砝码canvas绘制函数】木质托盘货架
-  function drawMassShelf(ctx) {
-    const s = sim.current
-    const sx = s.shelfX, sy = s.shelfY
-
-    // 木质托盘底座
-    const trayTopY = sy + 36  // 托盘上表面基准线
-    ctx.fillStyle = '#C4A46C'
-    ctx.fillRect(sx - 8, trayTopY, 200, 10)
-    ctx.fillStyle = '#A0844A'
-    ctx.fillRect(sx - 8, trayTopY + 10, 200, 8)
-    // 托盘纹理
-    ctx.strokeStyle = '#8B7040'; ctx.lineWidth = 0.5
-    for (let i = 0; i < 200; i += 15) {
-      ctx.beginPath(); ctx.moveTo(sx - 8 + i, trayTopY); ctx.lineTo(sx - 8 + i, trayTopY + 10); ctx.stroke()
-    }
-    // 托盘边框
-    ctx.strokeStyle = '#7A6230'; ctx.lineWidth = 1.5
-    ctx.strokeRect(sx - 8, trayTopY, 200, 18)
-
-    // 【删除画布多余文本】托盘不显示"(拖拽挂载)"等注释文字
-
-    // 【货架砝码摆放Y坐标修正】砝码底部对齐托盘上表面
-    let offsetX = 0
-    MASS_PRESETS.forEach((m, i) => {
-      const bx = sx + offsetX + i * 8
-      const by = trayTopY - m.bh  // 圆柱底部 = 托盘顶面
-      drawPhetMassBlock(ctx, bx, by, m.bw, m.bh, m.value)
-      m._shelfBx = bx
-      m._shelfBy = by
-      offsetX += m.bw + 6
-    })
-  }
-
-  // 【PhET‑style砝码canvas绘制函数】【砝码圆柱透视绘制】
-  function drawPhetMassBlock(ctx, bx, by, bw, bh, massVal) {
-    const cx = bx + bw / 2
-    const ellipseH = 5  // 椭圆高度
-
-    // 投影（地面）
-    ctx.fillStyle = 'rgba(0,0,0,0.1)'
-    ctx.beginPath()
-    ctx.ellipse(cx + 2, by + bh + 2, bw / 2 + 1, 3, 0, 0, Math.PI * 2)
-    ctx.fill()
-
-    // 圆柱侧面矩形（左右渐变模拟曲面）
-    const bodyGrad = ctx.createLinearGradient(bx, by, bx + bw, by)
-    bodyGrad.addColorStop(0, '#A8A8A8')
-    bodyGrad.addColorStop(0.25, '#CCCCCC')
-    bodyGrad.addColorStop(0.5, '#C4C4C4')
-    bodyGrad.addColorStop(0.75, '#AAAAAA')
-    bodyGrad.addColorStop(1, '#8C8C8C')
-    ctx.fillStyle = bodyGrad
-    ctx.fillRect(bx, by + ellipseH / 2, bw, bh - ellipseH)
-
-    // 左右竖边
-    ctx.strokeStyle = '#888'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(bx, by + ellipseH / 2); ctx.lineTo(bx, by + bh); ctx.stroke()
-    ctx.beginPath(); ctx.moveTo(bx + bw, by + ellipseH / 2); ctx.lineTo(bx + bw, by + bh); ctx.stroke()
-
-    // 【砝码底部轮廓绘制修正】仅画一条向下弯曲的弧线
-    const botArcRx = bw / 2
-    const botArcDip = ellipseH * 0.8     // 向下弯曲幅度
-    const botY = by + bh
-    ctx.strokeStyle = '#999'; ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.moveTo(cx - botArcRx, botY)                     // 左端点
-    ctx.quadraticCurveTo(cx, botY + botArcDip, cx + botArcRx, botY)  // 向下弯曲弧线到右端点
-    ctx.stroke()
-
-    // 圆柱顶面椭圆（俯视可见）
-    ctx.fillStyle = '#DCDCDC'
-    ctx.beginPath()
-    ctx.ellipse(cx, by + ellipseH / 2, bw / 2, ellipseH / 2, 0, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = '#AAA'; ctx.lineWidth = 0.8
-    ctx.beginPath()
-    ctx.ellipse(cx, by + ellipseH / 2, bw / 2, ellipseH / 2, 0, 0, Math.PI * 2)
-    ctx.stroke()
-
-    // 顶部挂钩
-    ctx.strokeStyle = '#666'; ctx.lineWidth = 2.5
-    ctx.beginPath()
-    ctx.arc(cx, by - 2, 5, Math.PI, 0, false)
-    ctx.stroke()
-    ctx.strokeStyle = '#999'; ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.arc(cx, by - 2, 5, Math.PI * 1.1, Math.PI * 0.5, true)
-    ctx.stroke()
-
-    // 问号（顶面椭圆上方）
-    ctx.fillStyle = '#555'
-    ctx.font = `bold ${Math.max(9, (bh - ellipseH) * 0.22)}px sans-serif`
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('?', cx, by + ellipseH / 2 - 1)
-
-    // 质量文字（侧面正面）
-    const label = massVal >= 1 ? `${massVal.toFixed(1)} kg` : `${(massVal * 1000).toFixed(0)} g`
-    ctx.fillStyle = '#444'
-    ctx.font = `bold ${Math.max(11, (bh - ellipseH) * 0.35)}px sans-serif`
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(label, cx, by + ellipseH / 2 + (bh - ellipseH) / 2)
-  }
-
-  function _shade(c, p) {
-    const n = parseInt(c.replace('#', ''), 16)
-    return `rgb(${Math.min(255, Math.max(0, (n >> 16) + p))},${Math.min(255, Math.max(0, ((n >> 8) & 0xff) + p))},${Math.min(255, Math.max(0, (n & 0xff) + p))})`
-  }
-
-  function drawArr(ctx, x, y, d) {
-    ctx.beginPath()
-    if (d === 'up') { ctx.moveTo(x, y); ctx.lineTo(x - 4, y + 7); ctx.lineTo(x + 4, y + 7) }
-    else { ctx.moveTo(x, y); ctx.lineTo(x - 4, y - 7); ctx.lineTo(x + 4, y - 7) }
-    ctx.closePath(); ctx.fill()
-  }
-
-  // ============ 【砝码拖拽交互】+【参考线拖拽】交互 ============
-  function getPos(e) { return eventToCanvas(canvasRef.current, e) }
-
-  const handleMouseDown = useCallback((e) => {
-    const [sx, sy] = getPos(e)
-    const s = sim.current
-
-    // 【可拖拽刻度尺对象】检测尺子区域
-    const rulerW = 24, rulerH = 360
-    if (sx >= s.rulerX - rulerW / 2 - 5 && sx <= s.rulerX + rulerW / 2 + 5 && sy >= s.rulerY - 5 && sy <= s.rulerY + rulerH + 5) {
-      s.dragMode = 'ruler'
-      s.rulerDragOX = sx - s.rulerX
-      s.rulerDragOY = sy - s.rulerY
-      e.preventDefault(); return
-    }
-
-    // 【参考线拖拽】红线全宽度
-    if (s.showMovable) {
-      const [, hy] = w2s(0, s.movableY)
-      if (Math.abs(sy - hy) < 12) { s.dragMode = 'movable'; e.preventDefault(); return }
-    }
-
-    // 【砝码拖拽交互】货架点击挂载（使用记录的方块位置）
-    for (let i = 0; i < MASS_PRESETS.length; i++) {
-      const m = MASS_PRESETS[i]
-      const bx = m._shelfBx || (s.shelfX + i * 58)
-      const by = m._shelfBy || s.shelfY
-      const bw = m.bw || 48
-      const bh = m.bh || 32
-      if (sx >= bx - 5 && sx <= bx + bw + 5 && sy >= by - 10 && sy <= by + bh + 5) {
-        const sp = findNearestSpring(sx)
-        hangMass(sp, m.value)
-        return
-      }
-    }
-
-    // 【砝码拖拽交互】弹簧上砝码拖拽取下
-    for (const sp of s.springs) {
-      if (sp.massValue <= 0) continue
-      const [mx, my] = w2s(sp.xPos, sp.anchorY + sp.pos)
-      const preset = MASS_PRESETS.find(m => Math.abs(m.value - sp.massValue) < 0.001)
-      const bw = preset ? preset.bw : 48
-      const bh = preset ? preset.bh : 38
-      const bx = mx - bw / 2, by = my + 10
-      if (sx >= bx - 5 && sx <= bx + bw + 5 && sy >= by - 5 && sy <= by + bh + 5) {
-        s.dragMode = 'mass'; s.dragSpringId = sp.id; e.preventDefault(); return
-      }
-    }
-  }, [])
-
-  function findNearestSpring(sx) {
-    const s = sim.current
-    const [x1] = w2s(s.springs[0].xPos, 0)
-    const [x2] = w2s(s.springs[1].xPos, 0)
-    return Math.abs(sx - x1) < Math.abs(sx - x2) ? s.springs[0] : s.springs[1]
-  }
-
-  const handleMouseMove = useCallback((e) => {
-    const [sx, sy] = getPos(e)
-    const s = sim.current
-    if (s.dragMode === 'movable') { const [, wy] = s2w(sx, sy); s.movableY = Math.max(0.5, wy); return }
-    // 【可拖拽刻度尺对象】拖拽尺子
-    if (s.dragMode === 'ruler') {
-      s.rulerX = Math.max(20, Math.min(s.screenW - 20, sx - s.rulerDragOX))
-      s.rulerY = Math.max(0, Math.min(s.screenH - 60, sy - s.rulerDragOY))
+  function resetAll() {
+    if (S.current.tab === 2) {
+      setLabKey((k) => k + 1)
+      bump()
       return
     }
-    s.hovered = null
-    if (s.showMovable) { const [, hy] = w2s(0, s.movableY); if (Math.abs(sy - hy) < 12) s.hovered = 'movable' }
-  }, [])
+    chooseStep(0)
+  }
 
-  const handleMouseUp = useCallback(() => {
-    const s = sim.current
-    if (s.dragMode === 'mass') {
-      const sp = s.springs.find(sp => sp.id === s.dragSpringId)
-      if (sp) { sp.massValue = 0; sp.vel = 0; sp.pos = sp.restLength }
-      triggerRender()
+  const s = S.current
+  const step = s.step
+  const st = demoState(step, s.t, s.run)
+  const { done } = st
+  const running = s.run && !done
+
+  function primaryFn() {
+    ensureAudio()
+    const cur = S.current
+    const d = DUR[cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
+    } else {
+      cur.t = d
+      cur.run = true
     }
-    s.dragMode = null; s.dragSpringId = -1
-  }, [triggerRender])
-
-  // ============ 操作 ============
-  function hangMass(sp, m) {
-    sp.massValue = m
-    sp.pos = sp.restLength + (m * sp.g) / sp.k + 0.08
-    sp.vel = 0
+    bump()
   }
 
-  function resetSpring(idx) {
-    const sp = sim.current.springs[idx]
-    sp.massValue = 0; sp.pos = sp.restLength; sp.vel = 0
-    triggerRender()
+  const PRIMARY_IDLE = [
+    '▶ 演示：先测原长 l₀ → 挂钩码看伸长',
+    '▶ 演示：挂 1→5 只钩码，逐组读数 x = l − l₀',
+    '▶ 演示：描点 → 过原点连线 → 斜率求 k',
+    '▶ 演示：三个易错说法，逐一辨析',
+  ]
+  const PRIMARY_RUN = [
+    '正在演示：不挂钩码读 l₀，再逐只挂钩码…',
+    '正在演示：挂 1→5 只钩码，等稳定后读数…',
+    '正在演示：描点、连线、作斜率三角形求 k…',
+    '正在演示：三个易错说法辨析…',
+  ]
+  const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+
+  const v0 = step0View(s.t)
+  const v1 = step1View(s.t)
+  const v2 = step2View(s.t)
+  const v3 = step3View(s.t)
+
+  let liveItems
+  if (step === 0) {
+    const stateTxt = s.t < S0_MARKS[0] ? '不挂钩码 · 测 l₀' : v0.animating ? `挂第 ${v0.n} 只中…` : `${v0.n} 只钩码 · 已稳定`
+    liveItems = [
+      ['当前操作', stateTxt, s.t < S0_MARKS[0] ? COL.blue : COL.orange],
+      ['原长 l₀', '7.00 cm', COL.blue],
+      ['伸长量 x', s.t < S0_MARKS[0] ? 'x = l − l₀' : `x = ${fmtX(v0.pointerCm - L0_CM)}`, COL.green],
+    ]
+  } else if (step === 1) {
+    liveItems = [
+      ['钩码数 n', `${v1.n} 只${v1.animating ? ' · 伸长中' : ''}`, COL.orange],
+      ['弹力 F', fmtF(forceN(v1.n)), COL.blue],
+      ['伸长量 x', fmtX(v1.pointerCm - L0_CM), COL.green],
+    ]
+  } else if (step === 2) {
+    liveItems = [
+      ['描点进度', v2.done || v2.line || v2.tri ? '5/5 ✓' : `${Math.min(5, Math.floor(v2.p * 0.55 / 0.11) + (v2.p > 0 && v2.p < 0.55 ? 1 : 0)) || 0}/5`, COL.blue],
+      ['图线特征', v2.p >= 0.8 ? '过原点直线 ✓' : '—', COL.orange],
+      ['斜率 k', v2.p >= 0.8 ? '25.0 N/m' : '—', COL.green],
+    ]
+  } else {
+    const keys = compact ? ['竖直悬挂不挂钩码', '弹性限度内', '0.25 N/cm=25 N/m'] : ['l₀ 竖直悬挂、不挂钩码', '弹性限度内（≤5 只）', '0.25 N/cm = 25.0 N/m']
+    liveItems = [
+      ['当前误区', ['A · 原长取法', 'B · 弹性限度', 'C · 单位换算'][v3.idx], COL.blue],
+      ['判断', v3.reveal ? '✗ 说法错误' : '🤔 想一想…', v3.reveal ? COL.red : COL.orangeLt],
+      ['关键', v3.reveal ? keys[v3.idx] : '—', COL.green],
+    ]
   }
 
-  function handleCollect() {
-    const s = sim.current
-    const sp = s.springs.find(sp => sp.id === s.selectedSpring)
-    if (!sp || sp.massValue <= 0) return
-    const d = Math.max(0, sp.pos - sp.restLength)
-    if (d > 0.002) { s.dataPoints.push({ springId: sp.id, x: d, y: sp.k * d }); triggerRender() }
-  }
+  const footNote = compact
+    ? '口径：l₀ = 7.00 cm（竖直悬挂）· 钩码 0.5 N/只 · k = 25.0 N/m · 每只伸长 2.00 cm'
+    : '口径：弹簧竖直悬挂（消除自重影响），不挂钩码时指针读数 l₀ = 7.00 cm；每只钩码 50 g，g = 10 N/kg → 0.5 N/只；劲度系数 k = 25 N/m = 0.25 N/cm，每只钩码使弹簧伸长 Δx = F/k = 2.00 cm；n 只钩码（1..5）：F = 0.5n N、l = 7.00 + 2.00n cm、x = l − l₀ = 2.00n cm；刻度尺 0 在上、毫米分度，读数估读到 0.01 cm；弹性限度 x ≤ 12 cm；≥ 4 组数据作 F-x 图像，过原点的直线斜率 = k。'
+  const title = '探究弹力和弹簧伸长关系'
 
-  // 【重置逻辑更新】全局重置恢复尺子默认位置
-  function handleReset() {
-    const s = sim.current
-    s.springs.forEach(sp => { sp.massValue = 0; sp.pos = sp.restLength; sp.vel = 0 })
-    s.dataPoints = []; s.stopwatchTime = 0; s.stopwatchRunning = false
-    s.rulerX = s.defaultRulerX; s.rulerY = s.defaultRulerY
-    triggerRender()
-  }
-
-  function handleClearData() { sim.current.dataPoints = []; triggerRender() }
-
-  const isEq = eqStates[selectedSpring - 1] || false
-  const cursor = sim.current.hovered === 'movable' ? 'ns-resize'
-    : sim.current.dragMode === 'mass' ? 'grabbing' : 'default'
-
-  // ============ F-x 图像 ============
-  function FXGraph() {
-    const s = sim.current
-    const pts = s.dataPoints.filter(p => p.springId === selectedSpring)
-    const sp = s.springs[selectedSpring - 1]
-    const disp = Math.max(0, sp.pos - sp.restLength)
-    const force = sp.k * disp
-    const allX = pts.length > 0 ? Math.max(...pts.map(p => p.x), disp) : Math.max(disp, 0.01)
-    const allY = pts.length > 0 ? Math.max(...pts.map(p => p.y), force) : Math.max(force, 0.5)
-    const gw = 200, gh = 100, pad = 30
-    const toX = v => pad + (v / allX) * (gw - pad - 10)
-    const toY = v => gh - 10 - (v / allY) * (gh - pad - 10)
-    const linePath = pts.length > 1 ? pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${toX(p.x)},${toY(p.y)}`).join(' ') : ''
+  if (tab === 2) {
     return (
-      <div style={{ background: '#fafafa', borderRadius: 8, padding: '10px', border: '1px solid #e0e0e0', marginTop: 8 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: '#333', marginBottom: 4 }}>📈 F-x 图像（弹簧{selectedSpring}）</div>
-        <svg width={gw} height={gh} style={{ display: 'block' }}>
-          <line x1={pad} y1={10} x2={pad} y2={gh - 10} stroke="#bbb" strokeWidth="1" />
-          <line x1={pad} y1={gh - 10} x2={gw - 10} y2={gh - 10} stroke="#bbb" strokeWidth="1" />
-          <line x1={pad} y1={gh - 10} x2={gw - 10} y2={10} stroke="rgba(255,152,0,0.3)" strokeWidth="1" strokeDasharray="4,4" />
-          {linePath && <path d={linePath} fill="none" stroke="#2196F3" strokeWidth="1.5" />}
-          {pts.map((p, i) => <circle key={i} cx={toX(p.x)} cy={toY(p.y)} r="3.5" fill="#2196F3" />)}
-          {disp > 0.001 && <circle cx={toX(disp)} cy={toY(force)} r="4.5" fill="#FFD700" stroke="#fff" strokeWidth="1" />}
-          <text x={gw / 2} y={gh - 2} textAnchor="middle" fontSize="9" fill="#999">Δx (m)</text>
-          <text x={4} y={gh / 2} textAnchor="middle" fontSize="9" fill="#999" transform={`rotate(-90,4,${gh / 2})`}>F (N)</text>
-        </svg>
-      </div>
+      <SceneShell
+        title={title}
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={HANDS_ON}
+      >
+        <NbSpringForceLab key={labKey} />
+      </SceneShell>
     )
   }
 
-  // ============ 胡克数据 ============
-  function HookData() {
-    const s = sim.current
-    const sp = s.springs[selectedSpring - 1]
-    const disp = Math.max(0, sp.pos - sp.restLength)
-    const force = sp.k * disp
-    const _diff = Math.abs(force - sp.k * disp)
-    return (
-      <div style={{ background: '#fafafa', borderRadius: 8, padding: '10px', border: '1px solid #e0e0e0', marginTop: 8 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: '#333', marginBottom: 6 }}>📊 弹簧{selectedSpring} 验证数据</div>
-        <div style={{ fontSize: 11, color: '#666', lineHeight: 1.8 }}>
-          <div>k = {sp.k} N/m</div>
-          <div>L₀ = {(sp.restLength * 100).toFixed(1)} cm</div>
-          <div style={{ color: '#FF9800' }}>Δx = {(disp * 100).toFixed(2)} cm</div>
-          <div style={{ color: '#4CAF50' }}>F = {force.toFixed(3)} N</div>
-          <div style={{ color: '#2196F3' }}>kΔx = {(sp.k * disp).toFixed(3)} N</div>
-        </div>
-        <div style={{ fontSize: 10, color: '#999', marginTop: 6 }}>已采集 {s.dataPoints.filter(p => p.springId === selectedSpring).length} 点</div>
-      </div>
-    )
-  }
-
-  function Stopwatch() {
-    const t = sim.current.stopwatchTime
-    const min = Math.floor(t / 60), sec = (t % 60).toFixed(1)
-    return (
-      <div style={{ background: '#fafafa', borderRadius: 8, padding: '8px 10px', border: '1px solid #e0e0e0', marginTop: 8, textAlign: 'center' }}>
-        <div style={{ fontSize: 18, fontFamily: 'monospace', fontWeight: 700, color: sim.current.stopwatchRunning ? '#F44336' : '#333' }}>
-          ⏱ {min}:{sec.padStart(4, '0')}
-        </div>
-      </div>
-    )
-  }
-
-  // ============ UI ============
   return (
-    <div style={S.page}>
-      <div style={S.titleBar}>
-        <span style={S.titleText}>🔬 质量与弹簧：基础</span>
-        <span style={S.titleHint}>胡克定律 F = kΔx</span>
-      </div>
-      <div style={S.main}>
-        {/* 左面板 */}
-        <div className="mp-params" style={S.leftPanel}>
-          <div style={S.panelTitle}>⚙️ 参数控制</div>
-
-          {/* 弹簧1 */}
-          <div style={{ ...S.springSection, borderLeft: '3px solid #E53935' }}>
-            <div style={S.secTitle}>弹簧 1（红色）</div>
-            <div style={S.sliderRow}>
-              <span style={S.sliderLabel}>k₁</span>
-              <input type="range" min={5} max={80} step={1} value={k1} style={S.slider}
-                onChange={e => { const v = +e.target.value; sim.current.springs[0].k = v; setK1(v) }} />
-              <span style={S.sliderVal}>{k1}</span>
-              <button style={S.resetSmall} onClick={() => resetSpring(0)} title="重置弹簧1">↺</button>
+    <SceneShell
+      title={title}
+      tab={tab}
+      onTabChange={changeTab}
+      onReset={resetAll}
+      tab1Label="📊 实验演示"
+      tab2Label="🔧 自己动手"
+    >
+      <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  data-step={i}
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              <button
+                type="button"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {PRIMARY_IDLE[step]}
+              </button>
             </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
           </div>
+        </div>
 
-          {/* 弹簧2 */}
-          <div style={{ ...S.springSection, borderLeft: '3px solid #1565C0' }}>
-            <div style={S.secTitle}>弹簧 2（蓝色）</div>
-            <div style={S.sliderRow}>
-              <span style={S.sliderLabel}>k₂</span>
-              <input type="range" min={5} max={80} step={1} value={k2} style={S.slider}
-                onChange={e => { const v = +e.target.value; sim.current.springs[1].k = v; setK2(v) }} />
-              <span style={S.sliderVal}>{k2}</span>
-              <button style={S.resetSmall} onClick={() => resetSpring(1)} title="重置弹簧2">↺</button>
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '探究弹力和弹簧伸长关系' : '⚙️ 探究弹力和弹簧伸长关系'}</div>
+                <div style={styles.panelSub}>{compact ? '弹簧 · 刻度尺 · 钩码 · F-x 图像 · 易错' : '悬挂弹簧 + 刻度尺 + 钩码 + F-x 图像 + 易错辨析'}</div>
+              </div>
+              <span style={styles.badge}>高一必修一</span>
             </div>
+
+            {!compact && (
+              <div style={styles.stepRow}>
+                {STEPS.map((item, i) => (
+                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+              {liveItems.map(([k, v, color]) => (
+                <div key={k} style={styles.liveItem}>
+                  <span>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 9.2 : 11, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</b>
+                </div>
+              ))}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={S.secTitle}>全局阻尼</div>
-          <div style={S.sliderRow}>
-            <input type="range" min={0.05} max={3} step={0.05} value={damping} style={S.slider}
-              onChange={e => { const v = +e.target.value; sim.current.damping = v; setDamping(v) }} />
-            <span style={S.sliderVal}>{damping.toFixed(2)}</span>
-          </div>
-
-          <div style={S.divider} />
-          <div style={S.secTitle}>采集弹簧数据</div>
-          <div style={{ display: 'flex', gap: 6, marginBottom: 6 }}>
-            <button style={{ ...S.springBtn, background: selectedSpring === 1 ? '#E53935' : '#ccc' }} onClick={() => setSelectedSpring(1)}>弹簧1</button>
-            <button style={{ ...S.springBtn, background: selectedSpring === 2 ? '#1565C0' : '#ccc' }} onClick={() => setSelectedSpring(2)}>弹簧2</button>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            <button style={{ ...S.btn, ...(isEq ? S.collectBtn : S.collectDis) }} onClick={handleCollect} disabled={!isEq}>
-              📌 {isEq ? '采集数据' : '等待静止…'}
+          <div style={styles.sideFooter}>
+            <button
+              type="button"
+              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
             </button>
+            <div style={styles.footNote}>{footNote}</div>
           </div>
-
-          <FXGraph />
-        </div>
-
-        {/* 中间画布 */}
-        <div style={S.canvasWrap}>
-          <canvas ref={canvasRef} style={{ ...S.canvas, cursor }}
-            onMouseDown={handleMouseDown} onMouseMove={handleMouseMove}
-            onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp}
-            onContextMenu={e => e.preventDefault()} />
-        </div>
-
-        {/* 右面板 */}
-        <div className="scene-side" style={S.rightPanel}>
-          <div style={S.panelTitle}>📊 数据与控制</div>
-
-          <div style={S.secTitle}>参考虚线</div>
-          <label style={S.check}><input type="checkbox" checked={showNatural} onChange={e => { sim.current.showNatural = e.target.checked; setShowNatural(e.target.checked) }} /><span style={{ color: '#2196F3' }}>●</span> 原长位置</label>
-          <label style={S.check}><input type="checkbox" checked={showEquilibrium} onChange={e => { sim.current.showEquilibrium = e.target.checked; setShowEquilibrium(e.target.checked) }} /><span style={{ color: '#4CAF50' }}>●</span> 平衡位置</label>
-          <label style={S.check}><input type="checkbox" checked={showMovable} onChange={e => { sim.current.showMovable = e.target.checked; setShowMovable(e.target.checked) }} /><span style={{ color: '#F44336' }}>●</span> 可移动参考线</label>
-
-          <div style={S.divider} />
-          <div style={S.secTitle}>仿真控制</div>
-          <div style={S.btnRow}>
-            <button style={{ ...S.btn, ...(paused ? S.resumeBtn : S.pauseBtn) }} onClick={() => setPaused(p => !p)}>{paused ? '▶ 继续' : '⏸ 暂停'}</button>
-            <button style={{ ...S.btn, ...(slowMode ? S.slowActiveBtn : S.slowBtn) }} onClick={() => { const s = sim.current; if (slowMode) { s.speedMul = 1; setSlowMode(false) } else { s.speedMul = 0.2; setSlowMode(true) } }}>{slowMode ? '🐇 正常' : '🐢 慢速'}</button>
-          </div>
-          <div style={S.btnRow}>
-            <button style={{ ...S.btn, ...S.swBtn }} onClick={() => { sim.current.stopwatchRunning = !sim.current.stopwatchRunning; triggerRender() }}>{sim.current.stopwatchRunning ? '⏱ 停止' : '⏱ 计时'}</button>
-            <button style={{ ...S.btn, ...S.swResetBtn }} onClick={() => { sim.current.stopwatchTime = 0; sim.current.stopwatchRunning = false; triggerRender() }}>⏱ 归零</button>
-          </div>
-          <div style={S.btnRow}>
-            <button style={{ ...S.btn, ...S.clearBtn }} onClick={handleClearData}>🗑 清空数据</button>
-            <button style={{ ...S.btn, ...S.resetBtn }} onClick={handleReset}>↺ 全局重置</button>
-          </div>
-          <Stopwatch />
-
-          <div style={S.divider} />
-          <div style={S.formulaBox}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#1a1a2e', marginBottom: 4 }}>📐 胡克定律</div>
-            <div style={{ color: '#4CAF50', fontSize: 14, fontFamily: 'serif', fontWeight: 'bold' }}>F = kΔx</div>
-          </div>
-          <HookData />
-        </div>
+        </aside>
       </div>
-    </div>
+    </SceneShell>
   )
 }
 
-// ============ 样式 ============
-const S = {
-  page: { display: 'flex', flexDirection: 'column', width: '100%', height: '100vh', background: '#f0f0f0', overflow: 'hidden', fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' },
-  titleBar: { height: 44, flexShrink: 0, background: 'linear-gradient(135deg, #1565C0, #0D47A1)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 20px', boxShadow: '0 2px 8px rgba(0,0,0,0.2)', zIndex: 20 },
-  titleText: { color: '#fff', fontSize: 15, fontWeight: 700 },
-  titleHint: { color: 'rgba(255,255,255,0.75)', fontSize: 12 },
-  main: { display: 'flex', flex: 1, overflow: 'hidden' },
-  canvasWrap: { flex: 1, position: 'relative', overflow: 'hidden' },
-  canvas: { position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' },
-  leftPanel: { width: 270, flexShrink: 0, background: '#fff', padding: '14px 16px', boxShadow: '2px 0 8px rgba(0,0,0,0.06)', borderRight: '1px solid #e0e0e0', overflowY: 'auto', zIndex: 10 },
-  rightPanel: { width: 250, flexShrink: 0, background: '#fff', padding: '14px 16px', boxShadow: '-2px 0 8px rgba(0,0,0,0.06)', borderLeft: '1px solid #e0e0e0', overflowY: 'auto', zIndex: 10 },
-  panelTitle: { fontSize: 14, fontWeight: 700, color: '#1a1a2e', marginBottom: 10 },
-  secTitle: { fontSize: 11, fontWeight: 700, color: '#999', textTransform: 'uppercase', letterSpacing: 1, margin: '8px 0 4px' },
-  divider: { height: 1, background: '#e0e0e0', margin: '10px 0' },
-  springSection: { paddingLeft: 8, marginBottom: 4 },
-  sliderRow: { display: 'flex', alignItems: 'center', gap: 4, margin: '3px 0' },
-  sliderLabel: { fontSize: 11, color: '#666', minWidth: 18, fontWeight: 600 },
-  slider: { flex: 1, accentColor: '#1565C0', height: 4 },
-  sliderVal: { fontSize: 11, fontWeight: 600, color: '#1565C0', minWidth: 28, textAlign: 'right' },
-  resetSmall: { width: 22, height: 22, borderRadius: '50%', background: '#E53935', color: '#fff', border: 'none', cursor: 'pointer', fontSize: 10, display: 'flex', alignItems: 'center', justifyContent: 'center' },
-  btn: { border: 'none', borderRadius: 6, padding: '7px 12px', fontSize: 12, cursor: 'pointer', fontWeight: 600, flex: 1 },
-  btnRow: { display: 'flex', gap: 6, margin: '6px 0' },
-  springBtn: { border: 'none', borderRadius: 6, padding: '5px 14px', fontSize: 12, cursor: 'pointer', fontWeight: 600, color: '#fff', flex: 1 },
-  pauseBtn: { background: '#E53935', color: '#fff' },
-  resumeBtn: { background: '#4CAF50', color: '#fff' },
-  slowBtn: { background: '#f5f5f5', color: '#666' },
-  slowActiveBtn: { background: '#2196F3', color: '#fff' },
-  collectBtn: { background: '#FF9800', color: '#fff' },
-  collectDis: { background: '#ccc', color: '#999', cursor: 'not-allowed' },
-  clearBtn: { background: '#f5f5f5', color: '#666' },
-  resetBtn: { background: '#78909C', color: '#fff' },
-  swBtn: { background: '#9C27B0', color: '#fff' },
-  swResetBtn: { background: '#f5f5f5', color: '#666' },
-  check: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#555', margin: '4px 0', cursor: 'pointer' },
-  formulaBox: { background: '#f0f7ff', borderRadius: 8, padding: '8px 10px', borderLeft: '3px solid #1565C0', marginTop: 8 },
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
 }
 
-
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#EEF3F8', touchAction: 'none' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
+}

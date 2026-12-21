@@ -665,6 +665,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'springForce',
     name: '探究弹力和弹簧伸长关系',
+    objective: '探究弹簧弹力与伸长量的关系',
     description: '绘制F-x图像，求劲度系数k（基础版；增强版见同名NB+PhET融合版）',
     category: 'mechanics',
     subCategory: '高中力学',
