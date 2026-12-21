@@ -714,13 +714,14 @@ export const EXPERIMENT_CATALOG = [
   },
   {
     key: 'projectileMotion',
-    name: '探究平抛运动规律',
-    description: '描迹法：水平匀速+竖直自由落体分解',
+    name: '斜抛运动仿真实验',
+    objective: '探究斜抛运动的分解与射程规律',
+    description: '仿真实验（h=0）：斜抛=水平匀速+竖直匀变速；45° 射程最大、互余角相等，R=v₀²sin2θ/g；可开空气阻力对比（篮球 vs 炮弹）',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 2,
     grade: '高一',
-    tags: ['平抛', '运动分解', '轨迹'],
+    tags: ['斜抛', '运动的分解', '45°最大射程', '互余角', 'R=v₀²sin2θ/g', '空气阻力'],
     examLevel: '★★',
   },
   {
