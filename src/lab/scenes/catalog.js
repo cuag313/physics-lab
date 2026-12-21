@@ -98,12 +98,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'bernoulliPrinciple',
     name: '流体压强与流速关系',
-    description: '流速越大的位置压强越小，飞机升力原理',
+    objective: '探究流体压强与流速的关系及升力',
+    description: '吹纸钩子 + 变截面管道测压管 + 机翼升力 + 易错辨析：流速大处压强小，Δp = ½ρv²，F = Δp·S',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 1,
     grade: '八年级',
-    tags: ['伯努利', '流速', '压强', '飞机升力'],
+    tags: ['伯努利原理', '流速与压强', '机翼升力', '吹纸实验'],
     examLevel: '★★',
   },
   {
