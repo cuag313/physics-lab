@@ -17,6 +17,7 @@ export const SF_PPC = 16 // px / cm
 export const SF_RULER_CM = 20
 export const SF_RULER = { x0: -248, x1: -198, y0: -14, y1: 334, top: 0, bot: 320 } // 0 cm 在 y = 0
 export const SF_SPRING_X = -155
+export const SF_SPRING2_X = -123 // 双弹簧并联（HookeLaw 增强版）时第二根弹簧的 x
 export const SF_CLAMP = { x: -191, y: -22, w: 72, h: 14 }
 export const SF_TABLE = { x0: 30, x1: 320, back: 80, front: 134, apron: 152, legBot: 268 }
 export const SF_HOOK_XS = [72, 122, 172, 222, 272]
@@ -128,7 +129,7 @@ export function drawSfRuler(ctx, { highlightCm = null } = {}) {
 /* ================================================================== */
 /* 悬挂横条（橙木条）+ 弹簧顶钩                                        */
 /* ================================================================== */
-export function drawSfClamp(ctx) {
+export function drawSfClamp(ctx, ringXs) {
   const C = SF_CLAMP
   ctx.save()
   ctx.shadowColor = 'rgba(0,0,0,0.45)'
@@ -151,22 +152,24 @@ export function drawSfClamp(ctx) {
   ctx.moveTo(C.x + 5, C.y + 4.5); ctx.lineTo(C.x + C.w - 6, C.y + 4.5)
   ctx.moveTo(C.x + 8, C.y + 9.5); ctx.lineTo(C.x + C.w - 14, C.y + 9.5)
   ctx.stroke()
-  // 横条底部的银色挂环
-  const cx = SF_SPRING_X
-  ctx.beginPath()
-  ctx.arc(cx, C.y + C.h + 1.2, 2.6, 0, Math.PI * 2)
-  ctx.fillStyle = '#DCE3E8'
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(25,32,38,0.7)'
-  ctx.lineWidth = 0.9
-  ctx.stroke()
+  // 横条底部的银色挂环（并联时横条下挂两根弹簧，各有一个挂环）
+  const xs = ringXs && ringXs.length ? ringXs : [SF_SPRING_X]
+  xs.forEach((cx) => {
+    ctx.beginPath()
+    ctx.arc(cx, C.y + C.h + 1.2, 2.6, 0, Math.PI * 2)
+    ctx.fillStyle = '#DCE3E8'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(25,32,38,0.7)'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+  })
 }
 
 /* ================================================================== */
 /* 弹簧：顶钩 → 线圈（随伸长量变疏）→ 底钩（指针在 pointerY）           */
 /* ================================================================== */
-export function drawSfSpring(ctx, pointerY) {
-  const SX = SF_SPRING_X
+export function drawSfSpring(ctx, pointerY, sx = SF_SPRING_X) {
+  const SX = sx
   const coilTop = 4
   const coilBot = Math.max(coilTop + 26, pointerY - 9)
   const len = coilBot - coilTop
@@ -263,16 +266,35 @@ export function drawSfHook(ctx, cx, cy, { text = '50g', w = 26, h = 19, ringTop 
   ctx.restore()
 }
 
-/* 挂在弹簧底钩下面的一摞钩码（n 只，从 pointerY 往下叠） */
-export function drawSfHangingHooks(ctx, pointerY, n) {
-  const SX = SF_SPRING_X
+/* 挂在弹簧底钩下面的一摞钩码（n 只，从 pointerY 往下叠）；hx = 挂点 x */
+export function drawSfHangingHooks(ctx, pointerY, n, hx = SF_SPRING_X - 1) {
   const count = clampHooks(n)
   for (let i = 0; i < count; i += 1) {
     const cy = pointerY + 5 + i * 20 + 12.5 // 上挂钩套在上一级底钩
-    drawSfHook(ctx, SX - 1, cy, { text: '50g', w: 24, h: 19 })
+    drawSfHook(ctx, hx, cy, { text: '50g', w: 24, h: 19 })
   }
   return count > 0 ? pointerY + 5 + (count - 1) * 20 + 25 : pointerY
 }
+
+/* 双弹簧并联：两根弹簧底钩用一根银色横杆连成一体，钩码挂在横杆中点（两簧伸长始终相同） */
+export function drawSfTie(ctx, pointerY) {
+  const x0 = SF_SPRING2_X - 5
+  const x1 = SF_SPRING_X + 2
+  ctx.save()
+  ctx.shadowColor = 'rgba(0,0,0,0.45)'
+  ctx.shadowBlur = 4
+  ctx.shadowOffsetY = 2
+  ctx.beginPath()
+  rr(ctx, x0, pointerY - 2.4, x1 - x0, 5.2, 2.6)
+  ctx.fillStyle = metalGrad(ctx, x0, x1)
+  ctx.fill()
+  ctx.restore()
+  ctx.strokeStyle = 'rgba(18,24,30,0.72)'
+  ctx.lineWidth = 0.9
+  rr(ctx, x0, pointerY - 2.4, x1 - x0, 5.2, 2.6)
+  ctx.stroke()
+}
+export const SF_TIE_MID_X = (SF_SPRING_X + SF_SPRING2_X) / 2 - 1 // 并联挂钩码的 x
 
 /* ================================================================== */
 /* 橙色实验桌（NB 同款透视桌面 + 桌腿）                                */
@@ -440,10 +462,20 @@ export function drawSfApparatus(ctx, o = {}) {
     txt(ctx, '钩码 50 g / 只', SF_TABLE.x0 + 14, 120, { color: 'rgba(90,40,0,0.72)', fs: 8.6, weight: 800 })
   }
   if (parts.ruler) drawSfRuler(ctx, { highlightCm: parts.spring ? null : null })
-  if (parts.clamp) drawSfClamp(ctx)
+  const parallel = !!o.parallel && parts.spring
+  if (parts.clamp) drawSfClamp(ctx, parallel ? [SF_SPRING_X, SF_SPRING2_X] : undefined)
   if (parts.spring) {
-    if (parts.clamp) drawSfSpring(ctx, pointerY)
-    if (parts.hooks && n > 0) drawSfHangingHooks(ctx, pointerY, n)
+    if (parts.clamp) {
+      drawSfSpring(ctx, pointerY)
+      if (parallel) {
+        drawSfSpring(ctx, pointerY, SF_SPRING2_X)
+        drawSfTie(ctx, pointerY)
+      }
+    }
+    if (parts.hooks && n > 0) {
+      if (parallel) drawSfHangingHooks(ctx, pointerY + 1.6, n, SF_TIE_MID_X)
+      else drawSfHangingHooks(ctx, pointerY, n)
+    }
     if (o.showGuide !== false && parts.ruler) {
       drawSfGuide(ctx, pointerY, { tag: o.guideTag || null, tagTone: o.guideTone || 'good' })
     }
