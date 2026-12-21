@@ -135,6 +135,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'leverBalance',
     name: '探究杠杆平衡条件',
+    objective: '探究杠杆平衡条件与力臂关系',
     description: '探究动力×动力臂=阻力×阻力臂',
     category: 'mechanics',
     subCategory: '初中力学',
