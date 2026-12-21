@@ -25,14 +25,30 @@ import {
 } from './projectileRig'
 import { card, txt, rr, tagC, FONT, MONO } from './densityRig'
 
-const DESIGN_W = 720
 const DESIGN_H = 480
-/* Tab1 左侧舞台（x −344..18，y −122..116）；舞台内世界坐标：6.4 px/m，发射点 O = (−334, 102) */
-const ST = { x: -344, y: -122, w: 362, h: 238 }
-const W = { s: 6.4, ox: -334, oy: 102 }
-const wx = (x) => W.ox + x * W.s
-const wy = (y) => W.oy - y * W.s
-const RC = { x: -148, y: -116, w: 158, h: 150 }
+const MIN_W = 520
+/* 画布坐标（design units，原点在画布中心，x 向右、y 向下）：
+ *   k = h / 480（高度定标，保证场景高度够用），设计宽 W = w / k 随容器自适应 →
+ *   天空 / 草地 / 标尺满铺整个左侧区域；世界比例 s 由「落点须落在读数卡左侧」与「最高点须低于标题」共同决定。
+ *   读数卡浮在右上、公式条浮在左下（草地带上），世界原点 O 在左下（发射器处）。 */
+let L = makeLayout(720, 480, false)
+function makeLayout(wd, hd, bare = false) {
+  const hw = wd / 2
+  const hh = hd / 2
+  const ox = -hw + 76
+  const rcW = 170
+  const rcH = 150
+  const rcX = bare ? hw + 400 : hw - 12 - rcW
+  const groundY = hh - (bare ? 46 : 124)
+  const sH = (Math.min(rcX, hw - 12) - 12 - ox) / 42.6
+  const sV = (groundY - (-hh + 82)) / 15.4
+  const s = Math.max(3.2, Math.min(sH, sV))
+  const rc = bare ? { x: 1e5, y: 1e5, w: rcW, h: rcH } : { x: rcX, y: -hh + 68, w: rcW, h: rcH }
+  /* bare（手机横屏 / 很窄的左栏）：画布内不画读数卡与公式条（读数看右侧 live 卡与步骤栏），把整块画布让给场景 */
+  return { wd, hd, hw, hh, left: -hw, right: hw, top: -hh, bottom: hh, ox, groundY, s, rc, rcOn: !bare }
+}
+const wx = (x) => L.ox + x * L.s
+const wy = (y) => L.groundY - y * L.s
 
 const C_BLUE = '#1565C0'
 const C_ORANGE = '#E65100'
@@ -106,7 +122,7 @@ const STEPS = [
 ]
 
 const TOP_TITLE = [
-  '① 怎么分解？斜抛 = 水平匀速 + 竖直匀变速（v₀=20 m/s，θ=45°）',
+  '① 怎么分解？斜抛 = 水平匀速 + 竖直匀变速',
   '② 改变发射角 θ：30°、45°、60° 谁的射程最远？',
   '③ 改变初速度 v₀：射程 R 与 v₀² 成正比吗？',
   '④ 易错辨析 + 空气阻力：45° 永远最远吗？',
@@ -186,29 +202,36 @@ const HANDS_ON = {
 /* ================================================================== */
 /* 通用小工具                                                          */
 /* ================================================================== */
-function fillBg(ctx, color = '#EEF3F8') { ctx.fillStyle = color; ctx.fillRect(-360, -240, 720, 480) }
-
 function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v }
 
 function drawTopBar(ctx, title, chips, active, rightTip) {
-  txt(ctx, title, -344, -224, { color: C_INK, fs: 15.2, weight: 900 })
-  if (rightTip) txt(ctx, rightTip, 344, -224, { color: '#78909C', fs: 9.6, weight: 700, align: 'right' })
-  let x = -344
+  txt(ctx, title, L.left + 18, L.top + 28, { color: C_INK, fs: 15.6, weight: 900 })
+  if (rightTip) {
+    ctx.save()
+    ctx.font = `900 15.6px ${FONT}`
+    const tw = ctx.measureText(title).width
+    ctx.font = `700 9.8px ${FONT}`
+    const rw = ctx.measureText(rightTip).width
+    ctx.restore()
+    if (tw + rw + 28 <= L.wd - 36) txt(ctx, rightTip, L.right - 18, L.top + 28, { color: '#607D8B', fs: 9.8, weight: 700, align: 'right' })
+  }
+  let x = L.left + 18
+  const y = L.top + 40
   chips.forEach((c, i) => {
     const on = i === active
     const done = i < active
     ctx.save()
-    ctx.font = `800 9.8px ${FONT}`
-    const tw = ctx.measureText(c).width + 18
+    ctx.font = `800 10.2px ${FONT}`
+    const tw = ctx.measureText(c).width + 20
     ctx.restore()
-    rr(ctx, x, -212, tw, 18, 9)
-    ctx.fillStyle = on ? '#FFF3E0' : done ? '#E8F5E9' : '#F1F5F9'
+    rr(ctx, x, y, tw, 20, 10)
+    ctx.fillStyle = on ? '#FFF3E0' : done ? '#E8F5E9' : 'rgba(255,255,255,0.72)'
     ctx.fill()
-    ctx.strokeStyle = on ? '#FB8C00' : done ? '#A5D6A7' : '#DDE5ED'
+    ctx.strokeStyle = on ? '#FB8C00' : done ? '#A5D6A7' : '#C9D8E2'
     ctx.lineWidth = 1.1
     ctx.stroke()
-    txt(ctx, c, x + tw / 2, -202.6, { color: on ? '#E65100' : done ? '#2E7D32' : '#78909C', fs: 9.8, weight: 800, align: 'center' })
-    x += tw + 6
+    txt(ctx, c, x + tw / 2, y + 10.4, { color: on ? '#E65100' : done ? '#2E7D32' : '#607D8B', fs: 10.2, weight: 800, align: 'center' })
+    x += tw + 6.5
   })
 }
 
@@ -226,62 +249,74 @@ function cloudStage(ctx, cx, cy, s) {
   ctx.restore()
 }
 
+/** 满幅场景底图：天空、太阳、云、远山、草地、0–40 m 地面刻度（铺满整块画布） */
 function drawField(ctx) {
-  const g = ctx.createLinearGradient(0, ST.y, 0, W.oy)
-  g.addColorStop(0, '#8CCFF4')
-  g.addColorStop(0.62, '#C9E8FA')
-  g.addColorStop(1, '#E8F5FE')
+  const { left, right, top, bottom, groundY } = L
+  const g = ctx.createLinearGradient(0, top, 0, groundY)
+  g.addColorStop(0, '#6FC0EF')
+  g.addColorStop(0.58, '#BEE4FA')
+  g.addColorStop(1, '#ECF7FE')
   ctx.fillStyle = g
-  ctx.fillRect(ST.x, ST.y, ST.w, ST.h)
-  // 太阳 + 云（左上角，避开弹道）
-  ctx.fillStyle = 'rgba(255,241,118,0.9)'
+  ctx.fillRect(left, top, right - left, groundY - top)
+  // 太阳（左上角，避开弹道）
+  ctx.save()
+  const sx = left + 58
+  const sy = top + 146
+  const sg = ctx.createRadialGradient(sx, sy, 6, sx, sy, 34)
+  sg.addColorStop(0, 'rgba(255,241,118,0.95)')
+  sg.addColorStop(1, 'rgba(255,241,118,0)')
+  ctx.fillStyle = sg
   ctx.beginPath()
-  ctx.arc(ST.x + 44, ST.y + 30, 14, 0, Math.PI * 2)
+  ctx.arc(sx, sy, 34, 0, Math.PI * 2)
   ctx.fill()
-  cloudStage(ctx, -272, -72, 0.78)
-  cloudStage(ctx, -196, -92, 0.56)
-  // 远山
+  ctx.fillStyle = 'rgba(255,236,84,0.95)'
+  ctx.beginPath()
+  ctx.arc(sx, sy, 14, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+  cloudStage(ctx, left + 158, top + 124, 0.86)
+  cloudStage(ctx, left + 252, top + 152, 0.62)
+  cloudStage(ctx, left + 330, top + 170, 0.5)
+  // 远山（沿地平线铺开）
   ctx.fillStyle = '#BFE3CD'
-  ctx.beginPath()
-  ctx.ellipse(-300, W.oy, 78, 15, 0, Math.PI, Math.PI * 2)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.ellipse(-150, W.oy, 96, 21, 0, Math.PI, Math.PI * 2)
-  ctx.fill()
-  ctx.beginPath()
-  ctx.ellipse(-30, W.oy, 70, 13, 0, Math.PI, Math.PI * 2)
-  ctx.fill()
-  // 草地
-  const gg = ctx.createLinearGradient(0, W.oy, 0, ST.y + ST.h)
-  gg.addColorStop(0, '#9CCC65')
-  gg.addColorStop(1, '#6AA63A')
-  ctx.fillStyle = gg
-  ctx.fillRect(ST.x, W.oy, ST.w, ST.y + ST.h - W.oy)
-  ctx.strokeStyle = '#4E7A27'
-  ctx.lineWidth = 1.5
-  ctx.beginPath()
-  ctx.moveTo(ST.x, W.oy)
-  ctx.lineTo(ST.x + ST.w, W.oy)
-  ctx.stroke()
-  // 距离刻度（每 10 m）
-  for (let m = 10; m <= 40; m += 10) {
-    const x = wx(m)
-    ctx.strokeStyle = 'rgba(255,255,255,0.95)'
-    ctx.lineWidth = 1.2
+  const span = right - left
+  for (let i = 0; i < 6; i += 1) {
     ctx.beginPath()
-    ctx.moveTo(x, W.oy + 1)
-    ctx.lineTo(x, W.oy + 5.5)
-    ctx.stroke()
-    txt(ctx, `${m}`, x, W.oy + 10.6, { color: '#FFFFFF', fs: 7.2, align: 'center', weight: 800, font: MONO })
+    ctx.ellipse(left + 30 + i * (span / 5.4), groundY, 86 - (i % 3) * 12, 18 + (i % 2) * 8, 0, Math.PI, Math.PI * 2)
+    ctx.fill()
   }
-  txt(ctx, 'm', wx(40) + 13, W.oy + 10.6, { color: '#FFFFFF', fs: 7.2, align: 'left', weight: 800 })
+  // 草地
+  const gg = ctx.createLinearGradient(0, groundY, 0, bottom)
+  gg.addColorStop(0, '#A8D46A')
+  gg.addColorStop(1, '#5E9931')
+  ctx.fillStyle = gg
+  ctx.fillRect(left, groundY, right - left, bottom - groundY)
+  ctx.strokeStyle = '#4E7A27'
+  ctx.lineWidth = 1.8
+  ctx.beginPath()
+  ctx.moveTo(left, groundY)
+  ctx.lineTo(right, groundY)
+  ctx.stroke()
+  // 距离刻度（每 5 m 短刻、每 10 m 长刻 + 数字）
+  for (let m = 5; m <= 40; m += 5) {
+    const x = wx(m)
+    const major = m % 10 === 0
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+    ctx.lineWidth = major ? 1.3 : 1
+    ctx.beginPath()
+    ctx.moveTo(x, groundY + 1)
+    ctx.lineTo(x, groundY + (major ? 6 : 3.6))
+    ctx.stroke()
+    if (major) txt(ctx, `${m}`, x, groundY + 12.2, { color: '#FFFFFF', fs: 8.2, align: 'center', weight: 800, font: MONO })
+  }
+  txt(ctx, 'm', wx(40) + 16, groundY + 12.2, { color: '#FFFFFF', fs: 8.2, align: 'left', weight: 800 })
 }
 
-/** 舞台里的发射器（把 rig 的 7 px/m 画法缩到 6.4 px/m，O 点对齐） */
+/** 舞台里的发射器（O 点对齐世界原点；比例随世界放大约 1.2–1.3 倍并封顶，避免角度盘过大） */
 function drawStageLauncher(ctx, { deg = 45, v0 = 20, showV0 = false, ball = true, projId = 'cannonball' } = {}) {
   ctx.save()
-  ctx.translate(W.ox, W.oy)
-  const k = W.s / PM.PPC
+  ctx.translate(L.ox, L.groundY)
+  const k = Math.max(0.8, Math.min(1.3, L.s / PM.PPC))
   ctx.scale(k, k)
   ctx.translate(-PM.OX, -PM.GROUND_Y)
   drawPmLauncher(ctx, { seat: true, dial: true, ball, deg, v0, projId, showV0 })
@@ -325,11 +360,11 @@ function drawStageTrail(ctx, tr, { color, width = 2.3, dots = false, upto = null
 
 function stageFlag(ctx, R, label, color, level = 0, dx = 2) {
   const x = wx(R)
-  const h = 22 + level * 11
-  const y0 = W.oy - 1
+  const h = 24 + level * 12
+  const y0 = L.groundY - 1
   ctx.save()
   ctx.strokeStyle = '#37474F'
-  ctx.lineWidth = 1.3
+  ctx.lineWidth = 1.6
   ctx.beginPath()
   ctx.moveTo(x, y0)
   ctx.lineTo(x, y0 - h)
@@ -337,65 +372,58 @@ function stageFlag(ctx, R, label, color, level = 0, dx = 2) {
   ctx.fillStyle = color
   ctx.beginPath()
   ctx.moveTo(x, y0 - h)
-  ctx.lineTo(x + 11, y0 - h + 3.8)
-  ctx.lineTo(x, y0 - h + 7.6)
+  ctx.lineTo(x + 14, y0 - h + 4.6)
+  ctx.lineTo(x, y0 - h + 9.2)
   ctx.closePath()
   ctx.fill()
   ctx.beginPath()
-  ctx.arc(x, y0, 2.2, 0, Math.PI * 2)
+  ctx.arc(x, y0, 2.6, 0, Math.PI * 2)
   ctx.fill()
-  if (label) txt(ctx, label, Math.min(ST.x + ST.w - 22, x + dx), y0 - h - 7.5, { color, fs: 8.0, align: 'center', weight: 800, font: MONO })
+  if (label) txt(ctx, label, Math.min(L.right - 36, x + dx), y0 - h - 9, { color, fs: 9.6, align: 'center', weight: 800, font: MONO })
   ctx.restore()
 }
 
-function stageTag(ctx, text, { x = ST.x + 8, y = ST.y + 12, color = '#0D47A1', bg = 'rgba(255,255,255,0.9)', stroke = '#B3D9F2' } = {}) {
+function stageTag(ctx, text, { x = L.left + 18, y = L.top + 84, color = '#0D47A1', bg = 'rgba(255,255,255,0.9)', stroke = '#B3D9F2' } = {}) {
   ctx.save()
-  ctx.font = `800 9.2px ${FONT}`
-  const w = ctx.measureText(text).width + 16
-  rr(ctx, x, y - 9, w, 18, 9)
+  ctx.font = `800 10.4px ${FONT}`
+  const w = ctx.measureText(text).width + 20
+  rr(ctx, x, y - 10.5, w, 21, 10.5)
   ctx.fillStyle = bg
   ctx.fill()
   ctx.strokeStyle = stroke
   ctx.lineWidth = 1
   ctx.stroke()
-  txt(ctx, text, x + 8, y + 0.5, { color, fs: 9.2, weight: 800 })
+  txt(ctx, text, x + 10, y + 0.6, { color, fs: 10.4, weight: 800 })
   ctx.restore()
 }
 
-function drawStageFrame(ctx, fn) {
-  ctx.save()
-  rr(ctx, ST.x, ST.y, ST.w, ST.h, 14)
-  ctx.clip()
-  fn()
-  ctx.restore()
-  ctx.save()
-  rr(ctx, ST.x, ST.y, ST.w, ST.h, 14)
-  ctx.strokeStyle = '#D5E3EE'
-  ctx.lineWidth = 1.3
-  ctx.stroke()
-  ctx.restore()
-}
+/* 满幅场景不再需要裁切框：保留同名入口，让四个步骤的舞台段落顺序不变 */
+function drawStageFrame(ctx, fn) { fn() }
 
 function plate(ctx, lines) {
+  if (!L.rcOn) return
   const vis = lines.filter(Boolean)
-  const h = 16 + vis.length * 19.5
-  card(ctx, -342, 118, 360, h, { r: 12, stroke: '#DDE5ED' })
+  const w = Math.min(470, L.wd - 36)
+  const h = 17 + vis.length * 21
+  const x = L.left + 18
+  const y = L.bottom - 9 - h
+  card(ctx, x, y, w, h, { r: 13, stroke: '#DDE5ED', fill: 'rgba(255,255,255,0.93)' })
   vis.forEach((l, i) => {
-    txt(ctx, l.text, -326, 132 + i * 19.5, { color: l.color || '#455A64', fs: l.fs || 10, weight: l.weight || 800 })
+    txt(ctx, l.text, x + 17, y + 16 + i * 21, { color: l.color || '#455A64', fs: (l.fs || 10) + 0.5, weight: l.weight || 800 })
   })
 }
 
 function readCardBase(ctx) {
-  card(ctx, RC.x, RC.y, RC.w, RC.h, { r: 12, stroke: '#E3EAF2' })
+  card(ctx, L.rc.x, L.rc.y, L.rc.w, L.rc.h, { r: 14, stroke: '#D7E3EE', fill: 'rgba(255,255,255,0.95)' })
 }
 
 function sepH(ctx, y) {
   ctx.save()
-  ctx.strokeStyle = '#EEF2F6'
+  ctx.strokeStyle = '#E9EFF5'
   ctx.lineWidth = 1
   ctx.beginPath()
-  ctx.moveTo(RC.x + 10, y)
-  ctx.lineTo(RC.x + RC.w - 10, y)
+  ctx.moveTo(L.rc.x + 11, y)
+  ctx.lineTo(L.rc.x + L.rc.w - 11, y)
   ctx.stroke()
   ctx.restore()
 }
@@ -423,6 +451,7 @@ function step1Sim(t) {
 }
 
 function drawStep1(ctx, t) {
+  const RC = L.rc
   const { ts, phase } = step1Sim(t)
   const flying = phase === 'up' || phase === 'apex' || phase === 'down'
   const st = stateAt(TR1, ts)
@@ -430,13 +459,12 @@ function drawStep1(ctx, t) {
   const by = wy(st.y)
 
   drawStageFrame(ctx, () => {
-    drawField(ctx)
     // 影子（水平方向匀速的直观证据）
     if (phase !== 'idle') {
       ctx.save()
       ctx.fillStyle = 'rgba(38,50,56,0.28)'
       ctx.beginPath()
-      ctx.ellipse(wx(Math.min(st.x, TR1.R)), W.oy + 1.5, 6.2, 1.8, 0, 0, Math.PI * 2)
+      ctx.ellipse(wx(Math.min(st.x, TR1.R)), L.groundY + 1.8, 7.2, 2.0, 0, 0, Math.PI * 2)
       ctx.fill()
       ctx.restore()
     }
@@ -455,12 +483,12 @@ function drawStep1(ctx, t) {
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(wx(s2.x), wy(s2.y))
-        ctx.lineTo(wx(s2.x), W.oy)
+        ctx.lineTo(wx(s2.x), L.groundY)
         ctx.stroke()
         ctx.setLineDash([])
         ctx.fillStyle = C_ORANGE
         ctx.beginPath()
-        ctx.arc(wx(s2.x), W.oy, 1.9, 0, Math.PI * 2)
+        ctx.arc(wx(s2.x), L.groundY, 2.3, 0, Math.PI * 2)
         ctx.fill()
         ctx.restore()
       })
@@ -469,13 +497,13 @@ function drawStep1(ctx, t) {
     drawStageLauncher(ctx, { deg: DEFAULTS.angle, v0: DEFAULTS.v0, showV0: phase === 'idle', ball: !flying })
     // 飞行小球 + 速度矢量
     if (flying) {
-      drawPmBall(ctx, bx, by, 'cannonball', 5.6)
-      drawPmVectors(ctx, st, bx, by, { scale: 1.45 })
+      drawPmBall(ctx, bx, by, 'cannonball', 6.2)
+      drawPmVectors(ctx, st, bx, by, { scale: (1.45 * L.s) / 6.4 })
     }
     if (phase === 'landed') stageFlag(ctx, TR1.R, 'R = 40.8 m', C_ORANGE, 0)
-    // 最高点定格药丸（出现于到达最高点，落地 2 s 后收起；放在弹道上方，避开 rig 的 vy = 0 小药丸）
+    // 最高点定格药丸（出现于到达最高点，落地 2 s 后收起；锚在世界坐标 (13.44 m, 18.75 m)，位于弹道上方避开 rig 的 vy = 0 小药丸）
     if (t >= A1.asc - 0.04 && t < 7.45) {
-      tagC(ctx, -248, -18, '最高点：vy = 0，vx = 14.1 m/s ≠ 0', { bg: 'rgba(255,243,224,0.97)', stroke: '#FFB74D', color: '#BF360C', fs: 8.8, h: 19, padX: 8 })
+      tagC(ctx, wx(13.44), wy(18.75), '最高点：vy = 0，vx = 14.1 m/s ≠ 0', { bg: 'rgba(255,243,224,0.97)', stroke: '#FFB74D', color: '#BF360C', fs: 9.4, h: 20, padX: 9 })
     }
     // 顶部题注
     let cap = '停住看：水平间距相等，竖直点距先大后小'
@@ -518,6 +546,7 @@ function drawStep1(ctx, t) {
 /* 步骤 ②：改变发射角 θ（30° / 45° / 60°，v₀ = 20 m/s）                   */
 /* ================================================================== */
 function drawStep2(ctx, t) {
+  const RC = L.rc
   const sts = shotStates(t, S2_SHOTS)
   const flyingIdx = sts.findIndex((q) => q.flying)
   const nextIdx = sts.findIndex((q) => !q.done)
@@ -525,7 +554,6 @@ function drawStep2(ctx, t) {
   const flyShot = flyingIdx >= 0 ? S2_SHOTS[flyingIdx] : null
 
   drawStageFrame(ctx, () => {
-    drawField(ctx)
     S2_SHOTS.forEach((s, i) => {
       if (!sts[i].started) return
       drawStageTrail(ctx, s.tr, { color: s.color, dots: sts[i].done, upto: sts[i].tSim })
@@ -543,11 +571,11 @@ function drawStep2(ctx, t) {
     drawStageLauncher(ctx, { deg: launcherDeg, v0: 20, showV0: !flyShot, ball: !flyShot })
     if (flyShot) {
       const st = stateAt(flyShot.tr, sts[flyingIdx].tSim)
-      drawPmBall(ctx, wx(st.x), wy(st.y), 'cannonball', 5.6)
+      drawPmBall(ctx, wx(st.x), wy(st.y), 'cannonball', 6.2)
       ctx.save()
       ctx.fillStyle = 'rgba(38,50,56,0.26)'
       ctx.beginPath()
-      ctx.ellipse(wx(st.x), W.oy + 1.5, 5.4, 1.6, 0, 0, Math.PI * 2)
+      ctx.ellipse(wx(st.x), L.groundY + 1.8, 6.6, 1.9, 0, 0, Math.PI * 2)
       ctx.fill()
       ctx.restore()
     }
@@ -605,13 +633,13 @@ function drawStep2(ctx, t) {
 /* 步骤 ③：改变初速度 v₀（θ = 45°，v₀ = 10 / 15 / 20 m/s）               */
 /* ================================================================== */
 function drawStep3(ctx, t) {
+  const RC = L.rc
   const sts = shotStates(t, S3_SHOTS)
   const flyingIdx = sts.findIndex((q) => q.flying)
   const nextIdx = sts.findIndex((q) => !q.done)
   const flyShot = flyingIdx >= 0 ? S3_SHOTS[flyingIdx] : null
 
   drawStageFrame(ctx, () => {
-    drawField(ctx)
     S3_SHOTS.forEach((s, i) => {
       if (!sts[i].started) return
       drawStageTrail(ctx, s.tr, { color: s.color, dots: sts[i].done, upto: sts[i].tSim })
@@ -623,14 +651,14 @@ function drawStep3(ctx, t) {
     // 落点标签：数值写在旗杆右侧（贴着地面线，避开左侧 θ 药丸与上方弹道）
     S3_SHOTS.forEach((s, i) => {
       if (!sts[i].done) return
-      txt(ctx, `${s.tr.R.toFixed(1)} m`, wx(s.tr.R) + 5, W.oy - 11, { color: s.color, fs: 7.8, align: 'left', weight: 800, font: MONO })
+      txt(ctx, `${s.tr.R.toFixed(1)} m`, wx(s.tr.R) + 6, L.groundY - 12, { color: s.color, fs: 9.0, align: 'left', weight: 800, font: MONO })
     })
     let launcherV0 = 20
     if (flyShot) { launcherV0 = flyShot.v0 } else if (nextIdx >= 0) { launcherV0 = S3_SHOTS[nextIdx].v0 }
     drawStageLauncher(ctx, { deg: 45, v0: launcherV0, showV0: !flyShot, ball: !flyShot })
     if (flyShot) {
       const st = stateAt(flyShot.tr, sts[flyingIdx].tSim)
-      drawPmBall(ctx, wx(st.x), wy(st.y), 'cannonball', 5.6)
+      drawPmBall(ctx, wx(st.x), wy(st.y), 'cannonball', 6.2)
     }
     let cap
     if (flyShot) cap = `第 ${flyingIdx + 1} 发：v₀ = ${flyShot.v0} m/s（${S2_NAMES[flyingIdx]}）飞行中…`
@@ -644,29 +672,29 @@ function drawStep3(ctx, t) {
   readCardBase(ctx)
   txt(ctx, 'θ = 45° 不变，只改 v₀', RC.x + 10, RC.y + 15, { color: '#37474F', fs: 9.2, weight: 800 })
   sepH(ctx, RC.y + 24)
-  txt(ctx, 'v₀ (m/s)', RC.x + 10, RC.y + 33, { color: '#78909C', fs: 7.8, weight: 700 })
-  txt(ctx, 'R (m)', RC.x + 96, RC.y + 33, { color: '#78909C', fs: 7.8, weight: 700, align: 'right' })
-  txt(ctx, 'R/v₀²', RC.x + 148, RC.y + 33, { color: '#78909C', fs: 7.8, weight: 700, align: 'right' })
+  txt(ctx, 'v₀ (m/s)', RC.x + 11, RC.y + 34, { color: '#78909C', fs: 8.2, weight: 700 })
+  txt(ctx, 'R (m)', RC.x + 102, RC.y + 34, { color: '#78909C', fs: 8.2, weight: 700, align: 'right' })
+  txt(ctx, 'R/v₀²', RC.x + 159, RC.y + 34, { color: '#78909C', fs: 8.2, weight: 700, align: 'right' })
   S3_SHOTS.forEach((s, i) => {
     const q = sts[i]
-    const y0 = RC.y + 45 + i * 13.5
+    const y0 = RC.y + 47 + i * 13.8
     if (q.done) {
-      txt(ctx, `${s.v0}`, RC.x + 10, y0, { color: s.color, fs: 8.8, weight: 800, font: MONO })
-      txt(ctx, s.tr.R.toFixed(1), RC.x + 96, y0, { color: s.color, fs: 8.8, weight: 800, font: MONO, align: 'right' })
-      txt(ctx, (s.tr.R / (s.v0 * s.v0)).toFixed(3), RC.x + 148, y0, { color: C_ORANGE, fs: 8.8, weight: 800, font: MONO, align: 'right' })
+      txt(ctx, `${s.v0}`, RC.x + 11, y0, { color: s.color, fs: 9.2, weight: 800, font: MONO })
+      txt(ctx, s.tr.R.toFixed(1), RC.x + 102, y0, { color: s.color, fs: 9.2, weight: 800, font: MONO, align: 'right' })
+      txt(ctx, (s.tr.R / (s.v0 * s.v0)).toFixed(3), RC.x + 159, y0, { color: C_ORANGE, fs: 9.2, weight: 800, font: MONO, align: 'right' })
     } else {
-      txt(ctx, `${s.v0}`, RC.x + 10, y0, { color: '#90A4AE', fs: 8.8, weight: 700, font: MONO })
-      txt(ctx, q.flying ? '…' : '—', RC.x + 96, y0, { color: '#B0BEC5', fs: 8.8, weight: 700, font: MONO, align: 'right' })
-      txt(ctx, '—', RC.x + 148, y0, { color: '#B0BEC5', fs: 8.8, weight: 700, font: MONO, align: 'right' })
+      txt(ctx, `${s.v0}`, RC.x + 11, y0, { color: '#90A4AE', fs: 9.2, weight: 700, font: MONO })
+      txt(ctx, q.flying ? '…' : '—', RC.x + 102, y0, { color: '#B0BEC5', fs: 9.2, weight: 700, font: MONO, align: 'right' })
+      txt(ctx, '—', RC.x + 159, y0, { color: '#B0BEC5', fs: 9.2, weight: 700, font: MONO, align: 'right' })
     }
   })
-  sepH(ctx, RC.y + 84)
+  sepH(ctx, RC.y + 86)
   // R–v₀² 小图（v₀²: 0–400；R: 0–42 m）
-  const gx0 = RC.x + 26
-  const gy0 = RC.y + 126
-  const gw = 112
-  const gh = 34
-  txt(ctx, 'R–v₀² 图像', RC.x + 10, RC.y + 93, { color: '#546E7A', fs: 7.8, weight: 800 })
+  const gx0 = RC.x + 27
+  const gy0 = RC.y + 130
+  const gw = 118
+  const gh = 31
+  txt(ctx, 'R–v₀² 图像', RC.x + 11, RC.y + 95, { color: '#546E7A', fs: 8.2, weight: 800 })
   ctx.save()
   ctx.strokeStyle = '#B0BEC5'
   ctx.lineWidth = 1
@@ -676,7 +704,7 @@ function drawStep3(ctx, t) {
   ctx.lineTo(gx0 + gw, gy0)
   ctx.stroke()
   ctx.restore()
-  txt(ctx, 'v₀²', gx0 + gw + 12, gy0, { color: '#78909C', fs: 7.2, weight: 700, align: 'left' })
+  txt(ctx, 'v₀²', gx0 + gw + 5, gy0, { color: '#78909C', fs: 7.6, weight: 700, align: 'left' })
   const gx = (v2) => gx0 + (v2 / 400) * gw
   const gy = (R) => gy0 - (R / 42) * gh
   // 直线（三点全落地后生长）
@@ -725,15 +753,15 @@ function step4Sim(t) {
 }
 
 function drawStep4(ctx, t) {
+  const RC = L.rc
   const { ti, td } = step4Sim(t)
   const landed = t >= A4.land
   const si = stateAt(TR1, ti)
   const sd = stateAt(TRD, td)
 
   drawStageFrame(ctx, () => {
-    drawField(ctx)
-    drawStageTrail(ctx, TRD, { color: C_PURPLE, width: 2.2, dots: landed, upto: td, dash: [5, 3.4] })
-    drawStageTrail(ctx, TR1, { color: C_ORANGE, width: 2.5, dots: landed, upto: ti })
+    drawStageTrail(ctx, TRD, { color: C_PURPLE, width: 2.4, dots: landed, upto: td, dash: [5.5, 3.6] })
+    drawStageTrail(ctx, TR1, { color: C_ORANGE, width: 2.8, dots: landed, upto: ti })
     if (landed) {
       stageFlag(ctx, TRD.R, '25.5 m', C_PURPLE, 1)
       stageFlag(ctx, TR1.R, '40.8 m', C_ORANGE, 0)
@@ -741,19 +769,20 @@ function drawStep4(ctx, t) {
     drawStageLauncher(ctx, { deg: 45, v0: 20, showV0: t < A4.launch, ball: t < A4.launch, projId: 'basketball' })
     if (t >= A4.launch) {
       // 两球同屏（无阻力炮弹 / 有阻力篮球）
-      drawPmBall(ctx, wx(si.x), wy(si.y), 'cannonball', 5.4)
-      drawPmBall(ctx, wx(sd.x), wy(sd.y), 'basketball', 6.2)
+      drawPmBall(ctx, wx(si.x), wy(si.y), 'cannonball', 6.0)
+      drawPmBall(ctx, wx(sd.x), wy(sd.y), 'basketball', 7.0)
     }
     stageTag(ctx, '橙 = 无阻力 ｜ 紫 = 有阻力（篮球）', { color: '#4A148C', stroke: '#CE93D8', bg: 'rgba(243,229,245,0.92)' })
     if (landed) {
-      tagC(ctx, -258, 64, '无阻力：对称', { bg: 'rgba(255,243,224,0.95)', stroke: '#FFB74D', color: '#BF360C', fs: 8.2, h: 17, padX: 7 })
-      tagC(ctx, -268, 22, '有阻力：下落更陡', { bg: 'rgba(243,229,245,0.96)', stroke: '#AB47BC', color: '#4A148C', fs: 8.2, h: 17, padX: 7 })
+      // 「无阻力：对称」贴橙线上方；紫色「下落更陡」放在紫线下方空档（避开 θ 药丸、落点旗标与曲线）
+      tagC(ctx, wx(24.5), wy(11.9), '无阻力：对称', { bg: 'rgba(255,243,224,0.95)', stroke: '#FFB74D', color: '#BF360C', fs: 9.0, h: 18, padX: 8 })
+      tagC(ctx, wx(18.0), wy(3.4), '下落更陡', { bg: 'rgba(243,229,245,0.96)', stroke: '#AB47BC', color: '#4A148C', fs: 9.0, h: 18, padX: 8 })
     }
   })
 
   // —— 读数卡：三条易错 ——
   readCardBase(ctx)
-  txt(ctx, '⚠ 三个易错说法（θ = 45°，v₀ = 20 m/s）', RC.x + 10, RC.y + 15, { color: '#37474F', fs: 8.5, weight: 800 })
+  txt(ctx, '⚠ 三个易错说法（45°，20 m/s）', RC.x + 11, RC.y + 15, { color: '#37474F', fs: 8.8, weight: 800 })
   sepH(ctx, RC.y + 24)
   const items = [
     [A4.e1, '✗ 最高点速度为零', '✓ v = vx = 14.1 m/s（仅 vy = 0）'],
@@ -782,7 +811,7 @@ function drawStep4(ctx, t) {
 
 /* ================================================================== */
 function drawScene(ctx, step, t) {
-  fillBg(ctx, '#EEF3F8')
+  drawField(ctx)
   drawTopBar(ctx, TOP_TITLE[step], STEPS.map((x) => x.short), step, RIGHT_TIP[step])
   if (step === 0) drawStep1(ctx, t)
   else if (step === 1) drawStep2(ctx, t)
@@ -819,7 +848,7 @@ export default function ProjectileMotionScene() {
     const canvas = canvasRef.current
     if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
-    const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
+    const R = { W: 720, H: DESIGN_H, k: 1 }
     const resize = () => {
       const width = canvas.clientWidth
       const height = canvas.clientHeight
@@ -827,8 +856,12 @@ export default function ProjectileMotionScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      // 高度定标（k = h/480），设计宽随容器自适应；过窄时以最小宽 520 兜底
+      const k = Math.min(height / DESIGN_H, width / MIN_W) || 1
       R.k = k
+      R.W = width / k
+      R.H = height / k
+      L = makeLayout(R.W, R.H, width < 700)
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
     }
     resize()
@@ -1061,9 +1094,9 @@ export default function ProjectileMotionScene() {
         <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
           <div style={styles.sideScroll}>
             <div style={styles.panelHead}>
-              <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '斜抛运动仿真实验' : '⚙️ 斜抛运动仿真实验'}</div>
-                <div style={styles.panelSub}>{compact ? '运动的分解 · 45° 最大射程 · 互余角 · 空气阻力' : '仿真发射器 + 角度盘 + 弹丸 + 地面卷尺 · 等高 h = 0 · 不计阻力'}</div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5 } : null) }}>{compact ? '斜抛运动仿真实验' : '⚙️ 斜抛运动仿真实验'}</div>
+                <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '运动的分解 · 45° 最大射程 · 互余角 · 空气阻力' : '仿真发射器 + 角度盘 + 弹丸 + 地面卷尺 · 等高 h = 0 · 不计阻力'}</div>
               </div>
               <span style={styles.badge}>高一必修二</span>
             </div>
@@ -1080,9 +1113,9 @@ export default function ProjectileMotionScene() {
 
             <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
               {liveItems.map(([k, v, color]) => (
-                <div key={k} style={styles.liveItem}>
+                <div key={k} style={{ ...styles.liveItem, ...(compact ? { fontSize: 10 } : null) }}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 9.2 : 11, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 15, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: 1.35 }}>{v}</b>
                 </div>
               ))}
             </div>
@@ -1110,13 +1143,13 @@ export default function ProjectileMotionScene() {
           <div style={styles.sideFooter}>
             <button
               type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '9px 8px' } : null), ...(running ? styles.busy : null) }}
               disabled={running}
               onClick={primaryFn}
             >
               {primaryLabel}
             </button>
-            <div style={styles.footNote}>{footNote}</div>
+            <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5, marginTop: 5 } : null) }}>{footNote}</div>
           </div>
         </aside>
       </div>
@@ -1127,7 +1160,10 @@ export default function ProjectileMotionScene() {
 function Section({ title, color, children }) {
   return (
     <section style={styles.section}>
-      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={{ ...styles.sectionTitle, color }}>
+        <span style={{ ...styles.sectionBar, background: color }} />
+        <span>{title}</span>
+      </div>
       <div style={styles.sectionBody}>{children}</div>
     </section>
   )
@@ -1139,35 +1175,37 @@ const styles = {
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
-  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#EEF3F8', touchAction: 'none' },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#CFE9FA', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
-    width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
-    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)', display: 'flex', flexDirection: 'column',
+    width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
+    background: 'linear-gradient(180deg, #FFFFFF 0%, #FAFCFE 100%)', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-8px 0 24px rgba(38,50,56,0.06)', display: 'flex', flexDirection: 'column',
   },
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
-  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
-  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
-  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
-  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
-  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
-  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
-  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
-  stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
-  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
-  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
-  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
-  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
-  ol: { margin: 0, paddingLeft: 17 },
-  ul: { margin: 0, paddingLeft: 16 },
-  liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
-  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
-  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
+  badge: { fontSize: 11, fontWeight: 700, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
+  stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
+  sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
+  sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
+  sectionBody: { fontSize: 13.5, lineHeight: 1.8, color: '#37474F', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 20 },
+  ul: { margin: 0, paddingLeft: 19 },
+  liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.15fr', gap: 8, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '10px 12px', marginTop: 2, marginBottom: 4 },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr', padding: '7px 9px', gap: 6 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
-  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EC,#FFEFD6)', color: '#E65100', borderRadius: 11, padding: '12px 10px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 10px rgba(251,140,0,0.16)', lineHeight: 1.45 },
   busy: { opacity: 0.62, cursor: 'default' },
-  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
+  footNote: { marginTop: 8, fontSize: 11, lineHeight: 1.6, color: '#90A4AE', textAlign: 'left' },
 }
