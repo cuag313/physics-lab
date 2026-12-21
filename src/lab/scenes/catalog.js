@@ -782,12 +782,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'newtonThirdLaw',
     name: '牛顿第三定律（作用力与反作用力）',
-    description: '弹簧测力计对拉、小车碰撞、磁铁互吸三种方案验证F₁=-F₂',
+    description: '弹簧测力计对拉（0–5 N / 0.2 N 分度）、小车碰撞（缓冲弹簧片 F–t 镜像）、磁铁互吸/互斥三方案验证 F′ = −F：等大、反向、共线、同时',
+    objective: '探究作用力与反作用力的关系',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 2,
     grade: '高一',
-    tags: ['作用力', '反作用力', '等大反向', '弹簧测力计'],
+    tags: ['作用力', '反作用力', '等大反向', '弹簧测力计', '小车碰撞', '磁铁', '牛顿第三定律'],
     examLevel: '★★★',
   },
   {
