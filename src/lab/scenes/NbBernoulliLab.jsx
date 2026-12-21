@@ -104,8 +104,8 @@ const CFG = {
     sub: '调吹气风速 → 吹气 → 读数 → 记录',
     initMsg: '把 4 件器材按顺序装好：铁架台 → 左纸 → 右纸 → 吹气嘴。',
     installMsg: {
-      stand: '铁架台就位（横杆 + 两个长尾夹）。接着挂左纸。',
-      paperL: '左纸（10 cm × 20 cm）夹好了，自然下垂。接着挂右纸。',
+      stand: '铁架台就位（立杆 + 横杆）。接着挂左纸。',
+      paperL: '左纸（10 cm × 20 cm）上端卷成圆筒挂在横杆上，自然下垂。接着挂右纸。',
       paperR: '右纸挂好了：两张纸相距 4.0 cm 平行下垂。最后装吹气嘴。',
       nozzle: '吹气嘴接好小气泵（0–16 m/s），四件齐了！调吹气风速，点「💨 吹气」看两张纸怎么动。',
     },
@@ -249,13 +249,14 @@ function PartThumb({ kind, small }) {
     )
   }
   if (kind === 'paperL' || kind === 'paperR') {
+    // NB 同款：白纸上端卷成圆筒（斜二测）
     return (
       <svg {...common}>
-        <rect x="25" y="3" width="14" height="7" rx="1.4" fill="#2e3740" />
-        <rect x="27" y="4.6" width="10" height="2.6" rx="0.8" fill="#f6f6f2" />
-        <path d="M22 10 H42 L42 41 H22 Z" fill="#fffef6" stroke="#8d8468" strokeWidth="1.3" />
-        <line x1="25" y1="19" x2="39" y2="19" stroke="#cfd8dc" strokeWidth="0.8" />
-        <line x1="25" y1="26" x2="39" y2="26" stroke="#cfd8dc" strokeWidth="0.8" />
+        <path d="M22 6 H36.5 V32.5 L22 21.5 Z" fill="#fbfcfc" stroke="#8f9eaa" strokeWidth="1.2" />
+        <path d="M26 9.5 L26 24" stroke="#e2e9ee" strokeWidth="1.2" />
+        <line x1="22" y1="6" x2="36.5" y2="17" stroke="#aab6bf" strokeWidth="5" strokeLinecap="round" />
+        <line x1="22.6" y1="5" x2="36" y2="15.4" stroke="#f5f8fa" strokeWidth="1.3" strokeLinecap="round" />
+        <circle cx="36.5" cy="17" r="2.5" fill="#cfd8de" stroke="#6e7a84" strokeWidth="0.8" />
       </svg>
     )
   }

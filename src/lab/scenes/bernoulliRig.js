@@ -8,7 +8,8 @@
  *   B wing  机翼升力（风洞/电风扇）PPC = 5.0 px/cm：机翼弦长 10 cm = 50 px、展向 3D 拉伸 25 cm、
  *           托盘测力计（读数 N = G − F）、风速计（0.0–12.0 m/s）、上红下蓝流线
  *   C paper 吹纸实验（气体射流）PPC = 6.0 px/cm：纸条 10×20 cm = 60×120 px、初始间距 4 cm = 24 px、
- *           铁架台 + 长尾夹 + 吹气嘴（接小气泵）、U 形微压计（液柱差放大 4× 显示，仅示意）
+ *           铁架台（横杆）+ NB 同款斜二测白纸（上端卷成圆筒挂在横杆上，吹气时向中间弯曲靠拢）
+ *           + 吹气嘴（接小气泵）、U 形微压计（液柱差放大 4× 显示，仅示意）
  *
  * 所有读数来自模型函数实参（st），本文件只负责画；小位移/小液柱差有放大的地方都在标注里写明。
  */
@@ -1062,29 +1063,36 @@ export const PAPER_PPC = 6.0
 export const PAPER_BENCH_Y = 196
 export const PAPER_STAND = { baseX0: -302, baseX1: -166, baseY0: 184, baseY1: 198, rodX: -238, rodW: 9, rodTop: -130, barX0: -252, barX1: -52, barY: -100, barH: 7 }
 export const PAPER_GAP_CX = -150
-export const PAPER_TOP_Y = -92
-export const PAPER_BOT_Y = 28
 export const PAPER_W_PX = 60
+export const PAPER_H_PX = 120 // 纸高 20 cm（竖直真实长度）
+export const PAPER_OBL = { wx: 34, wy: 49 } // 斜二测：纸宽 10 cm 的屏幕投影（向右下 ≈55°，NB 同款观感）
+export const PAPER_TOP_Y = -98 // 卷筒后端点（左上）中心 y；前端点 = (x + wx, y + wy)
+export const PAPER_BOT_Y = PAPER_TOP_Y + PAPER_H_PX // 22：后侧下角 y；前侧下角 = 22 + wy = 71
 export const PAPER_GAP0_PX = 24
-export const PAPER_CL = -192
-export const PAPER_CR = -108
+// 左纸后边 x = −196（前面 −162），右纸后边 x = −138（前面 −104），纸间 24 px = 4.0 cm
+export const PAPER_LEFT_X = PAPER_GAP_CX - PAPER_GAP0_PX / 2 - PAPER_OBL.wx
+export const PAPER_RIGHT_X = PAPER_GAP_CX + PAPER_GAP0_PX / 2
+export const PAPER_CL = PAPER_LEFT_X + PAPER_OBL.wx / 2
+export const PAPER_CR = PAPER_RIGHT_X + PAPER_OBL.wx / 2
+export const PAPER_ROLL_R = 3.4
 export const PAPER_NOZZLE = { x: -150, tipY: -116, coneTop: -136, collarTop: -148 }
 export const PAPER_HOSE_Y = -157
 export const PAPER_UTUBE = { xL: 190, xR: 222, top: 8, botY: 116, r: 16, baseY: 62, mag: 4 }
 export const PAPER_PUMP = { x0: 276, x1: 342, y0: 122, y1: 196 }
-export const PAPER_MAX_IN_PX = 9
+export const PAPER_MAX_IN_PX = 10.8 // 每张纸下端最大内移（两纸下端间距 24 → 2.4 px，几乎相贴）
+export const PAPER_BEND_P = 0.62 // closeFrac → 内移比例的幂指数（低风速也看得出靠拢）
 
 export const PAPER_ORDER = ['stand', 'paperL', 'paperR', 'nozzle']
 export const PAPER_PART_INFO = {
-  stand: { name: '铁架台', tip: '横杆 + 两个长尾夹，把两张纸竖直悬挂起来' },
-  paperL: { name: '左纸', tip: '10 cm × 20 cm 纸条，上端夹在横杆上，自然下垂' },
+  stand: { name: '铁架台', tip: '立杆 + 横杆，把两张卷好的纸挂在横杆上' },
+  paperL: { name: '左纸', tip: '10 cm × 20 cm 白纸，上端卷成圆筒挂在横杆上，自然下垂' },
   paperR: { name: '右纸', tip: '与左纸相距 4.0 cm 平行悬挂' },
   nozzle: { name: '吹气嘴', tip: '接小气泵（0–16 m/s），悬在两纸正中上方，向下吹气' },
 }
 export const PAPER_GHOSTS = {
   stand: { x: -306, y: -134, w: 64, h: 334, txt: '铁架台' },
-  paperL: { x: -226, y: -96, w: 64, h: 130, txt: '左纸' },
-  paperR: { x: -142, y: -96, w: 64, h: 130, txt: '右纸' },
+  paperL: { x: -204, y: -106, w: 46, h: 182, txt: '左纸' },
+  paperR: { x: -144, y: -106, w: 46, h: 182, txt: '右纸' },
   nozzle: { x: -180, y: -152, w: 60, h: 52, txt: '吹气嘴' },
 }
 
@@ -1158,101 +1166,146 @@ function drawRetortStand(ctx) {
   ctx.fill()
 }
 
-/* 长尾夹 */
-function drawBinderClip(ctx, x, y) {
-  // 夹身
-  const g = ctx.createLinearGradient(0, y - 8, 0, y + 10)
-  g.addColorStop(0, '#545F6A')
-  g.addColorStop(0.45, '#2E3740')
-  g.addColorStop(1, '#1A2127')
-  rr(ctx, x - 9, y - 8, 18, 16, 2.5)
-  ctx.fillStyle = g
-  ctx.fill()
-  ctx.strokeStyle = '#11171C'
-  ctx.lineWidth = 0.9
-  ctx.stroke()
-  // 白色标签条
-  rr(ctx, x - 6.5, y - 5, 13, 6, 1.2)
-  ctx.fillStyle = '#F6F6F2'
-  ctx.fill()
-  // 钢丝手柄（向上翻开）
-  ctx.strokeStyle = '#9AA7B2'
-  ctx.lineWidth = 1.5
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(x - 5.5, y - 8)
-  ctx.bezierCurveTo(x - 8, y - 18, x + 8, y - 18, x + 5.5, y - 8)
-  ctx.stroke()
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)'
-  ctx.lineWidth = 0.6
-  ctx.beginPath()
-  ctx.moveTo(x - 5.5, y - 8.2)
-  ctx.bezierCurveTo(x - 7.4, y - 16.6, x + 3, y - 17.4, x + 5, y - 12)
-  ctx.stroke()
+/* 吹纸台：NB 同款斜二测白纸 + 上端卷筒
+ * cx0：纸后边（左上）的 x；dir：+1 左纸（向内 = +x）、−1 右纸（向内 = −x）
+ * D：纸下端内移量（px，0 = 自然下垂）；u∈[0,1] 沿纸宽（后→前），s∈[0,1] 沿纸高（上→下） */
+function paperPoint(cx0, dir, D, u, s) {
+  const { wx, wy } = PAPER_OBL
+  const b = D * Math.pow(s, 1.7) // 上端卷住不动，越往下越向纸间弯
+  return { x: cx0 + u * wx + dir * b, y: PAPER_TOP_Y + u * wy + s * PAPER_H_PX - 0.16 * b }
 }
 
-/* 一张纸：以纸面中心线为参照，top 在横杆下方，下端向内偏移 inPx（正 = 向纸间靠拢） */
-function drawPaperSheet(ctx, c, dir, inPx, glow = 0) {
-  // dir：−1 = 左纸向内 = 向右；+1 = 右纸向内 = 向左
-  const half = PAPER_W_PX / 2
-  const yT = PAPER_TOP_Y
-  const yB = PAPER_BOT_Y
-  const inw = inPx // 向内为正位移量（px）
-  // 左边缘（外侧）、右边缘（外侧）
-  const xoL = c - half // 外侧边（远离纸间）
-  const xiL = c + half // 纸间侧边
-  const xo = dir < 0 ? xoL : xiL // 外侧边
-  const xi = dir < 0 ? xiL : xoL // 靠纸间一侧的边
-  // 外侧边位移略小（纸略弯）
-  const outIn = inw * 0.72
-  const path = () => {
+/* 上端卷成的圆筒（纸卷在细杆上），沿纸的上边斜放；近端有圆盖 */
+function drawPaperRoll(ctx, cx0) {
+  const { wx, wy } = PAPER_OBL
+  const x0 = cx0
+  const y0 = PAPER_TOP_Y
+  const x1 = cx0 + wx
+  const y1 = y0 + wy
+  const r = PAPER_ROLL_R
+  const len = Math.hypot(wx, wy)
+  const nx = -wy / len // 垂直轴向、指向左下
+  const ny = wx / len
+  ctx.save()
+  ctx.lineCap = 'round'
+  // 卷筒投在纸面上的软影
+  ctx.strokeStyle = 'rgba(70,86,100,0.16)'
+  ctx.lineWidth = r * 2 + 1.6
+  ctx.beginPath()
+  ctx.moveTo(x0 + 0.9, y0 + 2.4)
+  ctx.lineTo(x1 + 0.9, y1 + 2.4)
+  ctx.stroke()
+  // 柱身（沿轴向的圆柱渐变：左暗 → 上高光 → 右暗）
+  const g = ctx.createLinearGradient(x0 + nx * r, y0 + ny * r, x0 - nx * r, y0 - ny * r)
+  g.addColorStop(0, '#6F7C87')
+  g.addColorStop(0.22, '#A8B4BD')
+  g.addColorStop(0.48, '#F7F9FA')
+  g.addColorStop(0.72, '#C9D2D9')
+  g.addColorStop(1, '#7B8791')
+  ctx.strokeStyle = g
+  ctx.lineWidth = r * 2
+  ctx.beginPath()
+  ctx.moveTo(x0, y0)
+  ctx.lineTo(x1, y1)
+  ctx.stroke()
+  // 卷纸接缝（极细暗线，表现卷起来的纸边）
+  ctx.strokeStyle = 'rgba(86,100,114,0.42)'
+  ctx.lineWidth = 0.7
+  ctx.beginPath()
+  ctx.moveTo(x0 + 2.4 + nx * r * 0.5, y0 + 3.4 + ny * r * 0.5)
+  ctx.lineTo(x1 - 2.2 + nx * r * 0.5, y1 - 3.1 + ny * r * 0.5)
+  ctx.stroke()
+  // 远端圆头
+  ctx.beginPath()
+  ctx.arc(x0, y0, r, 0, Math.PI * 2)
+  ctx.fillStyle = '#9BA7B0'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(72,86,98,0.7)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  // 近端圆盖
+  const gc = ctx.createRadialGradient(x1 - r * 0.35, y1 - r * 0.4, r * 0.15, x1, y1, r)
+  gc.addColorStop(0, '#FBFCFD')
+  gc.addColorStop(0.55, '#C7D0D7')
+  gc.addColorStop(1, '#7E8B95')
+  ctx.beginPath()
+  ctx.arc(x1, y1, r, 0, Math.PI * 2)
+  ctx.fillStyle = gc
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(72,86,98,0.75)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  ctx.restore()
+}
+
+/* 一张白纸：斜二测平行四边形（竖边 + 斜上/下边），吹气时下端向纸间弯曲 */
+function drawPaperSheet(ctx, cx0, dir, D, glow = 0) {
+  const N = 16
+  const pt = (u, s) => paperPoint(cx0, dir, D, u, s)
+  const trace = () => {
     ctx.beginPath()
-    ctx.moveTo(xo, yT)
-    ctx.lineTo(xi, yT)
-    ctx.bezierCurveTo(xi + outIn * 0.18, yT + 42, xi + inw * 0.5, yB - 36, xi + inw, yB - 1)
-    ctx.lineTo(xo + outIn, yB - 1)
-    ctx.bezierCurveTo(xo + outIn * 0.5, yB - 38, xo + outIn * 0.16, yT + 44, xo, yT)
+    let p = pt(0, 0)
+    ctx.moveTo(p.x, p.y)
+    p = pt(1, 0)
+    ctx.lineTo(p.x, p.y) // 上边（卷在圆筒上）
+    for (let i = 1; i <= N; i += 1) { p = pt(1, i / N); ctx.lineTo(p.x, p.y) } // 近（右）竖边
+    p = pt(0, 1)
+    ctx.lineTo(p.x, p.y) // 下边（自由端）
+    for (let i = N - 1; i >= 1; i -= 1) { p = pt(0, i / N); ctx.lineTo(p.x, p.y) } // 远（左）竖边
     ctx.closePath()
   }
-  // 淡淡的桌面阴影
+  // 纸面：白，沿纸宽有极淡明暗（远边偏冷灰、近边亮白）
   ctx.save()
-  path()
-  const g = ctx.createLinearGradient(0, yT, 0, yB)
-  g.addColorStop(0, '#FFFEF9')
-  g.addColorStop(0.55, '#F6F2E6')
-  g.addColorStop(1, '#E8E2D0')
-  ctx.fillStyle = g
-  ctx.shadowColor = 'rgba(60,70,80,0.22)'
-  ctx.shadowBlur = 5 + glow * 4
-  ctx.shadowOffsetX = 2
-  ctx.shadowOffsetY = 2
+  trace()
+  const a = pt(0, 0.45)
+  const b = pt(1, 0.45)
+  const gw = ctx.createLinearGradient(a.x, a.y, b.x, b.y)
+  gw.addColorStop(0, '#E7EDF2')
+  gw.addColorStop(0.4, '#F9FAFA')
+  gw.addColorStop(0.75, '#FFFFFF')
+  gw.addColorStop(1, '#EEF1F1')
+  ctx.fillStyle = gw
+  ctx.shadowColor = 'rgba(60,78,94,0.24)'
+  ctx.shadowBlur = 4 + glow * 4
+  ctx.shadowOffsetX = 1.6
+  ctx.shadowOffsetY = 2.2
   ctx.fill()
   ctx.restore()
-  // 纸面淡横线
+  // 竖向明暗：卷筒下方有一道软影，纸下部略暗
   ctx.save()
-  path()
+  trace()
   ctx.clip()
-  ctx.strokeStyle = 'rgba(150,170,185,0.22)'
-  ctx.lineWidth = 0.8
-  for (let i = 1; i <= 5; i += 1) {
-    const yy = yT + i * 20
-    ctx.beginPath()
-    ctx.moveTo(xo - 4, yy)
-    ctx.lineTo(xo + 70, yy + (dir < 0 ? 1 : -1) * 0.5)
-    ctx.stroke()
-  }
+  const ta = pt(0.5, 0)
+  const tb = pt(0.5, 1)
+  const gv = ctx.createLinearGradient(ta.x, ta.y, tb.x, tb.y)
+  gv.addColorStop(0, 'rgba(70,86,100,0.20)')
+  gv.addColorStop(0.12, 'rgba(70,86,100,0.03)')
+  gv.addColorStop(0.7, 'rgba(120,135,150,0)')
+  gv.addColorStop(1, 'rgba(120,135,150,0.10)')
+  ctx.fillStyle = gv
+  ctx.fillRect(-360, -240, 720, 480)
   ctx.restore()
-  // 边线
-  path()
-  ctx.strokeStyle = 'rgba(128,120,96,0.6)'
+  // 轮廓
+  trace()
+  ctx.strokeStyle = 'rgba(118,134,148,0.62)'
   ctx.lineWidth = 1
   ctx.stroke()
-  // 纸间那一条边加重一点（让靠拢更清楚）
+  // 下边（自由端）加重一点：强调纸很薄、有边
+  const b1 = pt(1, 1)
+  const b0 = pt(0, 1)
   ctx.beginPath()
-  ctx.moveTo(xi, yT)
-  ctx.bezierCurveTo(xi + outIn * 0.18, yT + 42, xi + inw * 0.5, yB - 36, xi + inw, yB - 1)
-  ctx.strokeStyle = 'rgba(90,104,116,0.65)'
+  ctx.moveTo(b1.x, b1.y)
+  ctx.lineTo(b0.x, b0.y)
+  ctx.strokeStyle = 'rgba(86,100,114,0.75)'
   ctx.lineWidth = 1.1
+  ctx.stroke()
+  // 近（右）竖边再压一道淡线
+  const t1 = pt(1, 0)
+  ctx.beginPath()
+  ctx.moveTo(t1.x, t1.y)
+  for (let i = 1; i <= N; i += 1) { const p = pt(1, i / N); ctx.lineTo(p.x, p.y) }
+  ctx.strokeStyle = 'rgba(118,134,148,0.45)'
+  ctx.lineWidth = 1
   ctx.stroke()
 }
 
@@ -1360,7 +1413,7 @@ function drawAirJet(ctx, blow, v, t) {
   if (blow <= 0.02) return
   const x = PAPER_NOZZLE.x
   const yTop = PAPER_NOZZLE.tipY + 1
-  const yBot = PAPER_BOT_Y + 2
+  const yBot = PAPER_BOT_Y + PAPER_OBL.wy * 0.62 // 到弯曲后的纸下端中部（≈52）
   const len = yBot - yTop
   ctx.save()
   // 气流柱（淡蓝）
@@ -1510,29 +1563,34 @@ function drawUTube(ctx, st, blowK) {
 export function drawPaperScene(ctx, st, o = {}) {
   const { parts = { stand: true, paperL: true, paperR: true, nozzle: true }, blow = 1, t = 0, showLabels = true, showFoot = true } = o
   const k = Math.max(0, Math.min(1, blow))
-  const inPx = PAPER_MAX_IN_PX * st.closeFrac * k
+  const cf = Math.max(0, Math.min(1, st.closeFrac))
+  // 靠拢弯曲量：幂指数 0.62 → 低风速也看得出（v=10 时下端间距约减半）；最大时两纸下端几乎相贴
+  const flut = 1 + 0.035 * Math.sin(t * 19) * k
+  const inPx = PAPER_MAX_IN_PX * Math.pow(cf, PAPER_BEND_P) * k * flut
 
   drawLabWall(ctx, PAPER_BENCH_Y)
   drawBench(ctx, PAPER_BENCH_Y)
 
   drawUTube(ctx, st, k)
   if (parts.nozzle) drawNozzleAndHose(ctx, parts.stand && parts.paperL && parts.paperR ? k : 0)
-  if (parts.stand) {
-    drawRetortStand(ctx)
-    // 长尾夹（夹住已装好的纸）
-    if (parts.paperL) drawBinderClip(ctx, PAPER_CL, PAPER_STAND.barY + 2)
-    if (parts.paperR) drawBinderClip(ctx, PAPER_CR, PAPER_STAND.barY + 2)
+  if (parts.stand) drawRetortStand(ctx)
+  // NB 同款：白纸上端卷成圆筒挂在横杆上（左纸向内 = +x，右纸向内 = −x）
+  if (parts.paperL) {
+    drawPaperSheet(ctx, PAPER_LEFT_X, 1, inPx, k)
+    drawPaperRoll(ctx, PAPER_LEFT_X)
   }
-  if (parts.paperL) drawPaperSheet(ctx, PAPER_CL, -1, inPx, k)
-  if (parts.paperR) drawPaperSheet(ctx, PAPER_CR, 1, inPx, k)
+  if (parts.paperR) {
+    drawPaperSheet(ctx, PAPER_RIGHT_X, -1, inPx, k)
+    drawPaperRoll(ctx, PAPER_RIGHT_X)
+  }
   if (parts.nozzle && parts.stand && parts.paperL && parts.paperR) drawAirJet(ctx, k, st.v, t)
 
   /* ---------- 标注 ---------- */
   if (showLabels) {
     if (parts.nozzle && k > 0.04) {
-      // 两侧向内的压力箭头（外侧压强大）
-      const yA = -26
-      const len = 15 + 11 * st.closeFrac * k
+      // 两侧向内的压力箭头（外侧压强大）：左纸外边 = 后竖边（x = PAPER_LEFT_X），右纸外边 = 前竖边（x = PAPER_RIGHT_X + wx）
+      const yA = 2
+      const len = 15 + 11 * cf * k
       ctx.save()
       ctx.strokeStyle = '#1565C0'
       ctx.fillStyle = '#1565C0'
@@ -1540,7 +1598,7 @@ export function drawPaperScene(ctx, st, o = {}) {
       ctx.lineCap = 'round'
       ctx.globalAlpha = Math.min(1, k * 1.6)
       // 左：向右
-      const xL0 = PAPER_CL - PAPER_W_PX / 2 - 4
+      const xL0 = PAPER_LEFT_X - 3
       ctx.beginPath()
       ctx.moveTo(xL0 - len, yA)
       ctx.lineTo(xL0 - 3, yA)
@@ -1552,7 +1610,7 @@ export function drawPaperScene(ctx, st, o = {}) {
       ctx.closePath()
       ctx.fill()
       // 右：向左
-      const xR0 = PAPER_CR + PAPER_W_PX / 2 + 4
+      const xR0 = PAPER_RIGHT_X + PAPER_OBL.wx + 3
       ctx.beginPath()
       ctx.moveTo(xR0 + len, yA)
       ctx.lineTo(xR0 + 3, yA)
@@ -1564,9 +1622,11 @@ export function drawPaperScene(ctx, st, o = {}) {
       ctx.closePath()
       ctx.fill()
       ctx.restore()
-      txt(ctx, '外侧压强大', xL0 - len - 2, yA - 14, { color: '#14508F', fs: 8.8, weight: 800, align: 'center' })
-      txt(ctx, '外侧压强大', xR0 + len + 2, yA - 14, { color: '#14508F', fs: 8.8, weight: 800, align: 'center' })
-      tagC(ctx, PAPER_GAP_CX, 50, '纸间流速大、压强小', {
+      tagC(ctx, xL0 - len - 30, yA, '外侧压强大', {
+        bg: 'rgba(255,255,255,0.95)', stroke: '#BBD3E8', color: '#14508F', fs: 8.4, h: 17, padX: 6,
+      })
+      txt(ctx, '外侧压强大', xR0 + len + 28, yA + 3, { color: '#14508F', fs: 8.8, weight: 800, align: 'center' })
+      tagC(ctx, PAPER_GAP_CX, 92, '纸间流速大、压强小', {
         bg: 'rgba(255,243,224,0.97)', stroke: '#F0A858', color: '#A84300', fs: 9, h: 19, padX: 10,
       })
     }
