@@ -147,6 +147,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'pulleyEfficiency',
     name: '测量滑轮组机械效率',
+    objective: '测量滑轮组提升重物时的机械效率',
     description: '测量滑轮组的机械效率，分析影响效率的因素',
     category: 'mechanics',
     subCategory: '初中力学',
