@@ -123,6 +123,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'floatSink',
     name: '物体的浮沉条件',
+    objective: '探究物体浮沉条件与密度关系',
     description: '探究漂浮、悬浮、下沉的条件：比较物体密度与液体密度',
     category: 'mechanics',
     subCategory: '初中力学',
