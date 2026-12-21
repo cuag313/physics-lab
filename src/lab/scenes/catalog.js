@@ -109,13 +109,14 @@ export const EXPERIMENT_CATALOG = [
   },
   {
     key: 'archimedesPrinciple',
-    name: '浮力综合实验',
-    description: '控制变量法探究浮力因素（ρ液、V排）+ 验证阿基米德原理F浮=G排',
+    name: '阿基米德原理',
+    objective: '探究浮力大小与排开液体重力的关系',
+    description: '称重法 + 溢水杯验证 F浮 = G排 + 控制变量（ρ液、V排）+ 易错辨析',
     category: 'mechanics',
     subCategory: '初中力学',
     difficulty: 3,
-    grade: '九年级',
-    tags: ['阿基米德', '称重法', '步骤排序'],
+    grade: '八年级',
+    tags: ['阿基米德原理', '称重法', '溢水杯', '控制变量'],
     examLevel: '★★★',
   },
 

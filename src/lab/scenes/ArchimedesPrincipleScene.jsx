@@ -1,1209 +1,973 @@
 /**
- * ArchimedesPrincipleScene — 浮力综合实验（双Tab）
+ * ArchimedesPrincipleScene.jsx — 阿基米德原理（探究浮力的大小与排开液体所受重力的关系）
  *
- * Tab1: 探究浮力因素（控制变量法）
- *   - 改变V排 / 改变ρ液 模式切换
- *   - 滑块调节物体体积（50-500cm³）
- *   - 物体密度参数（默认2700铝）
- *   - 5种液体（酒精、食用油、水、盐水、水银）
- *   - 物体大小随体积变化
- *   - G = ρ_obj × V × g
- *   - 知识卡：控制变量法
- *
- * Tab2: 验证阿基米德原理（F浮=G排）
- *   - 滑块调节物体质量（0.1-2kg）
- *   - 3种液体（水、盐水、酒精）
- *   - 数据面板显示 G、F拉、F浮、G排，验证F浮=G排
- *   - 知识卡：浮力只跟V排有关，跟深度无关
- *
- * 共享：烧杯、弹簧测力计、物体、力箭头、拖拽交互、数据记录表、状态栏
- *
- * 物理规则：F浮 = ρ液 × g × V排
+ * 力学第 9 项 · 初中力学 · 八年级下 · 【样板结构】SceneShell 双 Tab：
+ *   Tab1「📊 实验演示」：四步演示（① 称重法 → ② 溢水杯验证 → ③ 控制变量 → ④ 易错辨析）
+ *     · 对标抖音同知识点实验视频：先出钩子问题 → 演示 → 读数 → 结论；步骤条 chips 在画布顶部
+ *     · 右侧栏六栏 RichText（**加粗** 关键数字/结论）：实验目的 / 原理 / 器材 / 操作步骤 / 注意事项 / 实验结论
+ *   Tab2「🔧 自己动手」：NbArchimedesLab（写实实验台 5 件装配 + 四步测量 + 记录 + 结论闸门）
+ * 口径全部来自 archimedesModel.js；画法来自 archimedesRig.js（与 Tab2 共用）。
  */
+import React, { useEffect, useRef, useState } from 'react'
+import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
+import NbArchimedesLab from './NbArchimedesLab'
+import { archState, formatN } from './archimedesModel'
+import {
+  drawArchScene, drawNotFullSketch, drawWetBucketSketch, drawTouchSketch,
+  blockDimsPx, blockTopY, ARCH_DYN, ARCH_CUP, ARCH_BENCH_Y, ARCH_BLOCK_HOME_X, ARCH_BUCKET, ARCH_HOOK_Y,
+} from './archimedesRig'
+import { card, txt, rr } from './densityRig'
 
-import { useRef, useEffect, useState, useCallback } from 'react'
+const DESIGN_W = 720
+const DESIGN_H = 480
+const FONT = 'system-ui, "PingFang SC", "Microsoft YaHei", sans-serif'
+const MONO = 'Consolas, "Courier New", monospace'
+const C_RED = '#C62828'
+const C_BLUE = '#1565C0'
+const C_TEAL = '#00695C'
+const C_ORANGE = '#E65100'
+const C_GREEN = '#2E7D32'
+const C_PURPLE = '#6A1B9A'
 
-const G = 9.8
+const ALL = { stand: true, dyn: true, cup: true, bucket: true, block: true }
 
-/* ═══════════════════════════════════════════════════════════
- *  液体选项（Tab1用5种，Tab2用3种）
- * ═══════════════════════════════════════════════════════════ */
-const ALL_LIQUIDS = {
-  alcohol:   { name: '酒精',   density: 800,   color: 'rgba(201,177,232,0.35)' },
-  oil:       { name: '食用油', density: 920,   color: 'rgba(245,222,179,0.40)' },
-  water:     { name: '水',     density: 1000,  color: 'rgba(126,200,227,0.45)' },
-  saltwater: { name: '盐水',   density: 1100,  color: 'rgba(168,216,168,0.45)' },
-  mercury:   { name: '水银',   density: 13600, color: 'rgba(184,184,184,0.70)' },
+/* 步骤③ 控制变量阶段表（只改一个量） */
+const S2 = [
+  { liquid: 'water', block: 'alu100', im: 1, depth: 0, tag: '水·铝块·浸没' },
+  { liquid: 'water', block: 'alu100', im: 0.5, depth: 0, tag: '水·铝块·浸入一半' },
+  { liquid: 'water', block: 'alu100', im: 1, depth: 10, tag: '水·铝块·更深' },
+  { liquid: 'alcohol', block: 'alu100', im: 1, depth: 0, tag: '酒精·铝块·浸没' },
+  { liquid: 'brine', block: 'alu100', im: 1, depth: 0, tag: '盐水·铝块·浸没' },
+  { liquid: 'water', block: 'alu150', im: 1, depth: 0, tag: '水·大铝块·浸没' },
+  { liquid: 'water', block: 'iron50', im: 1, depth: 0, tag: '水·铁块·浸没' },
+]
+const STEP1_SD = 2.2 // 步骤②每档时长（s）
+const STEP2_SD = 1.9 // 步骤③每档时长（s）
+const DUR = [4.6, STEP1_SD * 4 + 0.2, STEP2_SD * S2.length + 0.2, 5.6]
+
+/* ---------------- 音效（失败静默） ---------------- */
+let audioCtx = null
+function ensureAudio() {
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext
+      if (AC) audioCtx = new AC()
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume()
+  } catch { /* ignore */ }
+}
+function ding(vol = 1) {
+  try {
+    ensureAudio()
+    if (!audioCtx) return
+    const mk = (freq, t0, dur) => {
+      const o = audioCtx.createOscillator()
+      const g = audioCtx.createGain()
+      o.type = 'sine'
+      o.frequency.value = freq
+      g.gain.setValueAtTime(0.07 * vol, audioCtx.currentTime + t0)
+      g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + t0 + dur)
+      o.connect(g)
+      g.connect(audioCtx.destination)
+      o.start(audioCtx.currentTime + t0)
+      o.stop(audioCtx.currentTime + t0 + dur)
+    }
+    mk(1568, 0, 0.16)
+    mk(2093, 0.07, 0.22)
+  } catch { /* ignore */ }
 }
 
-const TAB1_LIQUIDS = ALL_LIQUIDS
-const TAB2_LIQUIDS = { water: ALL_LIQUIDS.water, saltwater: ALL_LIQUIDS.saltwater, alcohol: ALL_LIQUIDS.alcohol }
-
-/* ═══════════════════════════════════════════════════════════
- *  烧杯布局常量
- * ═══════════════════════════════════════════════════════════ */
-const BEAKER = {
-  topRatio: 0.28,
-  widthRatio: 0.20,
-  heightRatio: 0.44,
-  liquidRatio: 0.70,
-  wallThick: 4,
+/* ---------------- 侧栏文案（RichText：**加粗**，简练、关键数字醒目） ---------------- */
+const LESSON = {
+  purpose: '探究**浮力的大小**跟什么因素有关，并用实验验证**阿基米德原理**：F浮 = G排。',
+  principle: '**称重法**：物块在空气中重 G，浸在液体中时测力计示数为 F示 → 浮力 **F浮 = G − F示**，方向**竖直向上**。\n**阿基米德原理**：浸在液体中的物体受到向上的浮力，浮力的大小等于它排开的液体所受的重力：**F浮 = G排 = ρ液·g·V排**。\n**溢水杯 + 小桶**：溢水杯装满到溢水口，物块浸没时排开的水全部流入小桶 → **G排 = G总 − G桶**，再与 F浮 比较。',
+  apparatus: '**弹簧测力计**（0–5 N，分度 0.2 N）、**物块**（铝块 100 cm³ / 大铝块 150 cm³ / 铁块 50 cm³）、**溢水杯**、**小桶**、**铁架台**、细线；液体：**水、酒精、盐水**。',
 }
 
-const ARROW_SCALE = 35
+const STEPS = [
+  { short: '① 称重法', name: '称重法' },
+  { short: '② 溢水杯验证', name: '溢水杯验证' },
+  { short: '③ 控制变量', name: '控制变量' },
+  { short: '④ 易错辨析', name: '易错辨析' },
+]
 
-export default function ArchimedesPrincipleScene() {
-  const canvasRef = useRef(null)
-  const animRef = useRef(null)
+const TOP_TITLE = [
+  '① 称重法：浸没水中，示数为什么变小？',
+  '② 溢水杯验证：F浮 等于排开的水重吗？',
+  '③ 控制变量：F浮 由什么决定？',
+  '④ 易错辨析：三个验证失败的原因',
+]
+const RIGHT_TIP = ['八年级下 · 阿基米德原理', '规范顺序：G → G桶 → 浸没读 F示 → G总', '控制变量：只改 ρ液 或 V排', '自检：装满 · 不碰底壁 · 桶要干']
 
-  const sim = useRef({
-    // 共享状态
-    objectY: 0,
-    liquidType: 'water',
-    liquidDensity: 1000,
-    beakerTop: 280, beakerH: 380,
-    animPhase: 0,
-    submerged: false,
+const STEP_GUIDE = [
+  [
+    '在**空气中**用弹簧测力计测出铝块的重力：G = **2.70 N**。',
+    '把铝块**浸没**在水中（不碰杯底、杯壁），测力计示数变为 F示 = **1.70 N**——示数**变小**了。',
+    '水给铝块一个向上的浮力，称重法：**F浮 = G − F示 = 2.70 N − 1.70 N = 1.00 N**。',
+  ],
+  [
+    '① 在空气中测出铝块重力 **G = 2.70 N**；② 测出空小桶重力 **G桶 = 0.30 N**。',
+    '③ 溢水杯**装满水**（水面与溢水口齐平），铝块浸没水中，溢出的水全部流入小桶，读出 F示 = **1.70 N** → F浮 = **1.00 N**。',
+    '④ 测出小桶和水的总重 G总 = **1.30 N** → G排 = G总 − G桶 = **1.00 N**：**F浮 = G排**。',
+  ],
+  [
+    '**浸入体积**：水 100 cm³ 浸没 F浮 = **1.00 N**；浸入一半（V排 = 50 cm³）F浮 = **0.50 N** → F浮 与 **V排** 成正比。',
+    '**深度**：浸没后**再深一些**，F浮 仍为 **1.00 N** → 与浸没深度**无关**。',
+    '**液体密度**：酒精（0.8）**0.80 N**、水（1.0）**1.00 N**、盐水（1.1）**1.10 N** → ρ液 越大，F浮 越大。',
+    '**物重/物块密度**：大铝块（150 cm³）**1.50 N**；更重的铁块（50 cm³，G 3.95 N）只有 **0.50 N** → 只由 **ρ液·V排** 决定。',
+  ],
+  [
+    '✗ 溢水杯**没装满**：排开的水先留在杯里补空，小桶接少了 → **G排 偏小**，F浮 > G排。',
+    '✗ 桶壁**沾水**就测空桶重：G桶 偏大 → G排 = G总 − G桶 **偏小**；应先测空桶，把水倒净。',
+    '✗ 物块**碰杯底或蹭杯壁**：测力计示数 F示 偏小 → F浮 = G − F示 **偏大**；应让物块悬在水中。',
+  ],
+]
 
-    // Tab1 专用
-    objectVolume: 200,    // cm³
-    objectDensity: 2700,  // kg/m³ (铝)
-    mode: 'varyV',        // 'varyV' | 'varyRho'
+const STEP_NOTES = [
+  [
+    '测 G 前先看测力计**指针是否指零**；物块浸没后**不碰杯底、杯壁**。',
+    '示数变小是因为水给了物块**竖直向上的浮力**，不是物块变轻、也不是水变“重”了。',
+  ],
+  [
+    '溢水杯必须**装满到溢水口**；物块缓慢浸没，**等水不再溢出**再读 F示。',
+    '顺序：先测**空桶** G桶，再接水测 **G总**；小桶外壁、桶壁保持干燥，倒水要倒净。',
+  ],
+  [
+    '**控制变量**：研究 ρ液 时只换液体；研究 V排 时同一物块只改浸入体积。',
+    '“浸没后再深”指物块已全部浸入、继续下沉：V排 不变 → F浮 不变；没浸没时越深 V排 越大、F浮 才越大。',
+  ],
+  [
+    '规范顺序：测 G → 溢水杯装满水 → 测 G桶 → 物块浸没接水读 F示 → 测 G总 → 比较 F浮 与 G排。',
+    '漂浮的物块也能验证：F浮 = G物；只要排开的水全部流入小桶，仍有 **F浮 = G排**。',
+  ],
+]
 
-    // Tab2 专用
-    objectMass: 0.5,      // kg
+const CONCLUSION = [
+  '称重法测浮力：**F浮 = G − F示**。\n铝块 100 cm³：空气中 G = **2.70 N**，浸没水中 F示 = **1.70 N** → F浮 = **1.00 N**；浮力方向**竖直向上**。',
+  '铝块 100 cm³：G = **2.70 N**、F示 = **1.70 N** → F浮 = **1.00 N**；G桶 = **0.30 N**、G总 = **1.30 N** → G排 = **1.00 N**。\n**F浮 = G排**：浸在液体中的物体受到向上的浮力，浮力的大小等于它排开的液体所受的重力（**阿基米德原理**）。',
+  'F浮 只由 **ρ液** 和 **V排** 决定：**F浮 = ρ液·g·V排**。\n浸没后 V排 = V物，F浮 与深度无关；ρ液 越大 F浮 越大；铁块更重但体积小、F浮 反而更小 → 与物块的重力、密度**无关**。',
+  '误差三句话：**没装满 → G排 偏小**；**桶壁沾水 → G排 偏小**；**碰底碰壁 → F浮 偏大**。\n规范操作：溢水杯装满到溢水口，物块缓慢浸没、不碰底壁，先测空桶后测桶和水总重。\n结论：**F浮 = G排 = ρ液·g·V排**（阿基米德原理）。',
+]
 
-    // 计算结果（每帧更新）
-    G: 0, F拉: 0, F浮: 0,
-    V排: 0, G排: 0, m排: 0,
+const HANDS_ON = {
+  goal: '用称重法 + 溢水杯自己动手验证阿基米德原理 F浮 = G排：四步测量（G → G桶 → 物块浸没接水读 F示 → G总），换液体（水/酒精/盐水）、换物块（铝块 100 cm³ / 大铝块 150 cm³ / 铁块 50 cm³）、换溢水杯水位（装满/没装满），至少记录 3 组（液体 ≥2 种、物块 ≥2 种）得出结论',
+  apparatus: [
+    '铁架台 + 条形弹簧测力计（0–5 N，分度 0.2 N，挂在横杆上正对溢水杯中心）',
+    '溢水杯（外径 Ø10.7 cm × 高 15.7 cm，右侧溢水口）+ 小桶（上口 Ø7.5 cm × 高 7.3 cm，G桶 = 0.30 N）',
+    '物块：铝块 100 cm³（G = 2.70 N）、大铝块 150 cm³（G = 4.05 N）、铁块 50 cm³（G = 3.95 N）',
+    '液体：水（ρ = 1.0 g/cm³）、酒精（0.8 g/cm³）、盐水（1.1 g/cm³）；记录表与结论区（画布 4 张读数卡 + 侧栏 4 格读数）',
+  ],
+  steps: [
+    '按顺序逐件装配 5 件器材：铁架台 → 弹簧测力计 → 溢水杯 → 小桶 → 物块（点器材卡或「▶ 装 下一件」）',
+    '选条件：液体（水/酒精/盐水）、物块（铝块/大铝块/铁块）、溢水杯水位（装满到溢水口/没装满）；一次只改一个量',
+    '按 ①→④ 依次点测量按钮：① 测 G → ② 测 G桶 → ③ 物块浸没溢水杯、小桶接水读 F示 → ④ 测 G总；任一条件改动后四步要重做',
+    '点「✓ 记录」存下这一组（同条件不重复记；未装满水的 ⚠ 数据保留在记录表里但不计入结论）',
+    '至少 3 组「装满水」的正确数据（液体 ≥2 种、物块 ≥2 种）→ 点「✓ 得出结论」',
+  ],
+  note: '一次只改一个量；改条件（液体/物块/水位）自动回到第 ① 步，需重新做四步才能记录。溢水杯没装满时按“缺额 40 cm³”示意：排开的水先补进杯里、小桶接不到，G排 偏小、验证失败。读数取两位小数，误差 < 0.015 N 判为相等。器材画法先对照 NB「探究浮力的大小与排开液体所受重力的关系」实验页的器材清单与步骤，其余按教材实物尺寸折算（PPC = 6.0 px/cm）。',
+}
+
+/* ---------------- 辅助 ---------------- */
+function clamp(v, a = 0, b = 1) { return Math.max(a, Math.min(b, v)) }
+function easeInOut(p) { return p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p) }
+function lerp(a, b, p) { return a + (b - a) * p }
+
+/* 步骤②动画用到的关键位置（铝块 100 cm³：Ø4.0 × 8.0 cm → 48 px） */
+const BLK_H = blockDimsPx('alu100').h
+const HOOK_TOP = blockTopY({ blockAt: 'hook', blockId: 'alu100' }) // 挂在钩上：−41
+const CONTACT_TOP = ARCH_CUP.waterY - BLK_H // 下表面刚碰到液面：74
+const BENCH_TOP = ARCH_BENCH_Y - BLK_H // 放在台面：148
+const BUCKET_HOOK_RIM = ARCH_HOOK_Y + ARCH_BUCKET.handleH // 小桶挂在钩上：−35
+
+function fillBg(ctx, color = '#F4F7FA') { ctx.fillStyle = color; ctx.fillRect(-360, -240, 720, 480) }
+
+function demoState(step, t, run) {
+  const done = run && t >= DUR[step]
+  if (step === 0) {
+    return {
+      done,
+      lower: easeInOut(clamp((t - 0.45) / 0.45)), // 0.45–0.90 s 从挂钩下放到刚接触液面
+      im: easeInOut(clamp((t - 0.9) / 1.2)), // 0.90–2.10 s 慢慢浸没
+      reveal: clamp((t - 2.2) / 0.5), showAns: t >= 2.2,
+    }
+  }
+  if (step === 1) {
+    const idx = Math.min(3, Math.floor(t / STEP1_SD))
+    return { done, stage: idx, local: t - idx * STEP1_SD }
+  }
+  if (step === 2) {
+    const idx = Math.min(S2.length - 1, Math.floor(t / STEP2_SD))
+    return { done, stage: idx, local: t - idx * STEP2_SD }
+  }
+  return { done }
+}
+
+/* ================================================================== */
+/* 绘制工具                                                             */
+/* ================================================================== */
+function drawTopBar(ctx, title, chips, activeIdx, rightTip) {
+  const x = -344
+  const y = -218
+  const w = 688
+  const h = 60
+  card(ctx, x, y, w, h, { r: 12 })
+  txt(ctx, title, x + 16, y + 19, { color: '#263238', fs: 13.6, weight: 800 })
+  if (rightTip) txt(ctx, rightTip, x + w - 16, y + 19, { color: '#607D8B', fs: 9.4, weight: 700, align: 'right' })
+  const n = chips.length
+  const gap = 8
+  const cw = (w - 32 - gap * (n - 1)) / n
+  chips.forEach((c, i) => {
+    const cx = x + 16 + i * (cw + gap)
+    const cy = y + 37
+    const on = i === activeIdx
+    const done = i < activeIdx
+    rr(ctx, cx, cy, cw, 20, 10)
+    ctx.fillStyle = on ? '#FB8C00' : done ? '#E8F5E9' : '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = on ? '#E65100' : done ? '#A5D6A7' : '#CFD8DC'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    txt(ctx, `${done ? '✓ ' : ''}${c}`, cx + cw / 2, cy + 10.3, {
+      color: on ? '#fff' : done ? '#2E7D32' : '#78909C', fs: 9.2, weight: 800, align: 'center',
+    })
+  })
+}
+
+function drawBottom(ctx, text, tone = 'info') {
+  const x = -344
+  const w = 688
+  const y = 196
+  const h = 34
+  const map = {
+    info: { fill: 'rgba(255,255,255,0.96)', stroke: '#E3EAF2', color: '#37474F' },
+    good: { fill: '#E8F5E9', stroke: '#A5D6A7', color: '#1B5E20' },
+  }
+  const c = map[tone] || map.info
+  card(ctx, x, y, w, h, { r: 10, fill: c.fill, stroke: c.stroke, lw: 1.3 })
+  txt(ctx, text, x + w / 2, y + h / 2 + 0.5, { color: c.color, fs: 11.8, weight: 800, align: 'center' })
+}
+
+/* ---------------- ① 称重法（钩子问题 + 示数变小） ---------------- */
+function drawStep0(ctx, st, clock) {
+  const A = archState({ blockId: 'alu100', liquidId: 'water', full: true })
+  fillBg(ctx)
+  // 1:1 摆位（与步骤②③同一机位）：物块先在挂钩上，下放贴近液面后慢慢浸没，示数 2.70 → 1.70 N
+  const inWater = st.im > 0.02
+  drawArchScene(ctx, {
+    liquidId: 'water', blockId: 'alu100', full: true, cupLevel: 'full', parts: ALL, t: clock, showLabels: false,
+    blockAt: inWater ? 'water' : 'hook', immersion: st.im,
+    blockFree: inWater ? null : { cx: ARCH_DYN.x, topY: lerp(HOOK_TOP, CONTACT_TOP, st.lower ?? 1), hang: true },
+    bucketAt: 'bench', bucketWaterCm3: 0,
+    readN: A.weightN - A.buoyN * st.im, showRead: true, pourK: 0,
+  })
+  // 右侧揭晓卡
+  const PX = 122
+  const PW = 222
+  const PC = PX + PW / 2
+  card(ctx, PX, -142, PW, 330, { r: 12, fill: 'rgba(255,255,255,0.97)' })
+  if (!st.showAns) {
+    txt(ctx, '🤔', PC, -108, { fs: 26, align: 'center' })
+    txt(ctx, '浸入水中后，', PC, -66, { fs: 15, weight: 900, align: 'center', color: '#455A64' })
+    txt(ctx, '测力计示数怎么变？', PC, -42, { fs: 15, weight: 900, align: 'center', color: '#455A64' })
+    const opts = ['A 变大', 'B 变小', 'C 不变']
+    opts.forEach((o, i) => {
+      const bx = PX + 10 + i * 68.5
+      rr(ctx, bx, -8, 64, 30, 8)
+      ctx.fillStyle = '#F4F7FA'
+      ctx.fill()
+      ctx.strokeStyle = '#CFD8DC'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+      txt(ctx, o, bx + 32, 7.5, { fs: 10.6, weight: 800, align: 'center', color: '#607D8B' })
+    })
+    txt(ctx, '先猜一猜，再点「演示」→', PC, 48, { fs: 9.6, weight: 700, align: 'center', color: '#90A4AE' })
+    txt(ctx, '盯住弹簧测力计的指针和数字', PC, 68, { fs: 9.2, weight: 700, align: 'center', color: '#90A4AE' })
+  } else {
+    ctx.save()
+    ctx.globalAlpha = st.reveal
+    txt(ctx, '示数变小了！', PC, -108, { fs: 21, weight: 900, align: 'center', color: '#E65100' })
+    txt(ctx, '✓ 水给铝块一个竖直向上的浮力', PC, -82, { fs: 9.6, weight: 800, align: 'center', color: '#2E7D32' })
+    // 三个读数小砖
+    const tiles = [
+      { l: 'G 空气中', v: formatN(A.weightN), c: C_TEAL },
+      { l: 'F示 浸没', v: formatN(A.springN), c: C_BLUE },
+      { l: 'F浮 = G − F示', v: formatN(A.buoyN), c: C_RED },
+    ]
+    tiles.forEach((tl, i) => {
+      const bx = PX + 12 + i * 67.5
+      rr(ctx, bx, -66, 62, 46, 8)
+      ctx.fillStyle = i === 2 ? '#FFEBEE' : '#F4F7FA'
+      ctx.fill()
+      ctx.strokeStyle = i === 2 ? '#EF9A9A' : '#CFD8DC'
+      ctx.lineWidth = 1.1
+      ctx.stroke()
+      txt(ctx, tl.l, bx + 31, -51, { fs: 7.4, weight: 800, align: 'center', color: '#607D8B' })
+      txt(ctx, tl.v, bx + 31, -32, { fs: 10.6, weight: 900, align: 'center', color: tl.c, font: MONO })
+    })
+    // 公式框
+    rr(ctx, PX + 12, -8, PW - 24, 92, 8)
+    ctx.fillStyle = '#FFF8E1'
+    ctx.fill()
+    ctx.strokeStyle = '#FFD54F'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    txt(ctx, 'F浮 = G − F示', PC, 10, { fs: 13, weight: 900, align: 'center', color: '#8A5A00' })
+    txt(ctx, '= 2.70 N − 1.70 N', PC, 32, { fs: 10, weight: 800, align: 'center', color: '#6A4A12', font: MONO })
+    txt(ctx, '= 1.00 N', PC, 54, { fs: 15.5, weight: 900, align: 'center', color: '#C62828', font: MONO })
+    txt(ctx, '称重法：F浮 = G − F示（方向：竖直向上）', PC, 73, { fs: 8.2, weight: 800, align: 'center', color: '#8D6E63' })
+    txt(ctx, '浮力的大小跟什么有关？', PC, 108, { fs: 10.4, weight: 800, align: 'center', color: '#37474F' })
+    txt(ctx, '→ 看第 ② 步：溢水杯验证', PC, 130, { fs: 10, weight: 800, align: 'center', color: '#1565C0' })
+    txt(ctx, 'F浮 等于排开的水重 G排 吗？', PC, 152, { fs: 9.2, weight: 700, align: 'center', color: '#78909C' })
+    ctx.restore()
+  }
+}
+
+/* ---------------- ② 溢水杯验证（四步测量，逐步出数） ---------------- */
+function pose1(idx, local) {
+  const st = archState({ blockId: 'alu100', liquidId: 'water', full: true })
+  const base = {
+    liquidId: 'water', blockId: 'alu100', full: true, cupLevel: 'full', parts: ALL,
+    showLabels: false, bucketAt: 'bench', bucketWaterCm3: 0, pourK: 0,
+  }
+  if (idx === 0) return { ...base, blockAt: 'hook', readN: st.weightN, showRead: true }
+
+  if (idx === 1) {
+    // 0–0.36 s：物块从挂钩回到台面，同时小桶从台面提到挂钩；读数 0 → 0.30 N
+    const e = easeInOut(clamp(local / 0.36))
+    const moving = e < 1
+    return {
+      ...base,
+      blockAt: 'bench',
+      blockFree: moving ? { cx: lerp(ARCH_DYN.x, ARCH_BLOCK_HOME_X, e), topY: lerp(HOOK_TOP, BENCH_TOP, e), hang: e < 0.55 } : null,
+      bucketAt: 'hook',
+      bucketFree: moving ? { cx: lerp(ARCH_BUCKET.homeX, ARCH_DYN.x, e), rimY: lerp(ARCH_BUCKET.rimY, BUCKET_HOOK_RIM, e) } : null,
+      readN: lerp(0, st.bucketN, easeInOut(clamp((local - 0.10) / 0.32))), showRead: true,
+    }
+  }
+
+  if (idx === 2) {
+    // 0–0.22 小桶回台面；0–0.30 物块从台面提到挂钩；0.30–0.58 下放到刚接触液面；
+    // 0.58–1.18 慢慢浸没（读数 2.70 → 1.70 N）；1.10–2.05 溢出的水流入小桶
+    const eB = easeInOut(clamp(local / 0.22))
+    const bk = eB < 1 ? { cx: lerp(ARCH_DYN.x, ARCH_BUCKET.homeX, eB), rimY: lerp(BUCKET_HOOK_RIM, ARCH_BUCKET.rimY, eB) } : null
+    if (local < 0.30) {
+      const eUp = easeInOut(clamp(local / 0.30))
+      return {
+        ...base, blockAt: 'hook',
+        blockFree: { cx: lerp(ARCH_BLOCK_HOME_X, ARCH_DYN.x, eUp), topY: lerp(BENCH_TOP, HOOK_TOP, eUp), hang: eUp > 0.55 },
+        bucketFree: bk, bucketWaterCm3: 0,
+        readN: lerp(st.bucketN, st.weightN, eUp), showRead: true,
+      }
+    }
+    if (local < 0.58) {
+      const eD = easeInOut(clamp((local - 0.30) / 0.28))
+      return {
+        ...base, blockAt: 'hook', blockFree: { cx: ARCH_DYN.x, topY: lerp(HOOK_TOP, CONTACT_TOP, eD), hang: true },
+        bucketFree: bk, bucketWaterCm3: 0, readN: st.weightN, showRead: true,
+      }
+    }
+    const im = easeInOut(clamp((local - 0.58) / 0.60))
+    const fill = easeInOut(clamp((local - 1.10) / 0.95))
+    return {
+      ...base, blockAt: 'water', immersion: im,
+      bucketFree: bk, bucketWaterCm3: st.collectedCm3 * fill,
+      readN: st.weightN - st.buoyN * im, showRead: true,
+      pourK: fill > 0.02 ? 1 : 0,
+    }
+  }
+
+  // ④ 测桶 + 水总重：0–0.10 物块提出水面（读数 1.70 → 2.70 N）；0.10–0.42 物块回台面；
+  // 0.04–0.44 小桶从台面提到挂钩；0.44–0.74 读数 0.30 → 1.30 N
+  const p = clamp(local / STEP1_SD)
+  let blk
+  if (p < 0.10) {
+    const e = easeInOut(p / 0.10)
+    blk = { blockAt: 'water', blockFree: { cx: ARCH_DYN.x, topY: lerp(ARCH_CUP.waterY, HOOK_TOP, e), hang: true } }
+  } else if (p < 0.42) {
+    const e = easeInOut((p - 0.10) / 0.32)
+    blk = { blockAt: 'bench', blockFree: { cx: lerp(ARCH_DYN.x, ARCH_BLOCK_HOME_X, e), topY: lerp(HOOK_TOP, BENCH_TOP, e), hang: p < 0.26 } }
+  } else {
+    blk = { blockAt: 'bench', blockFree: null }
+  }
+  const eL = easeInOut(clamp((p - 0.04) / 0.40))
+  const bk = eL < 1 ? { cx: lerp(ARCH_BUCKET.homeX, ARCH_DYN.x, eL), rimY: lerp(ARCH_BUCKET.rimY, BUCKET_HOOK_RIM, eL) } : null
+  let readN = 0
+  if (p < 0.10) readN = lerp(st.springN, st.weightN, easeInOut(p / 0.10))
+  else if (p >= 0.40) readN = lerp(st.bucketN, st.bucketFullN, easeInOut(clamp((p - 0.44) / 0.30)))
+  return {
+    ...base, ...blk, bucketAt: 'hook', bucketFree: bk,
+    bucketWaterCm3: st.collectedCm3, readN, showRead: true,
+  }
+}
+
+function drawStep1(ctx, st, clock) {
+  const A = archState({ blockId: 'alu100', liquidId: 'water', full: true })
+  const idx = st.stage
+  fillBg(ctx)
+  drawArchScene(ctx, { ...pose1(idx, st.local), t: clock })
+
+  // 右侧：四步测量记录卡
+  const PX = 112
+  const PW = 226
+  card(ctx, PX, -148, PW, 336, { r: 12, fill: 'rgba(255,255,255,0.97)' })
+  txt(ctx, '📋 四步测量（铝块 · 水）', PX + 14, -127, { color: '#263238', fs: 11.4, weight: 800 })
+  const rows = [
+    { n: '①', label: 'G（空气中）', val: formatN(A.weightN), line: '弹簧测力计测物块重力 G', color: C_TEAL },
+    { n: '②', label: 'G桶（空小桶）', val: formatN(A.bucketN), line: '先测空桶：先空后满', color: C_TEAL },
+    { n: '③', label: 'F示（浸没）', val: formatN(A.springN), line: `F浮 = G − F示 = 2.70 − 1.70 = ${formatN(A.buoyN)}`, color: C_BLUE },
+    { n: '④', label: 'G总（桶 + 水）', val: formatN(A.bucketFullN), line: `G排 = G总 − G桶 = 1.30 − 0.30 = ${formatN(A.displacedWeightN)}`, color: C_BLUE },
+  ]
+  // 每一步的读数要等该步动画真的测出来再“落账”，避免动画途中文字抢跑
+  const settled = [
+    idx >= 1 || st.local > 0.5,
+    idx >= 2 || (idx === 1 && st.local > 0.42),
+    idx >= 3 || (idx === 2 && st.local > 1.22),
+    idx === 3 && st.local > 1.68,
+  ]
+  rows.forEach((r, i) => {
+    const top = -104 + i * 54
+    const on = idx === i
+    const got = settled[i]
+    if (on) {
+      rr(ctx, PX + 6, top - 8, PW - 12, 44, 8)
+      ctx.fillStyle = 'rgba(255,243,224,0.9)'
+      ctx.fill()
+    }
+    ctx.beginPath()
+    ctx.arc(PX + 20, top + 6, 8, 0, Math.PI * 2)
+    ctx.fillStyle = got ? (on ? '#FB8C00' : '#546E7A') : '#CFD8DC'
+    ctx.fill()
+    txt(ctx, r.n, PX + 20, top + 6.6, { fs: 9, weight: 900, align: 'center', color: '#fff' })
+    txt(ctx, r.label, PX + 33, top + 6.4, { fs: 9.6, weight: 800, color: got ? '#263238' : '#90A4AE' })
+    txt(ctx, got ? r.val : '—', PX + PW - 10, top + 6.4, {
+      fs: 11.2, weight: 900, align: 'right', color: got ? r.color : '#B0BEC5', font: MONO,
+    })
+    txt(ctx, got ? r.line : '待测…', PX + 33, top + 25, {
+      fs: 8.2, weight: 800, color: i === 3 ? C_BLUE : i === 2 ? C_RED : '#78909C', font: i >= 2 && got ? MONO : FONT,
+    })
+  })
+  // 比较框
+  const bx = PX + 12
+  const bw = PW - 24
+  rr(ctx, bx, 112, bw, 58, 10)
+  if (settled[3]) {
+    ctx.fillStyle = '#E8F5E9'
+    ctx.fill()
+    ctx.strokeStyle = '#A5D6A7'
+    ctx.lineWidth = 1.3
+    ctx.stroke()
+    txt(ctx, `F浮 = G排 = ${formatN(A.buoyN)}  ✓ 相等`, bx + bw / 2, 131, { fs: 12.4, weight: 900, align: 'center', color: '#1B5E20' })
+    txt(ctx, '阿基米德原理：F浮 = G排 = ρ液·g·V排', bx + bw / 2, 153, { fs: 8.6, weight: 800, align: 'center', color: '#33691E' })
+  } else {
+    ctx.fillStyle = '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = '#DDE5ED'
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    txt(ctx, idx === 3 ? '正在称量桶 + 水总重…' : '继续看：F浮 与 G排 相等吗？', bx + bw / 2, 133, { fs: 10, weight: 800, align: 'center', color: '#78909C' })
+    if (idx !== 3) txt(ctx, '让溢出的水全部流入小桶，再测 G总', bx + bw / 2, 152, { fs: 8.4, weight: 700, align: 'center', color: '#90A4AE' })
+  }
+  // 溢水口提示（仅第③步接水时）
+  if (idx === 2 && st.local > 1.1) {
+    txt(ctx, '水从溢水口流入小桶 →', -102, 62, { fs: 9.4, weight: 800, color: '#0D4B6E', align: 'left' })
+  }
+}
+
+/* ---------------- ③ 控制变量（只改一个量） ---------------- */
+function drawStep2(ctx, st, clock) {
+  const idx = st.stage
+  const cfg = S2[idx]
+  const cur = archState({ blockId: cfg.block, liquidId: cfg.liquid, full: true, immersion: cfg.im })
+  fillBg(ctx)
+  drawArchScene(ctx, {
+    liquidId: cfg.liquid, blockId: cfg.block, full: true, cupLevel: 'full', parts: ALL, showLabels: false,
+    blockAt: 'water', immersion: cfg.im, depthExtra: cfg.depth,
+    bucketAt: 'bench', bucketWaterCm3: cur.collectedCm3,
+    readN: cur.springN, showRead: true, pourK: 0, t: clock,
   })
 
-  const interRef = useRef({ mode: 'idle' })
-  const [records, setRecords] = useState([])
-  const [cursor, setCursor] = useState('grab')
-  const [activeTab, setActiveTab] = useState(1) // 1 | 2
-  const [showGuide, setShowGuide] = useState(true)
-  const guideAlpha = useRef(1)
-  const [, forceUpdate] = useState(0)
-
-  // 当前 tab 对应的液体列表
-  const liquids = activeTab === 1 ? TAB1_LIQUIDS : TAB2_LIQUIDS
-
-  // 切换 tab 时重置液体
-  const switchTab = useCallback((tab) => {
-    setActiveTab(tab)
-    const s = sim.current
-    if (tab === 1) {
-      // Tab1：重置为默认值
-      s.objectVolume = 200
-      s.objectDensity = 2700
-      s.mode = 'varyV'
-      s.liquidType = 'water'
-      s.liquidDensity = 1000
-    } else {
-      // Tab2：重置为默认值
-      s.objectMass = 0.5
-      s.liquidType = 'water'
-      s.liquidDensity = 1000
+  // 右侧：对照表 + 当前算式
+  const PX = 114
+  const PW = 226
+  card(ctx, PX, -148, PW, 336, { r: 12, fill: 'rgba(255,255,255,0.97)' })
+  txt(ctx, '📊 F浮 由什么决定？', PX + 14, -128, { color: '#263238', fs: 11.6, weight: 800 })
+  txt(ctx, 'F浮 = ρ液 · g · V排', PX + 14, -110, { color: C_PURPLE, fs: 10.6, weight: 900 })
+  S2.forEach((c, i) => {
+    if (i > idx) return
+    const sc = archState({ blockId: c.block, liquidId: c.liquid, full: true, immersion: c.im })
+    const y = -90 + i * 22
+    const on = i === idx
+    rr(ctx, PX + 8, y - 10, PW - 16, 20, 6)
+    ctx.fillStyle = on ? '#FFF3E0' : 'rgba(244,247,250,0.75)'
+    ctx.fill()
+    if (on) {
+      ctx.strokeStyle = '#FFB74D'
+      ctx.lineWidth = 1
+      ctx.stroke()
     }
-    s.objectY = 0
-    setRecords([])
-    setShowGuide(true)
-    forceUpdate(n => n + 1)
+    txt(ctx, c.tag, PX + 14, y, { fs: 8.6, weight: on ? 900 : 700, color: on ? '#BF360C' : '#546E7A' })
+    txt(ctx, formatN(sc.buoyN), PX + PW - 14, y, { fs: 9.6, weight: 900, align: 'right', color: C_RED, font: MONO })
+  })
+  // 当前算式
+  const by = 72
+  rr(ctx, PX + 12, by, PW - 24, 58, 8)
+  ctx.fillStyle = '#FFF8E1'
+  ctx.fill()
+  ctx.strokeStyle = '#FFD54F'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  txt(ctx, `V排 = ${cur.displacedCm3} cm³   ρ液 = ${cur.rhoLiquid / 1000} g/cm³`, PX + PW / 2, by + 17, { fs: 8.8, weight: 800, align: 'center', color: '#6A4A12' })
+  txt(ctx, `F浮 = ρ液·g·V排 = ${formatN(cur.buoyN)}`, PX + PW / 2, by + 40, { fs: 11.4, weight: 900, align: 'center', color: '#BF360C' })
+  txt(ctx, '只由 ρ液 和 V排 决定', PX + PW / 2, 150, { fs: 10.4, weight: 900, align: 'center', color: '#2E7D32' })
+  txt(ctx, '与物重、物块密度、浸没深度无关', PX + PW / 2, 170, { fs: 8.8, weight: 700, align: 'center', color: '#546E7A' })
+}
+
+/* ---------------- ④ 易错辨析（三张错误卡 + 规范金句） ---------------- */
+const E3 = [
+  { x: -336, title: 'A 溢水杯没装满', fn: drawNotFullSketch, lines: ['水面低于溢水口', '排开的水先留在杯里补空', '小桶接少了'], pill: 'G排 偏小 → F浮 > G排', t0: 0.35 },
+  { x: -112, title: 'B 桶壁沾水', fn: drawWetBucketSketch, lines: ['水没倒净，桶壁挂水珠', '测得 G桶 偏大', 'G排 = G总 − G桶'], pill: 'G排 偏小 → F浮 > G排', t0: 1.15 },
+  { x: 112, title: 'C 物块碰底 / 碰壁', fn: drawTouchSketch, lines: ['物块碰到杯底或蹭杯壁', '测力计示数 F示 偏小', 'F浮 = G − F示'], pill: 'F浮 偏大 → F浮 > G排', t0: 1.95 },
+]
+
+function drawStep3(ctx, t) {
+  fillBg(ctx)
+  E3.forEach((c) => {
+    const k = clamp((t - c.t0) / 0.4)
+    if (k <= 0) return
+    ctx.save()
+    ctx.globalAlpha = k
+    ctx.translate(0, (1 - easeInOut(k)) * 14)
+    const W = 224
+    card(ctx, c.x, -150, W, 288, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#E3EAF2', lw: 1.3 })
+    rr(ctx, c.x + 10, -140, W - 20, 26, 8)
+    ctx.fillStyle = '#FFEBEE'
+    ctx.fill()
+    txt(ctx, `✗ ${c.title}`, c.x + W / 2, -126.6, { color: '#B71C1C', fs: 11.4, weight: 900, align: 'center' })
+    ctx.save()
+    ctx.translate(c.x + W / 2, -52)
+    ctx.scale(0.8, 0.8)
+    c.fn(ctx, 0, 0, 1)
+    ctx.restore()
+    c.lines.forEach((ln, i) => {
+      txt(ctx, ln, c.x + W / 2, 12 + i * 21, { fs: 9.6, weight: 700, align: 'center', color: '#37474F' })
+    })
+    rr(ctx, c.x + 14, 88, W - 28, 28, 14)
+    ctx.fillStyle = '#FFEBEE'
+    ctx.fill()
+    ctx.strokeStyle = '#EF9A9A'
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    txt(ctx, c.pill, c.x + W / 2, 102.4, { fs: 10, weight: 900, align: 'center', color: '#B71C1C' })
+    ctx.restore()
+  })
+  const kw = clamp((t - 2.9) / 0.45)
+  if (kw > 0) {
+    ctx.save()
+    ctx.globalAlpha = kw
+    card(ctx, -336, 143, 672, 44, { r: 10, fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.3 })
+    txt(ctx, '规范操作：溢水杯装满水 · 物块不碰底壁 · 先测空桶再测总重  →  F浮 = G排 ✓', 0, 165.6, { fs: 11.2, weight: 900, align: 'center', color: '#1B5E20' })
+    ctx.restore()
+  }
+}
+
+function drawScene(ctx, st, step, clock) {
+  // 先画各步场景（rig 内 drawLabWall 为不透明全幅墙面），再画顶栏与底栏，避免墙面盖住 chips 行
+  let foot = ''
+  if (step === 0) {
+    drawStep0(ctx, st, clock)
+    foot = '称重法：F浮 = G − F示 = 2.70 N − 1.70 N = 1.00 N（铝块 100 cm³ 浸没水中）'
+  } else if (step === 1) {
+    drawStep1(ctx, st, clock)
+    foot = '溢水杯装满水：F浮 = G − F示 = 1.00 N；G排 = G总 − G桶 = 1.00 N → F浮 = G排 ✓'
+  } else if (step === 2) {
+    drawStep2(ctx, st, clock)
+    foot = 'F浮 = ρ液·g·V排：ρ液 越大、V排 越大，F浮 越大；与物重、深度无关'
+  } else {
+    drawStep3(ctx, st.t || 0)
+    foot = '易错：没装满 → G排 偏小 · 桶壁沾水 → G排 偏小 · 碰底碰壁 → F浮 偏大'
+  }
+  drawTopBar(ctx, TOP_TITLE[step], STEPS.map((x) => x.short), step, RIGHT_TIP[step])
+  drawBottom(ctx, foot, 'good')
+}
+
+/* ================================================================== */
+export default function ArchimedesPrincipleScene() {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900)
+  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined' && window.innerHeight > window.innerWidth)
+  useEffect(() => {
+    const onResize = () => {
+      setCompact(window.innerWidth <= 900)
+      setPortrait(window.innerHeight > window.innerWidth)
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
+  const [tab, setTab] = useState(initialTab)
+  const [labKey, setLabKey] = useState(0)
+  const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false })
+  const canvasRef = useRef(null)
+  const animRef = useRef(0)
+  const lastKey = useRef('')
+  const [, setTick] = useState(0)
+  const bump = () => setTick((x) => x + 1)
 
-    function resize() {
-      const rect = canvas.getBoundingClientRect()
-      const dpr = devicePixelRatio || 1
-      canvas.width = rect.width * dpr
-      canvas.height = rect.height * dpr
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      const B = getBeakerLayout(rect)
-      sim.current.beakerTop = B.by
-      sim.current.beakerH = B.bh
+  useEffect(() => {
+    if (tab !== 1) return undefined
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
+    const resize = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      if (!width || !height) return
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      canvas.width = Math.round(width * dpr)
+      canvas.height = Math.round(height * dpr)
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      R.k = k
+      ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+      R.W = width / k
+      R.H = height / k
     }
     resize()
     window.addEventListener('resize', resize)
 
-    function loop(_ts) {
-      updatePhysics()
-      drawFrame(ctx, canvas.getBoundingClientRect())
+    let last = performance.now()
+    const loop = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      const s = S.current
+      if (s.run) {
+        s.t += dt
+        const dur = DUR[s.step] || 0
+        if (s.t >= dur) s.t = dur
+      }
+      const st = demoState(s.step, s.t, s.run)
+      ctx.save()
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.restore()
+      ctx.save()
+      ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, { ...st, t: s.t }, s.step, now / 1000)
+      ctx.restore()
+
+      if (s.run && st.done && !s.dinged) {
+        s.dinged = true
+        ding(1)
+      }
+      const key = `${s.step}|${st.done ? 1 : 0}|${st.stage != null ? st.stage : ''}|${st.showAns ? 1 : 0}`
+      if (key !== lastKey.current) {
+        lastKey.current = key
+        bump()
+      }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => resize()) : null
+    if (ro) ro.observe(canvas)
     return () => {
-      window.removeEventListener('resize', resize)
       if (animRef.current) cancelAnimationFrame(animRef.current)
+      window.removeEventListener('resize', resize)
+      if (ro) ro.disconnect()
     }
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab])
 
-  // ============================================================
-  //  物理更新
-  // ============================================================
-  function updatePhysics() {
-    const s = sim.current
-    s.animPhase += 0.03
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    lastKey.current = ''
+    bump()
+  }
 
-    const V物体 = s.objectVolume / 1e6
-    const rho液 = s.liquidDensity
+  function changeTab(next) {
+    S.current.tab = next
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    bump()
+  }
 
-    const beakerTop = s.beakerTop
-    const beakerH = s.beakerH
-    const initialLiquidY = beakerTop + beakerH * (1 - BEAKER.liquidRatio)
+  function resetAll() {
+    if (S.current.tab === 2) {
+      setLabKey((k) => k + 1)
+      bump()
+      return
+    }
+    chooseStep(0)
+  }
 
-    const airY = beakerTop - 60
-    const submergedY = beakerTop + beakerH - 40
-    const objectScreenY = airY + (submergedY - airY) * s.objectY
-    const objHalfH = 22
-    const objTopY = objectScreenY - objHalfH
-    const objBottomY = objectScreenY + objHalfH
+  const s = S.current
+  const step = s.step
+  const st = demoState(step, s.t, s.run)
+  const { done } = st
+  const running = s.run && !done
 
-    let 浸入比 = 0
-    if (objBottomY <= initialLiquidY) {
-      浸入比 = 0
-    } else if (objTopY >= initialLiquidY) {
-      浸入比 = 1.0
+  function primaryFn() {
+    ensureAudio()
+    const cur = S.current
+    const d = DUR[cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
     } else {
-      浸入比 = (objBottomY - initialLiquidY) / (objHalfH * 2)
+      cur.t = d
+      cur.run = true
     }
-
-    s.submerged = 浸入比 >= 1.0
-    const V排_m3 = V物体 * 浸入比
-    s.V排 = V排_m3 * 1e6
-
-    s.F浮 = rho液 * G * V排_m3
-
-    // 排开液体重力（阿基米德原理）
-    s.m排 = rho液 * V排_m3
-    s.G排 = s.m排 * G
-
-    // 重力：Tab1用 ρ×V×g，Tab2用 mass×g
-    if (activeTab === 1) {
-      const rhoObj = s.objectDensity
-      s.G = rhoObj * V物体 * G
-    } else {
-      s.G = s.objectMass * G
-    }
-
-    s.F拉 = Math.max(0, s.G - s.F浮)
-
-    forceUpdate(n => n + 1)
+    bump()
   }
 
-  function getBeakerLayout(rect) {
-    const w = rect.width, h = rect.height
-    const bw = w * BEAKER.widthRatio
-    const bh = h * BEAKER.heightRatio
-    const bx = w * 0.50
-    const by = h * BEAKER.topRatio
-    const liquidH = bh * BEAKER.liquidRatio
-    const liquidY = by + bh - liquidH
-    return { w, h, bx, by, bw, bh, liquidH, liquidY }
+  const PRIMARY_IDLE = [
+    '▶ 演示：铝块浸没水中，示数怎么变',
+    '▶ 演示：四步测量 F浮 与 G排',
+    '▶ 演示：7 组对照看 F浮 由什么决定',
+    '▶ 演示：三个易错点 + 规范金句',
+  ]
+  const PRIMARY_RUN = [
+    '正在演示：示数变小了…',
+    '正在演示：G → G桶 → 浸没 → G总…',
+    '正在演示：7 组对照逐一读数…',
+    '正在演示：易错点辨析…',
+  ]
+  const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+
+  const A0 = archState({ blockId: 'alu100', liquidId: 'water', full: true })
+  const s2cur = S2[Math.min(st.stage ?? 0, S2.length - 1)]
+  const A2 = archState({ blockId: s2cur.block, liquidId: s2cur.liquid, full: true, immersion: s2cur.im })
+  // 步骤②实时栏与（画布里的）四步记录卡同一节拍：读数测出来才显示
+  const s1st = st.stage ?? 0
+  const s1l = st.local ?? 0
+  const s1Show = {
+    f: s1st >= 3 || (s1st === 2 && s1l > 1.22),
+    g: s1st === 3 && s1l > 1.68,
   }
 
-  function getObjectScreenY(rect) {
-    const B = getBeakerLayout(rect)
-    const airY = B.by - 60
-    const submergedY = B.by + B.bh - 40
-    return airY + (submergedY - airY) * sim.current.objectY
-  }
-
-  // ============================================================
-  //  绘制
-  // ============================================================
-  function drawFrame(ctx, rect) {
-    const w = rect.width, h = rect.height
-    ctx.clearRect(0, 0, w, h)
-    drawBackground(ctx, rect)
-    drawBeaker(ctx, rect)
-    drawSpringScale(ctx, rect)
-    drawObject(ctx, rect)
-    drawForceArrows(ctx, rect)
-    drawGuideBubble(ctx, rect)
-    drawDataPanel(ctx, rect)
-    drawKnowledgeCard(ctx, rect)
-    drawFormula(ctx, rect)
-    drawInstructions(ctx, rect)
-  }
-
-  function drawBackground(ctx, rect) {
-    const w = rect.width, h = rect.height
-    const tableY = h * 0.78
-    const grad = ctx.createLinearGradient(0, 0, 0, h)
-    grad.addColorStop(0, '#f8f8f8')
-    grad.addColorStop(1, '#e8e8e8')
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = '#f0f0f0'
-    ctx.fillRect(0, tableY, w, h - tableY)
-    ctx.strokeStyle = '#ccc'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    ctx.moveTo(0, tableY)
-    ctx.lineTo(w, tableY)
-    ctx.stroke()
-  }
-
-  function drawBeaker(ctx, rect) {
-    const B = getBeakerLayout(rect)
-    const s = sim.current
-    const liq = liquids[s.liquidType] || ALL_LIQUIDS[s.liquidType]
-    const { bx, by, bw, bh } = B
-
-    const beakerSection = bw * 0.85
-    const V排_cm3 = s.V排
-    const Δh_px = V排_cm3 / (beakerSection * 0.15)
-    const currentLiquidH = B.liquidH + Math.min(Δh_px, bh * 0.15)
-    const currentLiquidY = by + bh - currentLiquidH
-
-    // 烧杯主体
-    ctx.fillStyle = 'rgba(200,200,255,0.06)'
-    ctx.beginPath()
-    ctx.moveTo(bx - bw / 2, by)
-    ctx.lineTo(bx - bw / 2 + 10, by + bh)
-    ctx.lineTo(bx + bw / 2 - 10, by + bh)
-    ctx.lineTo(bx + bw / 2, by)
-    ctx.closePath()
-    ctx.fill()
-
-    // 烧杯壁
-    ctx.strokeStyle = 'rgba(0,0,0,0.18)'
-    ctx.lineWidth = BEAKER.wallThick
-    ctx.beginPath()
-    ctx.moveTo(bx - bw / 2, by)
-    ctx.lineTo(bx - bw / 2 + 10, by + bh)
-    ctx.lineTo(bx + bw / 2 - 10, by + bh)
-    ctx.lineTo(bx + bw / 2, by)
-    ctx.closePath()
-    ctx.stroke()
-
-    // 液体
-    ctx.fillStyle = liq.color
-    ctx.beginPath()
-    ctx.moveTo(bx - bw / 2 + 6, currentLiquidY)
-    ctx.lineTo(bx - bw / 2 + 10, by + bh)
-    ctx.lineTo(bx + bw / 2 - 10, by + bh)
-    ctx.lineTo(bx + bw / 2 - 6, currentLiquidY)
-    ctx.closePath()
-    ctx.fill()
-
-    // 液面波纹
-    ctx.strokeStyle = 'rgba(33,150,243,0.5)'
-    ctx.lineWidth = 1.5
-    ctx.beginPath()
-    for (let x = bx - bw / 2 + 6; x <= bx + bw / 2 - 6; x += 2) {
-      const t = (x - (bx - bw / 2)) / bw
-      const y = currentLiquidY + Math.sin(t * Math.PI * 6 + s.animPhase) * 1.5
-      if (x === bx - bw / 2 + 6) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
-    }
-    ctx.stroke()
-
-    // 液面高光线
-    ctx.strokeStyle = 'rgba(255,255,255,0.6)'
-    ctx.lineWidth = 2
-    ctx.beginPath()
-    ctx.moveTo(bx - bw / 2 + 6, currentLiquidY)
-    ctx.lineTo(bx + bw / 2 - 6, currentLiquidY)
-    ctx.stroke()
-
-    // 液体名称标签
-    ctx.fillStyle = liq.color.replace(/[\d.]+\)$/, '0.8)')
-    ctx.font = 'bold 12px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(liq.name, bx, currentLiquidY + 20)
-
-    // 密度标注
-    ctx.fillStyle = '#666'
-    ctx.font = '10px sans-serif'
-    ctx.fillText(`ρ=${liq.density} kg/m³`, bx, currentLiquidY + 35)
-
-    // Tab2: 初始液面虚线标记 + 液面上升标注
-    if (activeTab === 2) {
-      ctx.strokeStyle = 'rgba(100,100,100,0.25)'
-      ctx.lineWidth = 1
-      ctx.setLineDash([4, 4])
-      ctx.beginPath()
-      ctx.moveTo(bx + bw / 2 + 5, B.liquidY)
-      ctx.lineTo(bx + bw / 2 + 25, B.liquidY)
-      ctx.stroke()
-      ctx.setLineDash([])
-      ctx.fillStyle = '#999'
-      ctx.font = '9px sans-serif'
-      ctx.textAlign = 'left'
-      ctx.fillText('初始液面', bx + bw / 2 + 27, B.liquidY + 3)
-
-      if (Δh_px > 1) {
-        ctx.strokeStyle = '#E6A800'
-        ctx.lineWidth = 1.5
-        ctx.setLineDash([3, 3])
-        ctx.beginPath()
-        ctx.moveTo(bx + bw / 2 + 5, B.liquidY)
-        ctx.lineTo(bx + bw / 2 + 5, currentLiquidY)
-        ctx.stroke()
-        ctx.setLineDash([])
-        ctx.fillStyle = '#E6A800'
-        ctx.font = '10px sans-serif'
-        ctx.textAlign = 'left'
-        ctx.fillText(`↑${V排_cm3.toFixed(0)}cm³`, bx + bw / 2 + 10, (B.liquidY + currentLiquidY) / 2)
-      }
-
-      if (s.submerged && Δh_px > 1) {
-        ctx.fillStyle = '#4CAF50'
-        ctx.font = 'bold 10px sans-serif'
-        ctx.textAlign = 'left'
-        ctx.textBaseline = 'middle'
-        ctx.fillText('✓ 完全浸没，液面不再变化', bx + bw / 2 + 10, currentLiquidY + 14)
-      }
-    }
-  }
-
-  function drawSpringScale(ctx, rect) {
-    const w = rect.width, h = rect.height
-    const s = sim.current
-    const sx = w * 0.5
-    const sy = h * 0.06
-    const scaleW = 54, scaleH = 80
-
-    // 支架横梁
-    ctx.strokeStyle = '#888'
-    ctx.lineWidth = 3
-    ctx.beginPath()
-    ctx.moveTo(sx - 30, sy)
-    ctx.lineTo(sx + 30, sy)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(sx, sy)
-    ctx.lineTo(sx, sy + 8)
-    ctx.stroke()
-
-    // 测力计主体
-    const grad = ctx.createLinearGradient(sx - scaleW / 2, sy + 8, sx + scaleW / 2, sy + 8 + scaleH)
-    grad.addColorStop(0, '#bbb')
-    grad.addColorStop(1, '#888')
-    ctx.fillStyle = grad
-    roundedRect(ctx, sx - scaleW / 2, sy + 8, scaleW, scaleH, 5)
-    ctx.fill()
-    ctx.strokeStyle = '#ccc'
-    ctx.lineWidth = 1.5
-    roundedRect(ctx, sx - scaleW / 2, sy + 8, scaleW, scaleH, 5)
-    ctx.stroke()
-
-    // 刻度盘
-    ctx.fillStyle = '#1a1a2e'
-    roundedRect(ctx, sx - scaleW / 2 + 7, sy + 16, scaleW - 14, scaleH - 16, 3)
-    ctx.fill()
-
-    // 指针
-    const maxN = Math.max(s.G * 1.2, 5)
-    const ratio = Math.min(1, s.F拉 / maxN)
-    const needleAngle = -Math.PI / 2 + ratio * Math.PI
-    const needleLen = 28
-    const pivotY = sy + 8 + scaleH / 2 + 6
-    ctx.strokeStyle = '#FF6B6B'
-    ctx.lineWidth = 2.5
-    ctx.beginPath()
-    ctx.moveTo(sx, pivotY)
-    ctx.lineTo(sx + needleLen * Math.cos(needleAngle), pivotY + needleLen * Math.sin(needleAngle))
-    ctx.stroke()
-    ctx.fillStyle = '#FF6B6B'
-    ctx.beginPath()
-    ctx.arc(sx, pivotY, 3, 0, Math.PI * 2)
-    ctx.fill()
-
-    // 读数
-    ctx.fillStyle = '#4CAF50'
-    ctx.font = 'bold 14px monospace'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'top'
-    ctx.fillText(`${s.F拉.toFixed(2)} N`, sx, sy + 8 + scaleH + 6)
-    ctx.fillStyle = '#555'
-    ctx.font = '10px sans-serif'
-    ctx.fillText('弹簧测力计', sx, sy + 8 + scaleH + 24)
-
-    // 绳子
-    const objY = getObjectScreenY(rect)
-    ctx.strokeStyle = '#aaa'
-    ctx.lineWidth = 1.5
-    ctx.beginPath()
-    ctx.moveTo(sx, sy + 8 + scaleH)
-    ctx.lineTo(sx, objY - 18)
-    ctx.stroke()
-  }
-
-  function drawObject(ctx, rect) {
-    const w = rect.width
-    const s = sim.current
-    const sx = w * 0.5
-    const sy = getObjectScreenY(rect)
-
-    // Tab1: 物体大小随体积变化（50cm³→14px, 500cm³→32px）
-    // Tab2: 固定大小
-    const objSize = activeTab === 1
-      ? 14 + (s.objectVolume - 50) / (500 - 50) * 18
-      : 22
-
-    // 物体颜色
-    let r, g, b
-    if (activeTab === 1) {
-      const volRatio = (s.objectVolume - 50) / (500 - 50)
-      r = Math.round(180 + volRatio * 40)
-      g = Math.round(120 - volRatio * 30)
-      b = Math.round(80 - volRatio * 40)
-    } else {
-      r = 185; g = 115; b = 51  // 铜色（Tab2固定）
-    }
-
-    const grad = ctx.createLinearGradient(sx - objSize, sy - objSize, sx + objSize, sy + objSize)
-    grad.addColorStop(0, `rgb(${r + 30},${g + 20},${b + 10})`)
-    grad.addColorStop(0.5, `rgb(${r},${g},${b})`)
-    grad.addColorStop(1, `rgb(${r - 30},${g - 20},${b - 10})`)
-    ctx.fillStyle = grad
-    roundedRect(ctx, sx - objSize, sy - objSize, objSize * 2, objSize * 2, 4)
-    ctx.fill()
-
-    // 浸入部分蓝色覆盖
-    if (s.objectY > 0.01) {
-      const submergedH = objSize * 2 * Math.min(1, s.objectY)
-      ctx.fillStyle = 'rgba(33,150,243,0.25)'
-      ctx.fillRect(sx - objSize + 1, sy + objSize - submergedH, objSize * 2 - 2, submergedH)
-    }
-
-    ctx.strokeStyle = s.submerged ? '#2196F3' : 'rgba(0,0,0,0.2)'
-    ctx.lineWidth = s.submerged ? 2 : 1.5
-    roundedRect(ctx, sx - objSize, sy - objSize, objSize * 2, objSize * 2, 4)
-    ctx.stroke()
-
-    // 标签：Tab1显示体积，Tab2显示质量
-    ctx.fillStyle = '#fff'
-    ctx.font = 'bold 11px sans-serif'
-    ctx.textAlign = 'center'
-    ctx.textBaseline = 'middle'
-    if (activeTab === 1) {
-      ctx.fillText(`${s.objectVolume}cm³`, sx, sy)
-    } else {
-      ctx.fillText(`${(s.objectMass * 1000).toFixed(0)}g`, sx, sy)
-    }
-
-    // Tab2: 完全浸没标记
-    if (activeTab === 2 && s.submerged) {
-      ctx.fillStyle = '#2196F3'
-      ctx.font = '10px sans-serif'
-      ctx.textAlign = 'center'
-      ctx.textBaseline = 'bottom'
-      ctx.fillText('完全浸没', sx, sy + objSize + 14)
-    }
-  }
-
-  function drawForceArrows(ctx, rect) {
-    const w = rect.width
-    const s = sim.current
-    const sx = w * 0.5
-    const sy = getObjectScreenY(rect)
-    const minArrow = 8
-
-    // 重力 G（红色向下）
-    const gLen = Math.max(minArrow, s.G * ARROW_SCALE)
-    drawArrow(ctx, sx + 35, sy, sx + 35, sy + gLen, '#FF6B6B', 3, `G=${s.G.toFixed(2)}N`)
-
-    // 浮力 F浮（蓝色向上）
-    if (s.F浮 > 0.01) {
-      const bLen = Math.max(minArrow, s.F浮 * ARROW_SCALE)
-      drawArrow(ctx, sx - 35, sy, sx - 35, sy - bLen, '#2196F3', 3, `F浮=${s.F浮.toFixed(2)}N`)
-    }
-
-    // 拉力 F拉（绿色向上）
-    if (s.F拉 > 0.01) {
-      const tLen = Math.max(minArrow, s.F拉 * ARROW_SCALE)
-      drawArrow(ctx, sx, sy - 22, sx, sy - 22 - tLen, '#4CAF50', 2.5, `F拉=${s.F拉.toFixed(2)}N`)
-    }
-  }
-
-  function drawArrow(ctx, x1, y1, x2, y2, color, lineW, label) {
-    const angle = Math.atan2(y2 - y1, x2 - x1)
-    const headLen = 8
-    ctx.strokeStyle = color
-    ctx.lineWidth = lineW
-    ctx.beginPath()
-    ctx.moveTo(x1, y1)
-    ctx.lineTo(x2, y2)
-    ctx.stroke()
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.moveTo(x2, y2)
-    ctx.lineTo(x2 - headLen * Math.cos(angle - 0.35), y2 - headLen * Math.sin(angle - 0.35))
-    ctx.lineTo(x2 - headLen * Math.cos(angle + 0.35), y2 - headLen * Math.sin(angle + 0.35))
-    ctx.closePath()
-    ctx.fill()
-    if (label) {
-      ctx.font = 'bold 10px sans-serif'
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'middle'
-      ctx.fillStyle = color
-      const mx = (x1 + x2) / 2
-      const my = (y1 + y2) / 2
-      ctx.fillText(label, mx + 8, my)
-    }
-  }
-
-  // ── 实时数据面板 ──
-  function drawDataPanel(ctx, rect) {
-    const w = rect.width
-    const s = sim.current
-    const panelW = 240, panelH = activeTab === 1 ? 240 : 180
-    const px = w - panelW - 16, py = 16
-
-    ctx.fillStyle = 'rgba(255,255,255,0.95)'
-    ctx.shadowColor = 'rgba(0,0,0,0.08)'
-    ctx.shadowBlur = 6
-    roundedRect(ctx, px, py, panelW, panelH, 8)
-    ctx.fill()
-    ctx.shadowBlur = 0
-    ctx.strokeStyle = '#ddd'
-    ctx.lineWidth = 1
-    roundedRect(ctx, px, py, panelW, panelH, 8)
-    ctx.stroke()
-
-    let y = py + 12
-    const lh = 20
-
-    if (activeTab === 1) {
-      // Tab1: 浮力因素分析
-      ctx.fillStyle = '#333'
-      ctx.font = 'bold 13px sans-serif'
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'top'
-      ctx.fillText('📊 浮力因素分析', px + 14, y); y += 26
-
-      ctx.fillStyle = '#E6A800'
-      ctx.font = 'bold 11px sans-serif'
-      ctx.fillText(`实验模式：${s.mode === 'varyV' ? '改变V排' : '改变ρ液'}`, px + 14, y); y += lh + 4
-
-      ctx.fillStyle = '#4A90D9'
-      ctx.font = '11px sans-serif'
-      ctx.fillText(`液体密度 ρ液 = ${s.liquidDensity} kg/m³`, px + 14, y); y += lh
-
-      ctx.fillStyle = '#E6A800'
-      ctx.fillText(`排开体积 V排 = ${s.V排.toFixed(1)} cm³`, px + 14, y); y += lh
-
-      ctx.fillStyle = '#2196F3'
-      ctx.font = 'bold 12px sans-serif'
-      ctx.fillText(`浮力 F浮 = ${s.F浮.toFixed(3)} N`, px + 14, y); y += lh + 4
-
-      // 分隔线
-      ctx.strokeStyle = '#eee'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(px + 14, y)
-      ctx.lineTo(px + panelW - 14, y)
-      ctx.stroke()
-      y += 8
-
-      ctx.fillStyle = '#333'
-      ctx.font = 'bold 11px sans-serif'
-      ctx.fillText('浮力与因素关系：', px + 14, y); y += lh
-
-      ctx.font = '10px sans-serif'
-      const factors = [
-        { label: '✓ 液体密度 ρ液', desc: 'ρ液↑ → F浮↑', color: '#4A90D9' },
-        { label: '✓ 排开体积 V排', desc: 'V排↑ → F浮↑', color: '#E6A800' },
-        { label: '✗ 物体密度', desc: '无关', color: '#999' },
-        { label: '✗ 浸入深度', desc: '完全浸没后无关', color: '#999' },
-        { label: '✗ 物体质量', desc: '无关', color: '#999' },
+  const liveItems = compact
+    ? (step === 0
+      ? [
+        ['示数 F示', st.showAns ? formatN(A0.springN) : formatN(A0.weightN), C_BLUE],
+        ['浮力 F浮', st.showAns ? formatN(A0.buoyN) : '—', C_RED],
+        ['方法', 'F浮 = G − F示', C_TEAL],
       ]
-      for (const f of factors) {
-        ctx.fillStyle = f.color
-        ctx.font = 'bold 10px sans-serif'
-        ctx.fillText(f.label, px + 14, y)
-        ctx.font = '10px sans-serif'
-        ctx.fillStyle = '#666'
-        ctx.fillText(f.desc, px + 155, y)
-        y += 16
-      }
-    } else {
-      // Tab2: 阿基米德原理验证
-      ctx.fillStyle = '#333'
-      ctx.font = 'bold 13px sans-serif'
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'top'
-      ctx.fillText('📊 阿基米德原理验证', px + 14, y); y += 22
-
-      ctx.fillStyle = '#666'
-      ctx.font = '10px sans-serif'
-      ctx.fillText('F浮 = G排（浮力等于排开液体的重力）', px + 14, y); y += lh + 4
-
-      ctx.font = '12px sans-serif'
-      ctx.fillStyle = '#2196F3'
-      ctx.font = 'bold 12px sans-serif'
-      ctx.fillText(`F浮 = ${s.F浮.toFixed(3)} N`, px + 14, y); y += lh
-
-      ctx.fillStyle = '#9C27B0'
-      ctx.fillText(`G排 = ${s.G排.toFixed(3)} N`, px + 14, y); y += lh
-
-      const diff = Math.abs(s.F浮 - s.G排)
-      ctx.fillStyle = '#555'
-      ctx.font = '12px sans-serif'
-      ctx.fillText(`差值 = ${diff.toFixed(4)} N`, px + 14, y); y += lh + 4
-
-      // 验证结果
-      const ok = diff < 0.01
-      ctx.fillStyle = ok ? '#4CAF50' : '#FF9800'
-      ctx.font = 'bold 13px sans-serif'
-      ctx.fillText(ok ? '✓ 验证成功：F浮 = G排' : '✗ 继续调整浸入深度', px + 14, y)
-    }
-  }
-
-  // ── 知识卡片 ──
-  function drawKnowledgeCard(ctx, rect) {
-    const h = rect.height
-
-    if (activeTab === 1) {
-      // Tab1: 控制变量法知识卡
-      const panelW = 230, panelH = 155
-      const px = 16
-      const py = h - panelH - 80
-
-      ctx.fillStyle = 'rgba(255,255,255,0.95)'
-      ctx.shadowColor = 'rgba(0,0,0,0.08)'
-      ctx.shadowBlur = 6
-      roundedRect(ctx, px, py, panelW, panelH, 8)
-      ctx.fill()
-      ctx.shadowBlur = 0
-      ctx.strokeStyle = '#ddd'
-      ctx.lineWidth = 1
-      roundedRect(ctx, px, py, panelW, panelH, 8)
-      ctx.stroke()
-
-      ctx.fillStyle = '#2196F3'
-      ctx.font = 'bold 12px sans-serif'
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'top'
-      ctx.fillText('📖 控制变量法', px + 12, py + 10)
-
-      let y = py + 32
-
-      ctx.fillStyle = '#4A90D9'
-      ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('实验1：保持ρ液不变', px + 12, y); y += 15
-      ctx.fillStyle = '#333'
-      ctx.font = '10px sans-serif'
-      ctx.fillText('改变V排 → 测F浮 → 验证F浮∝V排', px + 12, y); y += 18
-
-      ctx.fillStyle = '#E6A800'
-      ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('实验2：保持V排不变', px + 12, y); y += 15
-      ctx.fillStyle = '#333'
-      ctx.font = '10px sans-serif'
-      ctx.fillText('改变ρ液 → 测F浮 → 验证F浮∝ρ液', px + 12, y); y += 18
-
-      ctx.strokeStyle = '#2196F3'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(px + 12, y)
-      ctx.lineTo(px + panelW - 12, y)
-      ctx.stroke()
-      y += 6
-
-      ctx.fillStyle = '#2196F3'
-      ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('结论：F浮 = ρ液·g·V排', px + 12, y); y += 15
-      ctx.fillStyle = '#888'
-      ctx.font = '10px sans-serif'
-      ctx.fillText('浮力只与ρ液和V排有关', px + 12, y)
-    } else {
-      // Tab2: 阿基米德原理知识卡
-      const panelW = 235, panelH = 200
-      const px = 16
-      const py = h - panelH - 80
-
-      ctx.fillStyle = 'rgba(255,255,255,0.95)'
-      ctx.shadowColor = 'rgba(0,0,0,0.08)'
-      ctx.shadowBlur = 6
-      roundedRect(ctx, px, py, panelW, panelH, 8)
-      ctx.fill()
-      ctx.shadowBlur = 0
-      ctx.strokeStyle = '#ddd'
-      ctx.lineWidth = 1
-      roundedRect(ctx, px, py, panelW, panelH, 8)
-      ctx.stroke()
-
-      ctx.fillStyle = '#2196F3'
-      ctx.font = 'bold 12px sans-serif'
-      ctx.textAlign = 'left'
-      ctx.textBaseline = 'top'
-      ctx.fillText('📖 浮力只跟V排有关，跟深度无关！', px + 12, py + 10)
-
-      const tableX = px + 12
-      let y = py + 32
-      const rowH = 17
-
-      ctx.fillStyle = '#555'
-      ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('阶段', tableX, y)
-      ctx.fillText('V排', tableX + 68, y)
-      ctx.fillText('F浮', tableX + 115, y)
-      ctx.fillText('液面', tableX + 165, y)
-      y += rowH + 2
-
-      ctx.strokeStyle = '#eee'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(tableX, y - 2)
-      ctx.lineTo(tableX + panelW - 24, y - 2)
-      ctx.stroke()
-
-      ctx.font = '10px sans-serif'
-      const rows = [
-        { label: '空中下降', v: '0', f: '0', h: '不变', color: '#888' },
-        { label: '底面触水', v: '开始↑', f: '开始↑', h: '开始↑', color: '#E6A800' },
-        { label: '部分浸入', v: '线性↑', f: '线性↑', h: '持续↑', color: '#2196F3' },
-        { label: '完全浸没', v: '=V物体', f: '=常量', h: '不变', color: '#4CAF50' },
+      : step === 1
+        ? [
+          ['F示', s1Show.f ? formatN(A0.springN) : '—', C_BLUE],
+          ['F浮', s1Show.f ? formatN(A0.buoyN) : '—', C_RED],
+          ['G排', s1Show.g ? formatN(A0.displacedWeightN) : '—', C_TEAL],
+        ]
+        : step === 2
+          ? [
+            ['V排', `${A2.displacedCm3} cm³`, C_BLUE],
+            ['F浮', formatN(A2.buoyN), C_RED],
+            ['规律', 'ρ液·V排 决定', C_GREEN],
+          ]
+          : [
+            ['A 没装满', 'G排偏小', C_ORANGE],
+            ['B 桶沾水', 'G排偏小', C_RED],
+            ['C 碰底壁', 'F浮偏大', C_PURPLE],
+          ])
+    : (step === 0
+      ? [
+        ['G / F示', `${formatN(A0.weightN)} / ${st.showAns ? formatN(A0.springN) : '—'}`, C_BLUE],
+        ['F浮 = G − F示', st.showAns ? `${formatN(A0.buoyN)} 向上` : '—', C_RED],
+        ['现象', st.showAns ? '示数变小' : '—', C_ORANGE],
       ]
-      for (const row of rows) {
-        ctx.fillStyle = row.color
-        ctx.font = 'bold 10px sans-serif'
-        ctx.fillText(row.label, tableX, y)
-        ctx.font = '10px sans-serif'
-        ctx.fillStyle = '#333'
-        ctx.fillText(row.v, tableX + 68, y)
-        ctx.fillText(row.f, tableX + 115, y)
-        ctx.fillText(row.h, tableX + 165, y)
-        y += rowH
-      }
+      : step === 1
+        ? [
+          ['F浮 = G − F示', s1Show.f ? formatN(A0.buoyN) : '—', C_RED],
+          ['G排 = G总 − G桶', s1Show.g ? formatN(A0.displacedWeightN) : '—', C_BLUE],
+          ['比较', s1Show.g ? 'F浮 = G排 ✓' : '—', C_GREEN],
+        ]
+        : step === 2
+          ? [
+            ['当前条件', s2cur.tag, C_BLUE],
+            ['V排 / ρ液', `${A2.displacedCm3} cm³ / ${A2.rhoLiquid / 1000} g/cm³`, C_PURPLE],
+            ['F浮 = ρ液·g·V排', formatN(A2.buoyN), C_RED],
+          ]
+          : [
+            ['A 没装满', 'G排 偏小 → F浮 > G排', C_ORANGE],
+            ['B 桶壁沾水', 'G桶 偏大 → G排 偏小', C_RED],
+            ['C 碰底 / 碰壁', 'F示 偏小 → F浮 偏大', C_PURPLE],
+          ])
 
-      y += 4
-      ctx.strokeStyle = '#2196F3'
-      ctx.lineWidth = 1
-      ctx.beginPath()
-      ctx.moveTo(tableX, y)
-      ctx.lineTo(tableX + panelW - 24, y)
-      ctx.stroke()
-      y += 6
+  const footNote = compact
+    ? '口径：g = 10 N/kg · ρ水 1.0 / 酒精 0.8 / 盐水 1.1 g/cm³ · G桶 = 0.30 N · 测力计 0–5 N'
+    : '口径：g = 10 N/kg，ρ水 = 1000、ρ酒精 = 800、ρ盐水 = 1100 kg/m³；铝 ρ = 2700、铁 ρ = 7900 kg/m³；G桶 = 0.30 N；测力计 0–5 N（分度 0.2 N）；溢水杯未装满时按“缺额 40 cm³”教学示意。F浮 = G − F示 = G排 = G总 − G桶 = ρ液·g·V排。'
+  const title = '阿基米德原理'
 
-      ctx.fillStyle = '#2196F3'
-      ctx.font = 'bold 10px sans-serif'
-      ctx.fillText('浮力只跟排开液体体积有关', tableX, y); y += 15
-      ctx.fillText('跟浸入深度无关！', tableX, y); y += 15
-      ctx.fillStyle = '#888'
-      ctx.font = '10px sans-serif'
-      ctx.fillText('深入水下10米和刚好浸没，', tableX, y); y += 14
-      ctx.fillText('浮力一样大。', tableX, y)
-    }
-  }
-
-  function drawFormula(ctx, rect) {
-    const h = rect.height
-    const x = 16, y = h - 24
-    ctx.fillStyle = '#4A90D9'
-    ctx.font = 'bold 14px serif'
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'bottom'
-    if (activeTab === 1) {
-      ctx.fillText('F浮 = ρ液 × g × V排', x, y)
-    } else {
-      ctx.fillText('阿基米德原理：F浮 = G排 = ρ液·g·V排', x, y)
-    }
-  }
-
-  function drawInstructions(ctx, rect) {
-    const h = rect.height
-    const x = 16, y = h - 60
-    ctx.fillStyle = '#888'
-    ctx.font = '11px sans-serif'
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'bottom'
-    if (activeTab === 1) {
-      ctx.fillText('拖拽物体改变浸入深度 · 调节体积和液体 · 观察浮力变化', x, y)
-    } else {
-      ctx.fillText('上下拖拽物体改变浸入程度 · 观察液面变化 · 验证F浮=G排', x, y)
-    }
-  }
-
-  // ── 操作引导气泡 ──
-  function drawGuideBubble(ctx, rect) {
-    // 更新透明度
-    const targetAlpha = showGuide ? 1 : 0
-    guideAlpha.current += (targetAlpha - guideAlpha.current) * 0.15
-    if (guideAlpha.current < 0.01) return
-
-    const w = rect.width
-    const s = sim.current
-    const sx = w * 0.5
-    const objY = getObjectScreenY(rect)
-    const objSize = activeTab === 1 ? (14 + (s.objectVolume - 50) / (500 - 50) * 18) : 22
-
-    // 浮动动画
-    const floatY = Math.sin(Date.now() / 500 * Math.PI * 2 / 1.5) * 4
-
-    const text = activeTab === 1 ? '👇 拽物体进入液体' : '👇 拽物体浸入水中，记录F浮=G排'
-    const bx = sx + objSize + 30
-    const by = objY + floatY
-
-    ctx.save()
-    ctx.globalAlpha = guideAlpha.current
-
-    // 测量文字宽度
-    ctx.font = '13px sans-serif'
-    const tw = ctx.measureText(text).width
-    const pw = tw + 20
-    const ph = 30
-    const px = bx
-    const py = by - ph / 2
-
-    // 气泡背景
-    ctx.fillStyle = 'rgba(33,33,33,0.85)'
-    ctx.beginPath()
-    ctx.roundRect(px, py, pw, ph, 8)
-    ctx.fill()
-
-    // 左箭头
-    ctx.beginPath()
-    ctx.moveTo(px, by - 6)
-    ctx.lineTo(px - 8, by)
-    ctx.lineTo(px, by + 6)
-    ctx.closePath()
-    ctx.fill()
-
-    // 文字
-    ctx.fillStyle = '#fff'
-    ctx.font = '13px sans-serif'
-    ctx.textAlign = 'left'
-    ctx.textBaseline = 'middle'
-    ctx.fillText(text, px + 10, by)
-
-    ctx.restore()
-  }
-
-  function roundedRect(ctx, x, y, w, h, r) {
-    ctx.beginPath()
-    ctx.moveTo(x + r, y)
-    ctx.lineTo(x + w - r, y)
-    ctx.arcTo(x + w, y, x + w, y + r, r)
-    ctx.lineTo(x + w, y + h - r)
-    ctx.arcTo(x + w, y + h, x + w - r, y + h, r)
-    ctx.lineTo(x + r, y + h)
-    ctx.arcTo(x, y + h, x, y + h - r, r)
-    ctx.lineTo(x, y + r)
-    ctx.arcTo(x, y, x + r, y, r)
-    ctx.closePath()
-  }
-
-  // ============================================================
-  //  交互
-  // ============================================================
-  const handleMouseDown = useCallback((e) => {
-    const rect = canvasRef.current.getBoundingClientRect()
-    const w = rect.width
-    const sx = w * 0.5
-    const sy = getObjectScreenY(rect)
-    const objSize = activeTab === 1
-      ? 14 + (sim.current.objectVolume - 50) / (500 - 50) * 18
-      : 22
-    const mx = e.clientX - rect.left
-    const my = e.clientY - rect.top
-    if (Math.abs(mx - sx) <= objSize + 10 && Math.abs(my - sy) <= objSize + 10) {
-      interRef.current.mode = 'dragging'
-      setCursor('grabbing')
-      setShowGuide(false)
-    }
-  }, [activeTab])
-
-  const handleMouseMove = useCallback((e) => {
-    if (interRef.current.mode !== 'dragging') return
-    const rect = canvasRef.current.getBoundingClientRect()
-    const sy = e.clientY - rect.top
-    const B = getBeakerLayout(rect)
-    const airY = B.by - 60
-    const waterY = B.by + B.bh - 40
-    const ratio = (sy - airY) / (waterY - airY)
-    sim.current.objectY = Math.max(0, Math.min(1.0, ratio))
-  }, [])
-
-  const handleMouseUp = useCallback(() => {
-    interRef.current.mode = 'idle'
-    setCursor('grab')
-  }, [])
-
-  const handleContextMenu = useCallback((e) => e.preventDefault(), [])
-
-  const recordData = useCallback(() => {
-    const s = sim.current
-    if (activeTab === 1) {
-      setRecords(prev => [...prev, {
-        id: Date.now(),
-        liquid: (liquids[s.liquidType] || ALL_LIQUIDS[s.liquidType]).name,
-        rho液: s.liquidDensity,
-        V排: s.V排.toFixed(1),
-        F浮: s.F浮.toFixed(3),
-        submerged: s.submerged,
-      }])
-    } else {
-      setRecords(prev => [...prev, {
-        id: Date.now(),
-        G: s.G.toFixed(3),
-        F拉: s.F拉.toFixed(3),
-        F浮: s.F浮.toFixed(3),
-        G排: s.G排.toFixed(3),
-        V排: s.V排.toFixed(1),
-        submerged: s.submerged,
-        match: Math.abs(s.F浮 - s.G排) < 0.01,
-      }])
-    }
-  }, [activeTab, liquids])
-
-  // ============================================================
-  //  渲染
-  // ============================================================
-  const s = sim.current
-
-  // 状态栏文本
-  let statusText, statusColor
-  if (activeTab === 1) {
-    statusText = `F浮 = ${s.F浮.toFixed(3)}N = ${s.liquidDensity}×9.8×${(s.V排 / 1e6).toFixed(6)}`
-    statusColor = '#2196F3'
-  } else {
-    if (s.objectY < 0.01) {
-      statusText = '上下拖拽物体浸入液体'
-      statusColor = '#999'
-    } else {
-      const diff = Math.abs(s.F浮 - s.G排)
-      if (diff < 0.01) {
-        statusText = `✔ 验证：F浮=${s.F浮.toFixed(3)}N = G排=${s.G排.toFixed(3)}N`
-        statusColor = '#4CAF50'
-      } else {
-        statusText = `F浮=${s.F浮.toFixed(3)}N  G排=${s.G排.toFixed(3)}N`
-        statusColor = '#FF9800'
-      }
-    }
+  if (tab === 2) {
+    return (
+      <SceneShell
+        title={title}
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label="📊 实验演示"
+        tab2Label="🔧 自己动手"
+        handsOn={HANDS_ON}
+      >
+        <NbArchimedesLab key={labKey} />
+      </SceneShell>
+    )
   }
 
   return (
-    <div style={S.container}>
-      <div style={S.toolbar}>
-        {/* Tab 切换 */}
-        <div style={S.tabGroup}>
-          <button
-            style={activeTab === 1 ? S.tabBtnActive : S.tabBtn}
-            onClick={() => switchTab(1)}
-          >探究浮力因素</button>
-          <button
-            style={activeTab === 2 ? S.tabBtnActive : S.tabBtn}
-            onClick={() => switchTab(2)}
-          >验证阿基米德原理</button>
-        </div>
-        <div style={S.actions}>
-          {/* Tab1 专用控件 */}
-          {activeTab === 1 && (
-            <>
-              <div style={S.modeGroup}>
+    <SceneShell
+      title={title}
+      tab={tab}
+      onTabChange={changeTab}
+      onReset={resetAll}
+      tab1Label="📊 实验演示"
+      tab2Label="🔧 自己动手"
+    >
+      <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
                 <button
-                  style={s.mode === 'varyV' ? S.modeBtnActive : S.modeBtn}
-                  onClick={() => { sim.current.mode = 'varyV'; forceUpdate(n => n + 1) }}
-                >改变V排</button>
-                <button
-                  style={s.mode === 'varyRho' ? S.modeBtnActive : S.modeBtn}
-                  onClick={() => { sim.current.mode = 'varyRho'; forceUpdate(n => n + 1) }}
-                >改变ρ液</button>
-              </div>
-              <div style={S.sep} />
-            </>
-          )}
-          <label style={S.label}>
-            液体：
-            <select value={s.liquidType}
-              onChange={(e) => {
-                sim.current.liquidType = e.target.value
-                sim.current.liquidDensity = (liquids[e.target.value] || ALL_LIQUIDS[e.target.value]).density
-              }}
-              style={S.select}>
-              {Object.entries(liquids).map(([k, v]) => (
-                <option key={k} value={k}>{v.name} (ρ={v.density})</option>
+                  key={item.short}
+                  type="button"
+                  data-step={i}
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
               ))}
-            </select>
-          </label>
-          {/* Tab1: 体积滑块 */}
-          {activeTab === 1 && (
-            <label style={S.label}>
-              体积：
-              <input type="range" min="50" max="500" step="10"
-                value={s.objectVolume}
-                onChange={(e) => { sim.current.objectVolume = parseInt(e.target.value) }}
-                style={{ width: 80, accentColor: '#E6A800' }} />
-              <span style={S.sliderVal}>{s.objectVolume}cm³</span>
-            </label>
+              <button
+                type="button"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {PRIMARY_IDLE[step]}
+              </button>
+            </div>
           )}
-          {/* Tab2: 质量滑块 */}
-          {activeTab === 2 && (
-            <label style={S.label}>
-              质量：
-              <input type="range" min="0.1" max="2" step="0.1"
-                value={s.objectMass}
-                onChange={(e) => { sim.current.objectMass = parseFloat(e.target.value) }}
-                style={{ width: 70, accentColor: '#4A90D9' }} />
-              <span style={S.sliderVal2}>{(s.objectMass * 1000).toFixed(0)}g</span>
-            </label>
-          )}
-          <button style={{ ...S.btn, background: '#e74c3c' }} onClick={recordData}>📝 记录</button>
-          <button style={{ ...S.btn, background: '#999' }} onClick={() => setRecords([])}>清空</button>
-          <button style={{ ...S.btn, background: '#7B1FA2' }} onClick={() => { sim.current.objectY = 0 }}>重置</button>
-        </div>
-      </div>
-
-      <div style={S.main}>
-        <canvas ref={canvasRef}
-          style={{ ...S.canvas, cursor }}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          onContextMenu={handleContextMenu}
-        />
-        {records.length > 0 && (
-          <div style={S.dataTable}>
-            <div style={S.dataTitle}>📊 实验数据记录</div>
-            {activeTab === 1 ? (
-              <table style={S.table}>
-                <thead>
-                  <tr>
-                    <th style={S.th}>#</th>
-                    <th style={S.th}>液体</th>
-                    <th style={S.th}>ρ液</th>
-                    <th style={S.th}>V排(cm³)</th>
-                    <th style={S.th}>F浮(N)</th>
-                    <th style={S.th}>状态</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {records.map((rec, i) => (
-                    <tr key={rec.id}>
-                      <td style={S.td}>{i + 1}</td>
-                      <td style={S.td}>{rec.liquid}</td>
-                      <td style={S.td}>{rec.rho液}</td>
-                      <td style={S.td}>{rec.V排}</td>
-                      <td style={{ ...S.td, color: '#2196F3', fontWeight: 600 }}>{rec.F浮}</td>
-                      <td style={S.td}>{rec.submerged ? '浸没' : '部分'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            ) : (
-              <table style={S.table}>
-                <thead>
-                  <tr>
-                    <th style={S.th}>#</th>
-                    <th style={S.th}>G(N)</th>
-                    <th style={S.th}>F拉(N)</th>
-                    <th style={S.th}>F浮(N)</th>
-                    <th style={S.th}>G排(N)</th>
-                    <th style={S.th}>V排(cm³)</th>
-                    <th style={S.th}>状态</th>
-                    <th style={S.th}>验证</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {records.map((rec, i) => (
-                    <tr key={rec.id}>
-                      <td style={S.td}>{i + 1}</td>
-                      <td style={S.td}>{rec.G}</td>
-                      <td style={S.td}>{rec.F拉}</td>
-                      <td style={{ ...S.td, color: '#2196F3', fontWeight: 600 }}>{rec.F浮}</td>
-                      <td style={{ ...S.td, color: '#9C27B0', fontWeight: 600 }}>{rec.G排}</td>
-                      <td style={S.td}>{rec.V排}</td>
-                      <td style={S.td}>{rec.submerged ? '浸没' : '部分'}</td>
-                      <td style={{ ...S.td, color: rec.match ? '#4CAF50' : '#FF9800', fontWeight: 600 }}>
-                        {rec.match ? '✔' : '✘'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+          <div style={styles.canvasWrap}>
+            <canvas ref={canvasRef} style={styles.canvasAbs} />
           </div>
-        )}
-      </div>
+        </div>
 
-      <div style={S.statusBar}>
-        <span style={{ color: statusColor, fontWeight: 600 }}>{statusText}</span>
-        <span style={{ color: '#999', marginLeft: 'auto', fontSize: 11 }}>
-          {activeTab === 1 ? '控制变量法 · F浮=ρ液gV排' : 'F浮=G排 · 称重法 · 排水法'}
-        </span>
+        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '阿基米德原理' : '🧪 阿基米德原理（验证 F浮 = G排）'}</div>
+                <div style={styles.panelSub}>{compact ? '称重法 · 溢水杯 · 控制变量' : '称重法 + 溢水杯验证 + 控制变量 + 易错辨析'}</div>
+              </div>
+              <span style={styles.badge}>八年级</span>
+            </div>
+
+            {!compact && (
+              <div style={styles.stepRow}>
+                {STEPS.map((item, i) => (
+                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+              {liveItems.map(([k, v, color]) => (
+                <div key={k} style={styles.liveItem}>
+                  <span>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5, whiteSpace: compact ? 'nowrap' : 'normal' }}>{v}</b>
+                </div>
+              ))}
+            </div>
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {STEP_GUIDE[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {STEP_NOTES[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
+          </div>
+
+          <div style={styles.sideFooter}>
+            <button
+              type="button"
+              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
+            </button>
+            <div style={styles.footNote}>{footNote}</div>
+          </div>
+        </aside>
       </div>
-    </div>
+    </SceneShell>
   )
 }
 
-const S = {
-  container: {
-    display: 'flex', flexDirection: 'column', height: '100vh',
-    background: '#e8e8e8', color: '#333',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>{title}</div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
+
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-6px 0 18px rgba(38,50,56,0.04)', display: 'flex', flexDirection: 'column',
   },
-  toolbar: {
-    minHeight: 44, background: '#f5f5f5', borderBottom: '1px solid #ccc',
-    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-    padding: '0 12px', flexShrink: 0, flexWrap: 'wrap', gap: 6,
-  },
-  tabGroup: { display: 'flex', gap: 4 },
-  tabBtn: {
-    background: '#f0f0f0', color: '#555', border: '1px solid #ddd',
-    borderRadius: 4, padding: '5px 14px', fontSize: 13, cursor: 'pointer',
-    fontWeight: 500,
-  },
-  tabBtnActive: {
-    background: '#2196F3', color: '#fff', border: '1px solid #2196F3',
-    borderRadius: 4, padding: '5px 14px', fontSize: 13, cursor: 'pointer', fontWeight: 700,
-  },
-  actions: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  modeGroup: { display: 'flex', gap: 4 },
-  modeBtn: {
-    background: '#f0f0f0', color: '#555', border: '1px solid #ddd',
-    borderRadius: 4, padding: '4px 10px', fontSize: 12, cursor: 'pointer',
-  },
-  modeBtnActive: {
-    background: '#4A90D9', color: '#fff', border: '1px solid #4A90D9',
-    borderRadius: 4, padding: '4px 10px', fontSize: 12, cursor: 'pointer', fontWeight: 600,
-  },
-  sep: { width: 1, height: 20, background: '#ddd' },
-  label: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#555' },
-  sliderVal: { color: '#E6A800', fontWeight: 600, minWidth: 45, fontSize: 12 },
-  sliderVal2: { color: '#4A90D9', fontWeight: 600, minWidth: 35, fontSize: 12 },
-  select: {
-    background: '#fff', color: '#333', border: '1px solid #ccc',
-    borderRadius: 4, padding: '3px 6px', fontSize: 12,
-  },
-  btn: {
-    color: '#fff', border: 'none',
-    borderRadius: 4, padding: '5px 12px', fontSize: 12, cursor: 'pointer',
-  },
-  main: { flex: 1, display: 'flex', overflow: 'hidden', background: '#fff', position: 'relative' },
-  canvas: { flex: 1, width: '100%' },
-  statusBar: {
-    minHeight: 28, background: '#f5f5f5', borderTop: '1px solid #ccc',
-    display: 'flex', alignItems: 'center', gap: 20,
-    padding: '4px 14px', fontSize: 12, color: '#555', flexShrink: 0, flexWrap: 'wrap',
-  },
-  dataTable: {
-    position: 'absolute', bottom: 10, right: 10,
-    background: 'rgba(255,255,255,0.96)', borderRadius: 8,
-    border: '1px solid #ddd', padding: '8px 12px',
-    maxHeight: 220, overflowY: 'auto', fontSize: 11,
-    boxShadow: '0 2px 8px rgba(0,0,0,0.1)',
-  },
-  dataTitle: { fontWeight: 700, fontSize: 12, color: '#333', marginBottom: 6 },
-  table: { borderCollapse: 'collapse', width: '100%' },
-  th: {
-    background: '#f5f5f5', padding: '4px 8px', textAlign: 'center',
-    borderBottom: '2px solid #ddd', fontWeight: 600, color: '#555', whiteSpace: 'nowrap',
-  },
-  td: {
-    padding: '3px 8px', textAlign: 'center',
-    borderBottom: '1px solid #eee', color: '#333', whiteSpace: 'nowrap',
-  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
+  badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
+  sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
+  sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 17 },
+  ul: { margin: 0, paddingLeft: 16 },
+  liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
