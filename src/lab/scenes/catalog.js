@@ -739,6 +739,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'momentumConservation',
     name: '探究动量守恒定律',
+    objective: '探究碰撞前后系统动量是否守恒',
     description: '气垫导轨方案：两滑块碰撞，验证碰撞前后总动量守恒',
     category: 'mechanics',
     subCategory: '高中力学',
