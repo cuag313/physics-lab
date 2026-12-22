@@ -27,6 +27,9 @@ const INFO = {
 
 function partName(key) { return CM_PART_NAME[key] }
 function partTip(key) { return INFO[key] || '' }
+/** 装配托盘卡片用的短名（完整名称在 title / 画布面板里） */
+const PART_SHORT = { stand: '主机（底座+手柄）', pulleys: '塔轮 + 皮带', arms: '长槽/短槽 + 标尺', balls: '小球（钢/铝）' }
+function partShort(key) { return PART_SHORT[key] || CM_PART_NAME[key] }
 
 function initState() {
   return {
@@ -676,7 +679,7 @@ export default function NbCircularMotionLab() {
 
         {s.phase === 'build' && (
           <>
-            <div style={{ ...styles.palGrid, ...(compact ? { gap: 4, gridTemplateColumns: '1fr 1fr 1fr 1fr' } : null) }} data-role="parts">
+            <div style={{ ...styles.palGrid, ...(compact ? { gap: 4, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' } : null) }} data-role="parts">
               {CM_ORDER.map((k) => {
                 const on = !!s.installed[k]
                 const isNext = !on && k === nextPart
@@ -690,7 +693,7 @@ export default function NbCircularMotionLab() {
                     title={`${partName(k)}：${partTip(k)}`}
                   >
                     <PartThumb kind={k} small={compact} />
-                    <span style={styles.palName}>{partName(k)}{on ? ' ✓' : ''}</span>
+                    <span style={styles.palName}>{partShort(k)}{on ? ' ✓' : ''}</span>
                     {isNext && <em style={styles.palBadge}>点我</em>}
                   </button>
                 )
@@ -826,25 +829,25 @@ const styles = {
   },
   benchCompact: { width: 222, flex: '0 0 222px', padding: '6px 7px 36px', gap: 5 },
   benchStack: { width: '100%', flex: '1 1 auto', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.06)' },
-  benchHead: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 6 },
+  benchHead: { display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', rowGap: 1 },
   benchTitle: { fontSize: 13.5, fontWeight: 800, color: '#263238', whiteSpace: 'nowrap' },
   benchSub: { fontSize: 9.2, color: '#90A4AE', whiteSpace: 'nowrap', flexShrink: 0 },
-  palGrid: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 },
+  palGrid: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 5, minWidth: 0 },
   palCard: {
     display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, border: '1px solid #DDE5ED', background: '#FAFCFE',
-    color: '#37474F', borderRadius: 8, padding: '4px 5px 4px', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit', lineHeight: 1.25,
+    color: '#37474F', borderRadius: 8, padding: '4px 5px 4px', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit', lineHeight: 1.25, minWidth: 0, overflow: 'hidden',
   },
   palCardOn: {
     display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 1, border: '1px solid #A5D6A7', background: '#F1F8E9',
-    color: '#2E7D32', borderRadius: 8, padding: '4px 5px 4px', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit', lineHeight: 1.25,
+    color: '#2E7D32', borderRadius: 8, padding: '4px 5px 4px', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit', lineHeight: 1.25, minWidth: 0, overflow: 'hidden',
   },
   palCardSmall: {
     display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0, border: '1px solid #DDE5ED', background: '#FAFCFE',
-    color: '#37474F', borderRadius: 7, padding: '2px 3px 1px', fontSize: 8.8, lineHeight: 1.12, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit',
+    color: '#37474F', borderRadius: 7, padding: '2px 3px 1px', fontSize: 8.8, lineHeight: 1.12, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit', minWidth: 0, overflow: 'hidden',
   },
   palCardOnSmall: {
     display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: 0, border: '1px solid #A5D6A7', background: '#F1F8E9',
-    color: '#2E7D32', borderRadius: 7, padding: '2px 3px 1px', fontSize: 8.8, lineHeight: 1.12, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit',
+    color: '#2E7D32', borderRadius: 7, padding: '2px 3px 1px', fontSize: 8.8, lineHeight: 1.12, fontWeight: 700, cursor: 'pointer', position: 'relative', fontFamily: 'inherit', minWidth: 0, overflow: 'hidden',
   },
   palCardNext: { border: '1px solid #FFB74D', background: '#FFF8EF', boxShadow: '0 0 0 2px rgba(255,152,0,0.16)' },
   palBadge: {
