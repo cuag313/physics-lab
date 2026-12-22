@@ -890,12 +890,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'simpleHarmonicMotion',
     name: '简谐振动',
-    description: '弹簧振子位移-时间图像，探究振幅、周期、频率的关系，x=Acos(ωt+φ)',
+    objective: '探究弹簧振子周期与质量、劲度系数的关系',
+    description: '水平弹簧振子回复力 F=−kx、x=Acos(ωt) 的余弦图线，x/v/a 相位关系；累积法测周期 T=t/n，作 T²–m 图线（斜率 4π²/k）求 k，验证 T=2π√(m/k) 与等时性（T 与 A 无关）、E=½kA² 守恒',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 3,
     grade: '高一',
-    tags: ['简谐振动', '弹簧振子', '正弦图像', '振幅', '周期', '相位'],
+    tags: ['简谐振动', '弹簧振子', '余弦图像', '回复力', '周期', '等时性', 'T²–m图线'],
     examLevel: '★★★',
   },
 
