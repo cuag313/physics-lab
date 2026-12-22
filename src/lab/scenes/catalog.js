@@ -878,12 +878,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'pendulum',
     name: '单摆测重力加速度',
-    description: '用单摆周期公式 T=2π√(L/g) 测量当地重力加速度，探究摆长与周期的关系',
+    objective: '用单摆测重力加速度并求g',
+    description: '摆长 L=l+r、θ₀≤5° 单摆做简谐运动，累积法测周期 T=t/n，由 g=4π²L/T² 求 g，作 T²–L 图线（斜率 k=4π²/g）处理数据并分析误差',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 2,
     grade: '高一',
-    tags: ['单摆', '周期', '重力加速度', 'T=2π√(L/g)'],
+    tags: ['单摆', '周期', '重力加速度', '累积法', 'T²–L图线'],
     examLevel: '★★',
   },
   {
