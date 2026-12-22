@@ -809,6 +809,7 @@ export const EXPERIMENT_CATALOG = [
     key: 'galileoFreeFall',
     name: '伽利略自由落体实验',
     description: '轻重物体同时落地验证、斜面冲淡重力实验、s-t²图像验证s∝t²',
+    objective: '牛顿管与斜面验证自由落体规律',
     category: 'mechanics',
     subCategory: '高中力学',
     difficulty: 2,
