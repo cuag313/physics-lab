@@ -11,6 +11,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
+import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import NbLiquidPressureLab from './NbLiquidPressureLab'
 import {
@@ -839,16 +840,7 @@ function drawScene(ctx, st, step, clock) {
 
 /* ================================================================== */
 export default function LiquidPressureScene() {
-  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 900)
-  const [portrait, setPortrait] = useState(() => typeof window !== 'undefined' && window.innerHeight > window.innerWidth)
-  useEffect(() => {
-    const onResize = () => {
-      setCompact(window.innerWidth <= 900)
-      setPortrait(window.innerHeight > window.innerWidth)
-    }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
+  const { compact, portrait } = useStageLayout()
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -1066,7 +1058,7 @@ export default function LiquidPressureScene() {
           </div>
         </div>
 
-        <aside className="scene-side" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+        <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
           <div style={styles.sideScroll}>
             <div style={styles.panelHead}>
               <div>

@@ -42,12 +42,22 @@ function scan() {
   if (!isCompact() || !isForced()) return
   const host = ensureHost()
   if (!host) return
-  const panels = [...document.querySelectorAll('.scene-side, .mp-params')]
+  // 力学 Tab1 的右侧知识栏（data-mp-keep="1"）在旋转舞台下走紧凑并排布局，
+  // 不能再折成药丸：折了以后手机上就只剩画布，看不到右侧的步骤/注意事项/结论。
+  const panels = [...document.querySelectorAll('.scene-side:not([data-mp-keep="1"]), .mp-params')]
   const floats = findFloatingCards()
 
-  // 清理已经不在页面上的按钮
+  // 清理已经不在页面上的按钮（以及已经标记为保留显示的按钮）
   ;[...host.children].forEach((btn) => {
-    if (!btn.dataset.mpFor || !document.querySelector(`[data-mp-id="${btn.dataset.mpFor}"]`)) btn.remove()
+    if (!btn.dataset.mpFor) return
+    const panel = document.querySelector(`[data-mp-id="${btn.dataset.mpFor}"]`)
+    if (!panel || panel.dataset.mpKeep === '1') {
+      if (panel && panel.dataset.mpCollapsed === '1') {
+        panel.dataset.mpCollapsed = '0'
+        panel.style.removeProperty('display')
+      }
+      btn.remove()
+    }
   })
 
   panels.forEach((panel, i) => {
