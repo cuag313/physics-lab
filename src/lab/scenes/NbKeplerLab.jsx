@@ -600,9 +600,14 @@ function drawStepsMini(ctx, px, y, pw, activeIdx) {
   txt(ctx, '🧭 操作顺序', px + 12, y + 13.5, { color: '#8A5A00', fs: 9.4, weight: 900 })
   ctx.save(); ctx.font = `800 7.8px ${FONT}`
   steps.forEach((ln, i) => {
-    let t = ln
     const maxW = pw - 22
-    while (ctx.measureText(t).width > maxW && t.length > 6) t = `${t.slice(0, -1)}…`
+    let t = ln
+    if (ctx.measureText(t).width > maxW) {
+      // 先截断再补省略号（避免把末尾省略号反复切掉再补上造成死循环）
+      let cut = t.length
+      while (cut > 1 && ctx.measureText(`${t.slice(0, cut)}…`).width > maxW) cut -= 1
+      t = `${t.slice(0, cut)}…`
+    }
     const on = i === activeIdx
     txt(ctx, t, px + 12, y + 16 + (i + 1) * lh - 1.5, { color: on ? C_ORANGE : '#A1887F', fs: 8.0, weight: on ? 900 : 700 })
   })
