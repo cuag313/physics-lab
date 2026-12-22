@@ -244,14 +244,14 @@ export function symInductor(ctx, x, y, o = {}) {
 
 /** 定值电阻：空心矩形（人教版画法，不用锯齿） */
 export function symResistor(ctx, x, y, o = {}) {
-  const { scale = 1, ink = INK, axis = 'h' } = o
+  const { scale = 1, ink = INK, axis = 'h', fill = '#fff' } = o
   const k = scale
   const W = SIZE.resistor.w * k, H = SIZE.resistor.h * k
   ctx.save()
   ctx.translate(x, y)
   if (axis === 'v') ctx.rotate(Math.PI / 2)   // 竖放：绕中心旋转，沿竖直导线上下接入
   ctx.strokeStyle = ink
-  ctx.fillStyle = '#fff'
+  ctx.fillStyle = fill
   ctx.lineWidth = 1.7 * k
   ctx.beginPath(); ctx.rect(-W / 2, -H / 2, W, H); ctx.fill(); ctx.stroke()
   ctx.restore()
@@ -323,12 +323,12 @@ export function symBulb(ctx, x, y, o = {}) {
 
 /** 电表（电流表 / 电压表）：圆圈 + 衬线斜体字母（教科书画法） */
 export function symMeter(ctx, x, y, o = {}) {
-  const { kind = 'A', scale = 1, ink = INK } = o
+  const { kind = 'A', scale = 1, ink = INK, fill = '#fff' } = o
   const k = scale
   const R = SIZE.meter.r * k
   ctx.save()
   ctx.strokeStyle = ink
-  ctx.fillStyle = '#fff'
+  ctx.fillStyle = fill
   ctx.lineWidth = 1.7 * k
   ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
   ctx.fillStyle = ink
