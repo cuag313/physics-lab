@@ -196,12 +196,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'practiceRheostat',
     name: '练习使用滑动变阻器',
-    description: '认识四接线柱结构，掌握「一上一下」限流接法；闭合前滑片置最大，观察 I、U 与灯泡亮度随接入阻值变化',
+    description: 'Tab1 四步暗场：认结构（电阻丝/金属杆/滑片/四个接线柱）→ 一上一下接法（A、D 接入，闭合前滑片置最大 R₁=10 Ω，I≈0.20 A）→ 移动滑片（R₁ 10→0 Ω，I 0.20→0.59 A、灯变亮，I–R 曲线）→ 对比易错（同上短路 R=0 / 同下定值 10 Ω）；Tab2 自己动手：1:1 实物器材自由搭建（电池组、开关、灯泡、滑变、电流表、电压表）',
+    objective: '练习滑动变阻器的一上一下接法',
     category: 'electric',
     subCategory: '初中电学',
     difficulty: 1,
     grade: '九年级',
-    tags: ['滑动变阻器', '一上一下', '限流接法', '20Ω 2A'],
+    tags: ['滑动变阻器', '一上一下', '限流接法', '10Ω 2A', '滑片'],
     examLevel: '★★★',
   },
   {
