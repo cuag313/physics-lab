@@ -220,12 +220,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'voltAmpereResistor',
     name: '伏安法测定值电阻',
-    description: '滑动变阻器改变U和I，多次测量求平均值，R=U/I，数据表格+误差分析',
+    description: 'Tab1 四步暗场：认识器材与接法（电流表串联、电压表并联）→ 闭合开关测第 1 组（R=U/I）→ 移动滑片多次测量 → 求平均值与误差分析；Tab2 自己动手：1:1 实物器材自由搭建（电池组、电阻 5/10/15Ω、滑变、电流表、电压表）',
+    objective: '用伏安法测定值电阻的阻值',
     category: 'electric',
     subCategory: '初中电学',
     difficulty: 2,
     grade: '九年级',
-    tags: ['伏安法', 'R=U/I', '多次测量', '平均值'],
+    tags: ['伏安法', 'R=U/I', '多次测量', '平均值', '误差分析'],
     examLevel: '★★★',
   },
   {
