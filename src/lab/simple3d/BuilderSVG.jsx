@@ -1246,8 +1246,11 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       const ms = cs.filter((c) => c.type === 'energyMeter')
       if (!sets.length && !ms.length) return
       const sv = solvedRef.current || {}
-      const CV = 0.15                       // J/℃：与 Tab1 同一标度
-      const QMAX = (95 - 20) * CV           // 11.25 J：上限，再高就"沸腾"了
+      /* 热容口径（2026-12-23 jouleLaw 体检修）：每支玻璃泡约 10 g 煤油（约 13 mL），c = 2.1 J/(g·℃) ⇒ CV = 21 J/℃，
+         与 Tab1「探究焦耳定律」同一标度。旧值 0.15 J/℃（≈ 0.07 g 煤油）让温度计十几秒就顶到 95 ℃ 上限，
+         相当于把升温放大了 140 倍，属仿真结果错误。 */
+      const CV = 21                         // J/℃：与 Tab1 同一标度
+      const QMAX = (95 - 20) * CV           // 1575 J：上限（95 ℃ 安全截断）
       const dt = 0.25
       let dirty = false
       for (const c of sets) {
@@ -1287,7 +1290,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
     const o = solved[c.id] || {}
     if (c.type === 'jouleSet') {
       const h = heatRef.current.get(c.id) || { qA: 0, qB: 0 }
-      const CV = 0.15 // J/℃（与 Tab1 演示同一标度：两瓶等质量煤油，ΔT ∝ Q）
+      const CV = 21 // J/℃（与 Tab1 演示同一标度：每支玻璃泡约 10 g 煤油，ΔT = Q/CV）
       return { tempA: 20 + h.qA / CV, tempB: 20 + h.qB / CV }
     }
     if (c.type === 'electromagnet') {
