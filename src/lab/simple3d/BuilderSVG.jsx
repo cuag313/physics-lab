@@ -1265,7 +1265,9 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       for (const c of ms) {
         const o = sv[c.id] || {}
         const I = Math.abs(o._I || 0)
-        const srcV = cs.some((x) => x.type === 'mains') ? CFG.MAINS_V
+        /* 家庭电路的 220 V 源在器材栏里是 acSource（交流电源符号：L/N/E），引擎与状态摘要都把它当
+           市电 220 V，这里漏判会让「交流电源 → 电能表 → …」回路里电能表走字恒为 0（electricEnergy 第 6 项体检修） */
+        const srcV = cs.some((x) => x.type === 'mains' || x.type === 'acSource') ? CFG.MAINS_V
           : cs.some((x) => x.type === 'accumulator') ? CFG.ACC_V
             : cs.some((x) => x.type === 'battery') ? CFG.VS.V : 0
         const sp = meterSpeedRef.current || 1
