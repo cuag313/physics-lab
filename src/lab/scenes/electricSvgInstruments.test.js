@@ -64,3 +64,26 @@ describe('rheostat 渲染：通电线圈变金黄（只染绕线，不染瓷筒�
   })
 })
 
+
+describe('ostersBoard 透视层：导线是垂直穿板面，不得画面内横线/横向箭头（2026-12-24 修）', () => {
+  const board = TYPES.ostersBoard
+  const render = (sign, I = 1.2) => board.render({ f: 0.4 }, { I, sign, bmag: Math.abs(I) })
+
+  it('⊙（sign>0）：文字写明「电流穿出」，且没有面内横线 <line>', () => {
+    const svg = render(1)
+    expect(svg).toContain('⊙ 电流穿出')
+    expect(svg).not.toContain('<line')                            // 旧版那根「躺在板面上的导线」
+    expect(svg).toContain('直导线垂直穿板面')
+  })
+
+  it('⊗（sign<0）：文字写明「电流穿入」', () => {
+    expect(render(-1)).toContain('⊗ 电流穿入')
+  })
+
+  it('未通电（sign=0）：只写「直导线垂直穿板面」，不出现方向字样', () => {
+    const svg = render(0, 0)
+    expect(svg).toContain('直导线垂直穿板面')
+    expect(svg).not.toContain('⊙')
+    expect(svg).not.toContain('⊗')
+  })
+})

@@ -3171,13 +3171,14 @@ export const TYPES = {
         : `<circle cx="${cx}" cy="${cy}" r="11" fill="#3B4A5A" stroke="#26333F" stroke-width="1.4"/>
            <circle cx="${cx}" cy="${cy}" r="6.4" fill="none" stroke="#5B6B7B" stroke-width="1.5"/>`
 
-      /* 透视层：板内走线槽 + 导线穿过板面 + 电流箭头 */
+      /* 透视层：只画板下走线槽（两根引线从接线柱绕到板心下方）。
+       * 注意：直导线是**垂直穿板面**的，绝不能在这里画面内横线或横向箭头 ——
+       * 那会读成「导线躺在板面上」，与板心 ⊙/⊗ 和「垂直穿板面」的说明自相矛盾。
+       * 电流方向一律由板心 ⊙（穿出，逆时针）/ ⊗（穿入，顺时针）表示。 */
       const inner = `<g class="inner">
         <path d="M 30 150 L 68 133 L ${cx - 13} ${cy + 2} M 200 150 L 162 133 L ${cx + 13} ${cy + 2}"
           fill="none" stroke="#c2410c" stroke-width="2" stroke-dasharray="4 3" opacity="0.9"/>
-        <line x1="${cx - 13}" y1="${cy}" x2="${cx + 13}" y2="${cy}" stroke="#f59e0b" stroke-width="2.4" opacity="0.95"/>
-        ${sign !== 0 ? `<path d="M ${cx + (sign > 0 ? 9 : -9) - 4.4} ${cy - 6} L ${cx + (sign > 0 ? 9 : -9) + 4} ${cy} L ${cx + (sign > 0 ? 9 : -9) - 4.4} ${cy + 6} Z" fill="#fbbf24"/>` : ''}
-        <text class="plabel" x="${cx}" y="${cy + 22}">直导线垂直穿板面</text>
+        <text class="plabel" x="${cx}" y="${cy + 22}">${sign === 0 ? '直导线垂直穿板面' : sign > 0 ? '直导线垂直穿板面 · ⊙ 电流穿出' : '直导线垂直穿板面 · ⊗ 电流穿入'}</text>
       </g>`
 
       return `
