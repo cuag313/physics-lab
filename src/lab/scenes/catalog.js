@@ -310,6 +310,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'handGenerator',
     name: '演示手摇发电机',
+    objective: '手摇发电：转速与电流方向',
     description: '摇动飞轮带动转子线圈切割磁感线：灯泡发光、电流计左右摆动、双反接二极管交替闪',
     category: 'electric',
     subCategory: '初中电学',
@@ -317,6 +318,7 @@ export const EXPERIMENT_CATALOG = [
     grade: '九年级',
     tags: ['发电机', '磁生电', '交变电流', '二极管', '转速'],
     examLevel: '★★',
+    book: '人教版九年级全一册 20.5 磁生电',
   },
   {
     key: 'electromagneticInduction',

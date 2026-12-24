@@ -1,37 +1,1177 @@
-/**
- * HandGeneratorScene — 演示手摇发电机
- *
- * 对标 NB 物理实验「演示手摇发电机」：
- *   器材：手摇发电机（飞轮 + 皮带 + N/S 磁极 + 转子线圈 + 两接线柱）
- *         灵敏电流计、小灯泡、两只反接的发光二极管、导线
- *   三步：① 发电机—灯泡—电流计串联；② 只接灯泡，改转速看亮度；
- *         ③ 双反接 LED 并联，看交变电流下交替发光。
- *
- * 手摇发电机的分层与几何直接取自 NB 资源（electrical/HandGenerator）：
- *   机身 497×419（木底座 + 环形护圈 + 支架 + 磁极块 + 接线柱）
- *   飞轮 210×210，转轴在机身坐标 (145,138.5)
- *   线圈  83×52，转轴在机身坐标 (365.35,300)，转速是飞轮的 2 倍（皮带增速）
- *   接线柱（交流款）：黑柱 (272,372)、红柱 (452,367)
- *
- * 两个 Tab：
- *   ① 📖 实验演示 —— NB 的三步成品接法（灯泡+电流计 / 只接灯泡 / 双反接 LED）
- *   ② 🔧 自己动手 —— 台面不预先接线，用户自己点接线柱连线（点导线可拆），
- *      导线的连接关系合并成电网络后按节点法求解（发电机 = 电动势+内阻，
- *      电流计 5 Ω，灯泡 48 Ω，LED 对 = 两条反接二极管支路），短路会被标出来。
- *
- * 电气模型（NB HandGenerator 的逻辑）：
- *   θ 线圈角 = 2 × θ 飞轮；交流：e = Em·sin θ；直流：e = Em·sgn
- *   Em 与转速成正比：转速 6 r/s ↔ 峰值 6 V（滑到 3 r/s 就是 3 V）
- *   灯泡 6 V/0.75 W（R=48 Ω），电流计内阻 5 Ω，发电机内阻 0.1 Ω。
- */
-import { useState, useRef, useEffect, useCallback } from 'react'
+import React, { useRef, useEffect, useState, useCallback } from 'react'
+import { flushSync } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import InfoDock from '../ui/InfoDock'
 import BuilderPalette from '../ui/BuilderPalette'
 import BuilderSVG from '../simple3d/BuilderSVG.jsx'
-import { figURL, bulbTempColor, TYPES } from './electricSvgInstruments.js'
+import { useStageLayout } from '../utils/stageLayout'
+import RichText from '../ui/RichText'
+import { canvasLocal } from '../utils/pointerPos'
+import { TYPES } from './electricSvgInstruments.js'
+import { rr, txt, FONT, MONO, drawGvDarkSpace, hexA, fitFs } from './shmRig.js'
+import {
+  HG, SPEEDS, emfPeak, emfAt, acFreq, reversalsPerSec, currentOf, bulbPoint,
+  galvNeedle, ledCurrent, LED_BOARD_R,
+} from './handGeneratorModel.js'
 
-/* 器材栏缩略图：直接拿器材库的 SVG（静态帧，不画飞轮/线圈的转动） */
+/**
+ * HandGeneratorScene — 演示手摇发电机（电学第 12 项）
+ *
+ *   Tab1 📊 实验演示（暗场四步，俯视机器 + 回路）：
+ *     ① 认识器材与结构：飞轮 + 摇柄 → 皮带（增速 2 倍）→ N/S 磁极 → 转子线圈 → 两个接线柱
+ *     ② 接灵敏电流计慢摇：指针以 0 为中心左右摆 —— 线圈每半圈电流反向一次 ⇒ 交流电
+ *     ③ 只接小灯泡改转速：Em = n × 1.0 V，2/4/6 r/s → 灯越摇越亮；亮度看平均功率（≈ 峰值一半）
+ *     ④ 两只反接的 LED：交流时交替亮；点「换直流款」（换向器整流）→ 只剩一只亮、亮一倍
+ *
+ *   物理口径全部来自 handGeneratorModel.js（常量取自 CFG）：
+ *     交流 e = Em·sin 2θ、直流（整流）e = Em·|sin 2θ|、Em = n、f = 2n、
+ *     灯泡平均功率 = 峰值一半、电流计 50 Ω / 满偏 150 mA、LED 板载 220 Ω。
+ *
+ *   Tab2 🔧 自己动手：共享 BuilderSVG 自由搭建台（1:1 实物），按「Tab2 开工体检」只做加法与 hint 订正。
+ */
+
+/* ==================== 口径（全部由 CFG 派生） ==================== */
+const R_GEN = HG.R_GEN                // 0.1 Ω
+const V_RS = HG.V_PER_RS              // 1.0 V/(r/s)
+const R_BULB = HG.R_BULB              // 48 Ω
+const P_BULB = HG.P_BULB              // 0.75 W
+const R_GALV = HG.R_GALV              // 50 Ω
+const GALV_FS = HG.GALV_FS            // 0.15 A
+const VF = HG.VF                       // 2.0 V
+
+const clamp01 = (v) => Math.max(0, Math.min(1, v))
+const smooth = (x) => { const c = clamp01(x); return c * c * (3 - 2 * c) }
+const f0 = (v) => v.toFixed(0)
+const f1 = (v) => v.toFixed(1)
+const f2 = (v) => v.toFixed(2)
+const mA = (i) => (i * 1000).toFixed(1)
+const pct = (v) => `${(v * 100).toFixed(0)}%`
+const PI = Math.PI
+
+/* 三个转速工作点（不写死读数，全部由模型算） */
+const P2 = bulbPoint(2)
+const P4 = bulbPoint(4)
+const P6 = bulbPoint(6)
+const PTS = [P2, P4, P6]
+const GAL_I3 = currentOf(emfPeak(3), 'galv')       // 3 r/s 单接电流计的峰值电流
+const GAL_P3 = GAL_I3 / GALV_FS
+const LED_I6 = ledCurrent(emfPeak(6))              // 6 r/s 单只 LED 的峰值电流
+
+/* ==================== 时间轴 ==================== */
+const DUR = [8.6, 9.8, 10.4, 11.0]
+const TL0 = { P: [0.6, 1.9, 3.2, 4.5, 5.8], SUM: 7.0 }
+const TL1 = { MARKS: [{ t: 1.2, v: 3 }, { t: 7.6, v: 0 }] }
+const TL2 = { MARKS: [{ t: 1.0, v: 2 }, { t: 3.8, v: 4 }, { t: 6.6, v: 6 }, { t: 9.6, v: 0 }], ROWS: [1.9, 4.7, 7.5] }
+const TL3 = { MARKS: [{ t: 1.0, v: 6 }, { t: 9.8, v: 0 }], DC: 5.4, CONC: 9.0 }
+
+const TOP_TITLE = [
+  '① 认识器材与结构：飞轮 + 摇柄 → 皮带（增速 2 倍）→ N/S 磁极 → 转子线圈 → 接线柱',
+  '② 接灵敏电流计慢摇：指针以 0 为中心左右摆 ⇒ 线圈每半圈反向一次，是交流电',
+  '③ 只接小灯泡改转速：Em = n × 1.0 V，2/4/6 r/s 越来越亮（亮度看平均功率）',
+  '④ 两只反接的 LED：交流时交替亮；换向器整流后只剩一只亮，而且亮一倍',
+]
+const STEPS = [
+  { short: '① 认器材' },
+  { short: '② 交变电流' },
+  { short: '③ 转速·亮度' },
+  { short: '④ 交/直流' },
+]
+const EL_NAMES = ['飞轮与摇柄', '皮带（增速 2 倍）', '磁极 N / S', '转子线圈', '接线柱']
+
+const STEP_CANVAS = [
+  [
+    '手摇发电机 = 飞轮（大带轮）+ 摇柄 + 皮带 + 小带轮（转子线圈）+ N/S 磁极 + 两个接线柱',
+    '皮带增速：飞轮转 1 圈，线圈转 2 圈 ⇒ 电流频率 f = 2n',
+    '接线柱把线圈里产生的电流引到外电路；交流款两柱没有固定正负极',
+    '能量转化：手摇的机械能 → 电能（灯发光、指针偏转）',
+  ],
+  [
+    `摇到 3 r/s：Em = 3 V，电流峰值 ≈ ${mA(GAL_I3)} mA（满偏 ${pct(GAL_P3)}）`,
+    `电流频率 ${acFreq(3)} Hz、每秒反向 ${reversalsPerSec(3)} 次 ⇒ 指针跟着左右摆`,
+    '指针以 0 为中心摆：线圈每转过半圈，电流方向就反过来 —— 这就是交流电',
+    '摇得越快，摆得越急；6 r/s 时每秒反向 24 次，表针来不及跟，只在 0 附近抖',
+  ],
+  [
+    `转速 2 → 4 → 6 r/s：Em ${f1(P2.Em)} → ${f1(P4.Em)} → ${f1(P6.Em)} V，灯逐级变亮`,
+    `峰值电流 ${mA(P2.Ipk)} → ${mA(P4.Ipk)} → ${mA(P6.Ipk)} mA，瞬时功率峰值 ${f0(P6.Ppk * 1000)} mW（= 额定）`,
+    `但交流电流大小也在变：平均功率只有 ${f0(P6.Pavg * 1000)} mW ≈ 峰值一半 ⇒ 看着是「半亮」`,
+    '结论：E ∝ n（Em = n × 1.0 V），P ∝ n²：4 r/s 的功率是 2 r/s 的 4 倍',
+  ],
+  [
+    `两只反接的 LED 并联：交流 6 r/s 时交替亮，各亮 50%，峰值 ${mA(LED_I6)} mA`,
+    '换个方向摇，先亮的那只换人 —— 电流方向决定谁亮',
+    '点「换直流款」：换向器整流，电流方向不再变 ⇒ 只有接对方向的那只一直亮',
+    '导通时间由 50% 变 100%（每秒 24 次脉动），所以它看起来亮一倍；换向器只改方向、不产生能量',
+  ],
+]
+
+/* ==================== 文案（六栏） ==================== */
+const LESSON = {
+  purpose: '认识**电磁感应发电**：线圈在磁场里转动就能产生电流（**机械能 → 电能**）；分清**交流电**与**直流电**，知道**转速**决定电动势大小。',
+  principle: [
+    '**① 电磁感应**：线圈在磁场中转动、切割磁感线 → 产生感应电动势 e。线圈平面**平行**于磁感线时 e 最大，**垂直**时 e = 0。',
+    '**② 交流电**：线圈每转过半圈，电流方向就反向一次（e = Em·sin 2θ）—— 所以指针以 0 为中心左右摆。',
+    `**③ 转速决定电动势**：Em = n × ${f1(V_RS)} V（6 r/s ↔ 6 V），摇得越快，切割得越快，电动势越大。`,
+    '**④ 换向器 / 二极管**：换向器把交流整流成方向不变的脉动直流；发光二极管只允许电流单向通过 —— 用它就能"看见"电流方向。',
+  ].join('\n'),
+  apparatus: [
+    `**① Tab1**：手摇发电机（飞轮 + 摇柄 + 皮带 + N/S 磁极 + 转子线圈 + 两个接线柱，内阻 ${f1(R_GEN)} Ω）、灵敏电流计（中央零点、满偏 ${f0(GALV_FS * 1000)} mA、内阻 ${f0(R_GALV)} Ω）、小灯泡（6 V / ${P_BULB} W，灯丝 ${f0(R_BULB)} Ω）、两只反接的 LED（板载 ${LED_BOARD_R} Ω 限流）。`,
+    '**② Tab2**：同样的器材都在器材栏里（另有直流款手摇发电机、开关、电流表、电压表），自己接线搭电路。',
+    '**③ 皮带增速**：飞轮转 1 圈 → 线圈转 2 圈 ⇒ 电流频率 f = 2n。',
+    `**④ 量程**：6 r/s 单接电流计峰值 ${mA(currentOf(emfPeak(6), 'galv'))} mA（满偏 ${pct(currentOf(emfPeak(6), 'galv') / GALV_FS)}），不打表。`,
+  ].join('\n'),
+  steps: [
+    [
+      '点「▶ 演示」：依次点亮 **飞轮与摇柄 → 皮带 → 磁极 N/S → 转子线圈 → 接线柱**。',
+      '结构：飞轮（大带轮）用皮带带动小带轮，小带轮就是**转子线圈**，夹在 N、S 两个磁极中间。',
+      '两个接线柱把线圈里的电流引到外电路：黑、红只是颜色，**交流款没有固定正负极**。',
+      '能量转化：手摇做的机械功 → 电能（灯发光、指针偏转）。',
+    ],
+    [
+      '点「▶ 演示」：发电机两个接线柱接**灵敏电流计**，摇柄慢慢摇到 3 r/s。',
+      `读峰值：Em = 3 V，电流峰值 ≈ **${mA(GAL_I3)} mA**（满偏的 ${pct(GAL_P3)}），指针以 **0** 为中心左右摆。`,
+      `原因：${acFreq(3)} Hz 的交流 ⇒ 每秒反向 ${reversalsPerSec(3)} 次，指针跟着左右摆。`,
+      '结论：线圈每转半圈电流反向一次 ⇒ 手摇发电机发出的是**交流电**。',
+    ],
+    [
+      '把电流计换成**小灯泡**（6 V / 0.75 W），转速依次 2 → 4 → 6 r/s。',
+      `读数：Em ${f1(P2.Em)} → ${f1(P4.Em)} → ${f1(P6.Em)} V，峰值电流 ${mA(P2.Ipk)} → ${mA(P4.Ipk)} → ${mA(P6.Ipk)} mA。`,
+      `功率：瞬时峰值 ${f0(P6.Ppk * 1000)} mW 正好等于额定，但交流平均只有 **${f0(P6.Pavg * 1000)} mW** ⇒ 看起来只有半亮。`,
+      '结论：**转速越大，电动势越大，灯越亮**（P ∝ n²：4 r/s 的功率正好是 2 r/s 的 4 倍）。',
+    ],
+    [
+      '把负载换成**两只反接的发光二极管**：并联在发电机两端，方向相反。',
+      `交流款摇到 6 r/s：两只管子**交替亮**（每半周换一只，各亮 50%），电流峰值 ${mA(LED_I6)} mA。`,
+      '点「换直流款」（换向器整流）：方向不再变，只有**接对方向的那只**一直亮，而且更亮（50% → 100%）。',
+      '结论：**二极管单向导电**；换向器只改变电流方向、不产生能量。',
+    ],
+  ],
+  notes: [
+    [
+      '摇柄要**匀速**摇：忽快忽慢，电动势和灯泡亮度会跟着跳。',
+      '皮带不能打滑（本课按不打滑算）：一打滑，线圈转速跟不上飞轮，电动势就偏低。',
+      '交流款两个接线柱**没有固定正负极**：接线接反，现象一模一样。',
+    ],
+    [
+      '**慢摇**（2~3 r/s）才看得清指针左右摆；6 r/s 时表针来不及跟，只在 0 附近抖 —— 真实表针也这样。',
+      '电流计是**中央零点**表：读数可以向左也可以向右，别当成打表。',
+      `⚠ 电流计内阻 ${f0(R_GALV)} Ω，串进回路后电流变小、摆幅变窄，这不是坏了。`,
+    ],
+    [
+      '交流的电流**大小**也在变：灯泡亮度由**平均功率**决定，约为峰值功率的一半。',
+      `6 r/s 峰值已是 6 V，平均功率却只有约 ${f2(P6.Pavg)} W ——「峰值达到额定」不等于「看起来满亮」。`,
+      '要真正到额定亮度得摇到约 8.5 r/s（本课最多 6 r/s），所以别写「正好额定」。',
+    ],
+    [
+      '两只 LED 必须**一正一反**并联，否则同时亮、同时灭，看不出方向。',
+      `真实 LED 必须**串限流电阻**：本课 LED 板板载 ${LED_BOARD_R} Ω，6 V 时约 ${mA(LED_I6)} mA。`,
+      '换向器整流后是**脉动直流**（每秒仍有 24 次瞬时为零），不是电池那样的恒定直流。',
+    ],
+  ],
+  conclusion: [
+    [
+      '线圈在磁场里转动 → 切割磁感线 → 产生感应电动势：**机械能 → 电能**。',
+      '发电机 = 磁极 + 线圈（转子）+ 传动（飞轮与皮带）+ 接线柱。',
+    ],
+    [
+      `**交流电**：线圈每半圈电流反向一次；3 r/s 时 f = ${acFreq(3)} Hz、每秒反向 ${reversalsPerSec(3)} 次。`,
+      `电流计峰值 ${mA(GAL_I3)} mA，指针以 0 为中心左右摆 —— 这就是交流电的直接证据。`,
+    ],
+    [
+      `Em = n × ${f1(V_RS)} V：2/4/6 r/s → Em ${f1(P2.Em)}/${f1(P4.Em)}/${f1(P6.Em)} V，平均功率 ${f0(P2.Pavg * 1000)}/${f0(P4.Pavg * 1000)}/${f0(P6.Pavg * 1000)} mW。`,
+      '交流下亮度看**平均功率**（≈ 峰值的一半）：6 r/s 仍然只有「半亮」。',
+    ],
+    [
+      '二极管单向导电：交流时两只反接 LED **交替亮**；直流款只有一只亮、亮度翻倍。',
+      '换向器把交流整流成脉动直流，**只改变方向、不增加能量**。',
+    ],
+  ],
+  primaryIdle: ['▶ 演示：认识器材与结构', '▶ 演示：电流计看交变电流', '▶ 演示：转速决定亮度', '▶ 演示：LED 看交变 / 直流'],
+  primaryDone: ['↺ 再看一遍', '↺ 再看一遍', '↺ 再看一遍', '↺ 再看一遍'],
+}
+
+const FOOT_FULL = `口径：内阻 ${f1(R_GEN)} Ω、Em = n × ${f1(V_RS)} V、灯泡 ${f0(R_BULB)} Ω / ${P_BULB} W、电流计 ${f0(R_GALV)} Ω / 满偏 ${f0(GALV_FS * 1000)} mA、LED 板载 ${LED_BOARD_R} Ω（全部取自 CFG）。交流 e = Em·sin 2θ（θ 为飞轮转角，线圈转速是飞轮 2 倍 ⇒ f = 2n）；换向器整流后 e = Em·|sin 2θ|（脉动直流）。2/4/6 r/s：峰值电流 ${mA(P2.Ipk)}/${mA(P4.Ipk)}/${mA(P6.Ipk)} mA，峰值功率 ${f0(P2.Ppk * 1000)}/${f0(P4.Ppk * 1000)}/${f0(P6.Ppk * 1000)} mW，交流平均功率 ${f0(P2.Pavg * 1000)}/${f0(P4.Pavg * 1000)}/${f0(P6.Pavg * 1000)} mW（峰值一半 ⇒ 6 r/s 只有半亮）。画布上可以直接按住飞轮摇，也可以点开关式按钮换转速 / 换直流款 / 反向摇。`
+const FOOT_COMPACT = `口径：Em = n × ${f1(V_RS)} V、灯泡 ${f0(R_BULB)} Ω、电流计 ${f0(R_GALV)} Ω / ${f0(GALV_FS * 1000)} mA。2/4/6 r/s → Em ${f1(P2.Em)}/${f1(P4.Em)}/${f1(P6.Em)} V，平均功率 ${f0(P6.Pavg * 1000)} mW（峰值一半 ⇒ 半亮）。交流 f = 2n；换向器整流只改方向、不增能量。`
+
+const TAB1 = '📊 实验演示'
+const TAB2 = '🔧 自己动手'
+const RIGHT_TIP = '人教版九年级全一册 · 第二十章 电与磁 · 第 5 节 磁生电'
+const GOLD_D = '#B26A00'
+
+/* ==================== 音效 ==================== */
+let _ac = null
+function ding(kind = 'ok') {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext
+    if (!AC) return
+    if (!_ac) _ac = new AC()
+    const ac = _ac
+    if (ac.state === 'suspended') ac.resume()
+    const t0 = ac.currentTime
+    const mk = (f, d, g, delay = 0) => {
+      const o = ac.createOscillator()
+      const gn = ac.createGain()
+      o.type = 'sine'
+      o.frequency.value = f
+      gn.gain.setValueAtTime(0, t0 + delay)
+      gn.gain.linearRampToValueAtTime(g, t0 + delay + 0.012)
+      gn.gain.exponentialRampToValueAtTime(0.001, t0 + delay + d)
+      o.connect(gn); gn.connect(ac.destination)
+      o.start(t0 + delay); o.stop(t0 + delay + d + 0.02)
+    }
+    if (kind === 'ok') mk(1568, 0.12, 0.06)
+    else if (kind === 'warn') { mk(1100, 0.12, 0.06); mk(880, 0.16, 0.05, 0.1) }
+    else mk(2093, 0.14, 0.05)
+  } catch { /* 忽略音频错误 */ }
+}
+
+/* ==================== 布局几何 ==================== */
+const PW = 300
+function ecLayout(w, h) {
+  const k = Math.min(h / 500, w / 700) || 1
+  const W = w / k, H = h / k
+  return { k, W, H, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
+}
+function ecGeom(L) {
+  const panelX = L.right - 16 - PW
+  const x0 = L.left + 14
+  const stageRight = panelX - 14
+  const stageTop = L.top + 84
+  const stageBot = L.bottom - 50
+  const stageW = stageRight - x0
+  const cx = (x0 + stageRight) / 2
+  return { PW, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
+}
+
+/**
+ * 回路：矩形一圈（左竖边空着回线，右竖边挂用电器），发电机（俯视机器）浮在回路左侧，
+ * 两个接线柱从机身下沿引两根短线落到下横线上。
+ */
+function hgGeom(G) {
+  const availTop = G.stageTop + 2
+  const availH = G.stageBot - availTop
+  const wantW = 356, wantH = 300
+  let s = Math.min((G.stageW - 14) / wantW, (availH - 54) / wantH)
+  s = Math.max(0.56, Math.min(1.35, s))
+  const loopW = wantW * s
+  const loopH = wantH * s
+  const spanH = loopH + 40 * s
+  const contentTop = availTop + Math.max(0, (availH - spanH) / 2)
+  const yT = contentTop + 34 * s
+  const yB = yT + loopH
+  const cx = G.cx - 8
+  const xL = cx - loopW / 2
+  const xR = cx + loopW / 2
+  const midY = (yT + yB) / 2
+
+  const gw = 250 * s, gh = 146 * s
+  const gcx = xL + loopW * 0.32
+  const gcy = midY - 4 * s
+  const gx = gcx - gw / 2, gy = gcy - gh / 2
+  const hubR = 46 * s
+  const hub = { x: gx + 52 * s, y: gcy }
+  const rotorR = 25 * s
+  const rotor = { x: gx + 184 * s, y: gcy }
+  const poleW = 16 * s, poleH = 62 * s
+  const termY = gy + gh - 3 * s
+  const leadL = gx + 78 * s, leadR = gx + 182 * s
+  return {
+    s, loopW, loopH, cx, xL, xR, yT, yB, midY,
+    gw, gh, gcx, gcy, gx, gy, hubR, hub, rotorR, rotor, poleW, poleH, termY, leadL, leadR,
+    panelX: G.panelX, stageW: G.stageW, stageBot: G.stageBot,
+  }
+}
+
+/** 电流回路（从发电机右接线柱出发，绕一圈回到左接线柱） */
+function hgPath(LG) {
+  return [
+    { x: LG.leadR, y: LG.termY }, { x: LG.leadR, y: LG.yB },
+    { x: LG.xR, y: LG.yB }, { x: LG.xR, y: LG.yT },
+    { x: LG.xL, y: LG.yT }, { x: LG.xL, y: LG.yB },
+    { x: LG.leadL, y: LG.yB }, { x: LG.leadL, y: LG.termY },
+  ]
+}
+
+/* ==================== 状态机 ==================== */
+function rampList(t, marks, dur = 0.45) {
+  let v = 0
+  for (let i = 0; i < marks.length; i++) {
+    const m = marks[i]
+    if (t < m.t) return v
+    if (t < m.t + dur) return v + (m.v - v) * smooth((t - m.t) / dur)
+    v = m.v
+  }
+  return v
+}
+
+function autoN(step, t) {
+  if (step === 0) return 0
+  if (step === 1) return rampList(t, TL1.MARKS)
+  if (step === 2) return rampList(t, TL2.MARKS)
+  return rampList(t, TL3.MARKS)
+}
+
+/** 目标转速：手动优先，其次时间轴 */
+function targetN(step, t, s) {
+  if (s.spin !== null || s.n !== null) {
+    const want = s.n !== null ? s.n : 3
+    return s.spin === false ? 0 : want
+  }
+  return autoN(step, t)
+}
+
+function stateOf(step, t, s) {
+  const n = Math.max(0, Math.min(6, s.nSm))
+  const dir = s.dir ?? 1
+  const kind = s.kind ?? (step === 3 && t >= TL3.DC ? 'dc' : 'ac')
+  const load = ['open', 'galv', 'bulb', 'led'][step]
+  const Em = emfPeak(n)
+  const th = s.th
+  const e = load === 'open' ? 0 : dir * emfAt(kind, n, th)
+  const i = currentOf(e, load)
+  const pInst = i * i * R_BULB
+  const led = ledCurrent(e)
+  const ledA = load === 'led' && e > 0 ? led : 0
+  const ledB = load === 'led' && e < 0 ? led : 0
+  const on = load !== 'open' && n > 0.03
+  return {
+    n, Em, e, i, th, dir, kind, load, on,
+    pInst, pAvg: s.bSm * P_BULB, bright: s.bSm,
+    needle: s.needle, needleTarget: galvNeedle(load === 'galv' ? i : 0),
+    led, ledA, ledB,
+    sign: e > 0 ? 1 : e < 0 ? -1 : 0,
+    manual: s.spin !== null || s.n !== null || s.dir !== null || s.kind !== null,
+  }
+}
+
+/* ==================== 基础绘制工具 ==================== */
+function darkPanel(ctx, x, y, w, h) {
+  rr(ctx, x, y, w, h, 12)
+  const g = ctx.createLinearGradient(0, y, 0, y + h)
+  g.addColorStop(0, 'rgba(22,36,62,0.92)')
+  g.addColorStop(1, 'rgba(12,22,42,0.92)')
+  ctx.fillStyle = g
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(120,170,230,0.22)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+}
+
+function arrowAt(ctx, x, y, ang, col, size = 3.4) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(ang)
+  ctx.fillStyle = hexA(col, 0.95)
+  ctx.beginPath()
+  ctx.moveTo(size, 0)
+  ctx.lineTo(-size * 0.8, -size * 0.72)
+  ctx.lineTo(-size * 0.8, size * 0.72)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+}
+
+function pathLen(pts) {
+  let L = 0
+  for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y)
+  return L
+}
+function samplePath(pts, s) {
+  let acc = 0
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i]
+    const d = Math.hypot(b.x - a.x, b.y - a.y)
+    if (s <= acc + d || i === pts.length - 1) {
+      const k = Math.max(0, Math.min(1, (s - acc) / (d || 1)))
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k }
+    }
+    acc += d
+  }
+  return pts[0]
+}
+function dotsAlong(ctx, pts, { gap, phase, color, r, alpha = 1, rev = false }) {
+  const total = pathLen(pts)
+  if (total < 4) return
+  const off = ((phase % gap) + gap) % gap
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.fillStyle = color
+  for (let s = off; s < total; s += gap) {
+    const p = samplePath(pts, rev ? total - s : s)
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, r, 0, PI * 2)
+    ctx.fill()
+  }
+  ctx.restore()
+}
+
+/* 顶部胶囊 / 标题 / 图例 */
+function topPills(ctx, G, items, x0) {
+  if (!items || !items.length) return
+  const maxX = G.panelX - 8
+  let x = x0
+  for (const [label, col] of items) {
+    ctx.save()
+    ctx.font = `900 8.8px ${FONT}`
+    const w = ctx.measureText(label).width + 24
+    ctx.restore()
+    if (x + w > maxX) break
+    const y = G.stageTop - 24
+    rr(ctx, x, y, w, 20, 10)
+    ctx.fillStyle = hexA(col, 0.16)
+    ctx.fill()
+    ctx.strokeStyle = hexA(col, 0.55)
+    ctx.lineWidth = 1
+    ctx.stroke()
+    txt(ctx, label, x + w / 2, y + 10.5, { color: col, fs: 8.8, weight: 900, align: 'center' })
+    x += w + 8
+  }
+}
+
+function drawTopBar(ctx, G, title, chips) {
+  txt(ctx, title, G.x0, G.top + 20, { color: '#F3F7FB', fs: fitFs(ctx, title, 13.6, G.panelX - 18 - G.x0, FONT, 900), weight: 900 })
+  ctx.save()
+  ctx.font = `800 8.8px ${FONT}`
+  let x = G.x0
+  const maxX = G.panelX - 8
+  const y = G.top + 34
+  for (const c of chips) {
+    const w = ctx.measureText(c).width + 13
+    if (x + w > maxX) break
+    rr(ctx, x, y, w, 19, 9.5)
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+    ctx.lineWidth = 0.8
+    ctx.stroke()
+    txt(ctx, c, x + w / 2, y + 10, { color: '#CFD8DC', fs: 8.8, weight: 800, align: 'center' })
+    x += w + 4
+  }
+  ctx.restore()
+}
+
+function drawLegend(ctx, G, y1, on, mode) {
+  const lx = G.x0 + Math.max(6, (G.stageW - 260) / 2)
+  const s1 = mode === 'ac' ? '红点：电流（每半周反向）' : '红点：电流（方向恒定）'
+  const s2 = '黄点：自由电子（与电流方向相反）'
+  const fs = Math.min(8.4, fitFs(ctx, s2, 8.4, G.stageW - 26))
+  ctx.save()
+  ctx.fillStyle = on ? '#FF5252' : '#546E7A'
+  ctx.beginPath(); ctx.arc(lx + 5, y1, 2.6, 0, PI * 2); ctx.fill()
+  ctx.fillStyle = on ? '#FFD54F' : '#546E7A'
+  ctx.beginPath(); ctx.arc(lx + 5, y1 + 14, 2.3, 0, PI * 2); ctx.fill()
+  ctx.restore()
+  txt(ctx, s1, lx + 14, y1, { color: on ? '#FF8A80' : '#78909C', fs, weight: 800 })
+  txt(ctx, s2, lx + 14, y1 + 14, { color: on ? '#FFE082' : '#78909C', fs, weight: 800 })
+}
+
+/* ==================== 手摇发电机（俯视机器） ==================== */
+const COL_N = '#EF5350'
+const COL_S = '#42A5F5'
+
+function hlBox(LG, i) {
+  const { s, hub, hubR, rotor, rotorR, gy, gh, termY, leadL, leadR, poleW, poleH } = LG
+  if (i === 0) return { circ: [hub.x, hub.y, hubR + 9 * s] }
+  if (i === 1) {
+    const x0 = hub.x + hubR * 0.4
+    return { rect: [x0, hub.y - hubR - 6 * s, (rotor.x - rotorR - x0) + 4 * s, (hubR + 6 * s) * 2] }
+  }
+  if (i === 2) {
+    const x0 = rotor.x - rotorR - 8 * s - poleW
+    return { rect: [x0 - 4 * s, rotor.y - poleH / 2 - 5 * s, (rotor.x + rotorR + 8 * s + poleW) - x0 + 8 * s, poleH + 10 * s] }
+  }
+  if (i === 3) return { circ: [rotor.x, rotor.y, rotorR + 7 * s] }
+  const top = termY - 12 * s
+  return { rect: [leadL - 12 * s, top, (leadR - leadL) + 24 * s, (gy + gh) - top + 6 * s] }
+}
+
+function drawGeneratorStage(ctx, LG, ui, clock, step, hlIdx) {
+  const { s, gx, gy, gw, gh, hub, hubR, rotor, rotorR, poleW, poleH, termY, leadL, leadR } = LG
+  const spinning = ui.n > 0.03
+
+  /* 底座板 */
+  rr(ctx, gx, gy, gw, gh, 9 * s)
+  const pg = ctx.createLinearGradient(gx, gy, gx, gy + gh)
+  pg.addColorStop(0, '#132741'); pg.addColorStop(1, '#0A1526')
+  ctx.fillStyle = pg; ctx.fill()
+  ctx.strokeStyle = 'rgba(120,170,230,0.30)'; ctx.lineWidth = 1.1; ctx.stroke()
+  /* 四角螺栓 */
+  for (const [bx, by] of [[gx + 9 * s, gy + 9 * s], [gx + gw - 9 * s, gy + 9 * s], [gx + 9 * s, gy + gh - 9 * s], [gx + gw - 9 * s, gy + gh - 9 * s]]) {
+    ctx.beginPath(); ctx.arc(bx, by, 2.2 * s, 0, PI * 2)
+    ctx.fillStyle = 'rgba(176,190,197,0.55)'; ctx.fill()
+  }
+
+  /* 皮带（先画，压在轮子下面） */
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = '#8D9AA8'; ctx.lineWidth = 2.6 * s
+  ctx.beginPath(); ctx.moveTo(hub.x, hub.y - hubR); ctx.lineTo(rotor.x, rotor.y - rotorR); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(hub.x, hub.y + hubR); ctx.lineTo(rotor.x, rotor.y + rotorR); ctx.stroke()
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.9 * s
+  ctx.beginPath(); ctx.moveTo(hub.x, hub.y - hubR - 1.4 * s); ctx.lineTo(rotor.x, rotor.y - rotorR - 1.4 * s); ctx.stroke()
+  ctx.restore()
+
+  /* 飞轮（大带轮）+ 摇柄 */
+  ctx.save()
+  ctx.translate(hub.x, hub.y)
+  ctx.rotate(ui.th)
+  ctx.beginPath(); ctx.arc(0, 0, hubR, 0, PI * 2)
+  const wg = ctx.createRadialGradient(-hubR * 0.3, -hubR * 0.3, hubR * 0.2, 0, 0, hubR)
+  wg.addColorStop(0, '#2C4A6E'); wg.addColorStop(1, '#152B45')
+  ctx.fillStyle = wg; ctx.fill()
+  ctx.strokeStyle = spinning ? '#7DD3FC' : '#90A4AE'; ctx.lineWidth = 2.2 * s; ctx.stroke()
+  ctx.beginPath(); ctx.arc(0, 0, hubR - 7 * s, 0, PI * 2)
+  ctx.strokeStyle = 'rgba(144,164,174,0.55)'; ctx.lineWidth = 1.1 * s; ctx.stroke()
+  /* 6 个减重孔 */
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * PI * 2
+    ctx.beginPath(); ctx.arc(Math.cos(a) * hubR * 0.56, Math.sin(a) * hubR * 0.56, hubR * 0.19, 0, PI * 2)
+    ctx.fillStyle = '#08121F'; ctx.fill()
+    ctx.strokeStyle = 'rgba(120,170,230,0.35)'; ctx.lineWidth = 0.9 * s; ctx.stroke()
+  }
+  /* 摇柄 */
+  ctx.strokeStyle = '#B0BEC5'; ctx.lineWidth = 2.6 * s; ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(hubR + 12 * s, 0); ctx.stroke()
+  ctx.beginPath(); ctx.arc(hubR + 12 * s, 0, 5.2 * s, 0, PI * 2)
+  ctx.fillStyle = '#FFE082'; ctx.fill()
+  ctx.strokeStyle = '#0E1A2E'; ctx.lineWidth = 1.1 * s; ctx.stroke()
+  ctx.beginPath(); ctx.arc(0, 0, 3.4 * s, 0, PI * 2)
+  ctx.fillStyle = '#B0BEC5'; ctx.fill()
+  ctx.restore()
+
+  /* 磁极块 */
+  const drawPole = (x, isN) => {
+    rr(ctx, x, rotor.y - poleH / 2, poleW, poleH, 3 * s)
+    const g = ctx.createLinearGradient(x, rotor.y - poleH / 2, x + poleW, rotor.y + poleH / 2)
+    g.addColorStop(0, isN ? COL_N : COL_S)
+    g.addColorStop(1, isN ? '#B71C1C' : '#0D47A1')
+    ctx.fillStyle = g; ctx.fill()
+    ctx.strokeStyle = isN ? '#FFCDD2' : '#BBDEFB'; ctx.lineWidth = 1.0 * s; ctx.stroke()
+    txt(ctx, isN ? 'N' : 'S', x + poleW / 2, rotor.y + 0.5, { color: '#FFFFFF', fs: 13 * s, weight: 900, align: 'center' })
+  }
+  drawPole(rotor.x - rotorR - 8 * s - poleW, true)
+  drawPole(rotor.x + rotorR + 8 * s, false)
+
+  /* 磁场：N → S（虚线横穿转子） */
+  ctx.save()
+  ctx.strokeStyle = 'rgba(167,139,250,0.45)'; ctx.lineWidth = 1.0 * s
+  ctx.setLineDash([3.0 * s, 2.6 * s])
+  for (const k of [-0.62, -0.3, 0.3, 0.62]) {
+    const yy = rotor.y + k * rotorR
+    ctx.beginPath()
+    ctx.moveTo(rotor.x - rotorR - 7 * s, yy)
+    ctx.lineTo(rotor.x + rotorR + 7 * s, yy)
+    ctx.stroke()
+  }
+  ctx.setLineDash([])
+  ctx.restore()
+
+  /* 转子线圈：圆盘 + 直径杆（杆与磁场夹角 α = 2θ） */
+  ctx.beginPath(); ctx.arc(rotor.x, rotor.y, rotorR, 0, PI * 2)
+  ctx.fillStyle = 'rgba(12,24,46,0.85)'; ctx.fill()
+  ctx.strokeStyle = 'rgba(144,164,174,0.6)'; ctx.lineWidth = 1.2 * s; ctx.stroke()
+  const alpha = 2 * ui.th
+  const ex = rotor.x + rotorR * 0.94 * Math.cos(alpha)
+  const ey = rotor.y + rotorR * 0.94 * Math.sin(alpha)
+  const fx = rotor.x - rotorR * 0.94 * Math.cos(alpha)
+  const fy = rotor.y - rotorR * 0.94 * Math.sin(alpha)
+  ctx.save()
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = ui.on ? '#E0E7EF' : '#90A4AE'
+  ctx.lineWidth = 4.0 * s
+  if (ui.on) { ctx.shadowColor = 'rgba(224,231,239,0.45)'; ctx.shadowBlur = 5 }
+  ctx.beginPath(); ctx.moveTo(ex, ey); ctx.lineTo(fx, fy); ctx.stroke()
+  ctx.restore()
+  for (const [px, py] of [[ex, ey], [fx, fy]]) {
+    ctx.beginPath(); ctx.arc(px, py, 2.8 * s, 0, PI * 2)
+    ctx.fillStyle = ui.on ? '#FFD54F' : '#78909C'; ctx.fill()
+  }
+  ctx.beginPath(); ctx.arc(rotor.x, rotor.y, 2.6 * s, 0, PI * 2)
+  ctx.fillStyle = '#B0BEC5'; ctx.fill()
+
+  /* 接线柱（黑 a / 红 b）：交流款无固定正负极 */
+  const post = (x, y, dark, light) => {
+    ctx.save()
+    const g = ctx.createLinearGradient(x - 6 * s, y - 6 * s, x + 6 * s, y + 3 * s)
+    g.addColorStop(0, light); g.addColorStop(0.5, dark); g.addColorStop(1, dark)
+    rr(ctx, x - 6 * s, y - 7 * s, 12 * s, 10 * s, 3 * s)
+    ctx.fillStyle = g; ctx.fill()
+    ctx.beginPath(); ctx.ellipse(x, y - 7 * s, 6 * s, 2.4 * s, 0, 0, PI * 2)
+    ctx.fillStyle = light; ctx.fill()
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 0.8; ctx.stroke()
+    ctx.restore()
+  }
+  post(leadL, termY, '#2B2B2B', '#8D9AA8')
+  post(leadR, termY, '#C0392B', '#E34B3B')
+
+  /* 标注 */
+  const lab = (t, x, y, col, fs) => txt(ctx, t, x, y, { color: col, fs: fs || 8.4 * s, weight: 800, align: 'center' })
+  lab('飞轮 + 摇柄', hub.x, hub.y - hubR - 10 * s, '#FFE082')
+  lab('皮带', (hub.x + hubR + rotor.x - rotorR) / 2, hub.y - hubR * 0.66, '#CFD8DC', 7.6 * s)
+  lab('转子线圈', rotor.x, rotor.y - rotorR - 28 * s, '#E0E7EF', 8.2 * s)
+  lab('a', leadL - 11 * s, termY - 3 * s, '#B0BEC5', 9.0 * s)
+  lab('b', leadR + 11 * s, termY - 3 * s, '#FF8A80', 9.0 * s)
+  const kindTxt = ui.kind === 'dc' ? '手摇发电机（直流款 · 带换向器）' : '手摇发电机（交流款）'
+  const kfs = fitFs(ctx, kindTxt, 8.6 * s, gw - 8 * s)
+  ctx.save()
+  ctx.font = `900 ${kfs}px ${FONT}`
+  const kw = ctx.measureText(kindTxt).width + 14 * s
+  rr(ctx, gx + gw / 2 - kw / 2, gy + gh + 13 * s - kfs * 0.86, kw, kfs * 1.7, kfs * 0.85)
+  ctx.fillStyle = 'rgba(8,16,30,0.92)'; ctx.fill()
+  ctx.restore()
+  txt(ctx, kindTxt, gx + gw / 2, gy + gh + 13 * s, {
+    color: ui.kind === 'dc' ? '#FFB74D' : '#90A4AE', fs: kfs, weight: 900, align: 'center',
+  })
+
+  /* ① 认器材：依次高亮 */
+  if (hlIdx >= 0) {
+    const pulse = 0.5 + 0.5 * Math.sin(clock * 4.2)
+    const box = hlBox(LG, hlIdx)
+    ctx.save()
+    ctx.strokeStyle = hexA('#FFD54F', 0.5 + 0.45 * pulse)
+    ctx.lineWidth = 1.9
+    ctx.shadowColor = 'rgba(255,213,79,0.8)'; ctx.shadowBlur = 11
+    if (box.rect) { rr(ctx, box.rect[0], box.rect[1], box.rect[2], box.rect[3], 9); ctx.stroke() }
+    else { ctx.beginPath(); ctx.arc(box.circ[0], box.circ[1], box.circ[2], 0, PI * 2); ctx.stroke() }
+    ctx.restore()
+    txt(ctx, EL_NAMES[hlIdx], LG.cx, LG.yB + 28 * s, { color: '#FFE082', fs: 9.6 * s, weight: 900, align: 'center' })
+  }
+
+  /* 摇动提示 */
+  if (!spinning && step === 1) {
+    ctx.save()
+    ctx.strokeStyle = 'rgba(37,99,235,0.6)'; ctx.lineWidth = 1.4; ctx.setLineDash([4, 4])
+    ctx.beginPath(); ctx.arc(hub.x, hub.y, hubR + 11 * s, 0, PI * 2); ctx.stroke()
+    ctx.restore()
+    txt(ctx, '按住飞轮拖动 或 点「摇起来」', hub.x, hub.y + hubR + 24 * s, { color: '#7DD3FC', fs: 8.0 * s, weight: 800, align: 'center' })
+  }
+}
+
+/* ==================== 用电器 ==================== */
+function drawGalv(ctx, LG, ui) {
+  const s = LG.s
+  const cx = LG.xR, cy = LG.midY, R = 40 * s
+  const frac = Math.max(-1, Math.min(1, ui.needle))
+  /* 表盘 */
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, PI * 2)
+  const g = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.3, R * 0.2, cx, cy, R)
+  g.addColorStop(0, '#12263F'); g.addColorStop(1, '#08121F')
+  ctx.fillStyle = g; ctx.fill()
+  ctx.strokeStyle = '#B0BEC5'; ctx.lineWidth = 2.0 * s; ctx.stroke()
+  /* 刻度弧（中央零点，±60°） */
+  const a0 = -PI / 2 - 0.62, a1 = -PI / 2 + 0.62
+  ctx.strokeStyle = '#8C8471'; ctx.lineWidth = 1.1 * s
+  ctx.beginPath(); ctx.arc(cx, cy, R * 0.78, a0, a1); ctx.stroke()
+  for (let k = -5; k <= 5; k++) {
+    const ang = -PI / 2 + (k / 5) * 0.62
+    const r1 = R * (k === 0 ? 0.62 : 0.68), r2 = R * 0.78
+    ctx.strokeStyle = k === 0 ? '#ECEFF1' : '#A99C80'
+    ctx.lineWidth = k === 0 ? 1.8 * s : 0.9 * s
+    ctx.beginPath()
+    ctx.moveTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1)
+    ctx.lineTo(cx + Math.cos(ang) * r2, cy + Math.sin(ang) * r2)
+    ctx.stroke()
+  }
+  txt(ctx, '0', cx, cy - R * 0.86, { color: '#ECEFF1', fs: 8.0 * s, weight: 900, align: 'center' })
+  txt(ctx, '−', cx - R * 0.7, cy - R * 0.5, { color: '#90A4AE', fs: 8.0 * s, weight: 900, align: 'center' })
+  txt(ctx, '+', cx + R * 0.7, cy - R * 0.5, { color: '#90A4AE', fs: 8.0 * s, weight: 900, align: 'center' })
+  /* 指针 */
+  const ang = -PI / 2 + frac * 0.62
+  ctx.save()
+  ctx.strokeStyle = Math.abs(frac) > 0.94 ? '#FF5252' : '#F4511E'
+  ctx.lineWidth = 2.0 * s; ctx.lineCap = 'round'
+  ctx.shadowColor = 'rgba(244,81,30,0.6)'; ctx.shadowBlur = 4
+  ctx.beginPath(); ctx.moveTo(cx, cy)
+  ctx.lineTo(cx + Math.cos(ang) * R * 0.82, cy + Math.sin(ang) * R * 0.82)
+  ctx.stroke()
+  ctx.restore()
+  ctx.beginPath(); ctx.arc(cx, cy, 3.0 * s, 0, PI * 2)
+  ctx.fillStyle = '#2B2B2B'; ctx.fill()
+  /* 标签与读数 */
+  txt(ctx, '灵敏电流计', cx, cy - R - 22 * s, { color: '#CFD8DC', fs: 8.8 * s, weight: 900, align: 'center' })
+  txt(ctx, `满偏 ${f0(GALV_FS * 1000)} mA · 中央零点`, cx, cy - R - 11 * s, { color: '#78909C', fs: 7.4 * s, weight: 700, align: 'center' })
+  const read = ui.on ? `i = ${mA(ui.i)} mA` : '未摇：i = 0'
+  txt(ctx, read, cx, cy + R + 14 * s, { color: ui.on ? '#7DD3FC' : '#78909C', fs: fitFs(ctx, read, 9.6 * s, 160 * s), weight: 900, align: 'center', font: MONO })
+}
+
+function drawBulb(ctx, LG, ui) {
+  const s = LG.s
+  const cx = LG.xR, cy = LG.midY
+  const br = clamp01(ui.bright)
+  const glassR = 22 * s
+  /* 光晕 */
+  if (br > 0.02) {
+    const glow = ctx.createRadialGradient(cx, cy, glassR * 0.35, cx, cy, glassR * 4.4)
+    glow.addColorStop(0, `rgba(255,236,170,${0.55 * br + 0.14})`)
+    glow.addColorStop(0.5, `rgba(255,196,80,${0.22 * br})`)
+    glow.addColorStop(1, 'rgba(255,180,60,0)')
+    ctx.fillStyle = glow
+    ctx.beginPath(); ctx.arc(cx, cy, glassR * 4.4, 0, PI * 2); ctx.fill()
+  }
+  /* 灯座 */
+  rr(ctx, cx - 8 * s, cy + glassR * 0.6, 16 * s, 20 * s, 2 * s)
+  ctx.fillStyle = '#9AA5AF'; ctx.fill()
+  ctx.strokeStyle = '#5A6672'; ctx.lineWidth = 0.9 * s; ctx.stroke()
+  ctx.strokeStyle = 'rgba(60,72,86,0.6)'; ctx.lineWidth = 0.7 * s
+  for (let k = 0; k < 3; k++) {
+    const yy = cy + glassR * 0.6 + 5 * s + k * 5 * s
+    ctx.beginPath(); ctx.moveTo(cx - 8 * s, yy); ctx.lineTo(cx + 8 * s, yy); ctx.stroke()
+  }
+  /* 玻璃泡 */
+  ctx.beginPath(); ctx.arc(cx, cy, glassR, 0, PI * 2)
+  const gg = ctx.createRadialGradient(cx - glassR * 0.3, cy - glassR * 0.3, glassR * 0.2, cx, cy, glassR)
+  gg.addColorStop(0, `rgba(255,${Math.round(240 - 60 * br)},${Math.round(200 - 150 * br)},${0.22 + 0.65 * br})`)
+  gg.addColorStop(1, 'rgba(150,190,225,0.16)')
+  ctx.fillStyle = gg; ctx.fill()
+  ctx.strokeStyle = br > 0.1 ? hexA('#FFD54F', 0.7) : 'rgba(176,190,197,0.7)'
+  ctx.lineWidth = 1.3 * s; ctx.stroke()
+  /* 灯丝 */
+  ctx.save()
+  ctx.strokeStyle = br > 0.06 ? `rgb(255,${Math.round(230 - 70 * br)},120)` : '#8D9AA8'
+  ctx.lineWidth = 1.5 * s; ctx.lineJoin = 'round'
+  if (br > 0.06) { ctx.shadowColor = 'rgba(255,200,90,0.9)'; ctx.shadowBlur = 6 + 8 * br }
+  ctx.beginPath()
+  ctx.moveTo(cx - 4 * s, cy + glassR * 0.62)
+  ctx.lineTo(cx - 4 * s, cy - 2 * s)
+  for (let k = 0; k < 3; k++) {
+    ctx.lineTo(cx - 4 * s + (k % 2 === 0 ? 8 * s : 0), cy - 2 * s - (k + 1) * 3.2 * s)
+  }
+  ctx.lineTo(cx + 4 * s, cy + glassR * 0.62)
+  ctx.stroke()
+  ctx.restore()
+  /* 标签 */
+  txt(ctx, '小灯泡 6 V / 0.75 W', cx, cy - glassR - 22 * s, { color: '#CFD8DC', fs: 8.6 * s, weight: 900, align: 'center' })
+  const pTxt = ui.on ? `平均功率 ${f0(ui.pAvg * 1000)} mW` : '未摇：不发光'
+  txt(ctx, pTxt, cx, cy + glassR + 36 * s, { color: ui.on ? '#FFD54F' : '#78909C', fs: fitFs(ctx, pTxt, 9.2 * s, 170 * s), weight: 900, align: 'center' })
+}
+
+function drawLedSym(ctx, x, y, size, dir, level, col) {
+  const lit = level > 0.03
+  ctx.save()
+  if (lit) {
+    const g = ctx.createRadialGradient(x, y, size * 0.2, x, y, size * 3.4)
+    g.addColorStop(0, hexA(col, 0.55 * level + 0.12))
+    g.addColorStop(1, hexA(col, 0))
+    ctx.fillStyle = g
+    ctx.beginPath(); ctx.arc(x, y, size * 3.4, 0, PI * 2); ctx.fill()
+  }
+  ctx.strokeStyle = lit ? col : '#78909C'
+  ctx.fillStyle = lit ? col : '#546E7A'
+  ctx.lineWidth = 1.5
+  ctx.beginPath(); ctx.moveTo(x - dir * size * 1.9, y); ctx.lineTo(x - dir * size * 0.8, y); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(x + dir * size * 0.62, y); ctx.lineTo(x + dir * size * 1.9, y); ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(x - dir * size * 0.8, y - size * 0.66)
+  ctx.lineTo(x - dir * size * 0.8, y + size * 0.66)
+  ctx.lineTo(x + dir * size * 0.62, y)
+  ctx.closePath(); ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(x + dir * size * 0.62, y - size * 0.74)
+  ctx.lineTo(x + dir * size * 0.62, y + size * 0.74)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawLedBoard(ctx, LG, ui) {
+  const s = LG.s
+  const cx = LG.xR, cy = LG.midY
+  const bw = 120 * s, bh = 86 * s
+  rr(ctx, cx - bw / 2, cy - bh / 2, bw, bh, 6 * s)
+  ctx.fillStyle = '#26323F'; ctx.fill()
+  ctx.strokeStyle = '#3E5468'; ctx.lineWidth = 1.2 * s; ctx.stroke()
+  ctx.fillStyle = 'rgba(255,255,255,0.06)'
+  rr(ctx, cx - bw / 2 + 3 * s, cy - bh / 2 + 3 * s, bw - 6 * s, 4 * s, 2 * s); ctx.fill()
+  const lvA = clamp01(ui.ledA / 0.02)
+  const lvB = clamp01(ui.ledB / 0.02)
+  drawLedSym(ctx, cx - 14 * s, cy - 14 * s, 9.5 * s, 1, lvA, '#FF7043')
+  drawLedSym(ctx, cx + 14 * s, cy + 14 * s, 9.5 * s, -1, lvB, '#66BB6A')
+  txt(ctx, 'A', cx - 14 * s, cy - 14 * s - 18 * s, { color: lvA > 0.03 ? '#FFAB91' : '#78909C', fs: 8.4 * s, weight: 900, align: 'center' })
+  txt(ctx, 'B', cx + 14 * s, cy + 14 * s + 18 * s, { color: lvB > 0.03 ? '#A5D6A7' : '#78909C', fs: 8.4 * s, weight: 900, align: 'center' })
+  txt(ctx, '两只反接的 LED', cx, cy - bh / 2 - 12 * s, { color: '#CFD8DC', fs: 8.6 * s, weight: 900, align: 'center' })
+  const sub = ui.kind === 'dc' ? '直流款：只有 A 亮（100% 导通）' : '交流款：A、B 交替亮（各 50%）'
+  txt(ctx, sub, cx, cy + bh / 2 + 14 * s, { color: ui.kind === 'dc' ? '#FFB74D' : '#7DD3FC', fs: fitFs(ctx, sub, 8.4 * s, 176 * s), weight: 900, align: 'center' })
+}
+
+/** 第 ① 步：右侧摆三件待接的用电器（淡显） */
+function drawSpareLoads(ctx, LG) {
+  const s = LG.s
+  const cx = LG.xR
+  const items = [
+    ['灵敏电流计', LG.midY - 88 * s],
+    ['小灯泡', LG.midY],
+    ['双反接 LED', LG.midY + 88 * s],
+  ]
+  items.forEach(([name, cy], i) => {
+    ctx.save()
+    ctx.globalAlpha = 0.55
+    ctx.beginPath(); ctx.arc(cx, cy, 21 * s, 0, PI * 2)
+    ctx.fillStyle = 'rgba(12,24,46,0.7)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(144,164,174,0.6)'; ctx.lineWidth = 1.2 * s; ctx.stroke()
+    if (i === 0) {
+      ctx.strokeStyle = '#78909C'; ctx.lineWidth = 1.2 * s
+      ctx.beginPath(); ctx.moveTo(cx, cy + 9 * s); ctx.lineTo(cx, cy - 8 * s); ctx.stroke()
+      ctx.beginPath(); ctx.arc(cx, cy, 12 * s, -PI / 2 - 0.6, -PI / 2 + 0.6); ctx.stroke()
+    } else if (i === 1) {
+      ctx.beginPath(); ctx.arc(cx, cy - 2 * s, 9 * s, 0, PI * 2); ctx.strokeStyle = '#78909C'; ctx.stroke()
+      rr(ctx, cx - 4.5 * s, cy + 7 * s, 9 * s, 8 * s, 1.5 * s); ctx.fillStyle = '#78909C'; ctx.fill()
+    } else {
+      drawLedSym(ctx, cx - 7 * s, cy - 4 * s, 5.0 * s, 1, 0, '#FF7043')
+      drawLedSym(ctx, cx + 7 * s, cy + 4 * s, 5.0 * s, -1, 0, '#66BB6A')
+    }
+    ctx.restore()
+    txt(ctx, name, cx, cy + 30 * s, { color: '#90A4AE', fs: 8.2 * s, weight: 800, align: 'center' })
+  })
+}
+
+/* ==================== 舞台：回路 + 机器 + 用电器 ==================== */
+function drawCircuit(ctx, LG, ui, flow) {
+  const { s, xL, xR, yT, yB, leadR } = LG
+  const path = hgPath(LG)
+  const open = ui.load === 'open'
+  const on = ui.on && !open
+  const wireOn = on ? '#38BDF8' : '#546E7A'
+
+  ctx.save()
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round'
+  ctx.strokeStyle = wireOn
+  ctx.lineWidth = 2.0 + 0.9 * s
+  if (on) { ctx.shadowColor = 'rgba(56,189,248,0.75)'; ctx.shadowBlur = 7 }
+  if (open) ctx.setLineDash([6 * s, 5 * s])
+  ctx.beginPath()
+  ctx.moveTo(path[0].x, path[0].y)
+  for (let i = 1; i < path.length; i++) ctx.lineTo(path[i].x, path[i].y)
+  ctx.stroke()
+  ctx.restore()
+
+  if (!on) return
+  const sgn = ui.sign
+  dotsAlong(ctx, path, { gap: 24, phase: flow, color: '#FF5252', r: 2.1 * s, alpha: 0.95, rev: sgn < 0 })
+  dotsAlong(ctx, path, { gap: 30, phase: flow, color: '#FFD54F', r: 1.7 * s, alpha: 0.85, rev: sgn > 0 })
+
+  /* 电流方向箭头（红）：随瞬时电流反向而翻转 */
+  const ac = '#FF8A80'
+  const sz = 3.2 * s
+  const d = sgn >= 0 ? 1 : -1
+  arrowAt(ctx, xL, (yT + yB) / 2, d > 0 ? PI / 2 : -PI / 2, ac, sz)
+  arrowAt(ctx, (xL + xR) / 2, yT, d > 0 ? 0 : PI, ac, sz)
+  arrowAt(ctx, (leadR + xR) / 2, yB, d > 0 ? PI : 0, ac, sz)
+}
+
+function drawBanner(ctx, G, text, col) {
+  const w = Math.min(G.stageW - 20, 520)
+  const x = G.cx - 6 - w / 2
+  const y = G.stageBot - 26
+  rr(ctx, x, y, w, 24, 12)
+  ctx.fillStyle = hexA(col, 0.2); ctx.fill()
+  ctx.strokeStyle = hexA(col, 0.8); ctx.lineWidth = 1.2; ctx.stroke()
+  txt(ctx, text, G.cx - 6, y + 12.5, { color: col, fs: fitFs(ctx, text, 9.4, w - 20), weight: 900, align: 'center' })
+}
+
+/* ==================== 右侧面板 ==================== */
+function readoutData(step, t, ui) {
+  const blue = '#64B5F6', gold = '#FFD54F', purple = '#C4B5FD', grey = '#78909C', green = '#81C784'
+  if (step === 0) {
+    const k = t >= TL0.P[0] ? TL0.P.filter((v) => t >= v).length : 0
+    return {
+      tiles: [['峰值 Em', `n × ${f1(V_RS)} V`, gold], ['电流计', `${f0(GALV_FS * 1000)} mA`, blue], ['灯泡', '6 V / 0.75 W', purple]],
+      status: k >= 5 ? '✓ 5 处结构认全：飞轮 → 皮带 → 磁极 → 线圈 → 接线柱' : `○ 认识器材与结构（${k} / 5）`,
+      col: k >= 5 ? '#66BB6A' : '#90A4AE',
+    }
+  }
+  if (step === 1) {
+    return {
+      tiles: [
+        ['瞬时电流', ui.on ? `${mA(ui.i)} mA` : '0 mA', ui.on ? blue : grey],
+        ['指针偏转', ui.on ? pct(ui.needle) : '0%', ui.on ? gold : grey],
+        ['电流频率', `${f0(acFreq(ui.n))} Hz`, ui.on ? purple : grey],
+      ],
+      status: !ui.on ? '○ 未摇：线圈不转，没有感应电动势' : `● 指针以 0 为中心左右摆：${f0(reversalsPerSec(ui.n))} 次/秒反向 ⇒ 交流电`,
+      col: ui.on ? '#66BB6A' : '#90A4AE',
+    }
+  }
+  if (step === 2) {
+    const ratio = clamp01(ui.pAvg / P_BULB)
+    return {
+      tiles: [
+        ['转速 n', `${f1(ui.n)} r/s`, ui.on ? green : grey],
+        ['峰值 Em', `${f1(ui.Em)} V`, ui.on ? gold : grey],
+        ['平均功率', `${f0(ui.pAvg * 1000)} mW`, ui.on ? purple : grey],
+      ],
+      status: !ui.on ? '○ 未摇：灯不亮' : `● 亮度 ${pct(ratio)}（额定 ${P_BULB} W）：摇得越快越亮`,
+      col: ui.on ? '#66BB6A' : '#90A4AE',
+    }
+  }
+  const a = ui.ledA > 0.001, b = ui.ledB > 0.001
+  let status
+  if (t >= TL3.CONC) status = '二极管单向导电：交流交替亮，直流只亮一只（亮度翻倍）'
+  else if (ui.kind === 'dc') status = '● 换向器整流：电流方向不变 ⇒ 只有 A 一直亮，占空比 100%'
+  else status = '● 交流：每半周换一只亮，A、B 交替（各 50%）'
+  return {
+    tiles: [
+      ['当前款', ui.kind === 'dc' ? '直流款' : '交流款', ui.kind === 'dc' ? gold : blue],
+      ['LED A', a ? `亮 ${mA(ui.ledA)} mA` : '灭', a ? '#FF8A65' : grey],
+      ['LED B', b ? `亮 ${mA(ui.ledB)} mA` : '灭', b ? '#A5D6A7' : grey],
+    ],
+    status,
+    col: ui.kind === 'dc' ? '#FFD54F' : '#66BB6A',
+  }
+}
+
+function headCard(ctx, G, step) {
+  const x = G.panelX, y = G.top + 10, w = G.PW, h = 44
+  darkPanel(ctx, x, y, w, h)
+  const T = '演示手摇发电机'
+  txt(ctx, T, x + 12, y + 15, { color: '#ECEFF1', fs: fitFs(ctx, T, 11.0, w - 78), weight: 900 })
+  const sub = [
+    '认识结构：飞轮 + 皮带 + 磁极 + 线圈 + 接线柱',
+    '电流计看交变电流：每半圈反向一次',
+    '转速决定电动势：Em = n × 1.0 V',
+    '交变 / 直流：二极管与换向器',
+  ][step]
+  txt(ctx, sub, x + 12, y + 32, { color: '#90A4AE', fs: fitFs(ctx, sub, 8.0, w - 24), weight: 700 })
+  txt(ctx, STEPS[step].short, x + w - 12, y + 15, { color: '#FFD54F', fs: 7.6, weight: 900, align: 'right' })
+  return y + h + 6
+}
+
+function drawReadout(ctx, G, step, t, ui, y) {
+  const x = G.panelX, w = G.PW, h = 116
+  darkPanel(ctx, x, y, w, h)
+  const d = readoutData(step, t, ui)
+  const bw = (w - 22 - 12) / 3
+  d.tiles.forEach(([lab, val, col], i) => {
+    const bx = x + 11 + i * (bw + 6)
+    rr(ctx, bx, y + 9, bw, 62, 8)
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 0.8; ctx.stroke()
+    txt(ctx, lab, bx + bw / 2, y + 22, { color: '#90A4AE', fs: fitFs(ctx, lab, 7.2, bw - 6), weight: 800, align: 'center' })
+    txt(ctx, val, bx + bw / 2, y + 46, { color: col, fs: fitFs(ctx, val, 11.6, bw - 10, MONO, 900), weight: 900, align: 'center', font: MONO })
+  })
+  rr(ctx, x + 11, y + 80, w - 22, 26, 7)
+  ctx.fillStyle = hexA(d.col, 0.14); ctx.fill()
+  ctx.strokeStyle = hexA(d.col, 0.5); ctx.lineWidth = 1; ctx.stroke()
+  txt(ctx, d.status, x + w / 2, y + 93.5, { color: d.col, fs: fitFs(ctx, d.status, 7.4, w - 36), weight: 900, align: 'center' })
+  return y + h + 6
+}
+
+function formulaLines(step, ui) {
+  if (step === 0) {
+    return [
+      { t: '发电机 = 磁极 + 线圈 + 传动 + 接线柱', col: '#CFD8DC' },
+      { t: `Em = n × ${f1(V_RS)} V：6 r/s ↔ 6 V`, col: '#FFD54F' },
+      { t: '皮带增速：线圈转速 = 飞轮 2 倍 ⇒ f = 2n', col: '#7DD3FC' },
+      { t: '能量：机械能 → 电能（电磁感应）', col: '#C4B5FD' },
+    ]
+  }
+  if (step === 1) {
+    if (!ui.on) {
+      return [
+        { t: '线圈不转 ⇒ 没有切割磁感线 ⇒ e = 0', col: '#CFD8DC' },
+        { t: '指针停在 0：中央零点表，左右都能偏', col: '#7DD3FC' },
+        { t: '摇起来才有电流：发电机靠机械能换电能', col: '#FFD54F' },
+      ]
+    }
+    return [
+      { t: `e = Em·sin 2θ，Em = ${f1(ui.Em)} V`, col: '#A5D6A7', big: true },
+      { t: `i = e / (${f0(R_GALV)} + ${f1(R_GEN)}) Ω = ${mA(ui.i)} mA`, col: '#7DD3FC' },
+      { t: `f = 2n = ${f0(acFreq(ui.n))} Hz，每秒反向 ${f0(reversalsPerSec(ui.n))} 次`, col: '#C4B5FD' },
+      { t: '每半圈电流反向一次 ⇒ 指针以 0 为中心左右摆', col: '#FFD54F' },
+    ]
+  }
+  if (step === 2) {
+    return [
+      { t: `Em = ${f1(ui.Em)} V，峰值 i = ${mA(ui.i)} mA`, col: '#A5D6A7', big: true },
+      { t: `P瞬时 = i²R，峰值 ${f0(Math.max(0, ui.pInst) * 1000)} mW`, col: '#7DD3FC' },
+      { t: `交流平均功率 ≈ 峰值一半 = ${f0(ui.pAvg * 1000)} mW`, col: '#C4B5FD' },
+      { t: 'Em ∝ n ⇒ P ∝ n²：4 r/s 是 2 r/s 的 4 倍', col: '#FFD54F' },
+    ]
+  }
+  return [
+    { t: `LED 板：|e| > ${f1(VF)} V 才导通，i = (|e| − ${f1(VF)})/${LED_BOARD_R}`, col: '#A5D6A7', big: true },
+    { t: `交流：A、B 各导通 50%（峰值 ${mA(LED_I6)} mA）`, col: '#7DD3FC' },
+    { t: '直流（换向器整流）：只有 A，占空比 100%', col: '#FFD54F' },
+    { t: '整流只改变方向，平均功率不变（方向对称）', col: '#C4B5FD' },
+  ]
+}
+
+function linesCard(ctx, x, y, w, title, lines) {
+  const lh = 13.4
+  const h = 22 + lines.length * lh + 6
+  darkPanel(ctx, x, y, w, h)
+  txt(ctx, title, x + 11, y + 14, { color: '#ECEFF1', fs: 9.6, weight: 900 })
+  lines.forEach((line, i) => {
+    const fs = line.big ? 8.6 : line.mono ? 7.4 : 7.6
+    txt(ctx, line.t, x + 11, y + 29 + i * lh, { color: line.col, fs: fitFs(ctx, line.t, fs, w - 22), weight: line.big ? 900 : 700 })
+  })
+  return y + h + 6
+}
+
+/** 记录表（③）：2 / 4 / 6 r/s 三行，逐行揭示 */
+function tableCard(ctx, G, step, t, ui, y) {
+  const x = G.panelX, w = G.PW, h = 108
+  darkPanel(ctx, x, y, w, h)
+  const title = '记录表：只改转速，读 Em 与灯泡功率'
+  txt(ctx, title, x + 11, y + 15, { color: '#ECEFF1', fs: fitFs(ctx, title, 8.8, w - 22), weight: 900 })
+  const cN = x + 34, cE = x + 104, cI = x + 174, cP = x + 250
+  txt(ctx, 'n / r·s⁻¹', cN, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'Em / V', cE, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'i峰 / mA', cI, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'P平均 / mW', cP - 6, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  ctx.save(); ctx.strokeStyle = 'rgba(144,164,174,0.35)'; ctx.lineWidth = 0.8
+  ctx.beginPath(); ctx.moveTo(x + 11, y + 40); ctx.lineTo(x + w - 11, y + 40); ctx.stroke(); ctx.restore()
+
+  let shown = 0
+  TL2.ROWS.forEach((tt) => { if (t >= tt) shown += 1 })
+  PTS.forEach((p, i) => {
+    const yy = y + 53 + i * 15
+    const on = i < shown
+    if (on) {
+      rr(ctx, x + 11, yy - 8.8, w - 22, 12.4, 4)
+      ctx.fillStyle = 'rgba(255,213,79,0.07)'; ctx.fill()
+    }
+    txt(ctx, on ? f1(p.n) : '—', cN, yy, { color: on ? '#CFD8DC' : '#546E7A', fs: 8.4, weight: 800, align: 'center', font: MONO })
+    txt(ctx, on ? f1(p.Em) : '—', cE, yy, { color: on ? '#FFE082' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+    txt(ctx, on ? f1(p.Ipk * 1000) : '—', cI, yy, { color: on ? '#7DD3FC' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+    txt(ctx, on ? f0(p.Pavg * 1000) : '—', cP - 6, yy, { color: on ? '#C4B5FD' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+  })
+  const foot = shown >= 3
+    ? `Em ∝ n，P ∝ n²；6 r/s 也只有 ${pct(P6.Pavg / P_BULB)} 亮度`
+    : '摇得越快：电动势越大、灯越亮（亮度看平均功率）'
+  txt(ctx, foot, x + w / 2, y + 96, { color: shown >= 3 ? '#FFD54F' : '#90A4AE', fs: fitFs(ctx, foot, 7.8, w - 22), weight: 900, align: 'center' })
+  return y + h + 6
+}
+
+function resultBox(ctx, G, y, text, col, on) {
+  const x = G.panelX, w = G.PW, h = 30
+  rr(ctx, x, y, w, h, 9)
+  ctx.fillStyle = hexA(col, on ? 0.2 : 0.08); ctx.fill()
+  ctx.strokeStyle = hexA(col, on ? 0.85 : 0.35); ctx.lineWidth = 1.2; ctx.stroke()
+  txt(ctx, text, x + w / 2, y + h / 2 + 0.5, { color: on ? col : hexA(col, 0.85), fs: fitFs(ctx, text, 8.4, w - 16), weight: 900, align: 'center' })
+}
+
+function drawPanel(ctx, G, step, t, ui) {
+  let y = headCard(ctx, G, step)
+  y = drawReadout(ctx, G, step, t, ui, y)
+  y = linesCard(ctx, G.panelX, y, G.PW, '公式与代入', formulaLines(step, ui))
+  if (step === 2) y = tableCard(ctx, G, step, t, ui, y)
+  let rt
+  if (step === 0) {
+    rt = t >= TL0.SUM ? ['发电机 = 磁极 + 线圈 + 传动 + 接线柱（摇起来才发电）', '#66BB6A', true] : ['观察：飞轮怎么带动线圈？线圈夹在哪里？', '#FFD54F', false]
+  } else if (step === 1) {
+    if (!ui.on) rt = ['未摇：线圈不转，没有感应电动势（e = 0）', '#90A4AE', true]
+    else if (t >= 4.0) rt = [`交流电：指针左右摆（${f0(reversalsPerSec(ui.n))} 次/秒反向）`, '#66BB6A', true]
+    else rt = ['观察：摇起来后指针往哪边偏？会不会换边？', '#FFD54F', false]
+  } else if (step === 2) {
+    rt = !ui.on ? ['未摇：灯不亮', '#90A4AE', true]
+      : ui.n >= 5.5 ? [`转速越快越亮，但 6 r/s 平均只有 ${f0(ui.pAvg * 1000)} mW（半亮）`, '#66BB6A', true]
+        : [`Em = ${f1(ui.Em)} V，灯在变亮：Em ∝ n`, '#FFD54F', false]
+  } else if (ui.manual) {
+    rt = ui.kind === 'dc'
+      ? [`直流款：只有 A 亮，占空比 100%（${mA(ui.ledA)} mA）`, '#66BB6A', true]
+      : [`交流款：A、B 交替亮（各 50%，峰值 ${mA(LED_I6)} mA）`, '#66BB6A', true]
+  } else if (t >= TL3.DC) {
+    rt = ['换向器整流后：只有接对方向的那只亮，亮度翻倍', '#66BB6A', true]
+  } else {
+    rt = ['观察：两只反接的 LED 是同时亮还是轮流亮？', '#FFD54F', false]
+  }
+  resultBox(ctx, G, y, rt[0], rt[1], rt[2])
+}
+
+/* ==================== 顶部胶囊 ==================== */
+function pillsFor(step, t, ui) {
+  if (step === 0) {
+    const k = t >= TL0.P[0] ? TL0.P.filter((v) => t >= v).length : 0
+    return [
+      [`认识结构：${k} / 5${k ? ' · ' + EL_NAMES[k - 1] : ''}`, '#FFD54F'],
+      [k >= 5 ? '发电机 = 磁极 + 线圈 + 传动 + 接线柱' : '按顺序认识 5 处结构', '#90A4AE'],
+    ]
+  }
+  if (step === 1) {
+    const out = [[ui.on ? '● 在摇' : '○ 停住', ui.on ? '#81C784' : '#90A4AE']]
+    out.push([`n = ${f1(ui.n)} r/s`, '#FFD54F'])
+    if (ui.on) {
+      out.push([`i = ${mA(ui.i)} mA`, '#7DD3FC'])
+      out.push([`f = ${f0(acFreq(ui.n))} Hz`, '#C4B5FD'])
+      out.push([ui.sign > 0 ? '电流 ＋' : ui.sign < 0 ? '电流 −' : '电流 0', '#FF8A80'])
+    } else out.push(['指针停在 0', '#90A4AE'])
+    return out
+  }
+  if (step === 2) {
+    return [
+      [`n = ${f1(ui.n)} r/s`, '#FFD54F'],
+      [`Em = ${f1(ui.Em)} V`, '#7DD3FC'],
+      [`P平均 = ${f0(ui.pAvg * 1000)} mW`, '#C4B5FD'],
+      [`亮度 ${pct(clamp01(ui.pAvg / P_BULB))}`, '#A5D6A7'],
+    ]
+  }
+  const out = [
+    [ui.kind === 'dc' ? '直流款（换向器）' : '交流款', ui.kind === 'dc' ? '#FFB74D' : '#7DD3FC'],
+    [`LED A：${ui.ledA > 0.001 ? '亮' : '灭'}`, '#FF8A65'],
+    [`LED B：${ui.ledB > 0.001 ? '亮' : '灭'}`, '#A5D6A7'],
+  ]
+  if (ui.kind === 'ac') out.push(['交替亮：50% 占空比', '#90A4AE'])
+  else out.push(['单向亮：100% 占空比', '#FFD54F'])
+  return out
+}
+
+/* ==================== 主绘制 ==================== */
+function drawScene(ctx, L, step, t, ui, clock, flow, hlIdx) {
+  const G = ecGeom(L)
+  drawGvDarkSpace(ctx, L)
+  drawTopBar(ctx, G, TOP_TITLE[step], chipsOf(step, ui))
+
+  const arr = STEP_CANVAS[step]
+  const ci = Math.min(arr.length - 1, Math.floor((t / DUR[step]) * arr.length))
+  const cap = `▸ ${arr[ci].replace(/\*\*/g, '')}`
+  const capMaxW = G.panelX - 10 - (L.left + 16)
+  txt(ctx, cap, L.left + 16, L.top + L.H - 16, { color: '#B0C4D0', fs: fitFs(ctx, cap, 10.0, capMaxW), weight: 700 })
+
+  const LG = hgGeom(G)
+  topPills(ctx, G, pillsFor(step, t, ui), G.x0 + 2)
+  drawCircuit(ctx, LG, ui, flow)
+  drawGeneratorStage(ctx, LG, ui, clock, step, hlIdx)
+  if (ui.load === 'galv') drawGalv(ctx, LG, ui)
+  else if (ui.load === 'bulb') drawBulb(ctx, LG, ui)
+  else if (ui.load === 'led') drawLedBoard(ctx, LG, ui)
+  else drawSpareLoads(ctx, LG)
+  const legY = Math.min(LG.yB + 52 * LG.s, G.stageBot - 34)
+  drawLegend(ctx, G, legY, ui.on, ui.kind)
+  if (step === 3 && t >= TL3.CONC) drawBanner(ctx, G, '二极管单向导电：交流交替亮 ｜ 换向器整流后只亮一只（方向变、能量不变）', '#66BB6A')
+  drawPanel(ctx, G, step, t, ui)
+}
+
+/* 顶部数据条（随实时状态变，断电立刻归零） */
+function chipsOf(step, ui) {
+  if (step === 0) {
+    return [`内阻 ${f1(R_GEN)} Ω`, `Em = n × ${f1(V_RS)} V`, `灯泡 ${f0(R_BULB)} Ω`, `电流计 ${f0(GALV_FS * 1000)} mA`]
+  }
+  if (step === 1) {
+    return [
+      ui.on ? '● 在摇' : '○ 停住',
+      `n = ${f1(ui.n)} r/s`,
+      `Em = ${f1(ui.Em)} V`,
+      ui.on ? `i = ${mA(ui.i)} mA` : 'i = 0',
+      `f = ${f0(acFreq(ui.n))} Hz`,
+    ]
+  }
+  if (step === 2) {
+    return [
+      `n = ${f1(ui.n)} r/s`,
+      `Em = ${f1(ui.Em)} V`,
+      `i峰 = ${mA(ui.i)} mA`,
+      `P平均 = ${f0(ui.pAvg * 1000)} mW`,
+      `亮度 ${pct(clamp01(ui.pAvg / P_BULB))}`,
+    ]
+  }
+  return [
+    ui.kind === 'dc' ? '直流款（换向器）' : '交流款',
+    `n = ${f1(ui.n)} r/s`,
+    `LED A ${ui.ledA > 0.001 ? '亮' : '灭'}`,
+    `LED B ${ui.ledB > 0.001 ? '亮' : '灭'}`,
+    ui.kind === 'dc' ? '占空比 100%' : '占空比 50%',
+  ]
+}
+
+/* ==================== React 外壳 ==================== */
 function thumb(type) {
   const t = TYPES[type]
   if (!t) return null
@@ -39,767 +1179,352 @@ function thumb(type) {
   return <span dangerouslySetInnerHTML={{ __html: svg }} />
 }
 
-/* ─────────────────────────  设计坐标  ───────────────────────── */
-const D = { W: 900, H: 470 }
-const TABLE_Y = 380
-
-const GEN = { x: 18, y: 118, s: 0.62, w: 497, h: 419, hubX: 145, hubY: 138.5, coilX: 365.35, coilY: 300 }
-const GAL = { x: 360, y: 248, w: 176, h: 132 }
-const BUL = { x: 560, y: 297, w: 176, h: 83 }
-const LED = { x: 742, y: 300, w: 142, h: 76 }
-
-/* 接线柱（设计坐标：柱顶，导线从这里进出） */
-const N = {
-  genBlack: { x: GEN.x + 272 * GEN.s, y: GEN.y + 366 * GEN.s },
-  genRed: { x: GEN.x + 452 * GEN.s, y: GEN.y + 361 * GEN.s },
-  galNeg: { x: GAL.x + 38, y: GAL.y + 112 },
-  galPos: { x: GAL.x + 138, y: GAL.y + 112 },
-  bulA: { x: BUL.x + 26, y: BUL.y + 52 },
-  bulB: { x: BUL.x + 146, y: BUL.y + 52 },
-  ledL: { x: LED.x + 26, y: LED.y + 60 },
-  ledR: { x: LED.x + 122, y: LED.y + 60 },
-}
-
-const R_BULB = 48          // 6 V / 0.75 W
-const R_GEN = 0.1
-const R_GAL = 5
-const GAL_FULL = 0.15      // 电流计满偏 150 mA
-const V_FORWARD = 1.8      // LED 正向导通电压
-
-/* 三种接法（演示页的成品接法） */
-const STEPS = [
-  {
-    k: 1, label: '① 灯泡+电流计',
-    wires: [[N.genBlack, N.galNeg, 'black'], [N.genRed, N.bulB, 'red'], [N.bulA, N.galPos, 'blue']],
-    R: R_GEN + R_BULB + R_GAL,
-    desc: '发电机、小灯泡、电流计串联：摇起来后灯泡发光，电流计指针左右摆动 —— 线圈每转过半圈，电流方向就改变一次。',
-  },
-  {
-    k: 2, label: '② 只接灯泡',
-    wires: [[N.genBlack, N.bulA, 'blue'], [N.genRed, N.bulB, 'red']],
-    R: R_GEN + R_BULB,
-    desc: '只把发电机和小灯泡连成回路：摇得越快，灯越亮 —— 转速越大，线圈切割磁感线越快，感应电动势越大。',
-  },
-  {
-    k: 3, label: '③ 双反接 LED',
-    wires: [[N.genBlack, N.ledL, 'blue'], [N.genRed, N.ledR, 'red']],
-    R: 0,
-    desc: '两只发光二极管反向并联：交流每半圈换向一次，于是两只管交替闪烁 —— 二极管只允许电流单向通过。转速调到 5~6 r/s 时交替最明显。',
-  },
-]
-
 export default function HandGeneratorScene() {
-  const canvasRef = useRef(null)
-  const animRef = useRef(null)
-  const imgRef = useRef({})
-  const builderRef = useRef(null)
-
-  const [ui, setUi] = useState({
-    tab: 1, step: 1, running: false, speed: 3, dir: 1, type: 'ac', wire: 'red', wireColor: '#F44336',
-    spin: false, // 自己动手页：一键摇起来（Start/Stop），飞轮按 spinSpeed 自动转并保持
-    spinSpeed: 6, // 自动转速 r/s：慢摇才看得清电流计指针左右摆，快摇灯泡才亮
-  })
-
+  const { compact, portrait } = useStageLayout()
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
+  const [tab, setTab] = useState(initialTab)
   const S = useRef({
-    tab: 1,
-    step: 1,
-    running: false,
-    speed: 3,
-    dir: 1,
-    type: 'ac',
-    wheel: 0,
-    needle: 0,
-    flow: 0,
-    dragging: false,
-    dragSpeed: 0,
-    lastAng: 0,
-    lastT: 0,
-    iNow: 0,
-    eNow: 0,
+    tab: initialTab, step: 0, t: 0, run: false, dinged: false, clock: 0, flow: 0,
+    n: null, spin: null, dir: null, kind: null,
+    th: 0, nSm: 0, needle: 0, bSm: 0,
+    spinOn: false, spinSpeed: 6,
     wireColor: '#F44336',
-    vis: null,
   })
+  const canvasRef = useRef(null)
+  const animRef = useRef(0)
+  const dragRef = useRef(false)
+  const lastAng = useRef(0)
+  const lastT = useRef(0)
+  const lastKey = useRef('')
+  const builderRef = useRef(null)
+  const [, setTick] = useState(0)
+  const bump = () => setTick((x) => x + 1)
 
-  const applyUi = useCallback((patch) => {
-    setUi((cur) => {
-      const next = { ...cur, ...patch }
-      const s = S.current
-      s.tab = next.tab
-      s.step = next.step; s.running = next.running; s.speed = next.speed
-      s.dir = next.dir; s.type = next.type; s.wire = next.wire; s.wireColor = next.wireColor
-      return next
-    })
-  }, [])
-
-  /* ─────────────  图片资源  ───────────── */
   useEffect(() => {
-    const list = {
-      bodyAc: figURL('hg_body_ac.png'),
-      bodyDc: figURL('hg_body_dc.png'),
-      crank: figURL('hg_crank.png'),
-      coil: figURL('hg_coil.png'),
-      bulb: figURL('bulb_c.png'),
-    }
-    Object.entries(list).forEach(([k, url]) => {
-      const im = new Image()
-      im.src = url
-      imgRef.current[k] = im
-    })
-  }, [])
-
-  /* ─────────────  主循环  ───────────── */
-  useEffect(() => {
+    if (tab !== 1) return undefined
     const canvas = canvasRef.current
-    if (!canvas) return
-    const R = { ctx: canvas.getContext('2d'), W: 0, H: 0 }
-    const resize = () => {
-      const width = canvas.clientWidth, height = canvas.clientHeight
-      canvas.width = width * devicePixelRatio
-      canvas.height = height * devicePixelRatio
-      R.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-      R.W = width; R.H = height
-    }
-    resize()
-
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
     let last = performance.now()
     const loop = (now) => {
-      const dt = Math.min(0.05, (now - last) / 1000)
+      const s = S.current
+      const dt = Math.min((now - last) / 1000, 0.05)
       last = now
-      /* tab2 用 DOM 搭建器，画布被收起（clientWidth=0）→ 不步进也不绘制，切回来再按新尺寸重建 */
-      if (canvas.clientWidth !== R.W) resize()
-      if (R.W > 0 && S.current.tab === 1) {
-        step(S.current, dt)
-        render(R)
+      s.clock += dt
+      if (s.run) {
+        s.t += dt
+        const dur = DUR[s.step] || 0
+        if (s.t >= dur) s.t = dur
+      }
+      /* 转速平滑（手摇有惯性） */
+      const want = targetN(s.step, s.t, s)
+      s.nSm += (want - s.nSm) * Math.min(1, dt / 0.30)
+      s.nSm = Math.max(0, Math.min(6, s.nSm))
+      /* 飞轮转角积分（含摇向） */
+      const dir = s.dir ?? 1
+      s.th += 2 * PI * s.nSm * dir * dt
+      if (s.th > PI * 2) s.th -= PI * 2
+      if (s.th < 0) s.th += PI * 2
+      /* 指针 / 灯丝热惯性（都是真实表头、灯丝该有的滞后） */
+      const ui0 = stateOf(s.step, s.t, s)
+      s.needle += (ui0.needleTarget - s.needle) * Math.min(1, dt / 0.09)
+      const brT = ui0.on ? Math.min(1.6, ui0.pInst / P_BULB) : 0
+      s.bSm += (brT - s.bSm) * Math.min(1, dt / 0.13)
+      s.flow += dt * (14 + 34 * Math.min(1, Math.abs(ui0.i) / 0.12))
+      const ui = stateOf(s.step, s.t, s)
+      const done = s.run && s.t >= DUR[s.step]
+      const w = canvas.clientWidth
+      const h = canvas.clientHeight
+      if (w && h) {
+        const dpr = Math.min(devicePixelRatio || 1, 2)
+        const cw = Math.round(w * dpr)
+        const ch = Math.round(h * dpr)
+        if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+        const L = ecLayout(w, h)
+        const sc = L.k * dpr
+        ctx.save()
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        ctx.setTransform(sc, 0, 0, sc, canvas.width / 2, canvas.height / 2)
+        const hlIdx = s.step === 0 ? (s.t >= TL0.P[0] ? TL0.P.filter((v) => s.t >= v).length - 1 : -1) : -1
+        try {
+          drawScene(ctx, L, s.step, s.t, ui, s.clock, s.flow, hlIdx)
+        } catch (err) {
+          ctx.fillStyle = '#FF8A80'
+          ctx.font = '12px sans-serif'
+          ctx.fillText(String(err && err.message ? err.message : err), -320, -200)
+        }
+        ctx.restore()
+      }
+      if (s.run && done && !s.dinged) {
+        s.dinged = true
+        ding('ok')
+      }
+      const key = `${s.step}|${done ? 1 : 0}|${s.run ? 1 : 0}|${s.spin === null ? 'a' : s.spin ? 1 : 0}|${s.n === null ? 'a' : s.n}|${s.kind ?? 'a'}|${s.dir ?? 'a'}|${ui.on ? 1 : 0}|${ui.kind}|${Math.floor(s.t * 10)}|${Math.round(s.nSm * 20)}|${Math.round(Math.abs(ui.i) * 2000)}|${Math.round(ui.ledA * 2000)}|${Math.round(ui.ledB * 2000)}`
+      if (key !== lastKey.current) {
+        lastKey.current = key
+        flushSync(bump)
       }
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
-    window.addEventListener('resize', resize)
     return () => {
       if (animRef.current) cancelAnimationFrame(animRef.current)
-      window.removeEventListener('resize', resize)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [tab])
 
-  /* ─────────────  物理  ───────────── */
-  function step(s, dt) {
-    /* 飞轮转角：摇起来时按转速积分；手拖时由指针直接改 */
-    if (s.running && !s.dragging) {
-      s.wheel += 2 * Math.PI * s.speed * s.dir * dt
-    }
-    /* 松手后手摇速度衰减到 0 */
-    if (!s.dragging && s.dragSpeed > 0) {
-      s.dragSpeed = Math.max(0, s.dragSpeed - dt * 40)
-    }
-
-    const speedNow = s.dragging ? s.dragSpeed : (s.running ? s.speed : s.dragSpeed)
-    const Em = speedNow                        // 6 r/s ↔ 6 V
-    const coil = s.wheel * 2                   // 皮带增速：线圈转速是飞轮的 2 倍
-    let e
-    if (s.type === 'dc') {
-      /* 直流发电机：换向器把线圈里的交变电流整流成同向电流 */
-      e = speedNow > 0.02 ? Em * s.dir : 0
-    } else {
-      /* 交流发电机：线圈平面与磁场垂直（θ=0）时 e 最大 */
-      e = Em * Math.sin(coil)
-    }
-    s.eNow = e
-
-    /* ── 演示页：按成品接法直接算（自己动手页由 BuilderSVG 另算，不经过这里）── */
-    {
-      const st = STEPS[s.step - 1]
-      let i
-      if (s.step === 3) {
-        /* ③ 反接二极管：串联 220 Ω 限流，正向压降 1.8 V 以上才有电流 */
-        const over = Math.max(0, Math.abs(e) - V_FORWARD)
-        i = Math.sign(e) * over / 220
-      } else {
-        i = st.R ? e / st.R : 0
-      }
-      s.iNow = i
-
-      const rms = s.type === 'dc' ? speedNow : speedNow / Math.SQRT2
-      const iRms = st.R ? rms / st.R : 0
-      const level = Math.min(1, Math.abs(i) / 0.02)
-      s.vis = {
-        gal: s.step <= 1,
-        bulb: s.step <= 2,
-        led: s.step === 3,
-        galI: i,
-        bulbW: iRms * iRms * R_BULB,
-        ledA: i > 0 ? level : 0,
-        ledB: i < 0 ? level : 0,
-        short: false,
-        closed: Math.abs(i) > 1e-6,
-        wired: { gen: true, gal: s.step <= 1, bulb: s.step <= 2, led: s.step === 3 },
-      }
-      /* 电流计指针（有阻尼，交流时以 0 为中心左右摆）
-         阻尼时间常数取 40 ms：再大（原来的 85 ms）就跟不上 6 Hz 的交流，指针只会贴着 0 抖 */
-      const need = Math.max(-1, Math.min(1, i / GAL_FULL))
-      s.needle += (need - s.needle) * Math.min(1, dt / 0.040)
-      s.flow += dt * (0.10 + Math.min(1, Math.abs(i) / 0.12) * 0.55) * (i < 0 ? -1 : 1)
-    }
+  function resetUser(s) {
+    s.n = null
+    s.spin = null
+    s.dir = null
+    s.kind = null
+    s.th = 0
+    s.nSm = 0
+    s.needle = 0
+    s.bSm = 0
   }
 
-  /* ─────────────  绘制  ───────────── */
-  function render(R) {
-    const ctx = R.ctx, W = R.W, H = R.H
-    if (!W || !H) return
+  function chooseStep(i) {
     const s = S.current
-    ctx.clearRect(0, 0, W, H)
-
-    /* 背景：暖白实验室光 */
-    const bg = ctx.createLinearGradient(0, 0, W * 0.6, H)
-    bg.addColorStop(0, '#FFFCF5'); bg.addColorStop(0.55, '#FDF4E6'); bg.addColorStop(1, '#FBEDD9')
-    ctx.fillStyle = bg
-    ctx.fillRect(0, 0, W, H)
-
-    const sc = Math.min(W / D.W, H / D.H)
-    const ox = (W - D.W * sc) / 2
-    const oy = (H - D.H * sc) / 2
-
-    ctx.save()
-    ctx.translate(ox, oy); ctx.scale(sc, sc)
-
-    drawTable(ctx)
-    drawGenerator(ctx, s)
-    drawGalvanometer(ctx, s)
-    drawBulb(ctx, s)
-    drawLedPair(ctx, s)
-    drawWires(ctx, s)
-    drawHud(ctx, s)
-    drawHandHint(ctx, s)
-
-    ctx.restore()
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.dinged = false
+    resetUser(s)
+    dragRef.current = false
+    lastKey.current = ''
+    bump()
   }
 
-  /* ── 台面 ── */
-  function drawTable(ctx) {
-    const y = TABLE_Y
-    ctx.save()
-    const wood = ctx.createLinearGradient(0, y, 0, y + 90)
-    wood.addColorStop(0, '#F3DDBE'); wood.addColorStop(0.12, '#E8C79C'); wood.addColorStop(1, '#C89A66')
-    ctx.fillStyle = wood
-    ctx.beginPath(); ctx.roundRect(-10, y, D.W + 20, D.H - y + 6, 8); ctx.fill()
-    ctx.strokeStyle = 'rgba(122,82,44,0.55)'; ctx.lineWidth = 1.2
-    ctx.stroke()
-    /* 木纹 */
-    ctx.strokeStyle = 'rgba(150,104,58,0.22)'; ctx.lineWidth = 1
-    for (let i = 1; i < 6; i++) {
-      const yy = y + 14 + i * 12
-      ctx.beginPath(); ctx.moveTo(6, yy)
-      ctx.bezierCurveTo(D.W * 0.3, yy - 2, D.W * 0.7, yy + 3, D.W - 6, yy)
-      ctx.stroke()
-    }
-    /* 台面与背景交界的阴影 */
-    ctx.fillStyle = 'rgba(120,80,40,0.14)'
-    ctx.beginPath(); ctx.roundRect(-10, y - 8, D.W + 20, 12, 6); ctx.fill()
-    ctx.restore()
+  function changeTab(next) {
+    S.current.tab = next
+    S.current.spinOn = false
+    setTab(next)
+    dragRef.current = false
+    if (next === 1) chooseStep(0)
+    bump()
   }
 
-  /* ── 手摇发电机 ── */
-  function drawGenerator(ctx, s) {
-    const im = imgRef.current
-    const body = s.type === 'dc' ? im.bodyDc : im.bodyAc
-    const x = GEN.x, y = GEN.y, w = GEN.w * GEN.s, h = GEN.h * GEN.s
-
-    /* 落影 */
-    ctx.save()
-    ctx.fillStyle = 'rgba(90,60,30,0.20)'
-    ctx.beginPath(); ctx.ellipse(x + w * 0.52, y + h + 4, w * 0.46, 11, 0, 0, Math.PI * 2); ctx.fill()
-    ctx.restore()
-
-    if (body && body.complete) ctx.drawImage(body, x, y, w, h)
-
-    /* 飞轮（6 孔皮带轮）—— 绕机身 (145,138.5) 转 */
-    if (im.crank && im.crank.complete) {
-      const cx = x + GEN.hubX * GEN.s, cy = y + GEN.hubY * GEN.s
-      const r = 105 * GEN.s
-      ctx.save()
-      ctx.translate(cx, cy); ctx.rotate(s.wheel)
-      ctx.drawImage(im.crank, -r, -r, r * 2, r * 2)
-      ctx.restore()
-    }
-
-    /* 转子线圈 —— 绕机身 (365.35,300) 转，转速 2 倍 */
-    if (im.coil && im.coil.complete) {
-      const cx = x + GEN.coilX * GEN.s, cy = y + GEN.coilY * GEN.s
-      ctx.save()
-      ctx.translate(cx, cy); ctx.rotate(s.wheel * 2)
-      ctx.drawImage(im.coil, -41.5 * GEN.s, -26 * GEN.s, 83 * GEN.s, 52 * GEN.s)
-      ctx.restore()
-    }
-
-    /* 铭牌 */
-    ctx.save()
-    ctx.fillStyle = 'rgba(30,41,59,0.82)'
-    ctx.font = 'bold 12px "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    const tagW = 96, tagH = 22, tx = x + 108, ty = y + h + 26
-    ctx.beginPath(); ctx.roundRect(tx - tagW / 2, ty - tagH / 2, tagW, tagH, 8); ctx.fill()
-    ctx.fillStyle = '#FFE9C7'
-    ctx.fillText('手摇发电机', tx, ty + 1)
-    ctx.restore()
-  }
-
-  /* ── 灵敏电流计 ── */
-  function drawGalvanometer(ctx, s) {
-    const { x, y, w, h } = GAL
-    const vis = s.vis || {}
-    const live = !!vis.gal                      // 电流计在回路里才读
-    const frac = live ? s.needle : 0
-
-    ctx.save()
-    ctx.fillStyle = 'rgba(90,60,30,0.18)'
-    ctx.beginPath(); ctx.ellipse(x + w / 2, y + h + 3, w * 0.45, 9, 0, 0, Math.PI * 2); ctx.fill()
-
-    /* 表体 */
-    const g = ctx.createLinearGradient(x, y, x, y + h)
-    g.addColorStop(0, '#FBF7EC'); g.addColorStop(1, '#E7DFC9')
-    ctx.fillStyle = g
-    ctx.beginPath(); ctx.roundRect(x, y, w, h - 12, 12); ctx.fill()
-    ctx.strokeStyle = '#B9AE93'; ctx.lineWidth = 1.4
-    ctx.beginPath(); ctx.roundRect(x, y, w, h - 12, 12); ctx.stroke()
-
-    const PX = x + 88, PY = y + 96, RAD = 56
-    /* 刻度弧 */
-    ctx.strokeStyle = '#8C8471'; ctx.lineWidth = 1.2
-    ctx.beginPath(); ctx.arc(PX, PY, RAD, -Math.PI / 2 - 0.8, -Math.PI / 2 + 0.8); ctx.stroke()
-    /* 刻度线 */
-    for (let k = -5; k <= 5; k++) {
-      const ang = -Math.PI / 2 + (k / 5) * 0.8
-      const x1 = PX + Math.cos(ang) * (RAD - (k === 0 ? 9 : 6))
-      const y1 = PY + Math.sin(ang) * (RAD - (k === 0 ? 9 : 6))
-      const x2 = PX + Math.cos(ang) * RAD, y2 = PY + Math.sin(ang) * RAD
-      ctx.strokeStyle = k === 0 ? '#1f2937' : '#A99C80'
-      ctx.lineWidth = k === 0 ? 1.8 : 1
-      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
-    }
-    /* 量程数字 */
-    ctx.fillStyle = '#4B5563'; ctx.font = '10px "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('−150', PX - RAD - 2, PY - 12)
-    ctx.fillText('0', PX, PY - RAD - 13)
-    ctx.fillText('+150', PX + RAD + 2, PY - 12)
-    ctx.fillStyle = '#6B6357'; ctx.font = 'bold 11px "Microsoft YaHei", sans-serif'
-    ctx.fillText('灵敏电流计 mA', PX, y + 15)
-
-    /* 指针 */
-    const ang = -Math.PI / 2 + frac * 0.8
-    ctx.strokeStyle = frac > 0.97 || frac < -0.97 ? '#C0261B' : '#D33A2C'
-    ctx.lineWidth = 2.2; ctx.lineCap = 'round'
-    ctx.beginPath(); ctx.moveTo(PX, PY)
-    ctx.lineTo(PX + Math.cos(ang) * 52, PY + Math.sin(ang) * 52); ctx.stroke()
-    ctx.fillStyle = '#2b2b2b'
-    ctx.beginPath(); ctx.arc(PX, PY, 4, 0, Math.PI * 2); ctx.fill()
-
-    /* 读数 */
-    ctx.fillStyle = live ? '#1f2937' : '#9AA3AD'
-    ctx.font = 'bold 12px "HarmonyOS Sans", "Microsoft YaHei", sans-serif'
-    ctx.fillText(live ? `${(frac * 150).toFixed(0)} mA` : '未接入', PX, PY + 13)
-
-    /* 接线柱（黑 − / 红 +） */
-    post(ctx, GAL.x + 38, GAL.y + 112, '#2b2b2b', '#6b6b6b')
-    post(ctx, GAL.x + 138, GAL.y + 112, '#C0392B', '#E34B3B')
-    ctx.restore()
-  }
-
-  /* ── 小灯泡 ── */
-  function drawBulb(ctx, s) {
-    const { x, y, w, h } = BUL
-    const vis = s.vis || {}
-    const live = !!vis.bulb
-    const power = live ? (vis.bulbW || 0) : 0
-    const bright = Math.min(1, power / 0.75)
-    const { halo } = bulbTempColor(bright)
-
-    ctx.save()
-    /* 光晕 */
-    if (bright > 0.02) {
-      const cx = x + w * 0.5, cy = y + h * 0.36
-      const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 86)
-      glow.addColorStop(0, `rgba(${halo[0]},${halo[1]},${halo[2]},${0.55 * bright + 0.12})`)
-      glow.addColorStop(1, 'rgba(255,255,255,0)')
-      ctx.fillStyle = glow
-      ctx.beginPath(); ctx.arc(cx, cy, 86, 0, Math.PI * 2); ctx.fill()
-    }
-    ctx.fillStyle = 'rgba(90,60,30,0.18)'
-    ctx.beginPath(); ctx.ellipse(x + w / 2, y + h + 3, w * 0.42, 8, 0, 0, Math.PI * 2); ctx.fill()
-
-    const im = imgRef.current.bulb
-    if (im && im.complete) ctx.drawImage(im, x, y, w, h)
-
-    if (bright > 0.35) {
-      ctx.fillStyle = `rgba(255,252,230,${Math.min(0.85, bright)})`
-      ctx.beginPath(); ctx.arc(x + w * 0.5, y + h * 0.36, 9 * bright + 4, 0, Math.PI * 2); ctx.fill()
-    }
-
-    /* 实测功率 */
-    ctx.fillStyle = 'rgba(30,41,59,0.8)'; ctx.font = 'bold 11px "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(`小灯泡 ${(power * 1000).toFixed(0)} mW`, x + w / 2, y + h + 20)
-    ctx.restore()
-  }
-
-  /* ── 两只反接 LED ── */
-  function drawLedPair(ctx, s) {
-    const { x, y, w } = LED
-    const vis = s.vis || {}
-    const live = !!vis.led
-    const firstOn = live && (vis.ledA || 0) > 0.05
-    const secondOn = live && (vis.ledB || 0) > 0.05
-    const la = firstOn ? vis.ledA : 0
-    const lb = secondOn ? vis.ledB : 0
-
-    ctx.save()
-    /* 小底板（深灰 PCB，带高光边） */
-    ctx.fillStyle = 'rgba(90,60,30,0.18)'
-    ctx.beginPath(); ctx.ellipse(x + w / 2, y + 72, w * 0.44, 6, 0, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#243647'
-    ctx.beginPath(); ctx.roundRect(x, y + 30, w, 40, 8); ctx.fill()
-    ctx.strokeStyle = '#16222E'; ctx.lineWidth = 1.2
-    ctx.beginPath(); ctx.roundRect(x, y + 30, w, 40, 8); ctx.stroke()
-    ctx.fillStyle = 'rgba(255,255,255,0.10)'
-    ctx.beginPath(); ctx.roundRect(x + 5, y + 33, w - 10, 5, 3); ctx.fill()
-
-    const cy = y + 14
-    led(ctx, x + 52, cy, la, '#E5483B')
-    led(ctx, x + 96, cy, lb, '#31B85A')
-
-    /* 反接标记（写在底板上，避开来线） */
-    ctx.fillStyle = '#9FB3C8'; ctx.font = 'bold 10px "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('⇄', x + w / 2, y + 52)
-    /* 器材名（写在台面上） */
-    ctx.fillStyle = 'rgba(30,41,59,0.78)'; ctx.font = 'bold 11px "Microsoft YaHei", sans-serif'
-    ctx.fillText('反接的发光二极管', x + w / 2, y + 88)
-
-    post(ctx, x + 26, y + 60, '#2b2b2b', '#6b6b6b')
-    post(ctx, x + 122, y + 60, '#C0392B', '#E34B3B')
-    ctx.restore()
-  }
-
-  function led(ctx, cx, cy, level, color) {
-    ctx.save()
-    if (level > 0) {
-      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, 30)
-      g.addColorStop(0, hexA(color, 0.70 * level))
-      g.addColorStop(1, hexA(color, 0))
-      ctx.fillStyle = g
-      ctx.beginPath(); ctx.arc(cx, cy, 30, 0, Math.PI * 2); ctx.fill()
-    }
-    /* 引脚 */
-    ctx.strokeStyle = '#8E9AA7'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(cx - 4, cy + 9); ctx.lineTo(cx - 4, cy + 24); ctx.stroke()
-    ctx.beginPath(); ctx.moveTo(cx + 4, cy + 9); ctx.lineTo(cx + 4, cy + 24); ctx.stroke()
-    /* 管体 */
-    const body = ctx.createRadialGradient(cx - 4, cy - 5, 1, cx, cy, 12)
-    body.addColorStop(0, mix(color, '#ffffff', 0.74))
-    body.addColorStop(1, mix(color, '#ffffff', level > 0 ? 0.05 : 0.42))
-    ctx.fillStyle = body
-    ctx.beginPath(); ctx.arc(cx, cy, 10.5, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = hexA(color, 0.5); ctx.lineWidth = 1.2
-    ctx.beginPath(); ctx.arc(cx, cy, 10.5, 0, Math.PI * 2); ctx.stroke()
-    /* 底部管座 */
-    ctx.fillStyle = 'rgba(60,72,86,0.85)'
-    ctx.beginPath(); ctx.roundRect(cx - 7, cy + 7, 14, 4, 2); ctx.fill()
-    /* 芯片 */
-    ctx.fillStyle = level > 0 ? '#FFF6D6' : mix(color, '#000000', 0.2)
-    ctx.beginPath(); ctx.arc(cx, cy, 4.6, 0, Math.PI * 2); ctx.fill()
-    /* 高光 */
-    ctx.fillStyle = 'rgba(255,255,255,0.55)'
-    ctx.beginPath(); ctx.arc(cx - 3.5, cy - 4, 2.6, 0, Math.PI * 2); ctx.fill()
-    ctx.restore()
-  }
-
-  /* ── 读数板 ── */
-  function drawHud(ctx, s) {
-    const spd = s.dragging ? s.dragSpeed : s.running ? s.speed : 0
-    const coil = ((s.wheel * 2) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2)
-    const rows = [
-      ['转速', `${spd.toFixed(1)} r/s`],
-      ['峰值电动势 Em', `${spd.toFixed(1)} V`],
-      ['瞬时 e', `${s.eNow.toFixed(2)} V`],
-      ['瞬时电流', `${(s.iNow * 1000).toFixed(0)} mA`],
-      ['灯泡功率', `${((s.vis?.bulbW || 0) * 1000).toFixed(0)} mW`],
-      ['线圈转角', `${(coil * 180 / Math.PI).toFixed(0)}°`],
-    ]
-    const w = 214, h = 24 + rows.length * 19
-    const x = D.W - w - 14, y = 14
-    ctx.save()
-    ctx.fillStyle = 'rgba(17,24,39,0.82)'
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 12); ctx.fill()
-    ctx.strokeStyle = 'rgba(148,163,184,0.35)'; ctx.lineWidth = 1
-    ctx.stroke()
-    ctx.font = 'bold 11px "Microsoft YaHei", sans-serif'
-    ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#93C5FD'
-    ctx.textAlign = 'left'
-    ctx.fillText('实时数据', x + 12, y + 14)
-    rows.forEach(([k, v], idx) => {
-      const yy = y + 30 + idx * 19
-      ctx.fillStyle = '#E2E8F0'; ctx.font = '11px "Microsoft YaHei", sans-serif'
-      ctx.fillText(k, x + 12, yy)
-      ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 11px "Microsoft YaHei", sans-serif'
-      ctx.textAlign = 'right'
-      ctx.fillText(v, x + w - 12, yy)
-      ctx.textAlign = 'left'
-    })
-    ctx.restore()
-  }
-
-  /* ── 手摇提示 ── */
-  function drawHandHint(ctx, s) {
-    if (s.running || s.dragging) return
-    const cx = GEN.x + GEN.hubX * GEN.s, cy = GEN.y + GEN.hubY * GEN.s
-    const r = 108 * GEN.s
-    ctx.save()
-    ctx.setLineDash([6, 6])
-    ctx.strokeStyle = 'rgba(37,99,235,0.55)'; ctx.lineWidth = 1.6
-    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke()
-    ctx.setLineDash([])
-    ctx.fillStyle = 'rgba(37,99,235,0.9)'; ctx.font = 'bold 12px "Microsoft YaHei", sans-serif'
-    ctx.textAlign = 'center'
-    ctx.fillText('按住飞轮拖动 或 点「▶ 摇起来」', cx, cy + r + 20)
-    ctx.restore()
-  }
-
-  /* ── 导线 + 电流小点（演示页的三步成品接法） ── */
-  function drawWires(ctx, s) {
-    const wires = STEPS[s.step - 1].wires
-    const i = s.iNow
-    const on = Math.abs(i) > 0.0008
-    const BASELINE = TABLE_Y + 4
-
-    for (const [a, b, key] of wires) {
-      /* 导线从柱脚垂到台面，再沿台面走到另一端柱脚下方 —— 这样不会横穿其他器材的面板 */
-      const c1 = { x: a.x + (b.x - a.x) * 0.16, y: BASELINE }
-      const c2 = { x: a.x + (b.x - a.x) * 0.84, y: BASELINE }
-      const color = key === 'red' ? '#D3382F' : key === 'black' ? '#2B2B2B' : '#2F5FBF'
-
-      ctx.strokeStyle = color; ctx.lineWidth = 3.2; ctx.lineCap = 'round'
-      ctx.beginPath(); ctx.moveTo(a.x, a.y)
-      ctx.bezierCurveTo(c1.x, c1.y, c2.x, c2.y, b.x, b.y); ctx.stroke()
-      ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1
-      ctx.beginPath(); ctx.moveTo(a.x, a.y - 1)
-      ctx.bezierCurveTo(c1.x, c1.y - 1, c2.x, c2.y - 1, b.x, b.y - 1); ctx.stroke()
-
-      /* 电流流动小点（方向随瞬时电流翻转） */
-      if (on) {
-        const dots = 9
-        for (let d = 0; d < dots; d++) {
-          let t = (d / dots + (s.flow % 1) + 1) % 1
-          if (i < 0) t = 1 - t
-          const p = bzPoint(a, c1, c2, b, t)
-          const alpha = 0.9 * Math.min(1, Math.abs(i) / 0.02 + 0.3)
-          ctx.fillStyle = `rgba(255,214,102,${alpha})`
-          ctx.beginPath(); ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2); ctx.fill()
-        }
-      }
-    }
-
-  }
-
-  /* ─────────────  指针交互（手摇 + 接线） ───────────── */
-  const toDesign = useCallback((e) => {
-    const canvas = canvasRef.current
-    if (!canvas) return null
-    const rect = canvas.getBoundingClientRect()
-    const W = canvas.clientWidth, H = canvas.clientHeight
-    const sc = Math.min(W / D.W, H / D.H)
-    const ox = (W - D.W * sc) / 2, oy = (H - D.H * sc) / 2
-    return { x: (e.clientX - rect.left - ox) / sc, y: (e.clientY - rect.top - oy) / sc, sc }
-  }, [])
-
-  const onDown = useCallback((e) => {
-    const p = toDesign(e)
-    if (!p) return
-    const s = S.current
-
-    const cx = GEN.x + GEN.hubX * GEN.s, cy = GEN.y + GEN.hubY * GEN.s
-    if (Math.hypot(p.x - cx, p.y - cy) < 110 * GEN.s) {
-      s.dragging = true
-      s.lastAng = Math.atan2(p.y - cy, p.x - cx)
-      s.lastT = performance.now()
-      s.dragSpeed = 0
-    }
-  }, [toDesign])
-
-  const onMove = useCallback((e) => {
-    const s = S.current
-    const p = toDesign(e)
-    if (!p) return
-    if (!s.dragging) return
-    const cx = GEN.x + GEN.hubX * GEN.s, cy = GEN.y + GEN.hubY * GEN.s
-    const ang = Math.atan2(p.y - cy, p.x - cx)
-    let d = ang - s.lastAng
-    while (d > Math.PI) d -= Math.PI * 2
-    while (d < -Math.PI) d += Math.PI * 2
-    s.wheel += d
-    s.lastAng = ang
-    const now = performance.now()
-    const dt = Math.max(0.008, (now - s.lastT) / 1000)
-    s.lastT = now
-    /* 角速度 → 转速（r/s），限幅到 6 */
-    const rev = Math.min(6, Math.abs(d) / (2 * Math.PI) / dt)
-    s.dragSpeed = s.dragSpeed * 0.6 + rev * 0.4
-    if (Math.abs(d) > 0.001) s.dir = d > 0 ? 1 : -1
-  }, [toDesign])
-
-  const onUp = useCallback(() => {
-    S.current.dragging = false
-  }, [])
-
-  /* ─────────────  UI ───────────── */
-  const handleReset = useCallback(() => {
-    if (ui.tab === 2) {
-      applyUi({ spin: false })
+  function resetAll() {
+    dragRef.current = false
+    if (S.current.tab === 2) {
+      S.current.spinOn = false
       builderRef.current?.reset()
+      bump()
       return
     }
-    const s = S.current
-    s.wheel = 0; s.needle = 0; s.flow = 0; s.dragSpeed = 0; s.dragging = false
-    applyUi({ step: 1, running: false, speed: 3, dir: 1, type: 'ac', wire: 'red' })
-  }, [applyUi, ui.tab])
+    chooseStep(0)
+  }
 
-  const handleAddFromPalette = useCallback((type) => { builderRef.current?.add(type) }, [])
-  const handleDropFromPalette = useCallback((type, clientX, clientY) => {
-    builderRef.current?.addAt(type, clientX, clientY)
+  const s = S.current
+  const step = s.step
+  const done = s.run && s.t >= DUR[step]
+  const running = s.run && !done
+  const t = s.t
+  const ui = stateOf(step, t, s)
+
+  function primaryFn() {
+    const cur = S.current
+    const d = DUR[cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
+      resetUser(cur)
+      dragRef.current = false
+    } else {
+      cur.t = d
+      cur.run = true
+    }
+    lastKey.current = ''
+    bump()
+  }
+
+  /** 手动：摇起来 / 停 */
+  function toggleSpin() {
+    const cur = S.current
+    const spinning = cur.nSm > 0.05
+    cur.spin = !spinning
+    if (!cur.spin) cur.n = null
+    else if (cur.n === null) cur.n = 3
+    cur.run = false
+    lastKey.current = ''
+    ding(cur.spin ? 'ok' : 'warn')
+    bump()
+  }
+  /** 手动：切转速 2 / 4 / 6 r/s */
+  function cycleSpeed() {
+    const cur = S.current
+    const base = cur.n !== null ? cur.n : 2
+    const idx = SPEEDS.indexOf(base)
+    cur.n = SPEEDS[(idx + 1) % SPEEDS.length]
+    cur.spin = true
+    cur.run = false
+    lastKey.current = ''
+    ding('ok')
+    bump()
+  }
+  /** 手动：交流款 / 直流款（换向器） */
+  function toggleKind() {
+    const cur = S.current
+    cur.kind = (cur.kind ?? (cur.step === 3 && cur.t >= TL3.DC ? 'dc' : 'ac')) === 'dc' ? 'ac' : 'dc'
+    cur.run = false
+    lastKey.current = ''
+    ding('ok')
+    bump()
+  }
+  /** 手动：反向摇 */
+  function toggleDir() {
+    const cur = S.current
+    cur.dir = (cur.dir ?? 1) === 1 ? -1 : 1
+    lastKey.current = ''
+    ding('ok')
+    bump()
+  }
+
+  /* 画布：按住飞轮拖动 = 手摇 */
+  const onCanvasDown = useCallback((e) => {
+    if (S.current.tab !== 1) return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const pos = canvasLocal(canvas, e.clientX, e.clientY)
+    if (!pos.w || !pos.h) return
+    const cur = S.current
+    if (cur.step === 0) return
+    const L = ecLayout(pos.w, pos.h)
+    const dx = (pos.x - pos.w / 2) / L.k
+    const dy = (pos.y - pos.h / 2) / L.k
+    const G = ecGeom(L)
+    const LG = hgGeom(G)
+    const d = Math.hypot(dx - LG.hub.x, dy - LG.hub.y)
+    if (d > LG.hubR + 26 * LG.s) return
+    dragRef.current = true
+    lastAng.current = Math.atan2(dy - LG.hub.y, dx - LG.hub.x)
+    lastT.current = performance.now()
+    cur.spin = true
+    if (cur.n === null) cur.n = 3
+    cur.run = false
+    lastKey.current = ''
+    bump()
   }, [])
 
-  const st = STEPS[ui.step - 1]
+  const onCanvasMove = useCallback((e) => {
+    if (!dragRef.current) return
+    if (S.current.tab !== 1) return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const pos = canvasLocal(canvas, e.clientX, e.clientY)
+    if (!pos.w || !pos.h) return
+    const cur = S.current
+    const L = ecLayout(pos.w, pos.h)
+    const dx = (pos.x - pos.w / 2) / L.k
+    const dy = (pos.y - pos.h / 2) / L.k
+    const G = ecGeom(L)
+    const LG = hgGeom(G)
+    const ang = Math.atan2(dy - LG.hub.y, dx - LG.hub.x)
+    let d = ang - lastAng.current
+    while (d > PI) d -= PI * 2
+    while (d < -PI) d += PI * 2
+    lastAng.current = ang
+    const now = performance.now()
+    const dts = Math.max(0.008, (now - lastT.current) / 1000)
+    lastT.current = now
+    cur.th += d
+    const rev = Math.min(6, Math.abs(d) / (2 * PI) / dts)
+    cur.n = Math.max(0.5, rev)
+    cur.nSm = cur.n
+    cur.dir = d >= 0 ? 1 : -1
+    cur.spin = true
+    lastKey.current = ''
+  }, [])
 
-  return (
-    <SceneShell
-      title="演示手摇发电机"
-      tab={ui.tab}
-      onTabChange={(t) => applyUi({ tab: t, spin: false })}
-      tab1Label="📖 实验演示"
-      tab2Label="🔧 自己动手"
-      onReset={handleReset}
-      resetLabel="重置"
-      toolbarExtra={(
-        <>
-          {ui.tab === 1 && STEPS.map((s0) => (
+  const onCanvasUp = useCallback(() => {
+    if (!dragRef.current) return
+    dragRef.current = false
+    S.current.spin = false
+    lastKey.current = ''
+  }, [])
+
+  const primaryLabel = !s.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : '正在演示：请观察左侧画布…'
+
+  let liveItems
+  if (step === 0) {
+    liveItems = [
+      ['峰值系数', `${f1(V_RS)} V/(r/s)`, GOLD_D, 'Em/n'],
+      ['电流计', `${f0(GALV_FS * 1000)} mA`, '#1565C0', '表'],
+      ['灯泡', '6 V / 0.75 W', '#6A1B9A', '灯'],
+    ]
+  } else if (step === 1) {
+    liveItems = [
+      ['瞬时电流', ui.on ? `${mA(ui.i)} mA` : '0 mA', ui.on ? '#1565C0' : '#78909C', 'i'],
+      ['指针偏转', ui.on ? pct(ui.needle) : '0%', GOLD_D, '针'],
+      ['电流频率', `${f0(acFreq(ui.n))} Hz`, ui.on ? '#6A1B9A' : '#78909C', 'f'],
+    ]
+  } else if (step === 2) {
+    liveItems = [
+      ['转速 n', `${f1(ui.n)} r/s`, ui.on ? '#2E7D32' : '#78909C', 'n'],
+      ['峰值 Em', `${f1(ui.Em)} V`, ui.on ? GOLD_D : '#78909C', 'Em'],
+      ['平均功率', `${f0(ui.pAvg * 1000)} mW`, ui.on ? '#6A1B9A' : '#78909C', 'P'],
+    ]
+  } else {
+    liveItems = [
+      ['当前款', ui.kind === 'dc' ? '直流款' : '交流款', ui.kind === 'dc' ? GOLD_D : '#1565C0', '款'],
+      ['LED A', ui.ledA > 0.001 ? `亮 ${mA(ui.ledA)}` : '灭', '#D84315', 'A'],
+      ['LED B', ui.ledB > 0.001 ? `亮 ${mA(ui.ledB)}` : '灭', '#2E7D32', 'B'],
+    ]
+  }
+
+  const footNote = compact ? FOOT_COMPACT : FOOT_FULL
+  const title = '演示手摇发电机'
+
+  if (tab === 2) {
+    /* Tab2：BuilderSVG 自由搭建台（1:1 实物）。按「Tab2 开工体检」与第一批提交：
+       器材栏补直流款、极性表述按交/直流分开、功率文案按平均功率口径订正 */
+    return (
+      <SceneShell
+        title={title}
+        tab={tab}
+        onTabChange={changeTab}
+        onReset={resetAll}
+        tab1Label={TAB1}
+        tab2Label={TAB2}
+        toolbarExtra={(
+          <>
             <button
-              key={s0.k}
               type="button"
-              onClick={() => applyUi(s0.k === 3 && ui.speed < 4 ? { step: s0.k, speed: 6 } : { step: s0.k })}
-              style={chipStyle(ui.step === s0.k)}
+              data-ctrl="t2-spin"
+              onClick={() => { S.current.spinOn = !S.current.spinOn; bump() }}
+              style={t2Chip(S.current.spinOn, '#16A34A')}
+              title="电路接好后按这里，飞轮按右边设定的转速自动转（再按停止）"
             >
-              {s0.label}
+              {S.current.spinOn ? '⏸ 停止' : '▶ 摇起来'}
             </button>
-          ))}
-          {ui.tab === 1 && (
-            <>
-              {/* 摇动与转速（演示页） */}
-              <span style={{ width: 1, height: 20, background: '#D0D7DE', margin: '0 2px' }} />
-              <button
-                type="button"
-                onClick={() => applyUi({ running: !ui.running })}
-                style={chipStyle(ui.running, '#16A34A')}
-              >
-                {ui.running ? '⏸ 停止' : '▶ 摇起来'}
-              </button>
-              <label style={labelStyle}>
-                转速
-                <input
-                  type="range" min={0} max={6} step={0.5} value={ui.speed}
-                  onChange={(e) => applyUi({ speed: Number(e.target.value) })}
-                  style={{ width: 110, accentColor: '#2563EB' }}
-                />
-                <b style={{ minWidth: 44, display: 'inline-block' }}>{ui.speed.toFixed(1)} r/s</b>
-              </label>
-              <button type="button" onClick={() => applyUi({ dir: -ui.dir })} style={chipStyle(false)}>
-                {ui.dir > 0 ? '↻ 顺时针' : '↺ 逆时针'}
-              </button>
-              <button
-                type="button"
-                onClick={() => applyUi({ type: ui.type === 'ac' ? 'dc' : 'ac' })}
-                style={chipStyle(false, '#7C3AED')}
-              >
-                {ui.type === 'ac' ? '交流发电机' : '直流发电机'}
-              </button>
-            </>
-          )}
-          {ui.tab === 2 && (
-            <>
-              <button
-                type="button"
-                onClick={() => applyUi({ spin: !ui.spin })}
-                style={chipStyle(ui.spin, '#16A34A')}
-                title="电路接好后按这里，飞轮按左边设定的转速自动转（再按停止）"
-              >
-                {ui.spin ? '⏸ 停止' : '▶ 摇起来'}
-              </button>
-              <label style={labelStyle}>
-                转速
-                <input
-                  type="range" min={0.5} max={6} step={0.5} value={ui.spinSpeed}
-                  onChange={(e) => applyUi({ spinSpeed: Number(e.target.value) })}
-                  style={{ width: 110, accentColor: '#2563EB' }}
-                />
-                <b style={{ minWidth: 44, display: 'inline-block' }}>{ui.spinSpeed.toFixed(1)} r/s</b>
-              </label>
-              <span style={{ fontSize: 12.5, color: '#6B7280' }}>
-                {ui.spin
-                  ? `飞轮 ${ui.spinSpeed.toFixed(1)} r/s —— 2~3 r/s 慢摇时指针以 0 为中心左右摆得最清楚，6 r/s 快摇时表针惯性跟不上、只在 0 附近抖`
-                  : '从右边器材栏拖器材到桌面 → 点接线柱连线 → 按「摇起来」或按住飞轮拖'}
-              </span>
-            </>
-          )}
-        </>
-      )}
-      desc={ui.tab === 1 ? (
-        <>
-          <b>{st.label}</b>
-          <span style={{ marginLeft: 12, color: '#555', fontSize: 13 }}>{st.desc}</span>
-        </>
-      ) : (
-        <>
-          <b>自己动手</b>
-          <span style={{ marginLeft: 12, color: '#555', fontSize: 13 }}>
-            器材都在右边栏里：拖手摇发电机（交流 / 直流两款）、灯泡、灵敏电流计、发光二极管到桌面，点接线柱连线，按住飞轮拖动摇起来；接错也看得见后果（不亮 / 灯闪 / 短路）。
-          </span>
-        </>
-      )}
-    >
-      <div style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, width: '100%' }}>
-        <div style={{ position: 'relative', flex: 1, minHeight: 0, display: ui.tab === 1 ? 'block' : 'none' }}>
-          <canvas
-            ref={canvasRef}
-            style={{
-              position: 'absolute', inset: 0, width: '100%', height: '100%',
-              touchAction: 'none', cursor: 'grab',
-            }}
-            onMouseDown={onDown}
-            onMouseMove={onMove}
-            onMouseUp={onUp}
-            onMouseLeave={onUp}
-            onTouchStart={onDown}
-            onTouchMove={onMove}
-            onTouchEnd={onUp}
+            <label style={t2Label}>
+              转速
+              <input
+                type="range" min={0.5} max={6} step={0.5} value={S.current.spinSpeed}
+                onChange={(e) => { S.current.spinSpeed = Number(e.target.value); bump() }}
+                style={{ width: 108, accentColor: '#2563EB' }}
+              />
+              <b style={{ minWidth: 44, display: 'inline-block' }}>{S.current.spinSpeed.toFixed(1)} r/s</b>
+            </label>
+            <span style={{ fontSize: 12, color: '#6B7280' }}>
+              {S.current.spinOn
+                ? `飞轮 ${S.current.spinSpeed.toFixed(1)} r/s —— 2~3 r/s 慢摇时指针以 0 为中心左右摆得最清楚`
+                : '拖器材到桌面 → 点接线柱连线 → 按「摇起来」或按住飞轮拖'}
+            </span>
+          </>
+        )}
+      >
+        <div style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, width: '100%' }}>
+          <BuilderSVG
+            ref={builderRef}
+            wireColor={s.wireColor}
+            autoSpin={S.current.spinOn}
+            spinSpeed={S.current.spinSpeed}
+            emptyHint="从右侧器材栏拖入「手摇发电机」和用电器，再点接线柱连线"
           />
-        </div>
-        {ui.tab === 2 && <BuilderSVG ref={builderRef} wireColor={ui.wireColor} autoSpin={ui.spin} spinSpeed={ui.spinSpeed} emptyHint="从右侧器材栏拖入「手摇发电机」和用电器，开始搭电路" />}
-        {ui.tab === 1 ? (
-          <InfoDock
-            align="left"
-            offset={{ left: 26, top: 26 }}
-            purpose="观察手摇发电机摇动时电路中的电流，认识发电机的基本构造和能量转化（机械能 → 电能）。"
-            steps={[
-              '① 发电机 + 小灯泡 + 灵敏电流计串联：摇动飞轮，看灯泡与指针',
-              '指针左右来回摆 → 线圈每半圈电流反向一次，是交流电',
-              '② 只接小灯泡：调转速（或摇快一点），比较亮度 —— 转速越大越亮',
-              '峰值电动势 Em 与转速成正比：6 r/s 对应 6 V',
-              '③ 两只发光二极管反接后并联到发电机两端：摇动，看它们交替闪',
-              '改成「直流发电机」：换向器把线圈里的交流整流，电流不再反向',
-              '飞轮可以直接用鼠标/手指按住拖动 —— 拖得越快，感应电动势越大',
-            ]}
-            hint="线圈在磁场中转动切割磁感线 → 产生感应电动势；线圈平面与磁场垂直时 e 最大，与磁场平行时 e=0。皮带把飞轮的转速放大 2 倍传给转子线圈。"
-          />
-        ) : (
           <InfoDock
             align="left"
             offset={{ left: 26, top: 26 }}
@@ -809,15 +1534,13 @@ export default function HandGeneratorScene() {
               '② 点一个接线柱 → 再点另一个接线柱，把发电机和电流计接成一个圈。交流发电机的黑、红柱只是颜色标记，电流方向来回变，没有固定正负极；直流款才是黑负红正',
               '③ 按左上角「▶ 摇起来」：指针以 0 为中心左右对称地摆（线圈每半圈电流反向一次）。2~3 r/s 慢摇能看清指针从左到右来回；6 r/s 时每秒约 12 个周期、换向 24 次，表针来不及跟，就只在 0 附近抖 —— 真实表针也是这样',
               '再按「⏸ 停止」收手；也可以按住飞轮自己绕圈拖，松手后按 30 r/s² 慢慢停',
-              '④ 再把「小灯泡（6 V）」串进回路：灯泡亮起来（6 r/s 最亮），但串上电流计那 50 Ω 后电流变小，指针摆幅明显变窄',
-              '⑤ 换成「手摇发电机（直流）」再摇：换向器把交流整流成直流，电流不再反向，指针只朝一个方向偏、灯泡亮度稳定',
+              '④ 再把「小灯泡（6 V）」串进回路：灯泡亮起来，转速越大越亮；但串上电流计那 50 Ω 后电流变小，摆幅明显变窄',
+              '⑤ 换成「手摇发电机（直流）」再摇：换向器把交流整流成方向不变的脉动直流，指针只朝一个方向偏、灯泡亮度稳定（真实换向器输出仍有 24 次/秒的脉动，不是电池那样的恒定直流）',
               '⑥ 想换器材：点器材右上角 ✕ 删掉；点导线会浮出红色 ✕，点它就拆；「重置」清空整张桌面',
             ]}
-            hint="6 V 小灯泡灯丝 48 Ω、额定 0.75 W：6 r/s 时峰值 6 V，单独接灯泡正好到额定亮度；再串上 50 Ω 的灵敏电流计，灯泡只剩一成左右的功率（肉眼几乎不亮），但那台表的指针能看出电流方向在变。发光二极管只有正向导通，反接不亮。"
+            hint={`小灯泡灯丝 ${f0(R_BULB)} Ω、额定 ${P_BULB} W：6 r/s 摇起来峰值 6 V，瞬时功率峰值 ${f0(P6.Ppk * 1000)} mW 正好等于额定；但交流的电流大小也在变，一个周期的平均功率只有峰值一半 ≈ ${f0(P6.Pavg * 1000)} mW，所以灯泡看着是「半亮」—— 要真到额定亮度得摇到约 8.5 r/s（本课最多 6 r/s）。再串上 ${f0(R_GALV)} Ω 的灵敏电流计，灯泡平均功率只剩约 0.09 W（约一成），但那台表的指针能看出电流方向在变。发光二极管只允许电流单向通过：交流时两只反接的管子交替发光，换成直流款只有接对方向的那只亮。`}
             hintTitle="操作说明"
           />
-        )}
-        {ui.tab === 2 && (
           <BuilderPalette
             side="right"
             items={[
@@ -830,20 +1553,185 @@ export default function HandGeneratorScene() {
               { type: 'ammeterA', name: '电流表', icon: thumb('ammeterA') },
               { type: 'voltmeter', name: '电压表', icon: thumb('voltmeter') },
             ]}
-            wireColor={ui.wireColor}
-            onPickColor={(c) => applyUi({ wireColor: c })}
-            onAdd={handleAddFromPalette}
-            onDropAt={handleDropFromPalette}
+            wireColor={s.wireColor}
+            onPickColor={(color) => { S.current.wireColor = color; bump() }}
+            onAdd={(type) => { builderRef.current?.add(type) }}
+            onDropAt={(type, clientX, clientY) => { builderRef.current?.addAt(type, clientX, clientY) }}
             hint="点选或拖到桌面加入"
           />
-        )}
+        </div>
+      </SceneShell>
+    )
+  }
+
+  return (
+    <SceneShell
+      title={title}
+      tab={tab}
+      onTabChange={changeTab}
+      onReset={resetAll}
+      tab1Label={TAB1}
+      tab2Label={TAB2}
+    >
+      <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && (
+            <div className="sh-step-rail" style={styles.railRow}>
+              {STEPS.map((item, i) => (
+                <button
+                  key={item.short}
+                  type="button"
+                  data-step={i}
+                  style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                  onClick={() => chooseStep(i)}
+                >
+                  {item.short}
+                </button>
+              ))}
+              <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {running ? '演示中…' : done ? '↺ 再演示' : '▶ 演示'}
+              </button>
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas
+              ref={canvasRef}
+              style={styles.canvasAbs}
+              onPointerDown={onCanvasDown}
+              onPointerMove={onCanvasMove}
+              onPointerUp={onCanvasUp}
+              onPointerCancel={onCanvasUp}
+              data-t={t.toFixed(2)}
+              data-done={done ? '1' : '0'}
+              data-run={s.run ? '1' : '0'}
+              data-n={f1(ui.n)}
+              data-em={f1(ui.Em)}
+              data-i={f2(ui.i)}
+              data-kind={ui.kind}
+              data-load={ui.load}
+              data-needle={f2(ui.needle)}
+              data-bright={f2(ui.bright)}
+              data-leda={f2(ui.ledA)}
+              data-ledb={f2(ui.ledB)}
+              data-status={readoutData(step, t, ui).status}
+            />
+          </div>
+        </div>
+
+        <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+          <div style={styles.sideScroll}>
+            <div style={styles.panelHead}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14.5, whiteSpace: 'nowrap' } : { fontSize: 16.4, whiteSpace: 'nowrap' }) }}>{compact ? '演示手摇发电机' : '⚡ 演示手摇发电机'}</div>
+                <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 10, whiteSpace: 'nowrap' } : null) }}>{compact ? '磁生电 · 交变电流' : RIGHT_TIP}</div>
+              </div>
+              {!compact && <span style={styles.badge}>电学 · 原理课</span>}
+            </div>
+
+            {!compact && (
+              <div style={styles.stepRow}>
+                {STEPS.map((item, i) => (
+                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div data-role="live" style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+              {liveItems.map(([k, v, color, short]) => (
+                <div key={k} style={styles.liveItem}>
+                  <span style={compact ? { whiteSpace: 'nowrap', fontSize: 10.8 } : null}>{compact && short ? short : k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 13.2, whiteSpace: 'normal', lineHeight: 1.35, wordBreak: 'break-word' }}>{v}</b>
+                </div>
+              ))}
+            </div>
+            {ui.manual && (
+              <div style={styles.manualHint}>手动模式：已改摇柄 / 转速 / 摇向 / 款型（点「▶ 演示」或切换步骤恢复自动演示）</div>
+            )}
+
+            {!compact && (
+              <>
+                <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+              </>
+            )}
+            <Section title="操作步骤" color="#2E7D32">
+              <ol style={styles.ol}>
+                {LESSON.steps[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ol>
+            </Section>
+            <Section title="注意事项" color="#C62828">
+              <ul style={styles.ul}>
+                {LESSON.notes[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+              </ul>
+            </Section>
+            <Section title="实验结论" color="#E65100"><div><RichText text={LESSON.conclusion[step]} /></div></Section>
+          </div>
+
+          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
+            {step >= 1 && (
+              <div style={styles.ctrlRow}>
+                <button
+                  type="button"
+                  data-ctrl="spin"
+                  style={{ ...styles.ctrlBtn, ...(ui.n > 0.05 ? styles.ctrlOn : null), ...(compact ? styles.ctrlBtnCompact : null) }}
+                  onClick={toggleSpin}
+                >
+                  {ui.n > 0.05 ? '停住' : '摇起来'}
+                </button>
+                <button
+                  type="button"
+                  data-ctrl="speed"
+                  style={{ ...styles.ctrlBtn, ...(compact ? styles.ctrlBtnCompact : null) }}
+                  onClick={cycleSpeed}
+                >
+                  转速 {f1(ui.n > 0.05 ? ui.n : (s.n ?? 2))} r/s
+                </button>
+                <button
+                  type="button"
+                  data-ctrl="kind"
+                  style={{ ...styles.ctrlBtn, ...(ui.kind === 'dc' ? styles.ctrlOn : null), ...(compact ? styles.ctrlBtnCompact : null) }}
+                  onClick={toggleKind}
+                >
+                  {ui.kind === 'dc' ? '换交流款' : '换直流款'}
+                </button>
+                <button
+                  type="button"
+                  data-ctrl="dir"
+                  style={{ ...styles.ctrlBtn, ...(compact ? styles.ctrlBtnCompact : null) }}
+                  onClick={toggleDir}
+                >
+                  {ui.dir > 0 ? '↻ 正向摇' : '↺ 反向摇'}
+                </button>
+              </div>
+            )}
+            <button
+              type="button"
+              data-act="primary"
+              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }}
+              disabled={running}
+              onClick={primaryFn}
+            >
+              {primaryLabel}
+            </button>
+            <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
+          </div>
+        </aside>
       </div>
     </SceneShell>
   )
 }
 
-/* ─────────────────────────  工具 ───────────────────────── */
-const chipStyle = (on, color = '#2563EB') => ({
+/* Tab2 工具条（与旧版同一套视觉） */
+const t2Chip = (on, color = '#2563EB') => ({
   background: on ? color : '#fff',
   color: on ? '#fff' : '#374151',
   border: `1px solid ${on ? color : '#D0D7DE'}`,
@@ -854,45 +1742,65 @@ const chipStyle = (on, color = '#2563EB') => ({
   cursor: 'pointer',
   whiteSpace: 'nowrap',
 })
+const t2Label = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#374151' }
 
-const labelStyle = {
-  display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#374151',
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>
+        <span style={{ ...styles.sectionBar, background: color }} />
+        {title}
+      </div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
 }
 
-function bzPoint(a, c1, c2, b, t) {
-  const u = 1 - t
-  const w0 = u * u * u, w1 = 3 * u * u * t, w2 = 3 * u * t * t, w3 = t * t * t
-  return {
-    x: w0 * a.x + w1 * c1.x + w2 * c2.x + w3 * b.x,
-    y: w0 * a.y + w1 * c1.y + w2 * c2.y + w3 * b.y,
-  }
-}
-
-function hexA(hex, a) {
-  const n = parseInt(hex.slice(1), 16)
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`
-}
-
-function mix(a, b, t) {
-  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16)
-  const r = Math.round(((pa >> 16) & 255) * (1 - t) + ((pb >> 16) & 255) * t)
-  const g = Math.round(((pa >> 8) & 255) * (1 - t) + ((pb >> 8) & 255) * t)
-  const bl = Math.round((pa & 255) * (1 - t) + (pb & 255) * t)
-  return `rgb(${r},${g},${bl})`
-}
-
-/** 接线柱：小圆柱 + 顶帽 */
-function post(ctx, x, y, dark, light) {
-  ctx.save()
-  ctx.fillStyle = 'rgba(0,0,0,0.18)'
-  ctx.beginPath(); ctx.ellipse(x, y + 4, 11, 4, 0, 0, Math.PI * 2); ctx.fill()
-  const g = ctx.createLinearGradient(x - 9, y - 9, x + 9, y + 3)
-  g.addColorStop(0, light); g.addColorStop(0.45, dark); g.addColorStop(1, dark)
-  ctx.fillStyle = g
-  ctx.beginPath(); ctx.roundRect(x - 8, y - 10, 16, 14, 5); ctx.fill()
-  ctx.fillStyle = light
-  ctx.beginPath(); ctx.ellipse(x, y - 10, 8, 3.2, 0, 0, Math.PI * 2); ctx.fill()
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1
-  ctx.beginPath(); ctx.ellipse(x, y - 10, 8, 3.2, 0, 0, Math.PI * 2); ctx.stroke()
-  ctx.restore()
+/* ================================================================== */
+/* 样式（全幅场景画布 + 加宽侧栏，与 ElectricMotorScene / ElectromagnetScene 同一套） */
+/* ================================================================== */
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#070D1A', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
+    background: 'linear-gradient(180deg, #FFFFFF 0%, #FAFCFE 100%)', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-8px 0 24px rgba(38,50,56,0.06)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
+  badge: { fontSize: 11, fontWeight: 700, color: '#6A1B9A', background: '#F3E5F5', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
+  stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
+  sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
+  sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
+  sectionBody: { fontSize: 13.5, lineHeight: 1.8, color: '#37474F', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 20 },
+  ul: { margin: 0, paddingLeft: 19 },
+  liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '11px 13px', marginTop: 2, marginBottom: 4 },
+  liveCardCompact: { gridTemplateColumns: 'repeat(3, 1fr)', padding: '7px 9px', gap: 6 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
+  manualHint: { fontSize: 12, fontWeight: 700, color: '#B26A00', margin: '2px 0 4px' },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EC,#FFEFD6)', color: '#E65100', borderRadius: 11, padding: '12px 10px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 10px rgba(251,140,0,0.16)', lineHeight: 1.45 },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 8, fontSize: 11, lineHeight: 1.6, color: '#90A4AE', textAlign: 'left' },
+  ctrlRow: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginBottom: 7 },
+  ctrlBtn: { border: '1px solid #CFD8DC', background: '#F8FAFC', color: '#455A64', borderRadius: 8, padding: '4px 9px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', lineHeight: 1.3 },
+  ctrlBtnCompact: { padding: '3px 6px', fontSize: 10.2 },
+  ctrlOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100' },
 }
