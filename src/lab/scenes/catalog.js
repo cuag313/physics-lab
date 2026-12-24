@@ -935,12 +935,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'electricFieldLine',
     name: '电场线与电场强度',
-    description: '电场线按场强方向实时追踪：点电荷／电偶极子／平行板三种场源，拖动探针读任意点 E=kQ/r²、E=U/d 与受力 F=qE；自己动手自由布电荷看矢量叠加',
+    description: '电场线按场强方向实时追踪：点电荷／电偶极子／平行板三种场源，探针读 E=kQ/r²、E=U/d 与受力 F=qE；自己动手用植物油、头发屑和感应起电机让电场线当场显形',
+    objective: '用场线看懂电场的强弱与方向',
     category: 'electric',
     subCategory: '高中电磁学',
     difficulty: 2,
     grade: '高二',
-    tags: ['电场线', '电场强度', '矢量叠加', '平行板'],
+    tags: ['电场线', '电场强度', '矢量叠加', '平行板', '电场显形'],
     examLevel: '★★★',
   },
   {
