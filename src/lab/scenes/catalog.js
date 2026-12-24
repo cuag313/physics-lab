@@ -958,8 +958,9 @@ export const EXPERIMENT_CATALOG = [
   },
   {
     key: 'capacitorCharge',
-    name: '电容器充放电',
-    description: '双掷开关切换充电/放电：极板电荷积累、I 与 U_C 指数曲线、τ=RC 与 5τ 稳态；自己动手接线搭 RC 回路自动求解',
+    name: '电容器的电容',
+    objective: '理解 C=Q/U，看懂充放电与 τ=RC',
+    description: 'C=Q/U 与 Q–U 直线（斜率即 C）、充电 I 指数衰减而 U_C 升到电源电压、放电电流反向、τ=RC 与 5τ 基本充满；自己动手用 6 V 蓄电池、单刀双掷开关、电阻箱、电解电容搭 RC 回路，扳开关看电流计指针正反摆动与万用表电压，换 R、换 C 量出 τ',
     category: 'electric',
     subCategory: '高中电磁学',
     difficulty: 2,
