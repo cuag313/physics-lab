@@ -169,7 +169,7 @@ export const T2G = {
   paper: { cx: 2, cy: 2.4, w: 20, h: 15 },         // 导电纸 200×150 mm（1:1）
   elec: { y: 2.4, dx: 5, r: 0.4, h: 1.6 },         // 铜柱 Ø8×25 mm，间距 100 mm
   galvo: { cx: 19.4, cy: 4.6, R: 3.5 },            // 灵敏电流计 表盘 Ø72 mm（置于木板右侧空处，左右平衡）
-  src: { cx: -16.4, cy: -4.6, w: 9, h: 5.2 },      // 6 V 电源（四节干电池组）
+  src: { cx: -16.4, cy: -4.6, w: 9, h: 9.26 },      // 6 V 蓄电池（三格 2 V，机壳 90 mm 宽，1:1 实拍）
   refDot: { y: 2.4 },
 }
 
@@ -561,48 +561,63 @@ export function drawGalvo(ctx, g, { frac = 0, label = '灵敏电流计' } = {}) 
   }
 }
 
-/** 6 V 电源（四节干电池组 + 两极接线柱） */
-export function drawDc6(ctx, g) {
+/* ── 6 V 蓄电池：同样借 NB 原厂实拍（fig/accumulator_c.png，电学 SVG 沙盒里的「蓄电池」是同一张图）
+ * 真机口径：中学实验用 6 V 铅蓄电池（三格 2 V 串联），机壳约 90 mm 宽 → 场景内 9.0 cm，1:1。
+ * 照片 175×180：两柱中心按 SVG 沙盒的 4 倍 1:1 实测量回推 —— 左柱 0.273W、右柱 0.707W、柱帽顶 0.058H。
+ * 柱帽就是照片上的金属柱，不再补红黑圆环（与沙盒一致）。
+ */
+const ACCUM_ART = '/physics-lab/assets/equipment/fig/accumulator_c.png?v=20261120f'
+const ACCUM_IMG = (() => {
+  if (typeof window === 'undefined' || typeof window.Image !== 'function') return null
+  const im = new window.Image()
+  im.decoding = 'async'
+  im.src = ACCUM_ART
+  return im
+})()
+
+/** 蓄电池的屏幕几何（壳框 + 两柱），供导线落点复用 */
+export function accumSolid(g) {
   const S = T2G.src
-  const x = g.X(S.cx - S.w / 2)
-  const y = g.Y(S.cy + S.h / 2)
   const w = S.w * g.s
   const h = S.h * g.s
-  ctx.save()
-  ctx.fillStyle = '#1E2833'
-  rr(ctx, x, y, w, h, 5)
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(200,220,240,0.32)'
-  ctx.lineWidth = 1.1
-  rr(ctx, x, y, w, h, 5)
-  ctx.stroke()
-  // 四节干电池
-  const bw = (w - 10) / 4
-  for (let i = 0; i < 4; i += 1) {
-    const bx = x + 5 + i * bw
-    const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0)
-    grad.addColorStop(0, '#2F3B48')
-    grad.addColorStop(0.5, '#4B5B6B')
-    grad.addColorStop(1, '#28323D')
-    ctx.fillStyle = grad
-    rr(ctx, bx + 1, y + 6, bw - 2, h - 16, 2)
-    ctx.fill()
-    ctx.fillStyle = '#D8B26A'
-    rr(ctx, bx + 1, y + 6, bw - 2, 3.2, 1.5)
-    ctx.fill()
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'
-    rr(ctx, bx + 2, y + 11, bw * 0.35, h - 24, 1.5)
-    ctx.fill()
+  const x = g.X(S.cx - S.w / 2)
+  const y = g.Y(S.cy + S.h / 2)
+  return {
+    x, y, w, h,
+    x0: x, x1: x + w, y0: y, y1: y + h,
+    neg: { x: x + w * 0.273, y: y + h * 0.058 },
+    pos: { x: x + w * 0.707, y: y + h * 0.058 },
   }
-  // 接线柱
-  for (const sx of [-1, 1]) {
-    ctx.beginPath()
-    ctx.arc(x + w / 2 + sx * (w * 0.36), y + h - 3, 2.6, 0, Math.PI * 2)
-    ctx.fillStyle = sx < 0 ? '#E14B3C' : '#3F7FC4'
+}
+
+/** 6 V 蓄电池（三格铅蓄电池，NB 同款实拍） */
+export function drawAccum6(ctx, g, { label = '6 V 蓄电池' } = {}) {
+  const A = accumSolid(g)
+  ctx.save()
+  const ready = ACCUM_IMG && ACCUM_IMG.complete && ACCUM_IMG.naturalWidth > 0
+  if (ready) {
+    ctx.drawImage(ACCUM_IMG, A.x, A.y, A.w, A.h)
+  } else {
+    // 首帧兜底：同样轮廓的蓝壳 + 两根金属柱
+    const body = ctx.createLinearGradient(A.x, A.y, A.x + A.w, A.y + A.h)
+    body.addColorStop(0, '#3A5FA8')
+    body.addColorStop(0.5, '#4C74C4')
+    body.addColorStop(1, '#2C4A86')
+    ctx.fillStyle = body
+    rr(ctx, A.x, A.y + A.h * 0.1, A.w, A.h * 0.9, 3)
     ctx.fill()
+    for (const p of [A.neg, A.pos]) {
+      ctx.beginPath()
+      ctx.arc(p.x, p.y + A.h * 0.05, Math.max(1.6, A.w * 0.075), 0, Math.PI * 2)
+      ctx.fillStyle = '#C9CED3'
+      ctx.fill()
+    }
   }
   ctx.restore()
-  txt(ctx, '6 V 直流电源', x + w / 2, y + h * 0.34, { color: 'rgba(232,242,252,0.86)', fs: 7.4, weight: 800, align: 'center' })
+  if (label) {
+    // 铭牌直接印在壳体正面下沿（蓝底白字），不另起一行 —— 壳体本身已经贴到台面边缘
+    txt(ctx, label, (A.x0 + A.x1) / 2, A.y1 - 9, { color: 'rgba(255,255,255,0.86)', fs: 7.2, weight: 800, align: 'center' })
+  }
 }
 
 /** 软导线（二次贝塞尔，带轻微垂度） */

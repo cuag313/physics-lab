@@ -15,7 +15,7 @@ import {
   drawSpace, drawFieldFrame, drawChargeBall, drawFieldLines, drawProbe,
   drawCard, drawPill, drawTable, drawGraph, drawBanner, drawLegend, rr, txt, MONO,
   drawEquipRings, drawProbeV, drawPlateEquip, drawWorkPath,
-  drawBench, drawPaperBoard, drawCopperPost, drawProbeRod, drawGalvo, drawDc6, galvoSolid,
+  drawBench, drawPaperBoard, drawCopperPost, drawProbeRod, drawGalvo, drawAccum6, galvoSolid, accumSolid,
   drawLeadWire, drawPaperDots, drawPaperEquip, drawPaperFieldArcs, drawPaperVLabel,
   PAPER_C, T2G,
 } from './electricPotentialRig.js'
@@ -30,7 +30,7 @@ import {
  *     ④ 匀强电场：平行板 U = Ed，等距等势线，d 减半 E 加倍；φ 与 E 无必然联系
  *
  *   Tab2 🔧 自己动手（1:1 描迹法实验台，自绘 Canvas 三阶段）：
- *     ① 组装 6 件：木板 / 三层纸 / 铜柱电极 / 两根探针 / 灵敏电流计 / 6 V 电源
+ *     ① 组装 6 件：木板 / 三层纸 / 铜柱电极 / 两根探针 / 灵敏电流计 / 6 V 蓄电池（均 NB 同款 1:1 实拍）
  *     ② 找等势点：拖移动探针，电流计指零处打点（基准探针三档 +2 / 0 / −2 V）
  *     ③ 描等势线：连点成线，场线处处与等势线垂直，密处场强大
  *
@@ -93,7 +93,7 @@ const LESSON = {
     '**④ 匀强场**：**U = Ed**（d 沿场线量），反推 E = U/d。',
   ].join('\n'),
   apparatus:
-    'Tab1：20 nC 点电荷、±20 nC 偶极子、300 V 平行板。Tab2：**导电纸 200×150 mm**、铜柱电极 Ø8×25 mm（间距 100 mm）、两根探针、灵敏电流计（±300 μA）、6 V 电源。',
+    'Tab1：20 nC 点电荷、±20 nC 偶极子、300 V 平行板。Tab2：**导电纸 200×150 mm**、铜柱电极 Ø8×25 mm（间距 100 mm）、两根探针、灵敏电流计（±300 μA）、6 V 蓄电池（三格 2 V）。',
   steps: [
     [
       '把探针放到 r = 5 cm 处，读 φ = 3600 V。',
@@ -546,7 +546,7 @@ const T2_ITEMS = [
   { key: 'elec', name: '铜柱电极一对', desc: 'Ø8×25 mm，间距 100 mm' },
   { key: 'probe', name: '两根探针', desc: '基准 + 移动' },
   { key: 'meter', name: '灵敏电流计', desc: '中央零点 ±300 μA' },
-  { key: 'source', name: '6 V 电源 + 导线', desc: '四节干电池' },
+  { key: 'source', name: '6 V 蓄电池 + 导线', desc: '三格铅蓄电池（2 V×3）' },
 ]
 
 const PROBE0 = { x: 1.5, y: -4.2 }
@@ -609,15 +609,13 @@ function drawT2(ctx, W, H, st) {
 
   /* 电源与导线 */
   if (st.inst.source) {
-    drawDc6(ctx, g)
+    drawAccum6(ctx, g)
     if (st.inst.elec) {
-      const S = T2G.src
-      const sx = g.X(S.cx)
-      const sy = g.Y(S.cy + S.h / 2)
-      const w = S.w * g.s
-      const h = S.h * g.s
-      drawLeadWire(ctx, sx - w * 0.36, sy + h - 3, g.X(A.x) + 1, g.Y(A.y) - 10, 'rgba(220,90,70,0.92)')
-      drawLeadWire(ctx, sx + w * 0.36, sy + h - 3, g.X(B.x) - 1, g.Y(B.y) - 10, 'rgba(70,110,180,0.92)')
+      const A2 = accumSolid(g)
+      // 柱在壳体顶面：红线（+）接标着「+」的 A 柱，蓝线（−）接 B 柱；
+      // 蓝线要跨过整块木板，垂度给大一点从板前下沿绕过去，避免从 A 柱帽上穿过去
+      drawLeadWire(ctx, A2.pos.x, A2.pos.y - 1, g.X(A.x) + 1, g.Y(A.y) - 10, 'rgba(220,90,70,0.92)', { sag: 0.07 })
+      drawLeadWire(ctx, A2.neg.x, A2.neg.y - 1, g.X(B.x) - 1, g.Y(B.y) - 10, 'rgba(70,110,180,0.92)', { sag: 0.26 })
     }
   }
 
