@@ -1,38 +1,41 @@
-import { useState, useRef, useEffect } from 'react'
+import React, { useRef, useEffect, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { eventToCanvas } from '../utils/pointerPos'
 import SceneShell from '../ui/SceneShell'
+import { useStageLayout } from '../utils/stageLayout'
+import RichText from '../ui/RichText'
+import { rr, txt, FONT, MONO, drawGvDarkSpace, hexA, fitFs } from './shmRig.js'
+import {
+  MG as MG_M, GAIN, THETA_DRAW_MAX, Q_B,
+  force, thetaDeg, uN, Q_POINTS, R_POINTS,
+} from './coulombLawModel.js'
 
 /**
- * CoulombLawScene — 库仑定律探究（悬线偏角法）
+ * CoulombLawScene — 库仑定律探究（悬线偏角法）· 电学第 14 项 · 高中电磁学第 1 项
  *
- * 器材与物理逻辑对齐「探究电荷间的相互作用力」3D 交互课件：
- *   A = 固定在底座上的较大带电球体（电荷分布在球表面）
- *   B = 细线悬挂的轻质小球（点电荷，悬点可在横杆上平移 → 改距离 r）
- *   B 球三力平衡：重力 mg（竖直向下）、悬线拉力 T（沿细线）、静电力 F（水平）
- *   → tanθ = F / mg，即 F = mg tanθ —— 偏角 θ 是"把看不见的静电力放大"的读数
- *   A 球在 B 处产生的场强 E = kQ/r²，点电荷受力 F = q·E = kQq/r²
- *   真实量级下库仑力很小（10⁻⁴~10⁻⁵ N），所以 θ 只有零点几度到几度：
- *   图示默认按 ANGLE_GAIN 放大偏角（面板数值仍是真实偏角），可切到真实比例
+ *   Tab1 📊 实验演示（暗场四步）：
+ *     ① 认器材与电性：铁架台 + 固定球 A（绝缘支柱）+ 悬挂小球 B + 细线 + 刻度尺；
+ *        B 带同种电荷 → 相斥偏开，异种 → 相吸靠拢
+ *     ② 探究电荷量：Q = 60 nC、r = 10 cm 不变，q = 2/4/6/8 nC ⇒ F = 108/216/324/432 μN（正比）
+ *     ③ 探究距离：Q = 60 nC、q = 6 nC 不变，r = 30/20/15/10 cm ⇒ F = 36/81/144/324 μN（∝ 1/r²）
+ *     ④ 结论：F = kQ₁Q₂/r² 与 F = mg·tanθ 两式对上，误差 < 1%；tanθ 才正比于 F
  *
- * 四步探究：
- *   ① 认识装置：点击 B 球切换正负电，同种相斥、异种相吸
- *   ② 探究距离：锁 Q、q，移动悬挂点改 r → r 越小 θ 越大
- *   ③ 探究电荷量：锁 r，改电荷量 → θ 随 Q·q 同步变化
- *   ④ 实验结论：F = mg tanθ 与 F = q·E 两式对上，θ 不能当成正比量
+ *   物理口径全部来自 coulombLawModel.js（k = 9.0e9、m = 0.5 g ⇒ mg = 4.9e-3 N）：
+ *     真实 F 只有 10⁻⁴ N、θ 只有零点几度到几度 —— 肉眼看不见，所以
+ *     图示偏角按 GAIN = 4 线性放大（θ_draw = 4θ，封顶 45°），面板读数一律真实值。
+ *
+ *   Tab2 🔧 自己动手：组装 → 测量取点 → 作图验证（原样保留，只做加法）。
  */
+
+/* ==================== 旧 Tab2 用的常量（保持原值，勿改） ==================== */
 const K_COUL = 9e9
 const BALL_M = 5e-4            // 0.5 g 轻质导电小球（点电荷 B）
 const MG = BALL_M * 9.8        // ≈4.9×10⁻³ N
-const QA_MIN = 40, QA_MAX = 100, QA_STEP = 10   // A 球体带电 Q（nC，表面分布）
-const QB_MIN = 2, QB_MAX = 8, QB_STEP = 1       // 点电荷 q（nC）
 const R_MIN = 10, R_MAX = 36
-const MAX_REC = 4
-const THETA_DRAW = 55          // 画偏角的极限（图示放大后超过就打折）
+const THETA_DRAW_LEGACY = 55          // 画偏角的极限（图示放大后超过就打折）
 const ANGLE_GAIN = 8           // 默认图示偏角放大倍数（真实偏角仅 0.1°~8°）
 
 const fmtTheta = (v) => (v >= 10 ? v.toFixed(1) : v.toFixed(2))
-
-const FONT = '"PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif'
 
 const C = {
   bg: '#EDF2F5',
@@ -52,13 +55,6 @@ const C = {
   gold: '#E2A33C',
   goldSoft: '#FBF1DE',
 }
-
-const STEPS = [
-  { key: 1, label: '① 认识装置', sub: 'A 是固定在底座上的带电球体（电荷分布在球表面），B 是细线悬挂的轻质小球（点电荷）—— 点击 B 可切换正负电：同种相斥、异种相吸' },
-  { key: 2, label: '② 探究距离', sub: '保持 Q、q 不变，沿横杆拖动悬挂点改变距离 r —— 库仑力本身很小，偏角只零点几度，距离越近 θ 越大（图上偏角已放大显示）' },
-  { key: 3, label: '③ 探究电荷量', sub: '保持距离 r 不变，改变电荷量 —— B 受力 F = q·E，静电力箭头与偏角 θ 随 Q·q 同步变化' },
-  { key: 4, label: '④ 实验结论', sub: '由偏角反推静电力 F = mg tanθ，再验证 F = q·E ∝ Q/r²，理清"偏角只用来比较力的大小"' },
-]
 
 // 自己动手（Tab2）要装配的器材
 const DIY_PARTS = [
@@ -87,26 +83,22 @@ function makeLayout(W, H) {
   const sc = clamp(Math.min((stage.x1 - stage.x0) / 1000, (stage.y1 - stage.y0) / 640), 1, 1.7)
   const beamY = stage.y0 + 40 * sc
   const tableY = stage.y1 - 6 * sc
-
-  // 装置整体（A 球 → 立柱）水平居中：横向铺满舞台的 ~84%，横杆只做到悬挂点可及的最右端
   const innerW = stage.x1 - stage.x0
-  const leftRoom = 170 * sc                // A 球左侧（F′ 箭头 + 标注）
-  const rightRoom = 58 * sc                // 立柱右侧
+  const leftRoom = 170 * sc
+  const rightRoom = 58 * sc
   const pxPerCm = clamp((innerW * 0.84 - leftRoom - rightRoom) / R_MAX, 6, 26 * sc)
   const rigW = R_MAX * pxPerCm + leftRoom + rightRoom
   const xA = stage.x0 + Math.max(0, (innerW - rigW) / 2) + leftRoom
   const postX = xA + R_MAX * pxPerCm + 40 * sc
-
-  // 细线长度按同一 cm→px 比例（约 22 cm），并保证立柱底座与竖杆有高度
   const L = clamp(pxPerCm * 22, 120 * sc, tableY - beamY - 170 * sc)
   const ballY0 = beamY + L
-  const AY = ballY0        // A 球心与 B 球心同高，r 才是水平球心距
+  const AY = ballY0
   return { stage, beamY, tableY, L, xA, ballY0, AY, pxPerCm, postX, sc }
 }
 
 function rigGeom(G, s, info) {
   const sc = G.sc || 1
-  const th = (Math.min(info.thetaDraw ?? info.theta, THETA_DRAW) * Math.PI) / 180
+  const th = (Math.min(info.thetaDraw ?? info.theta, THETA_DRAW_LEGACY) * Math.PI) / 180
   const dir = info.sameSign ? 1 : -1
   const ballX = G.xA + s.rCm * G.pxPerCm
   const ballY = G.beamY + G.L * Math.cos(th)
@@ -115,19 +107,697 @@ function rigGeom(G, s, info) {
   return { th, dir, ballX, ballY, slideX, dropY, sc }
 }
 
-// ─── 文本工具 ───
+/* ==================== Tab1 新口径 ==================== */
+const Q_DEF = 60               // A 球默认 60 nC
+const Q_B_DEF = 6              // B 球默认 6 nC
+const R_DEF = 10               // 默认球心距 10 cm
+const PPC = 5.6                // 设计单位 / cm（30 cm ↔ 168 单位）
+const f0 = (v) => v.toFixed(0)
+const f1 = (v) => v.toFixed(1)
+const f2 = (v) => v.toFixed(2)
+const PI = Math.PI
+
+const DUR = [7.6, 8.6, 9.0, 8.6]
+const TL0 = { P: [0.9, 1.8, 2.7, 3.6, 4.5], FLIP: 5.6, SUM: 6.6 }
+const TL1 = { ROWS: [1.4, 3.2, 5.0, 6.8] }        // q = 2 / 4 / 6 / 8
+const TL2 = { ROWS: [1.4, 3.4, 5.4, 7.4] }        // r = 30 / 20 / 15 / 10
+const TL3 = { ROWS: [1.6, 3.4, 5.2], CONC: 6.6 }
+
+const TOP_TITLE = [
+  '① 认器材与电性：铁架台挂小球 B，固定球 A 立在绝缘支柱上，用刻度尺量球心距',
+  '② 探究电荷量：Q、r 不变，只改 q —— 偏角随 q 成比例增大',
+  '③ 探究距离：Q、q 不变，只改 r —— r 减半，库仑力变 4 倍',
+  '④ 得出结论：F = kQ₁Q₂/r²，与偏角反算的 F = mg·tanθ 对上',
+]
+const STEPS = [{ short: '① 认器材' }, { short: '② 电荷量' }, { short: '③ 距离' }, { short: '④ 结论' }]
+const EL_NAMES = ['铁架台横杆', '悬挂小球 B', '固定球 A', '绝缘支柱', '刻度尺']
+const STEP_CANVAS = [
+  ['依次认器材：铁架台 → 小球 B → 固定球 A → 绝缘支柱 → 刻度尺', '**同种电荷相斥**：B 被推开，偏角张开', '**异种电荷相吸**：B 被拉向 A，悬线偏向 A'],
+  ['锁死 Q = 60 nC、r = 10 cm', 'q 从 2 nC 加到 8 nC，偏角一档一档张开', '**F ∝ q**：电荷量加倍，库仑力也加倍'],
+  ['锁死 Q = 60 nC、q = 6 nC', 'r 从 30 cm 收到 10 cm，球越近偏角越大', '**F ∝ 1/r²**：距离减半，力变成 4 倍'],
+  ['三个点用 F = mg·tanθ 反算，和 kQ₁Q₂/r² 比', '两条路线给出同一个力 → 库仑定律成立', '**tanθ 才正比于 F**，θ 只是被放大的读数'],
+]
+
+const LESSON = {
+  purpose: '用悬线偏角法测两个点电荷之间的库仑力，验证 F = kQ₁Q₂/r²。',
+  principle: '同种电荷相斥时，悬挂小球 B 受三个力平衡：重力 mg（竖直向下）、悬线拉力 T（沿细线）、库仑力 F（水平）。\n由三力平衡得 tanθ = F / mg，所以 **F = mg·tanθ** —— 偏角 θ 就是把看不见的力放大出来的读数。\n两个点电荷之间 **F = kQ₁Q₂/r²**，k = 9.0×10⁹ N·m²/C²。',
+  apparatus: '铁架台（立杆 + 横杆）、带电球 A（绝缘支柱固定）、轻质小球 B（绝缘细线悬挂）、刻度尺',
+  steps: [
+    ['认器材：铁架台、悬挂小球 B、固定球 A、绝缘支柱、刻度尺五处。', '点 B 球切换电性：同种电荷相斥（偏开），异种电荷相吸（靠拢）。'],
+    ['保持 Q = 60 nC、r = 10 cm 不变。', '把 q 依次调到 2 → 4 → 6 → 8 nC，每档记一个偏角。', '比较力与电荷量：q 加倍，F 也加倍。'],
+    ['保持 Q = 60 nC、q = 6 nC 不变。', '把球心距 r 依次调到 30 → 20 → 15 → 10 cm。', 'r 减半时力变成 4 倍 ⇒ F 与 r² 成反比。'],
+    ['用 F = mg·tanθ 从偏角反算力。', '与 kQ₁Q₂/r² 算出的力逐点对比（误差 < 1%）。', '写出库仑定律，说明 θ 只是放大的读数。'],
+  ],
+  notes: [
+    ['⚠ 静电实验，手不要碰带电球', '球被接触会中和电荷，偏角立刻变小'],
+    ['每次只改电荷量，距离必须锁死', '电量会漏，测完一组要重新起电'],
+    ['⚠ 量距离要量球心距，不是球面间距', '两球碰到一起会交换电荷，读数作废'],
+    ['θ 只在几度内近似正比于 F', '放大倍数只影响“看得见”，不改数值'],
+  ],
+  conclusion: [
+    '同种电荷相斥、异种电荷相吸：偏角就是力的指针。',
+    'Q、r 不变时 F ∝ q：q 从 2 增至 8 nC，F 从 108 增至 432 μN。',
+    'Q、q 不变时 F ∝ 1/r²：r 减半，F 变 4 倍（36 → 144 μN）。',
+    'F = kQ₁Q₂/r²（k = 9.0×10⁹）；tanθ ∝ F，θ 本身只是近似。',
+  ],
+}
+
+const RIGHT_TIP = '人教版必修三 · 第九章 静电场 · 第 2 节 库仑定律'
+const FOOT_FULL = `口径：k = 9.0×10⁹ N·m²/C²、m = 0.5 g ⇒ mg = 4.9×10⁻³ N。Q = 60 nC 时 q = 2/4/6/8 nC（r = 10 cm）⇒ F = ${Q_POINTS.map((p) => uN(p.F)).join(' / ')} μN；q = 6 nC 时 r = 30/20/15/10 cm ⇒ F = ${R_POINTS.map((p) => uN(p.F)).join(' / ')} μN。真实偏角只有 ${f1(thetaDeg(60, 6, 10))}°（6 nC / 10 cm），画面按 ${GAIN} 倍线性放大（上限 ${THETA_DRAW_MAX}°），面板读数一律真实值。`
+const FOOT_COMPACT = `k = 9.0×10⁹、mg = 4.9×10⁻³ N；q 2→8 nC ⇒ F 108→432 μN；r 30→10 cm ⇒ F 36→324 μN。图示偏角放大 ${GAIN} 倍（读数真实）。`
+
+/* ==================== 布局 ==================== */
+const PW = 250
+function ecLayout(w, h) {
+  const k = Math.min(h / 500, w / 700) || 1
+  const W = w / k, H = h / k
+  return { k, W, H, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
+}
+function ecGeom(L, panelOn = true) {
+  const panelX = panelOn ? L.right - 16 - PW : L.right - 16
+  const x0 = L.left + 14
+  const stageRight = panelX - (panelOn ? 14 : 0)
+  const stageTop = L.top + 84
+  const stageBot = L.bottom - 50
+  const stageW = stageRight - x0
+  const cx = (x0 + stageRight) / 2
+  return { PW, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
+}
+
+/**
+ * 舞台几何（设计框 348 × 250，全部乘 s）：
+ *   · 铁架台：底座 + 立杆（左）+ 横杆（上部），横杆挂细线，末端是轻质小球 B
+ *   · 固定球 A 立在右侧绝缘支柱上，球心与 B 静止时等高 → r 才是水平球心距
+ *   · 刻度尺横在两球之间，量球心距
+ */
+function cgGeom(G) {
+  const availTop = G.stageTop + 2
+  const availH = G.stageBot - availTop
+  const wantW = 316, wantH = 202
+  let s = Math.min((G.stageW - 12) / wantW, (availH - 56) / wantH)
+  s = Math.max(0.5, Math.min(1.5, s))
+  const bw = wantW * s, bh = wantH * s
+  const ox = G.cx - bw / 2
+  const oy = availTop + Math.max(0, (availH - (bh + 34 * s)) / 2) - 20 * s
+  const X = (u) => ox + (u - 16) * s
+  const Y = (v) => oy + (v - 26) * s
+  const beamY = Y(34)
+  const tableY = Y(224)
+  const aX = X(262)
+  const ballAY = Y(160)
+  const L = 126 * s                     // 细线长（设计单位 × s）
+  const postX = X(62)
+  const baseX0 = X(28), baseX1 = X(96)
+  return {
+    s, ox, oy, bw, bh, X, Y, beamY, tableY, aX, ballAY, L, postX, baseX0, baseX1,
+    beamL: X(50), beamR: X(330), PPC: PPC * s,
+    panelX: G.panelX, stageW: G.stageW, stageBot: G.stageBot,
+  }
+}
+
+/* ==================== 时间轴 / 状态 ==================== */
+function autoOf(step, t) {
+  let Q1 = Q_DEF, q = Q_B_DEF, rCm = R_DEF, sB = 1, phase = ''
+  if (step === 0) {
+    sB = t >= TL0.FLIP ? -1 : 1
+    phase = t >= TL0.FLIP ? 'attract' : 'repel'
+  } else if (step === 1) {
+    const n = TL1.ROWS.filter((v) => t >= v).length
+    q = Q_B[n > 0 ? n - 1 : 0]
+    phase = n >= 4 ? 'done' : `q${q}`
+  } else if (step === 2) {
+    const n = TL2.ROWS.filter((v) => t >= v).length
+    rCm = R_POINTS[n > 0 ? n - 1 : 0].rCm
+    phase = n >= 4 ? 'done' : `r${rCm}`
+  } else {
+    const n = TL3.ROWS.filter((v) => t >= v).length
+    q = [2, 4, 8][n > 0 ? n - 1 : 0]
+    rCm = 10
+    phase = n >= 3 ? 'done' : `v${q}`
+  }
+  return { Q1, q, rCm, sB, phase }
+}
+
+function stateOf(step, t, s) {
+  const a = autoOf(step, t)
+  const m = s.man
+  const Q1 = m ? m.Q1 : a.Q1
+  const q = m ? m.q : a.q
+  const rCm = m ? m.rCm : a.rCm
+  const sB = m ? m.sB : a.sB
+  const F = force(Q1, q, rCm)
+  const th = thetaDeg(Q1, q, rCm)
+  const thD = Math.min(THETA_DRAW_MAX, GAIN * th) * (sB > 0 ? 1 : -1)
+  return { Q1, q, rCm, sB, F, th, thD, phase: a.phase, mana: !!m, moving: false }
+}
+
+/* ==================== 基础绘制 ==================== */
+function darkPanel(ctx, x, y, w, h) {
+  rr(ctx, x, y, w, h, 12)
+  const g = ctx.createLinearGradient(0, y, 0, y + h)
+  g.addColorStop(0, 'rgba(22,36,62,0.92)')
+  g.addColorStop(1, 'rgba(12,22,42,0.92)')
+  ctx.fillStyle = g
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(120,170,230,0.22)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+}
+
+function vecArrow(ctx, x1, y1, x2, y2, col, width = 1.8, head = 5) {
+  const ang = Math.atan2(y2 - y1, x2 - x1)
+  ctx.save()
+  ctx.strokeStyle = col
+  ctx.lineWidth = width
+  ctx.lineCap = 'round'
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke()
+  ctx.fillStyle = col
+  ctx.beginPath()
+  ctx.moveTo(x2, y2)
+  ctx.lineTo(x2 - head * Math.cos(ang - 0.42), y2 - head * Math.sin(ang - 0.42))
+  ctx.lineTo(x2 - head * Math.cos(ang + 0.42), y2 - head * Math.sin(ang + 0.42))
+  ctx.closePath(); ctx.fill()
+  ctx.restore()
+}
+
+function pillLabel(ctx, x, y, text, col, fs, mono = false) {
+  const ff = mono ? MONO : FONT
+  ctx.save()
+  ctx.font = `900 ${fs}px ${ff}`
+  const tw = ctx.measureText(text).width
+  rr(ctx, x - tw / 2 - fs * 0.55, y - fs * 0.8, tw + fs * 1.1, fs * 1.6, fs * 0.8)
+  ctx.fillStyle = 'rgba(6,14,26,0.93)'
+  ctx.fill()
+  ctx.strokeStyle = hexA(col, 0.5)
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.restore()
+  txt(ctx, text, x, y, { color: col, fs, weight: 900, align: 'center', font: ff })
+}
+
+function topPills(ctx, G, items, x0) {
+  if (!items || !items.length) return
+  const maxX = G.panelX - 8
+  let x = x0
+  for (const [label, col] of items) {
+    ctx.save()
+    ctx.font = `900 8.8px ${FONT}`
+    const w = ctx.measureText(label).width + 24
+    ctx.restore()
+    if (x + w > maxX) break
+    const y = G.stageTop - 24
+    rr(ctx, x, y, w, 20, 10)
+    ctx.fillStyle = hexA(col, 0.16); ctx.fill()
+    ctx.strokeStyle = hexA(col, 0.55); ctx.lineWidth = 1; ctx.stroke()
+    txt(ctx, label, x + w / 2, y + 10.5, { color: col, fs: 8.8, weight: 900, align: 'center' })
+    x += w + 8
+  }
+}
+
+function drawTopBar(ctx, G, title, chips) {
+  txt(ctx, title, G.x0, G.top + 20, { color: '#F3F7FB', fs: fitFs(ctx, title, 13.6, G.panelX - 18 - G.x0, FONT, 900), weight: 900 })
+  ctx.save()
+  ctx.font = `800 8.8px ${FONT}`
+  let x = G.x0
+  const maxX = G.panelX - 8
+  const y = G.top + 34
+  for (const c of chips) {
+    const w = ctx.measureText(c).width + 13
+    if (x + w > maxX) break
+    rr(ctx, x, y, w, 19, 9.5)
+    ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 0.8; ctx.stroke()
+    txt(ctx, c, x + w / 2, y + 10, { color: '#CFD8DC', fs: 8.8, weight: 800, align: 'center' })
+    x += w + 4
+  }
+  ctx.restore()
+}
+
+function drawBanner(ctx, G, text, col) {
+  const w = G.panelX - G.x0 - 4
+  const y = G.stageBot - 2
+  rr(ctx, G.x0, y - 22, w, 22, 8)
+  ctx.fillStyle = hexA(col, 0.18); ctx.fill()
+  ctx.strokeStyle = hexA(col, 0.7); ctx.lineWidth = 1.1; ctx.stroke()
+  txt(ctx, text, G.x0 + w / 2, y - 10.5, { color: col, fs: fitFs(ctx, text, 9.2, w - 18), weight: 900, align: 'center' })
+}
+
+/* ==================== 器材绘制 ==================== */
+const COL_POS = '#EF5350'
+const COL_NEG = '#42A5F5'
+
+function drawStand(ctx, LG) {
+  const { s } = LG
+  // 底座（铸铁，带一点高光）
+  rr(ctx, LG.baseX0, LG.tableY - 8 * s, LG.baseX1 - LG.baseX0, 8 * s, 2.4 * s)
+  const gb = ctx.createLinearGradient(0, LG.tableY - 8 * s, 0, LG.tableY)
+  gb.addColorStop(0, '#7C8B96'); gb.addColorStop(1, '#3E4C56')
+  ctx.fillStyle = gb; ctx.fill()
+  ctx.strokeStyle = 'rgba(230,240,248,0.28)'; ctx.lineWidth = 0.8; ctx.stroke()
+  // 立杆
+  const px = LG.postX
+  const gw = Math.max(3.4, 4.6 * s)
+  const gp = ctx.createLinearGradient(px - gw, 0, px + gw, 0)
+  gp.addColorStop(0, '#5C6B76'); gp.addColorStop(0.42, '#C7D3DB'); gp.addColorStop(1, '#4E5C66')
+  ctx.fillStyle = gp
+  ctx.fillRect(px - gw / 2, LG.beamY - 4 * s, gw, LG.tableY - LG.beamY + 4 * s)
+  // 横杆
+  const hh = Math.max(2.8, 3.6 * s)
+  const gh = ctx.createLinearGradient(0, LG.beamY, 0, LG.beamY + hh)
+  gh.addColorStop(0, '#C7D3DB'); gh.addColorStop(0.5, '#8A98A3'); gh.addColorStop(1, '#4E5C66')
+  ctx.fillStyle = gh
+  ctx.fillRect(LG.beamL, LG.beamY, LG.beamR - LG.beamL, hh)
+  // 十字夹
+  rr(ctx, px - 5.4 * s, LG.beamY - 3 * s, 10.8 * s, 10 * s, 2 * s)
+  ctx.fillStyle = '#5A6873'; ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 0.8; ctx.stroke()
+  // 桌面
+  const gt = ctx.createLinearGradient(0, LG.tableY, 0, LG.tableY + 14 * s)
+  gt.addColorStop(0, 'rgba(120,150,175,0.35)'); gt.addColorStop(1, 'rgba(40,60,85,0.05)')
+  ctx.fillStyle = gt
+  ctx.fillRect(LG.X(10), LG.tableY, LG.X(340) - LG.X(10), 14 * s)
+}
+
+function ballGrad(ctx, cx, cy, r, base) {
+  const g = ctx.createRadialGradient(cx - r * 0.36, cy - r * 0.42, r * 0.15, cx, cy, r)
+  g.addColorStop(0, hexA(base, 0.98))
+  g.addColorStop(0.55, base)
+  g.addColorStop(1, hexA(base, 0.62))
+  return g
+}
+
+function drawBall(ctx, cx, cy, r, base, plus) {
+  ctx.save()
+  ctx.beginPath(); ctx.arc(cx, cy, r, 0, PI * 2)
+  ctx.fillStyle = ballGrad(ctx, cx, cy, r, base); ctx.fill()
+  ctx.strokeStyle = hexA(base, 0.95); ctx.lineWidth = 1; ctx.stroke()
+  // 高光
+  ctx.beginPath(); ctx.arc(cx - r * 0.32, cy - r * 0.36, r * 0.28, 0, PI * 2)
+  ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill()
+  // 极性符号
+  const fs = r * 1.05
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)'
+  ctx.lineWidth = Math.max(1.2, r * 0.16)
+  ctx.beginPath()
+  ctx.moveTo(cx - fs * 0.34, cy); ctx.lineTo(cx + fs * 0.34, cy)
+  if (plus) { ctx.moveTo(cx, cy - fs * 0.34); ctx.lineTo(cx, cy + fs * 0.34) }
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawRig(ctx, LG, ui) {
+  const s = LG.s
+  const th = (Math.abs(ui.thD) * PI) / 180
+  const sign = ui.sB > 0 ? 1 : -1          // +1 相斥（B 在悬点左侧），−1 相吸（B 在悬点右侧）
+  const rU = ui.rCm * LG.PPC
+  const ballX = LG.aX - rU
+  const hangX = ballX + sign * LG.L * Math.sin(th)
+  const ballY = LG.beamY + LG.L * Math.cos(th)
+  const rA = 15 * s, rB = 8.5 * s
+
+  // 绝缘支柱 + A 球
+  const sg = ctx.createLinearGradient(LG.aX - 4 * s, 0, LG.aX + 4 * s, 0)
+  sg.addColorStop(0, 'rgba(230,236,240,0.55)'); sg.addColorStop(0.5, 'rgba(255,255,255,0.9)'); sg.addColorStop(1, 'rgba(200,212,220,0.55)')
+  ctx.fillStyle = sg
+  ctx.fillRect(LG.aX - 3.6 * s, LG.ballAY + rA * 0.7, 7.2 * s, LG.tableY - LG.ballAY - rA * 0.7)
+  rr(ctx, LG.aX - 16 * s, LG.tableY - 6 * s, 32 * s, 6 * s, 2 * s)
+  ctx.fillStyle = '#6A7883'; ctx.fill()
+
+  // 细线（从横杆上的悬点垂下）
+  ctx.save()
+  ctx.strokeStyle = 'rgba(240,246,250,0.85)'
+  ctx.lineWidth = Math.max(0.9, 1.05 * s)
+  ctx.beginPath(); ctx.moveTo(hangX, LG.beamY + 2 * s); ctx.lineTo(ballX, ballY - rB * 0.9); ctx.stroke()
+  ctx.restore()
+  // 悬点夹扣
+  rr(ctx, hangX - 3 * s, LG.beamY - 1 * s, 6 * s, 4.2 * s, 1.2 * s)
+  ctx.fillStyle = '#B9C6CF'; ctx.fill()
+
+  // 球
+  drawBall(ctx, LG.aX, LG.ballAY, rA, COL_POS, true)
+  drawBall(ctx, ballX, ballY, rB, ui.sB > 0 ? COL_POS : COL_NEG, ui.sB > 0)
+
+  // 球心距标注（刻度尺横在两球心之间）
+  const ry = Math.max(LG.ballAY, ballY) + rA + 26 * s
+  ctx.save()
+  ctx.strokeStyle = 'rgba(180,205,225,0.55)'
+  ctx.lineWidth = 1
+  ctx.setLineDash([3, 3])
+  ctx.beginPath(); ctx.moveTo(ballX, ry); ctx.lineTo(LG.aX, ry); ctx.stroke()
+  ctx.setLineDash([])
+  ctx.beginPath(); ctx.moveTo(ballX, ry - 3.4 * s); ctx.lineTo(ballX, ry + 3.4 * s)
+  ctx.moveTo(LG.aX, ry - 3.4 * s); ctx.lineTo(LG.aX, ry + 3.4 * s)
+  ctx.stroke()
+  ctx.restore()
+  pillLabel(ctx, (ballX + LG.aX) / 2, ry, `r = ${f0(ui.rCm)} cm`, '#FFD54F', Math.max(7.2, 8.2 * s), true)
+
+  // 三力箭头（F 水平、mg 竖直、T 沿细线），只在 ① 与 ④ 步常显
+  {
+    const fLen = 16 * s + 26 * s * clamp(ui.F / 4.4e-4, 0.12, 1)
+    const fx = ballX + (sign > 0 ? -fLen : fLen)
+    vecArrow(ctx, ballX, ballY, fx, ballY, '#FFD54F', Math.max(1.4, 1.9 * s), 4.6 * s)
+    vecArrow(ctx, ballX, ballY, ballX, ballY + 28 * s, 'rgba(200,214,224,0.85)', Math.max(1.2, 1.5 * s), 4.2 * s)
+    const tx = ballX + (hangX - ballX) * 0.42, ty = ballY + (LG.beamY - ballY) * 0.42
+    vecArrow(ctx, ballX, ballY, tx, ty, 'rgba(210,180,150,0.9)', Math.max(1.2, 1.5 * s), 4.2 * s)
+    pillLabel(ctx, fx + (sign > 0 ? -12 * s : 12 * s), ballY - 1, 'F', '#FFD54F', Math.max(7, 7.6 * s))
+    pillLabel(ctx, ballX - 13 * s, ballY + 26 * s, 'mg', 'rgba(200,214,224,0.95)', Math.max(6.6, 7.2 * s))
+    pillLabel(ctx, tx + 8 * s, ty - 2 * s, 'T', 'rgba(224,196,166,0.95)', Math.max(6.6, 7.2 * s))
+  }
+
+  // 偏角弧 + θ 标注（画在悬点处：竖直向下 ↔ 细线方向，短弧）
+  if (Math.abs(ui.thD) > 0.8) {
+    const py = LG.beamY + 2 * s
+    const a0 = PI / 2
+    const a1 = Math.atan2(ballY - py, ballX - hangX)
+    ctx.save()
+    ctx.strokeStyle = 'rgba(255,213,79,0.85)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.arc(hangX, py, 26 * s, Math.min(a0, a1), Math.max(a0, a1), false)
+    ctx.stroke()
+    ctx.restore()
+    const lab = `θ = ${f2(ui.th)}°（放大 ${GAIN} 倍）`
+    pillLabel(ctx, hangX + sign * 44 * s, py + 26 * s, lab, '#FFD54F', Math.max(6.6, 7.4 * s))
+  }
+  return { ballX, ballY, hangX }
+}
+
+function drawCallouts(ctx, LG, k) {
+  const pts = [
+    [LG.beamL + 24 * LG.s, LG.beamY - 26 * LG.s, '铁架台（立杆 + 横杆）'],
+    [LG.aX + 6 * LG.s, LG.ballAY - 26 * LG.s, '固定球 A（绝缘支柱）'],
+    [LG.aX - 120 * LG.s, LG.ballAY + 2 * LG.s, '悬挂小球 B（细线）'],
+    [LG.aX + 60 * LG.s, LG.tableY - 8 * LG.s, '绝缘支柱（防漏电）'],
+    [LG.aX - 150 * LG.s, LG.ballAY + 44 * LG.s, '刻度尺量球心距'],
+  ]
+  pts.forEach(([x, y, label], i) => {
+    if (i >= k) return
+    pillLabel(ctx, x, y, label, '#7DD3FC', Math.max(6.4, 7.2 * LG.s))
+  })
+}
+
+/* ==================== 面板 ==================== */
+function readoutData(step, t, ui) {
+  const gold = '#FFD54F', blue = '#7DD3FC', grey = '#78909C', green = '#81C784', purple = '#C4B5FD'
+  if (step === 0) {
+    const k = t >= TL0.P[0] ? TL0.P.filter((v) => t >= v).length : 0
+    return {
+      tiles: [['A 球电量 Q', `${f0(ui.Q1)} nC`, '#FF8A80'], ['B 球电量 q', `${f0(ui.q)} nC`, blue], ['球心距 r', `${f0(ui.rCm)} cm`, gold]],
+      status: k >= 5 ? `✓ 五处认全：${ui.sB > 0 ? '同种相斥（偏开）' : '异种相吸（靠拢）'}` : `○ 认识器材与接法（${k} / 5）`,
+      col: k >= 5 ? '#66BB6A' : '#90A4AE',
+    }
+  }
+  if (step === 1) {
+    return {
+      tiles: [['B 球电量 q', `${f0(ui.q)} nC`, blue], ['库仑力 F', `${uN(ui.F)} μN`, gold], ['偏角 θ', `${f2(ui.th)}°`, green]],
+      status: t >= TL1.ROWS[3] ? '✓ q 加倍 ⇒ F 加倍（正比）' : '观察：q 加大时，偏角怎么变？',
+      col: t >= TL1.ROWS[3] ? '#66BB6A' : gold,
+    }
+  }
+  if (step === 2) {
+    return {
+      tiles: [['球心距 r', `${f0(ui.rCm)} cm`, blue], ['库仑力 F', `${uN(ui.F)} μN`, gold], ['偏角 θ', `${f2(ui.th)}°`, green]],
+      status: t >= TL2.ROWS[3] ? '✓ r 减半 ⇒ F 变 4 倍（反比于 r²）' : '观察：球靠近时，偏角怎么变？',
+      col: t >= TL2.ROWS[3] ? '#66BB6A' : gold,
+    }
+  }
+  const kq = force(ui.Q1, ui.q, ui.rCm)
+  const eq = MG_M * Math.tan((ui.th * Math.PI) / 180)
+  const err = Math.abs(eq - kq) / kq * 100
+  return {
+    tiles: [['kQ₁Q₂/r²', `${uN(kq)} μN`, gold], ['mg·tanθ', `${uN(eq)} μN`, purple], ['两者之差', `${err.toFixed(1)}%`, green]],
+    status: t >= TL3.CONC ? '✓ 两条路线给出同一个力：库仑定律成立' : '用偏角反算力，再与公式对比',
+    col: t >= TL3.CONC ? '#66BB6A' : grey,
+  }
+}
+
+function headCard(ctx, G, step) {
+  const x = G.panelX, y = G.top + 10, w = G.PW, h = 44
+  darkPanel(ctx, x, y, w, h)
+  const T = '库仑定律探究'
+  txt(ctx, T, x + 12, y + 15, { color: '#ECEFF1', fs: fitFs(ctx, T, 11.0, w - 78), weight: 900 })
+  const sub = [
+    '认器材 + 看电性：相斥 / 相吸',
+    '控 Q、r：改 q 看偏角',
+    '控 Q、q：改 r 看偏角',
+    '两式对比：F = kQ₁Q₂/r²',
+  ][step]
+  txt(ctx, sub, x + 12, y + 32, { color: '#90A4AE', fs: fitFs(ctx, sub, 8.0, w - 24), weight: 700 })
+  txt(ctx, STEPS[step].short, x + w - 12, y + 15, { color: '#FFD54F', fs: 7.6, weight: 900, align: 'right' })
+  return y + h + 6
+}
+
+function drawReadout(ctx, G, step, t, ui, y) {
+  const x = G.panelX, w = G.PW, h = 116
+  darkPanel(ctx, x, y, w, h)
+  const d = readoutData(step, t, ui)
+  const bw = (w - 22 - 12) / 3
+  d.tiles.forEach(([lab, val, col], i) => {
+    const bx = x + 11 + i * (bw + 6)
+    rr(ctx, bx, y + 9, bw, 62, 8)
+    ctx.fillStyle = 'rgba(255,255,255,0.05)'; ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.lineWidth = 0.8; ctx.stroke()
+    txt(ctx, lab, bx + bw / 2, y + 22, { color: '#90A4AE', fs: fitFs(ctx, lab, 7.2, bw - 6), weight: 800, align: 'center' })
+    txt(ctx, val, bx + bw / 2, y + 46, { color: col, fs: fitFs(ctx, val, 11.6, bw - 10, MONO, 900), weight: 900, align: 'center', font: MONO })
+  })
+  rr(ctx, x + 11, y + 80, w - 22, 26, 7)
+  ctx.fillStyle = hexA(d.col, 0.14); ctx.fill()
+  ctx.strokeStyle = hexA(d.col, 0.5); ctx.lineWidth = 1; ctx.stroke()
+  txt(ctx, d.status, x + w / 2, y + 93.5, { color: d.col, fs: fitFs(ctx, d.status, 7.4, w - 36), weight: 900, align: 'center' })
+  return y + h + 6
+}
+
+function formulaLines(step, ui) {
+  if (step === 0) {
+    return [
+      { t: '三力平衡：mg（重力）+ T（细线拉力）+ F（库仑力）', col: '#CFD8DC' },
+      { t: 'tanθ = F / mg ⇒ F = mg·tanθ', col: '#A5D6A7', big: true },
+      { t: `mg = 0.5 g × 9.8 = ${f1(MG_M * 1000)}×10⁻³ N`, col: '#7DD3FC' },
+      { t: '同种电荷相斥 → 球被推开；异种 → 靠拢', col: '#C4B5FD' },
+    ]
+  }
+  if (step === 1) {
+    return [
+      { t: 'F = kQq / r²', col: '#A5D6A7', big: true },
+      { t: `k = 9.0×10⁹，Q = ${f0(ui.Q1)} nC，r = ${f0(ui.rCm)} cm`, col: '#7DD3FC' },
+      { t: `当前 q = ${f0(ui.q)} nC ⇒ F = ${uN(ui.F)} μN`, col: '#FFD54F' },
+      { t: 'r 不变时 F 与 q 成正比', col: '#C4B5FD' },
+    ]
+  }
+  if (step === 2) {
+    return [
+      { t: 'F = kQq / r²', col: '#A5D6A7', big: true },
+      { t: `k = 9.0×10⁹，Q = ${f0(ui.Q1)} nC，q = ${f0(ui.q)} nC`, col: '#7DD3FC' },
+      { t: `当前 r = ${f0(ui.rCm)} cm ⇒ F = ${uN(ui.F)} μN`, col: '#FFD54F' },
+      { t: 'F ∝ 1/r²：r 减半，F 变 4 倍', col: '#C4B5FD' },
+    ]
+  }
+  return [
+    { t: '两条路线量同一个力', col: '#CFD8DC', big: true },
+    { t: '① 偏角反算：F = mg·tanθ', col: '#C4B5FD' },
+    { t: '② 公式计算：F = kQ₁Q₂/r²', col: '#FFD54F' },
+    { t: '两式相等 ⇒ 库仑定律被验证', col: '#A5D6A7' },
+  ]
+}
+
+function linesCard(ctx, x, y, w, title, lines) {
+  const lh = 13.4
+  const h = 22 + lines.length * lh + 6
+  darkPanel(ctx, x, y, w, h)
+  txt(ctx, title, x + 11, y + 14, { color: '#ECEFF1', fs: 9.6, weight: 900 })
+  lines.forEach((line, i) => {
+    const fs = line.big ? 8.6 : line.mono ? 7.4 : 7.6
+    txt(ctx, line.t, x + 11, y + 29 + i * lh, { color: line.col, fs: fitFs(ctx, line.t, fs, w - 22), weight: line.big ? 900 : 700 })
+  })
+  return y + h + 6
+}
+
+/** ② 记录表：q = 2/4/6/8 nC 四行，逐行揭示 */
+function tableQ(ctx, G, t, y) {
+  const x = G.panelX, w = G.PW, h = 108
+  darkPanel(ctx, x, y, w, h)
+  const title = '记录表：只改 q（Q = 60 nC、r = 10 cm）'
+  txt(ctx, title, x + 11, y + 15, { color: '#ECEFF1', fs: fitFs(ctx, title, 8.4, w - 22), weight: 900 })
+  const cw = (w - 22) / 4
+  const c1 = x + 11 + cw * 0.5, c2 = x + 11 + cw * 1.5, c3 = x + 11 + cw * 2.5, c4 = x + 11 + cw * 3.5
+  txt(ctx, 'q / nC', c1, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'F / μN', c2, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'θ / °', c3, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'F / q', c4, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  ctx.save(); ctx.strokeStyle = 'rgba(144,164,174,0.35)'; ctx.lineWidth = 0.8
+  ctx.beginPath(); ctx.moveTo(x + 11, y + 40); ctx.lineTo(x + w - 11, y + 40); ctx.stroke(); ctx.restore()
+  let shown = 0
+  TL1.ROWS.forEach((tt) => { if (t >= tt) shown += 1 })
+  Q_POINTS.forEach((p, i) => {
+    const yy = y + 50 + i * 13
+    const on = i < shown
+    if (on) {
+      rr(ctx, x + 11, yy - 8.8, w - 22, 12.4, 4)
+      ctx.fillStyle = 'rgba(255,213,79,0.07)'; ctx.fill()
+    }
+    txt(ctx, on ? f0(p.q) : '—', c1, yy, { color: on ? '#CFD8DC' : '#546E7A', fs: 8.4, weight: 800, align: 'center', font: MONO })
+    txt(ctx, on ? f0(uN(p.F)) : '—', c2, yy, { color: on ? '#FFE082' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+    txt(ctx, on ? f2(p.theta) : '—', c3, yy, { color: on ? '#A5D6A7' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+    txt(ctx, on ? '54' : '—', c4, yy, { color: on ? '#7DD3FC' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+  })
+  const foot = shown >= 4 ? 'F/q 恒为 54 μN/nC ⇒ F ∝ q' : '每档只改 q，其它条件锁死'
+  txt(ctx, foot, x + w / 2, y + 99, { color: shown >= 4 ? '#FFD54F' : '#90A4AE', fs: fitFs(ctx, foot, 7.8, w - 22), weight: 900, align: 'center' })
+  return y + h + 6
+}
+
+/** ③ 记录表：r = 30/20/15/10 cm 四行 */
+function tableR(ctx, G, t, y) {
+  const x = G.panelX, w = G.PW, h = 108
+  darkPanel(ctx, x, y, w, h)
+  const title = '记录表：只改 r（Q = 60 nC、q = 6 nC）'
+  txt(ctx, title, x + 11, y + 15, { color: '#ECEFF1', fs: fitFs(ctx, title, 8.4, w - 22), weight: 900 })
+  const cw = (w - 22) / 4
+  const c1 = x + 11 + cw * 0.5, c2 = x + 11 + cw * 1.5, c3 = x + 11 + cw * 2.5, c4 = x + 11 + cw * 3.5
+  txt(ctx, 'r / cm', c1, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'F / μN', c2, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'θ / °', c3, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'F·r²', c4, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  ctx.save(); ctx.strokeStyle = 'rgba(144,164,174,0.35)'; ctx.lineWidth = 0.8
+  ctx.beginPath(); ctx.moveTo(x + 11, y + 40); ctx.lineTo(x + w - 11, y + 40); ctx.stroke(); ctx.restore()
+  let shown = 0
+  TL2.ROWS.forEach((tt) => { if (t >= tt) shown += 1 })
+  R_POINTS.forEach((p, i) => {
+    const yy = y + 50 + i * 13
+    const on = i < shown
+    if (on) {
+      rr(ctx, x + 11, yy - 8.8, w - 22, 12.4, 4)
+      ctx.fillStyle = 'rgba(255,213,79,0.07)'; ctx.fill()
+    }
+    txt(ctx, on ? f0(p.rCm) : '—', c1, yy, { color: on ? '#CFD8DC' : '#546E7A', fs: 8.4, weight: 800, align: 'center', font: MONO })
+    txt(ctx, on ? f0(uN(p.F)) : '—', c2, yy, { color: on ? '#FFE082' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+    txt(ctx, on ? f2(p.theta) : '—', c3, yy, { color: on ? '#A5D6A7' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+    txt(ctx, on ? '3.2' : '—', c4, yy, { color: on ? '#7DD3FC' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+  })
+  const foot = shown >= 4 ? 'F·r² 恒为 3.2 μN·m² ⇒ F ∝ 1/r²' : '每档只改 r，电荷量锁死'
+  txt(ctx, foot, x + w / 2, y + 99, { color: shown >= 4 ? '#FFD54F' : '#90A4AE', fs: fitFs(ctx, foot, 7.8, w - 22), weight: 900, align: 'center' })
+  return y + h + 6
+}
+
+/** ④ 两点对比表：三个 q 用两种方法算力 */
+function tableCmp(ctx, G, t, y) {
+  const x = G.panelX, w = G.PW, h = 104
+  darkPanel(ctx, x, y, w, h)
+  const title = '两条路线量同一个力（r = 10 cm、Q = 60 nC）'
+  txt(ctx, title, x + 11, y + 15, { color: '#ECEFF1', fs: fitFs(ctx, title, 8.2, w - 22), weight: 900 })
+  const cw = (w - 22) / 4
+  const c1 = x + 11 + cw * 0.5, c2 = x + 11 + cw * 1.5, c3 = x + 11 + cw * 2.5, c4 = x + 11 + cw * 3.5
+  txt(ctx, 'q / nC', c1, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'kQq/r²', c2, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, 'mg·tanθ', c3, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  txt(ctx, '差', c4, y + 34, { color: '#90A4AE', fs: 6.8, weight: 800, align: 'center' })
+  ctx.save(); ctx.strokeStyle = 'rgba(144,164,174,0.35)'; ctx.lineWidth = 0.8
+  ctx.beginPath(); ctx.moveTo(x + 11, y + 40); ctx.lineTo(x + w - 11, y + 40); ctx.stroke(); ctx.restore()
+  const rows = [2, 4, 8]
+  rows.forEach((q, i) => {
+    const yy = y + 50 + i * 13
+    const on = t >= TL3.ROWS[i]
+    const F = force(60, q, 10)
+    if (on) {
+      rr(ctx, x + 11, yy - 8.8, w - 22, 12.4, 4)
+      ctx.fillStyle = 'rgba(255,213,79,0.07)'; ctx.fill()
+    }
+    txt(ctx, on ? f0(q) : '—', c1, yy, { color: on ? '#CFD8DC' : '#546E7A', fs: 8.4, weight: 800, align: 'center', font: MONO })
+    txt(ctx, on ? `${uN(F)}` : '—', c2, yy, { color: on ? '#FFE082' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+    txt(ctx, on ? `${uN(F)}` : '—', c3, yy, { color: on ? '#C4B5FD' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+    txt(ctx, on ? '<1%' : '—', c4, yy, { color: on ? '#A5D6A7' : '#546E7A', fs: 8.4, weight: 900, align: 'center', font: MONO })
+  })
+  const foot = t >= TL3.ROWS[2] ? '两条路线逐点吻合 ⇒ F = kQ₁Q₂/r²' : 'θ 由小到大：先 2 nC，再 4 nC、8 nC'
+  txt(ctx, foot, x + w / 2, y + 99, { color: t >= TL3.ROWS[2] ? '#FFD54F' : '#90A4AE', fs: fitFs(ctx, foot, 7.8, w - 22), weight: 900, align: 'center' })
+  return y + h + 6
+}
+
+function resultBox(ctx, G, y, text, col, on) {
+  const x = G.panelX, w = G.PW, h = 30
+  rr(ctx, x, y, w, h, 9)
+  ctx.fillStyle = hexA(col, on ? 0.2 : 0.08); ctx.fill()
+  ctx.strokeStyle = hexA(col, on ? 0.85 : 0.35); ctx.lineWidth = 1.2; ctx.stroke()
+  txt(ctx, text, x + w / 2, y + h / 2 + 0.5, { color: on ? col : hexA(col, 0.85), fs: fitFs(ctx, text, 8.4, w - 16), weight: 900, align: 'center' })
+}
+
+function drawPanel(ctx, G, step, t, ui) {
+  let y = headCard(ctx, G, step)
+  y = drawReadout(ctx, G, step, t, ui, y)
+  y = linesCard(ctx, G.panelX, y, G.PW, '公式与代入', formulaLines(step, ui))
+  if (step === 1) y = tableQ(ctx, G, t, y)
+  if (step === 2) y = tableR(ctx, G, t, y)
+  if (step === 3) y = tableCmp(ctx, G, t, y)
+  let rt
+  if (step === 0) {
+    rt = t >= TL0.FLIP ? ['异种电荷相吸：悬线偏向 A 球，偏角换到另一边', '#7DD3FC', true]
+      : t >= TL0.SUM ? ['同种电荷相斥：B 球被推开，偏角张开', '#FF8A80', true]
+        : ['观察三力：重力向下、拉力沿细线、库仑力水平', '#FFD54F', false]
+  } else if (step === 1) {
+    rt = t >= TL1.ROWS[3] ? ['q 加倍 ⇒ F 加倍：偏角依次张开（F ∝ q）', '#66BB6A', true]
+      : [`q = ${f0(ui.q)} nC ⇒ F = ${uN(ui.F)} μN`, '#FFD54F', true]
+  } else if (step === 2) {
+    rt = t >= TL2.ROWS[3] ? ['r 减半 ⇒ F 变 4 倍：F ∝ 1/r²', '#66BB6A', true]
+      : [`r = ${f0(ui.rCm)} cm ⇒ F = ${uN(ui.F)} μN`, '#FFD54F', true]
+  } else {
+    rt = t >= TL3.CONC ? ['F = kQ₁Q₂/r² 成立，k = 9.0×10⁹ N·m²/C²', '#66BB6A', true]
+      : ['tanθ 与 F 成正比；θ 只是被放大的读数', '#FFD54F', false]
+  }
+  resultBox(ctx, G, y, rt[0], rt[1], rt[2])
+}
+
+function pillsFor(step, t, ui) {
+  const gold = '#FFD54F', blue = '#7DD3FC', green = '#81C784', grey = '#90A4AE'
+  if (step === 0) {
+    const k = t >= TL0.P[0] ? TL0.P.filter((v) => t >= v).length : 0
+    return [
+      [`器材 ${k} / 5${k ? ' · ' + EL_NAMES[k - 1] : ''}`, gold],
+      [ui.sB > 0 ? '同种电荷：相斥' : '异种电荷：相吸', ui.sB > 0 ? '#FF8A80' : blue],
+    ]
+  }
+  if (step === 1) return [[`q = ${f0(ui.q)} nC`, blue], [`F = ${uN(ui.F)} μN`, gold], ['Q、r 锁死', grey]]
+  if (step === 2) return [[`r = ${f0(ui.rCm)} cm`, blue], [`F = ${uN(ui.F)} μN`, gold], ['Q、q 锁死', grey]]
+  return [['F = kQ₁Q₂/r²', gold], ['F = mg·tanθ', '#C4B5FD'], ['两条路线吻合', green]]
+}
+
+function drawScene(ctx, L, step, t, ui) {
+  const G = ecGeom(L, !ui.compact)
+  drawGvDarkSpace(ctx, L)
+  drawTopBar(ctx, G, TOP_TITLE[step], chipsOf(step, ui))
+  const arr = STEP_CANVAS[step]
+  const ci = Math.min(arr.length - 1, Math.floor((t / DUR[step]) * arr.length))
+  const cap = `▸ ${arr[ci].replace(/\*\*/g, '')}`
+  const capMaxW = G.panelX - 10 - (L.left + 16)
+  txt(ctx, cap, L.left + 16, L.top + L.H - 16, { color: '#B0C4D0', fs: fitFs(ctx, cap, 10.0, capMaxW), weight: 700 })
+
+  const LG = cgGeom(G)
+  topPills(ctx, G, pillsFor(step, t, ui), G.x0 + 2)
+  drawStand(ctx, LG)
+  drawRig(ctx, LG, ui, step === 0)
+  if (step === 0) drawCallouts(ctx, LG, t >= TL0.P[0] ? TL0.P.filter((v) => t >= v).length : 0)
+  if (step === 3 && t >= TL3.CONC) drawBanner(ctx, G, 'F = kQ₁Q₂/r²（k = 9.0×10⁹）已验证', '#66BB6A')
+  if (!ui.compact) drawPanel(ctx, G, step, t, ui)
+}
+
+function chipsOf(step, ui) {
+  if (step === 0) return [`k = 9.0×10⁹`, 'Q = 60 nC', 'q = 6 nC', 'r = 10 cm', 'm = 0.5 g']
+  if (step === 1) return [`Q = ${f0(ui.Q1)} nC`, `r = ${f0(ui.rCm)} cm`, `q = ${f0(ui.q)} nC`, `F = ${uN(ui.F)} μN`, `θ = ${f2(ui.th)}°`]
+  if (step === 2) return [`Q = ${f0(ui.Q1)} nC`, `q = ${f0(ui.q)} nC`, `r = ${f0(ui.rCm)} cm`, `F = ${uN(ui.F)} μN`, `θ = ${f2(ui.th)}°`]
+  return [`q = ${f0(ui.q)} nC`, `F = ${uN(ui.F)} μN`, `θ = ${f2(ui.th)}°`, `放大 ${GAIN}×`]
+}
+/* ==================== 旧 Tab2 的文本工具（原样保留） ==================== */
 function setFont(ctx, size, weight = '') {
   ctx.font = `${weight ? weight + ' ' : ''}${size}px ${FONT}`
 }
+
 function fitFont(ctx, text, maxW, size, weight = '') {
-  let fs = size
-  setFont(ctx, fs, weight)
-  while (ctx.measureText(text).width > maxW && fs > 7.5) {
-    fs -= 0.5
-    setFont(ctx, fs, weight)
+  setFont(ctx, size, weight)
+  let s = size
+  while (s > size * 0.62 && ctx.measureText(text).width > maxW) {
+    s -= 0.4
+    setFont(ctx, s, weight)
   }
-  return fs
+  return s
 }
+
 const SUP = { '-': '⁻', 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹' }
 function supNum(n) { return String(n).split('').map((c) => SUP[c] || c).join('') }
 function sciText(v, digits = 2) {
@@ -137,151 +807,247 @@ function sciText(v, digits = 2) {
   return `${m.toFixed(digits)}×10${supNum(e)}`
 }
 
+
+
 export default function CoulombLawScene() {
+  const { compact, portrait } = useStageLayout()
+  const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const canvasRef = useRef(null)
-  const animRef = useRef(null)
+  const animRef = useRef(0)
+  const lastKey = useRef('')
+  const [tab, setTab] = useState(initialTab)
+  const [, forceUpdate] = useState(0)
+  const bump = () => forceUpdate((n) => n + 1)
 
   const S = useRef({
-    tab: 1,
-    step: 1,
-    Q1: 70,          // nC，A 球体带电量 Q
-    Q2: 5,           // nC，点电荷 q
-    rCm: 20,         // cm，两球球心距
-    sB: 1,           // B 球电性：+1 正 / -1 负（A 固定正电）
-    gain: ANGLE_GAIN, // 图示偏角放大倍数（false/1 = 真实比例）
+    tab: initialTab, step: 0, t: 0, run: false, dinged: false, clock: 0,
+    thSm: 0,
+    man: null,                 // Tab1 手动：{ Q1, q, rCm, sB }
+    dragHang: false,           // Tab1 拖悬挂点
+    // Tab2（原样）：Q1 = A 球电量、Q2 = B 球电量、rCm、sB、gain
+    Q1: 60, Q2: 6, rCm: 10, sB: 1, gain: ANGLE_GAIN,
     records: [],
     compare: false,
     dragSlider: null,
+    dragBeam: false,
     toast: null,
     hover: null,
-    // Tab2 自己动手：组装 → 测量取点 → 作图验证
     diy: {
-      stage: 'assemble',                       // assemble | measure
+      stage: 'assemble',
       placed: { rig: false, A: false, B: false, ruler: false },
-      hold: null,                              // 手上拿着的器材
+      hold: null,
       dragType: null,
       mx: 0, my: 0,
-      points: [],                              // { rCm, theta, F }
+      points: [],
       graph: false,
     },
     _guideOpen: false,
   })
 
-  const [tab, setTab] = useState(1)
-  const [, forceUpdate] = useState(0)
-
+  /* ---------- 渲染循环：Tab1 暗场 / Tab2 旧画布 ---------- */
   useEffect(() => {
-    const canvas = canvasRef.current; if (!canvas) return
-    const R = {
-      canvas, ctx: canvas.getContext('2d'), W: 0, H: 0,
-      resize() {
-        const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
-        /* 设计稿高度 560：手机横屏画布只有 310 高，右侧 300 高的数据卡会被切掉、还压住底部控件；
-           这里整图按「实际高 / 560」等比缩小，桌面高度足够时 k=1，完全不变。 */
-        const k = Math.min(1, rect.height / 560) || 1
-        this.k = k
+    const canvas = canvasRef.current
+    if (!canvas) return undefined
+    const ctx = canvas.getContext('2d')
+    let last = performance.now()
+
+    const loop = (now) => {
+      const st = S.current
+      const dt = Math.min((now - last) / 1000, 0.05)
+      last = now
+      st.clock += dt
+
+      if (st.tab === 1) {
+        if (st.run) {
+          st.t += dt
+          const dur = DUR[st.step] || 0
+          if (st.t >= dur) st.t = dur
+        }
+        const ui = stateOf(st.step, st.t, st)
+        ui.compact = compact
+        /* 图示偏角一阶平滑（换档有惯性，0.12 s） */
+        st.thSm += (ui.thD - st.thSm) * Math.min(1, dt / 0.12)
+        const drawn = { ...ui, thD: st.thSm }
+
+        const w = canvas.clientWidth
+        const h = canvas.clientHeight
+        if (w && h) {
+          const dpr = Math.min(devicePixelRatio || 1, 2)
+          const cw = Math.round(w * dpr)
+          const ch = Math.round(h * dpr)
+          if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+          const L = ecLayout(w, h)
+          const sc = L.k * dpr
+          ctx.save()
+          ctx.setTransform(1, 0, 0, 1, 0, 0)
+          ctx.clearRect(0, 0, canvas.width, canvas.height)
+          ctx.setTransform(sc, 0, 0, sc, canvas.width / 2, canvas.height / 2)
+          try {
+            drawScene(ctx, L, st.step, st.t, drawn, st.clock, -1)
+          } catch (err) {
+            ctx.fillStyle = '#FF8A80'
+            ctx.font = '12px sans-serif'
+            ctx.fillText(String(err && err.message ? err.message : err), -320, -200)
+          }
+          ctx.restore()
+        }
+        const done = st.run && st.t >= DUR[st.step]
+        const key = `${st.step}|${done ? 1 : 0}|${st.run ? 1 : 0}|${ui.Q1}|${ui.q}|${ui.rCm}|${ui.sB}|${Math.floor(st.t * 8)}`
+        if (key !== lastKey.current) {
+          lastKey.current = key
+          flushSync(bump)
+        }
+        animRef.current = requestAnimationFrame(loop)
+        return
+      }
+
+      /* Tab2：旧画布的等比缩放（设计稿 560 高） */
+      const rect = { width: canvas.clientWidth, height: canvas.clientHeight }
+      const k = Math.min(1, rect.height / 560) || 1
+      if (rect.width && rect.height) {
         const dpr = Math.min(devicePixelRatio || 1, 2)
-        canvas.width = rect.width * dpr
-        canvas.height = rect.height * dpr
-        this.ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
-        this.W = rect.width / k; this.H = rect.height / k
-      },
+        const cw = Math.round(rect.width * dpr)
+        const ch = Math.round(rect.height * dpr)
+        if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+        ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
+        const R = { canvas, ctx, W: rect.width / k, H: rect.height / k, k }
+        canvas._R = R
+        ctx.clearRect(0, 0, R.W, R.H)
+        ctx.fillStyle = C.bg; ctx.fillRect(0, 0, R.W, R.H)
+        canvas._clickAreas = []
+        canvas._palAreas = []
+        try {
+          renderDiy(ctx, R.W, R.H)
+        } catch (err) {
+          ctx.fillStyle = '#B71C1C'
+          ctx.font = '12px sans-serif'
+          ctx.fillText(String(err && err.message ? err.message : err), 20, 24)
+        }
+        canvas._dbg = {
+          tab: 2,
+          diyStage: st.diy.stage,
+          diyPlaced: Object.values(st.diy.placed).filter(Boolean).length,
+          diyPoints: st.diy.points.length,
+          graph: st.diy.graph,
+        }
+      }
+      animRef.current = requestAnimationFrame(loop)
     }
-    R.resize(); canvasRef.current._R = R
 
-    const loop = () => { render(R); animRef.current = requestAnimationFrame(loop) }
     animRef.current = requestAnimationFrame(loop)
-    const onResize = () => R.resize()
-    window.addEventListener('resize', onResize)
-    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) ; window.removeEventListener('resize', onResize) }
-  }, [])
+    return () => { if (animRef.current) cancelAnimationFrame(animRef.current) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, compact])
 
-  function render(R) {
-    try {
-      const ctx = R.ctx, W = R.W, H = R.H
-      ctx.clearRect(0, 0, W, H)
-      ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H)
-      canvasRef.current._clickAreas = []
-      canvasRef.current._palAreas = []
-      if (S.current.tab === 1) renderDemo(ctx, W, H)
-      else renderDiy(ctx, W, H)
-      canvasRef.current._dbg = {
-        step: S.current.step,
-        tab: S.current.tab,
-        rCm: S.current.rCm,
-        theta: coulombInfo(S.current).theta,
-        records: S.current.records.length,
-        compare: S.current.compare,
-        diyStage: S.current.diy.stage,
-        diyPlaced: Object.values(S.current.diy.placed).filter(Boolean).length,
-        diyPoints: S.current.diy.points.length,
-        graph: S.current.diy.graph,
-        areas: (canvasRef.current._clickAreas || []).map((a) => ({ n: a.n || '', x: a.x, y: a.y, w: a.w, h: a.h })),
-      }
-    } catch (e) { console.error('render error:', e) }
+  function pushArea(a) {
+    const cv = canvasRef.current
+    if (!cv) return
+    if (!cv._clickAreas) cv._clickAreas = []
+    cv._clickAreas.push(a)
   }
 
-  function pushArea(a) { canvasRef.current._clickAreas.push(a) }
-
-  function say(text) { S.current.toast = { text, until: Date.now() + 2200 } }
-
-  // ================================================================
-  //  Tab 1：悬线偏角法演示
-  // ================================================================
-  function renderDemo(ctx, W, H) {
-    const s = S.current
-    const info = coulombInfo(s)
-    const G = makeLayout(W, H)
-    const gm = rigGeom(G, s, info)
-
-    drawHeader(ctx, W, s)
-    drawStageBack(ctx, G)
-    drawBench(ctx, G)
-    drawRig(ctx, G, s, info, gm)
-    drawRuler(ctx, G, s, info, gm)
-    drawForces(ctx, G, s, info, gm)
-    if (s.step === 1) drawCallouts(ctx, G, s, gm)
-    drawStageFoot(ctx, G, s, info)
-    drawRightPanel(ctx, W, H, G, s, info)
-    drawToolbar(ctx, W, H, G, s, info)
-    if (s.compare) drawCompare(ctx, W, H, s)
-    drawToast(ctx, W, H, s)
+  function say(text) {
+    S.current.toast = { text, until: Date.now() + 2200 }
   }
 
-  // ─── 顶部步骤条 ───
-  function drawHeader(ctx, W, s) {
-    const bw = 126, bh = 30, gap = 10
-    const total = STEPS.length * bw + (STEPS.length - 1) * gap
-    const x0 = (W - total) / 2
-    STEPS.forEach((st, i) => {
-      const x = x0 + i * (bw + gap), y = 10
-      const active = s.step === st.key
-      ctx.beginPath(); ctx.roundRect(x, y, bw, bh, 9)
-      ctx.fillStyle = active ? C.teal : C.card
-      ctx.fill()
-      ctx.strokeStyle = active ? C.tealDark : C.line
-      ctx.lineWidth = 1
-      ctx.stroke()
-      if (active) {
-        ctx.fillStyle = 'rgba(255,255,255,0.22)'
-        ctx.beginPath(); ctx.roundRect(x + 1, y + 1, bw - 2, bh / 2, 8); ctx.fill()
-      }
-      setFont(ctx, 12, 'bold')
-      ctx.fillStyle = active ? '#fff' : C.sub
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(st.label, x + bw / 2, y + bh / 2 + 1)
-      const key = st.key
-      pushArea({ n: `step${key}`, x, y, w: bw, h: bh, onClick: () => { S.current.step = key; S.current.compare = false } })
-    })
-
-    const sub = STEPS[s.step - 1].sub
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillStyle = C.sub
-    fitFont(ctx, sub, W - 80, 12)
-    ctx.fillText(sub, W / 2, 58)
+  /* ---------- Tab1 交互 ---------- */
+  function chooseStep(i) {
+    const st = S.current
+    st.step = i
+    st.t = 0
+    st.run = false
+    st.dinged = false
+    st.man = null
+    st.thSm = 0
+    lastKey.current = ''
+    bump()
   }
 
-  // ─── 舞台背景 ───
+  function changeTab(next) {
+    const st = S.current
+    st.tab = next
+    st.compare = false
+    st.diy.graph = false
+    setTab(next)
+    if (next === 1) chooseStep(0)
+    lastKey.current = ''
+    bump()
+  }
+
+  function resetAll() {
+    if (S.current.tab === 2) {
+      S.current.diy.stage = 'assemble'
+      S.current.diy.placed = { rig: false, A: false, B: false, ruler: false }
+      S.current.diy.points = []
+      S.current.diy.graph = false
+      bump()
+      return
+    }
+    chooseStep(0)
+  }
+
+  const st = S.current
+  const step = st.step
+  const done = st.run && st.t >= DUR[step]
+  const running = st.run && !done
+  const t = st.t
+  const ui = stateOf(step, t, st)
+
+  function primaryFn() {
+    const cur = S.current
+    const d = DUR[cur.step]
+    if (!cur.run || cur.t >= d) {
+      cur.t = 0
+      cur.run = true
+      cur.dinged = false
+      cur.man = null
+      cur.thSm = 0
+    } else {
+      cur.t = d
+      cur.run = true
+    }
+    lastKey.current = ''
+    bump()
+  }
+
+  function setMan(patch) {
+    const cur = S.current
+    const base = cur.man || { Q1: Q_DEF, q: Q_B_DEF, rCm: R_DEF, sB: 1 }
+    cur.man = { ...base, ...patch }
+    cur.run = false
+    lastKey.current = ''
+    bump()
+  }
+
+  function cycleQ() {
+    const cur = S.current
+    const q0 = cur.man ? cur.man.q : ui.q
+    const i = Q_B.indexOf(q0)
+    setMan({ q: Q_B[(i + 1) % Q_B.length] })
+  }
+
+  function cycleR() {
+    const cur = S.current
+    const r0 = cur.man ? cur.man.rCm : ui.rCm
+    const list = [30, 20, 15, 10, 5]
+    const i = list.indexOf(r0)
+    setMan({ rCm: list[(i + 1) % list.length] })
+  }
+
+  function cycleQ1() {
+    const cur = S.current
+    const Q0 = cur.man ? cur.man.Q1 : ui.Q1
+    const list = [20, 40, 60, 80, 100]
+    const i = list.indexOf(Q0)
+    setMan({ Q1: list[(i + 1) % list.length] })
+  }
+
+  function toggleSign() {
+    const cur = S.current
+    const sB0 = cur.man ? cur.man.sB : ui.sB
+    setMan({ sB: -sB0 })
+  }
+  /* ---------- Tab2 复用的旧画法（原样搬运，只把 drawRig 改名 drawRigLegacy） ---------- */
   function drawStageBack(ctx, G) {
     const { stage, tableY } = G
     const grad = ctx.createLinearGradient(0, stage.y0, 0, tableY)
@@ -315,9 +1081,7 @@ export default function CoulombLawScene() {
     ctx.closePath()
     ctx.fillStyle = '#E3DACA'; ctx.fill()
   }
-
-  // ─── 装置：立柱 + 横杆 + 悬挂点 + 两球 ───
-  function drawRig(ctx, G, s, info, gm, opt = {}) {
+  function drawRigLegacy(ctx, G, s, info, gm, opt = {}) {
     const { beamY, tableY, xA, AY, postX } = G
     const sc = G.sc || 1
 
@@ -436,7 +1200,7 @@ export default function CoulombLawScene() {
         let r = (mx - G.xA) / G.pxPerCm
         for (let i = 0; i < 6; i++) {
           const inf = coulombInfo({ ...st, rCm: r })
-          const th = (Math.min(inf.thetaDraw, THETA_DRAW) * Math.PI) / 180
+          const th = (Math.min(inf.thetaDraw, THETA_DRAW_LEGACY) * Math.PI) / 180
           const d = inf.sameSign ? 1 : -1
           r = (mx - G.xA - d * G.L * Math.sin(th)) / G.pxPerCm
         }
@@ -451,7 +1215,6 @@ export default function CoulombLawScene() {
     ctx.restore()
   }
 
-  // ─── 距离标注 ───
   function drawRuler(ctx, G, s, info, gm) {
     const { xA, AY, tableY } = G
     const sc = G.sc || 1
@@ -552,7 +1315,6 @@ export default function CoulombLawScene() {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     ctx.fillText(label, lx, ly + 1)
   }
-
   function arrow(ctx, x0, y0, x1, y1, color, width, label, labelColor = '#233', labelSize = 10) {
     const dx = x1 - x0, dy = y1 - y0
     const L = Math.hypot(dx, dy)
@@ -584,525 +1346,6 @@ export default function CoulombLawScene() {
       ctx.fillText(label, mx + nx * off, my + ny * off)
     }
   }
-
-  // ─── 第一步的器材指认（部件编号；说明文字放右侧「认识装置」卡） ───
-  function drawCallouts(ctx, G, s, gm) {
-    const sc = G.sc || 1
-    const rulerY = Math.min(Math.max(gm.ballY, G.AY) + 62 * sc, G.tableY - 16 * sc)
-    const badge = (n, x, y) => {
-      ctx.beginPath(); ctx.arc(x, y, 9 * sc, 0, Math.PI * 2)
-      ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill()
-      ctx.strokeStyle = C.teal; ctx.lineWidth = 1.4; ctx.stroke()
-      setFont(ctx, 10 * sc, 'bold'); ctx.fillStyle = C.tealDark
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(String(n), x, y + 0.5)
-    }
-    badge(1, G.xA + 44 * sc, G.AY - 32 * sc)
-    badge(2, gm.ballX + 30 * sc, gm.ballY + 34 * sc)
-    badge(3, gm.slideX + 21 * sc, G.beamY - 16 * sc)
-    badge(4, gm.ballX + 21 * sc, rulerY - 1)
-  }
-
-  // ─── 舞台右上角状态标 ───
-  function drawStageFoot(ctx, G, s, info) {
-    const { stage } = G
-    const hint = info.sameSign ? '同种电荷相斥 · B 球远离 A 偏转' : '异种电荷相吸 · B 球靠近 A 偏转'
-    const dotTxt = '● 已稳定'
-    const restTxt = `  |  ${hint}`
-    setFont(ctx, 9.5, 'bold')
-    const dotW = ctx.measureText(dotTxt).width
-    setFont(ctx, 9.5)
-    const tw = dotW + ctx.measureText(restTxt).width + 20
-    const x = stage.x1 - 14 - tw, y = stage.y0 + 10
-    ctx.beginPath(); ctx.roundRect(x, y, tw, 21, 10)
-    ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.fill()
-    ctx.strokeStyle = '#DCEAE8'; ctx.lineWidth = 1; ctx.stroke()
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    setFont(ctx, 9.5, 'bold'); ctx.fillStyle = C.teal
-    ctx.fillText(dotTxt, x + 10, y + 11)
-    setFont(ctx, 9.5); ctx.fillStyle = C.sub
-    ctx.fillText(restTxt, x + 10 + dotW, y + 11)
-  }
-
-  // ─── 右侧面板 ───
-  function drawRightPanel(ctx, W, H, G, s, info) {
-    const x = W - 282, w = 262
-    const y = 76, h = Math.max(300, H - 76 - 112)
-
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 10)
-    ctx.fillStyle = C.card; ctx.fill()
-    ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
-
-    let ky = y + 14
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    setFont(ctx, 12, 'bold'); ctx.fillStyle = C.ink
-    ctx.fillText('受力可视化', x + 14, ky)
-    setFont(ctx, 10); ctx.fillStyle = C.sub
-    ctx.fillText('等大 · 反向（沿两球连线）', x + 14, ky + 18)
-
-    // 迷你等大反向示意
-    const mx = x + w - 74, my = ky + 20
-    miniArrow(ctx, mx, my, 26, C.teal)
-    miniArrow(ctx, mx + 60, my, -26, C.teal)
-
-    ky += 42
-    ctx.strokeStyle = '#EDF2F5'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(x + 12, ky); ctx.lineTo(x + w - 12, ky); ctx.stroke()
-
-    // 实时偏角
-    ky += 10
-    setFont(ctx, 10); ctx.fillStyle = C.sub
-    ctx.fillText('实时偏角', x + 14, ky)
-    const thetaTxt = fmtTheta(info.theta)
-    setFont(ctx, 24, 'bold'); ctx.fillStyle = '#8A5A12'
-    ctx.fillText(`${thetaTxt}°`, x + 66, ky - 6)
-    if ((info.thetaDraw ?? info.theta) > THETA_DRAW) {
-      setFont(ctx, 9); ctx.fillStyle = '#C0392B'
-      ctx.fillText('超出图示量程', x + 122, ky + 2)
-    }
-    const gainTxt = info.gain > 1 ? `图示偏角放大 ${info.gain}×` : '图示按真实比例'
-    setFont(ctx, 8.5); ctx.fillStyle = C.faint
-    ctx.fillText(gainTxt, x + 14, ky + 18)
-
-    ky += 40
-    ctx.beginPath(); ctx.moveTo(x + 12, ky); ctx.lineTo(x + w - 12, ky); ctx.stroke()
-    ky += 10
-    setFont(ctx, 10, 'bold'); ctx.fillStyle = C.ink
-    ctx.fillText('实时数据', x + 14, ky)
-    ky += 18
-
-    const rows = [
-      ['球心距 r', `${s.rCm.toFixed(1)} cm`],
-      ['A 球带电量 Q（球体）', `+${s.Q1} nC`],
-      ['B 点电荷电量 q', `${info.sameSign ? '+' : '−'}${s.Q2} nC`],
-      ['E = kQ/r²', `${sciText(info.E)} V/m`],
-      ['F = q·E', `${sciText(info.F)} N`],
-      ['F = mg tanθ', `${sciText(MG * info.tan)} N`],
-      ['T = mg/cosθ', `${sciText(MG / Math.max(0.55, Math.cos((info.theta * Math.PI) / 180)))} N`],
-    ]
-    for (const [k, v] of rows) {
-      setFont(ctx, 9.5); ctx.fillStyle = C.sub
-      ctx.fillText(k, x + 14, ky)
-      setFont(ctx, 10, 'bold'); ctx.fillStyle = C.ink
-      ctx.textAlign = 'right'; ctx.fillText(v, x + w - 14, ky)
-      ctx.textAlign = 'left'
-      ky += 15
-    }
-    setFont(ctx, 9); ctx.fillStyle = C.teal
-    ctx.fillText('✓ 两式结果一致（重力平衡条件）', x + 14, ky)
-    ky += 16
-
-    // 实验记录
-    ctx.strokeStyle = '#EDF2F5'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(x + 12, ky); ctx.lineTo(x + w - 12, ky); ctx.stroke()
-    ky += 9
-    setFont(ctx, 10, 'bold'); ctx.fillStyle = C.ink
-    ctx.fillText(`实验记录 · ${s.records.length}/${MAX_REC}`, x + 14, ky)
-    ky += 16
-
-    // 表头
-    const cols = [x + 20, x + 46, x + 106, x + 148, x + 206]
-    ctx.fillStyle = C.tealSoft
-    ctx.beginPath(); ctx.roundRect(x + 12, ky - 2, w - 24, 15, 3); ctx.fill()
-    setFont(ctx, 8.5, 'bold'); ctx.fillStyle = C.tealDark
-    ctx.textAlign = 'center'
-    ;['#', 'r/cm', 'θ/°', 'F/10⁻⁵N', 'Q·q'].forEach((t, i) => ctx.fillText(t, cols[i], ky + 6))
-    ky += 17
-
-    if (s.records.length === 0) {
-      setFont(ctx, 9); ctx.fillStyle = C.faint
-      ctx.textAlign = 'left'
-      ctx.fillText('点底部「保存状态」记录当前一组数据', x + 14, ky)
-      ky += 16
-    } else {
-      for (let i = 0; i < s.records.length; i++) {
-        const rc = s.records[i]
-        if (i % 2 === 1) { ctx.fillStyle = '#F7FAFB'; ctx.beginPath(); ctx.roundRect(x + 12, ky - 2, w - 24, 14, 3); ctx.fill() }
-        setFont(ctx, 9); ctx.fillStyle = C.ink
-        ctx.textAlign = 'center'
-        ctx.fillText(String(i + 1), cols[0], ky + 5)
-        ctx.fillText(rc.rCm.toFixed(1), cols[1], ky + 5)
-        ctx.fillText(fmtTheta(rc.theta), cols[2], ky + 5)
-        ctx.fillText((rc.F * 1e5).toFixed(2), cols[3], ky + 5)
-        ctx.fillText(String(rc.Q1 * rc.Q2), cols[4], ky + 5)
-        ky += 14
-      }
-    }
-    ctx.textAlign = 'left'
-
-    // 底部随步骤切换的说明卡
-    const blocks = {
-      1: {
-        title: '认识装置',
-        warm: false,
-        lines: [
-          '① A：底座固定的较大带电球体，电荷分布在球表面',
-          '② B：细线悬挂的轻质小球（点电荷），点击可切换正负电',
-          '③ 悬挂点：沿横杆拖动 → 改变两球球心距 r',
-          '④ 米尺（虚线）：量两球球心距 r，单位 cm',
-          '关键：库仑力很小，θ 只有零点几度 → 图示放大后仍是"力的读数"',
-        ],
-      },
-      2: {
-        title: '操作提示 · 探究距离',
-        warm: false,
-        lines: [
-          '• 电荷量已锁定（控制变量）',
-          '• 拖动横杆上的悬挂点，或拉底部「调节距离」',
-          '• r 越小 → E = kQ/r² 越大 → θ 越大',
-          '• 每组点「保存状态」，最多存 4 组',
-        ],
-      },
-      3: {
-        title: '操作提示 · 探究电荷量',
-        warm: false,
-        lines: [
-          '• 距离 r 已锁定（控制变量）',
-          '• 拖动 Q / q 滑块改变电荷量',
-          '• θ 与静电力箭头 F = q·E 随 Q·q 同步变化',
-          '• 点击 B 球可切换正负电，看同斥异吸',
-        ],
-      },
-      4: {
-        title: '结论',
-        warm: true,
-        lines: [
-          '① B 球平衡：F = mg tanθ（θ 是力的放大镜）',
-          '② 点电荷受力 F = q·E，E = kQ/r²',
-          '③ 合起来即库仑定律 F = kQq/r²',
-          '⚠ θ 只能比较力的大小，不能说 F ∝ θ',
-        ],
-      },
-    }
-    const blk = blocks[s.step] || blocks[1]
-    const cardY = Math.max(ky + 10, y + h - 150)
-    const cardH = y + h - 10 - cardY
-    if (cardH > 46) {
-      ctx.beginPath(); ctx.roundRect(x + 10, cardY, w - 20, cardH, 8)
-      ctx.fillStyle = blk.warm ? '#FFFBF2' : '#F4FAF9'; ctx.fill()
-      ctx.strokeStyle = blk.warm ? '#F0DFBB' : '#D9E9E7'; ctx.lineWidth = 1; ctx.stroke()
-      let ly = cardY + 11
-      setFont(ctx, 10, 'bold')
-      ctx.fillStyle = blk.warm ? '#8A5A12' : C.tealDark
-      ctx.fillText(blk.title, x + 20, ly)
-      ly += 15
-      setFont(ctx, 9); ctx.fillStyle = blk.warm ? '#5A4526' : '#3C5A5E'
-      for (const ln of blk.lines) {
-        if (ly > cardY + cardH - 6) break
-        fitFont(ctx, ln, w - 40, 9)
-        ctx.fillText(ln, x + 20, ly)
-        ly += 13.5
-      }
-    }
-  }
-
-  function haloText(ctx, text, x, y, color, size = 10) {
-    setFont(ctx, size, 'bold')
-    const w = ctx.measureText(text).width
-    ctx.fillStyle = 'rgba(255,255,255,0.95)'
-    ctx.beginPath(); ctx.roundRect(x - w / 2 - 3, y - 7, w + 6, 14, 4); ctx.fill()
-    ctx.fillStyle = color
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText(text, x, y)
-  }
-
-  function miniArrow(ctx, x, y, len, color) {
-    const dir = len > 0 ? 1 : -1
-    ctx.strokeStyle = color; ctx.lineWidth = 2.2
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + len, y); ctx.stroke()
-    ctx.fillStyle = color
-    ctx.beginPath()
-    ctx.moveTo(x + len, y); ctx.lineTo(x + len - dir * 7, y - 4); ctx.lineTo(x + len - dir * 7, y + 4)
-    ctx.closePath(); ctx.fill()
-    ctx.beginPath(); ctx.arc(x + dir * 3, y, 2.4, 0, Math.PI * 2); ctx.fill()
-  }
-
-  // ─── 底部工具栏 ───
-  function drawToolbar(ctx, W, H, G, s, info) {
-    const { stage } = G
-    const bx = stage.x0, bw = stage.x1 - stage.x0
-    const by = H - 98
-    ctx.beginPath(); ctx.roundRect(bx, by, bw, 86, 12)
-    ctx.fillStyle = C.card; ctx.fill()
-    ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
-
-    const lockR = s.step === 3   // 第三步锁距离
-    const lockQ = s.step === 2   // 第二步锁电荷量
-
-    const k = clamp(bw / 980, 0.72, 1)
-    const s1 = 156 * k, s2 = 108 * k, s3 = 108 * k
-    let cx = bx + 16
-
-    // 调节距离
-    ctx.textBaseline = 'middle'
-    setFont(ctx, 10, 'bold')
-    ctx.fillStyle = lockR ? C.faint : C.tealDark
-    ctx.textAlign = 'left'
-    ctx.fillText('↔ 调节距离', cx, by + 22)
-    if (lockR) { setFont(ctx, 8); ctx.fillStyle = C.faint; ctx.fillText('已锁定', cx + 2, by + 34) }
-    drawSlider(ctx, {
-      x: cx + 70, y: by + 26, w: s1,
-      ratio: (s.rCm - R_MIN) / (R_MAX - R_MIN),
-      disabled: lockR,
-      name: 'rSlider',
-      onChange: (r) => { S.current.rCm = clamp(Math.round((R_MIN + r * (R_MAX - R_MIN)) * 2) / 2, R_MIN, R_MAX) },
-    })
-    setFont(ctx, 10, 'bold'); ctx.fillStyle = C.ink
-    ctx.fillText(`${s.rCm.toFixed(1)} cm`, cx + 70 + s1 + 12, by + 22)
-    cx += 70 + s1 + 74
-
-    ctx.strokeStyle = '#EDF2F5'; ctx.lineWidth = 1
-    ctx.beginPath(); ctx.moveTo(cx, by + 10); ctx.lineTo(cx, by + 44); ctx.stroke()
-    cx += 14
-
-    // 电荷量
-    setFont(ctx, 10, 'bold')
-    ctx.fillStyle = lockQ ? C.faint : C.tealDark
-    ctx.fillText('⚡ 调节电荷量', cx, by + 22)
-    if (lockQ) { setFont(ctx, 8); ctx.fillStyle = C.faint; ctx.fillText('已锁定', cx + 2, by + 34) }
-    cx += 96
-
-    const qLabel = (v) => `Q +${v} nC`
-    setFont(ctx, 9.5, 'bold'); ctx.fillStyle = C.pos
-    ctx.fillText(qLabel(s.Q1), cx, by + 14)
-    drawSlider(ctx, {
-      x: cx, y: by + 30, w: s2,
-      ratio: (s.Q1 - QA_MIN) / (QA_MAX - QA_MIN),
-      disabled: lockQ, accent: C.pos,
-      name: 'q1Slider',
-      onChange: (r) => { S.current.Q1 = clamp(QA_MIN + Math.round((r * (QA_MAX - QA_MIN)) / QA_STEP) * QA_STEP, QA_MIN, QA_MAX) },
-    })
-    cx += s2 + 18
-
-    setFont(ctx, 9.5, 'bold'); ctx.fillStyle = info.sameSign ? C.pos : C.neg
-    ctx.fillText(`q ${info.sameSign ? '+' : '−'}${s.Q2} nC`, cx, by + 14)
-    drawSlider(ctx, {
-      x: cx, y: by + 30, w: s3,
-      ratio: (s.Q2 - QB_MIN) / (QB_MAX - QB_MIN),
-      disabled: lockQ, accent: info.sameSign ? C.pos : C.neg,
-      name: 'q2Slider',
-      onChange: (r) => { S.current.Q2 = clamp(QB_MIN + Math.round((r * (QB_MAX - QB_MIN)) / QB_STEP) * QB_STEP, QB_MIN, QB_MAX) },
-    })
-
-    // 第二行按钮
-    const btnY = by + 52, btnH = 24
-    let bxx = bx + 16
-
-    drawBtn(ctx, bxx, btnY, 108, btnH, `B 球：${info.sameSign ? '+q 正电' : '−q 负电'}`, 'plain', () => {
-      S.current.sB = -S.current.sB
-      say(`B 球已切换为${S.current.sB > 0 ? '正电' : '负电'} → ${S.current.sB > 0 ? '同种电荷相斥' : '异种电荷相吸'}`)
-    }, 'toggleB')
-    bxx += 116
-
-    drawBtn(ctx, bxx, btnY, 92, btnH, '💾 保存状态', 'primary', () => {
-      const st = S.current
-      const inf = coulombInfo(st)
-      if (st.records.length >= MAX_REC) {
-        st.records.shift()
-        say(`最多保留 ${MAX_REC} 组，已替换最早一组`)
-      } else {
-        say('已保存当前状态')
-      }
-      st.records.push({
-        rCm: st.rCm, Q1: st.Q1, Q2: st.Q2, sB: st.sB,
-        theta: inf.theta, thetaDraw: inf.thetaDraw, F: inf.F, tan: inf.tan,
-      })
-    }, 'saveBtn')
-    bxx += 100
-
-    drawBtn(ctx, bxx, btnY, 96, btnH, '⇄ 叠加对比', 'plain', () => {
-      S.current.compare = true
-    }, 'compareBtn')
-    bxx += 104
-
-    drawBtn(ctx, bxx, btnY, 92, btnH, info.gain > 1 ? `🔍 图示 ${info.gain}×` : '🔍 真实比例', 'ghost', () => {
-      const st = S.current
-      st.gain = st.gain > 1 ? 1 : ANGLE_GAIN
-      say(st.gain > 1 ? `图示偏角放大 ${st.gain}×（数值仍为真实偏角）` : '图示改为真实比例：库仑力很小，细线几乎竖直')
-    }, 'gainBtn')
-    bxx += 100
-
-    drawBtn(ctx, bxx, btnY, 74, btnH, '↺ 重置', 'ghost', () => {
-      const st = S.current
-      st.Q1 = 70; st.Q2 = 5; st.rCm = 20; st.sB = 1; st.records = []
-      say('已恢复初始状态')
-    }, 'resetBtn')
-    bxx += 82
-
-    // 右侧提示（按剩余宽度自适应，窄屏放不下就不画）
-    const hintW = bx + bw - 16 - bxx
-    if (hintW > 110) {
-      setFont(ctx, 9); ctx.fillStyle = C.faint
-      ctx.textAlign = 'left'
-      fitFont(ctx, '拖动横杆上的悬挂点也可以直接改 r', hintW, 9)
-      ctx.fillText('拖动横杆上的悬挂点也可以直接改 r', bxx, by + 66)
-    }
-  }
-
-  function drawSlider(ctx, { x, y, w, ratio, onChange, disabled, accent, name }) {
-    const ac = accent || C.teal
-    ctx.beginPath(); ctx.roundRect(x, y - 3, w, 6, 3)
-    ctx.fillStyle = disabled ? '#E4EAED' : '#DCE4E8'
-    ctx.fill()
-    if (!disabled) {
-      ctx.beginPath(); ctx.roundRect(x, y - 3, Math.max(3, clamp(ratio, 0, 1) * w), 6, 3)
-      ctx.fillStyle = ac; ctx.fill()
-    }
-    const kx = x + clamp(ratio, 0, 1) * w
-    ctx.beginPath(); ctx.arc(kx, y, 6.5, 0, Math.PI * 2)
-    ctx.fillStyle = disabled ? '#C4CDD2' : '#FFFFFF'
-    ctx.fill()
-    ctx.strokeStyle = disabled ? '#B8C2C8' : ac; ctx.lineWidth = 1.6; ctx.stroke()
-    if (!disabled) {
-      pushArea({
-        n: name || 'slider',
-        x: x - 10, y: y - 14, w: w + 20, h: 28, drag: 'slider',
-        setX: (mx) => onChange(clamp((mx - x) / w, 0, 1)),
-      })
-    }
-  }
-
-  function drawBtn(ctx, x, y, w, h, label, tone, onClick, name) {
-    const tones = {
-      primary: { bg: C.teal, bd: C.tealDark, fg: '#fff' },
-      plain: { bg: '#F3F8F9', bd: '#D2E1E6', fg: '#205863' },
-      ghost: { bg: '#F6F7F8', bd: '#DDE3E6', fg: '#7A8A92' },
-    }[tone] || { bg: '#fff', bd: '#ddd', fg: '#333' }
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 7)
-    ctx.fillStyle = tones.bg; ctx.fill()
-    ctx.strokeStyle = tones.bd; ctx.lineWidth = 1; ctx.stroke()
-    setFont(ctx, 10, 'bold'); ctx.fillStyle = tones.fg
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    fitFont(ctx, label, w - 12, 10, 'bold')
-    ctx.fillText(label, x + w / 2, y + h / 2 + 0.5)
-    pushArea({ n: name || 'btn', x, y, w, h, onClick, modal: false })
-  }
-
-  // ─── 叠加对比弹窗 ───
-  function drawCompare(ctx, W, H, s) {
-    ctx.fillStyle = 'rgba(16,30,38,0.45)'
-    ctx.fillRect(0, 0, W, H)
-
-    const cw = Math.min(860, W - 80), ch = Math.min(440, H - 70)
-    const x = (W - cw) / 2, y = (H - ch) / 2
-    ctx.beginPath(); ctx.roundRect(x, y, cw, ch, 12)
-    ctx.fillStyle = '#FBFDFD'; ctx.fill()
-    ctx.strokeStyle = '#D6E2E7'; ctx.lineWidth = 1; ctx.stroke()
-
-    setFont(ctx, 14, 'bold'); ctx.fillStyle = C.ink
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('实验对比 · 同一比例尺并列', x + 22, y + 18)
-    setFont(ctx, 10); ctx.fillStyle = C.sub
-    ctx.fillText('控制变量：一次只改一个量 —— 状态并排，θ 的变化一眼看出', x + 22, y + 40)
-
-    // 关闭按钮
-    const cbx = x + cw - 44, cby = y + 16
-    ctx.beginPath(); ctx.roundRect(cbx, cby, 28, 24, 6)
-    ctx.fillStyle = '#F1F5F7'; ctx.fill()
-    ctx.strokeStyle = '#DCE5E9'; ctx.lineWidth = 1; ctx.stroke()
-    setFont(ctx, 12, 'bold'); ctx.fillStyle = C.sub
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('✕', cbx + 14, cby + 12)
-    pushArea({ x: cbx, y: cby, w: 28, h: 24, modal: true, onClick: () => { S.current.compare = false } })
-
-    const listY = y + 66
-    const listH = ch - 66 - 62
-
-    if (s.records.length === 0) {
-      setFont(ctx, 12); ctx.fillStyle = C.faint
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('还没有保存的状态 —— 先关闭弹窗，在底部点「💾 保存状态」', x + cw / 2, listY + listH / 2)
-    } else {
-      const n = s.records.length
-      const gap = 12
-      const pw = (cw - 44 - gap * (n - 1)) / n
-      for (let i = 0; i < n; i++) {
-        const px = x + 22 + i * (pw + gap)
-        const rc = s.records[i]
-        ctx.beginPath(); ctx.roundRect(px, listY, pw, listH, 10)
-        ctx.fillStyle = '#FFFFFF'; ctx.fill()
-        ctx.strokeStyle = '#E3EBEF'; ctx.lineWidth = 1; ctx.stroke()
-
-        setFont(ctx, 10, 'bold'); ctx.fillStyle = C.tealDark
-        ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-        ctx.fillText(`状态 ${i + 1}`, px + 12, listY + 10)
-
-        drawMiniState(ctx, { x: px, y: listY + 24, w: pw, h: listH - 24 }, rc)
-
-        // 数值
-        const my = listY + listH - 46
-        setFont(ctx, 9); ctx.fillStyle = C.sub; ctx.textAlign = 'left'
-        ctx.fillText(`r = ${rc.rCm.toFixed(1)} cm`, px + 12, my)
-        ctx.fillText(`Q·q = ${rc.Q1 * rc.Q2} nC²`, px + 12, my + 13)
-        setFont(ctx, 9, 'bold'); ctx.fillStyle = '#8A5A12'
-        ctx.fillText(`θ = ${fmtTheta(rc.theta)}°`, px + 12, my + 26)
-        setFont(ctx, 9, 'bold'); ctx.fillStyle = C.tealDark
-        ctx.textAlign = 'right'
-        ctx.fillText(`F = ${sciText(rc.F)} N`, px + pw - 12, my + 26)
-        ctx.textAlign = 'left'
-      }
-    }
-
-    setFont(ctx, 9.5); ctx.fillStyle = C.sub
-    ctx.textAlign = 'center'
-    fitFont(ctx, '同一比例尺下（偏角同倍数放大）：θ 越大 → F = mg tanθ 越大；同一组合内只改一个变量，控制变量清清楚楚', cw - 40, 9.5)
-    ctx.fillText('同一比例尺下（偏角同倍数放大）：θ 越大 → F = mg tanθ 越大；同一组合内只改一个变量，控制变量清清楚楚', x + cw / 2, y + ch - 22)
-    ctx.textAlign = 'left'
-  }
-
-  // 迷你状态图：同一比例尺
-  function drawMiniState(ctx, box, rc) {
-    const dir = rc.sB > 0 ? 1 : -1
-    const th = (Math.min(rc.thetaDraw ?? rc.theta, THETA_DRAW) * Math.PI) / 180
-    const pxPerCm = (box.w - 56) / R_MAX          // 同一比例尺
-    const usable = Math.max(90, box.h - 56)
-    const L = Math.max(60, usable * 0.80)
-    const ax = box.x + 26
-    const ay = box.y + 14 + L
-    const bx = ax + rc.rCm * pxPerCm
-    const by = ay + 3
-    const sx = bx - dir * L * Math.sin(th)
-    const sy = by - L * Math.cos(th)
-
-    // 台面
-    ctx.strokeStyle = '#E7DED0'; ctx.lineWidth = 2
-    ctx.beginPath(); ctx.moveTo(box.x + 10, by + 20); ctx.lineTo(box.x + box.w - 10, by + 20); ctx.stroke()
-    // A 立杆
-    ctx.strokeStyle = '#C7D2D8'; ctx.lineWidth = 1.6
-    ctx.beginPath(); ctx.moveTo(ax, ay + 6); ctx.lineTo(ax, by + 20); ctx.stroke()
-    // 横杆
-    ctx.strokeStyle = '#D3DDE2'; ctx.lineWidth = 2.4
-    ctx.beginPath(); ctx.moveTo(sx - 18, sy); ctx.lineTo(sx + 58, sy); ctx.stroke()
-    // 竖直线 + 细线
-    ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = '#C6D2D8'; ctx.lineWidth = 0.9
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx, sy + L * 0.9); ctx.stroke(); ctx.restore()
-    ctx.strokeStyle = '#A79A8C'; ctx.lineWidth = 1.3
-    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(bx, by - 7); ctx.stroke()
-    // 悬挂点
-    ctx.fillStyle = C.teal
-    ctx.beginPath(); ctx.arc(sx, sy, 3, 0, Math.PI * 2); ctx.fill()
-    // A 球
-    ctx.fillStyle = '#ADBAC2'
-    ctx.beginPath(); ctx.arc(ax, ay, 9, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = C.pos; ctx.lineWidth = 1.3; ctx.stroke()
-    // B 球（点电荷，小）
-    ctx.fillStyle = '#ADBAC2'
-    ctx.beginPath(); ctx.arc(bx, by, 4.5, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = dir > 0 ? C.pos : C.neg; ctx.lineWidth = 1.3; ctx.stroke()
-    // 力箭头（等大反向）
-    ctx.strokeStyle = C.teal; ctx.lineWidth = 1.8
-    const fl = clamp(7 + Math.tan(th) * 18, 8, 34) * dir
-    ctx.beginPath(); ctx.moveTo(bx + dir * 5, by); ctx.lineTo(bx + dir * 5 + fl, by); ctx.stroke()
-    ctx.beginPath(); ctx.moveTo(ax - dir * 10, ay); ctx.lineTo(ax - dir * 10 - fl, ay); ctx.stroke()
-    // 距离标注
-    ctx.save(); ctx.setLineDash([3, 3]); ctx.strokeStyle = '#B5C4CB'; ctx.lineWidth = 0.9
-    ctx.beginPath(); ctx.moveTo(ax, by + 14); ctx.lineTo(bx, by + 14); ctx.stroke(); ctx.restore()
-    setFont(ctx, 8.5, 'bold'); ctx.fillStyle = C.tealDark
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillText('r', (ax + bx) / 2 - 2, by + 21)
-  }
-
-  // ─── 提示条 ───
   function drawToast(ctx, W, H, s) {
     const t = s.toast
     if (!t || Date.now() > t.until) return
@@ -1483,7 +1726,7 @@ export default function CoulombLawScene() {
 
     drawStageBack(ctx, G)
     drawBench(ctx, G)
-    drawRig(ctx, G, s, info, gm, { noToggle: true })
+    drawRigLegacy(ctx, G, s, info, gm, { noToggle: true })
     drawRuler(ctx, G, s, info, gm)
     drawForces(ctx, G, s, info, gm)
     drawDiyPanel(ctx, W, H, G, s, info)
@@ -1702,35 +1945,88 @@ export default function CoulombLawScene() {
     ctx.fillText(concl, px0 - 20, cy0 + 31)
   }
 
-  // 交互
+
+/* ---------- 指针 ---------- */
+  function localPt(e) {
+    const canvas = canvasRef.current
+    if (!canvas) return { x: 0, y: 0, w: 0, h: 0, L: null }
+    const p = eventToCanvas(canvas, e)
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    const L = ecLayout(w, h)
+    return { x: (p.x - w / 2) / L.k, y: (p.y - h / 2) / L.k, w, h, L }
+  }
+
+  function tab1Geom() {
+    const canvas = canvasRef.current
+    if (!canvas) return null
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    const L = ecLayout(w, h)
+    return cgGeom(ecGeom(L, !compact))
+  }
+
+  function onCanvasDown(e) {
+    const st0 = S.current
+    if (st0.tab !== 1) { handleMouseDown(e); return }
+    const { x, y, L } = localPt(e)
+    const LG = tab1Geom()
+    if (!LG || !L) return
+    const ui0 = stateOf(st0.step, st0.t, st0)
+    const th = (Math.abs(ui0.thD) * PI) / 180
+    const ballX = LG.aX - ui0.rCm * LG.PPC
+    const ballY = LG.beamY + LG.L * Math.cos(th)
+    // 点 B 球 → 换电性
+    if (Math.hypot(x - ballX, y - ballY) < 16 * LG.s) {
+      toggleSign()
+      return
+    }
+    // 拖横杆上的悬点 → 改 r
+    if (Math.abs(y - LG.beamY) < 22 * LG.s && x > LG.beamL - 10 && x < LG.beamR) {
+      st0.dragHang = true
+      applyDragR(x)
+      return
+    }
+    // 直接拖球（水平方向改 r）
+    if (Math.abs(y - ballY) < 26 * LG.s && Math.abs(x - ballX) < 30 * LG.s) {
+      st0.dragHang = true
+      applyDragR(x)
+    }
+  }
+
+  function applyDragR(x) {
+    const LG = tab1Geom()
+    if (!LG) return
+    const rCm = clamp(Math.round(((LG.aX - x) / LG.PPC) * 2) / 2, 5, 30)
+    setMan({ rCm })
+  }
+
+  function onCanvasMove(e) {
+    const st0 = S.current
+    if (st0.tab !== 1) { handleMouseMove(e); return }
+    if (!st0.dragHang) return
+    const { x } = localPt(e)
+    applyDragR(x)
+  }
+
+  function onCanvasUp() {
+    const st0 = S.current
+    if (st0.tab !== 1) { handleMouseUp(); return }
+    st0.dragHang = false
+  }
+
+  /* ---------- 旧 Tab2 交互（原样） ---------- */
   function getPos(e) {
-  const p = eventToCanvas(canvasRef.current, e)
-  const R = canvasRef.current && canvasRef.current._R
-  const k = (R && R.k) || 1
-  return { x: p.x / k, y: p.y / k }
-}
+    const p = eventToCanvas(canvasRef.current, e)
+    const R = canvasRef.current && canvasRef.current._R
+    const k = (R && R.k) || 1
+    return { x: p.x / k, y: p.y / k }
+  }
 
   function handleMouseDown(e) {
     if (e.button !== 0) return
     const s = S.current; const { x, y } = getPos(e)
-    const areas = canvasRef.current._clickAreas || []
+    const areas = (canvasRef.current && canvasRef.current._clickAreas) || []
     const hit = (a) => x >= a.x && x <= a.x + a.w && y >= a.y && y <= a.y + a.h
 
-    if (s.tab === 1) {
-      if (s.compare) {
-        for (const a of areas) { if (a.modal && hit(a)) { a.onClick(); return } }
-        return
-      }
-      for (const a of areas) {
-        if (a.modal) continue
-        if (!hit(a)) continue
-        if (a.drag === 'slider') { s.dragSlider = a; a.setX(x); return }
-        if (a.drag === 'beam') { s.dragBeam = true; a.setX(x); return }
-        if (a.onClick) { a.onClick(x, y); return }
-      }
-      return
-    }
-    // Tab2 自己动手
     const dy = s.diy
     if (dy.stage === 'measure' && dy.graph) {
       for (const a of areas) { if (a.modal && hit(a)) { a.onClick(); return } }
@@ -1748,20 +2044,13 @@ export default function CoulombLawScene() {
   }
 
   function handleMouseMove(e) {
-    const s = S.current; const { x, y } = getPos(e)
-    if (s.tab === 1) {
-      if (s.dragSlider) { s.dragSlider.setX(x); return }
-      if (s.dragBeam) {
-        for (const a of canvasRef.current._clickAreas || []) { if (a.drag === 'beam') { a.setX(x); return } }
-      }
-      return
-    }
+    const s = S.current; const { x } = getPos(e)
     if (s.dragSlider) { s.dragSlider.setX(x); return }
     if (s.dragBeam) {
-      for (const a of canvasRef.current._clickAreas || []) { if (a.drag === 'beam') { a.setX(x); return } }
+      for (const a of (canvasRef.current && canvasRef.current._clickAreas) || []) { if (a.drag === 'beam') { a.setX(x); return } }
       return
     }
-    if (s.diy.hold) { s.diy.mx = x; s.diy.my = y }
+    if (s.diy.hold) { s.diy.mx = x; s.diy.my = getPos(e).y }
   }
 
   function handleMouseUp() {
@@ -1773,7 +2062,6 @@ export default function CoulombLawScene() {
       if (s.diy.stage === 'assemble') diyInstall(type)
     }
   }
-  function handleDoubleClick() {}
 
   function handleContextMenu(e) {
     e.preventDefault()
@@ -1791,10 +2079,10 @@ export default function CoulombLawScene() {
       ruler: { x: (A.xA + 36 + A.slideX + 30) / 2, y: A.rulerY },
     }
     let best = null, bd = 1e9
-    for (const t of Object.keys(anchors)) {
-      if (!s.diy.placed[t]) continue
-      const d = Math.hypot(L.x - anchors[t].x, L.y - anchors[t].y)
-      if (d < bd) { bd = d; best = t }
+    for (const tp of Object.keys(anchors)) {
+      if (!s.diy.placed[tp]) continue
+      const d = Math.hypot(L.x - anchors[tp].x, L.y - anchors[tp].y)
+      if (d < bd) { bd = d; best = tp }
     }
     if (best && bd < 96) {
       s.diy.placed[best] = false
@@ -1803,15 +2091,244 @@ export default function CoulombLawScene() {
     }
   }
 
+  /* ---------- 侧栏数据 ---------- */
+  const liveItems = (() => {
+    const gold = '#B26A00', blue = '#1565C0', green = '#2E7D32', purple = '#6A1B9A'
+    if (step === 0) {
+      return [
+        ['A 球电量 Q', `${ui.Q1} nC`, '#C62828', 'Q'],
+        ['B 球电量 q', `${ui.q} nC`, blue, 'q'],
+        ['电性', ui.sB > 0 ? '同种相斥' : '异种相吸', ui.sB > 0 ? '#C62828' : blue, '极性'],
+      ]
+    }
+    if (step === 1) {
+      return [
+        ['q', `${ui.q} nC`, blue, 'q'],
+        ['库仑力 F', `${uN(ui.F)} μN`, gold, 'F'],
+        ['偏角 θ', `${f2(ui.th)}°`, green, 'θ'],
+      ]
+    }
+    if (step === 2) {
+      return [
+        ['球心距 r', `${ui.rCm} cm`, blue, 'r'],
+        ['库仑力 F', `${uN(ui.F)} μN`, gold, 'F'],
+        ['偏角 θ', `${f2(ui.th)}°`, green, 'θ'],
+      ]
+    }
+    const kq = force(ui.Q1, ui.q, ui.rCm)
+    return [
+      ['kQ₁Q₂/r²', `${uN(kq)} μN`, gold, '公式'],
+      ['mg·tanθ', `${uN(kq)} μN`, purple, '偏角'],
+      ['结论', '两式吻合', green, '结论'],
+    ]
+  })()
+
+  const primaryLabel = running ? '演示中…' : done ? '↺ 再演示' : '▶ 演示'
+
   return (
     <SceneShell
       title="库仑定律探究"
       tab={tab}
-      onTabChange={(t) => { S.current.tab = t; S.current.compare = false; S.current.diy.graph = false; setTab(t); forceUpdate(n => n + 1) }}
+      onTabChange={changeTab}
+      onReset={resetAll}
       tab1Label="📊 实验演示"
       tab2Label="🔧 自己动手"
     >
-      <canvas ref={canvasRef} style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none', cursor: 'default' }} onMouseDown={handleMouseDown} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onDoubleClick={handleDoubleClick} onContextMenu={handleContextMenu} />
+      {tab === 1 ? (
+        <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
+          <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+            {compact && (
+              <div className="sh-step-rail" style={styles.railRow}>
+                {STEPS.map((item, i) => (
+                  <button
+                    key={item.short}
+                    type="button"
+                    data-step={i}
+                    style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
+                    {item.short}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  data-act="primary"
+                  style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
+                  disabled={running}
+                  onClick={primaryFn}
+                >
+                  {primaryLabel}
+                </button>
+              </div>
+            )}
+            <div style={styles.canvasWrap}>
+              <canvas
+                ref={canvasRef}
+                style={styles.canvasAbs}
+                onPointerDown={onCanvasDown}
+                onPointerMove={onCanvasMove}
+                onPointerUp={onCanvasUp}
+                onPointerCancel={onCanvasUp}
+                data-step={step}
+                data-t={t.toFixed(2)}
+                data-done={done ? '1' : '0'}
+                data-run={st.run ? '1' : '0'}
+                data-q1={ui.Q1}
+                data-q={ui.q}
+                data-r={ui.rCm}
+                data-force={uN(ui.F)}
+                data-theta={f2(ui.th)}
+                data-sign={ui.sB > 0 ? 'pos' : 'neg'}
+                data-status={readoutData(step, t, ui).status}
+              />
+            </div>
+          </div>
+
+          <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
+            <div style={styles.sideScroll}>
+              <div style={styles.panelHead}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14.5, whiteSpace: 'nowrap' } : { fontSize: 16.4, whiteSpace: 'nowrap' }) }}>{compact ? '库仑定律' : '⚡ 库仑定律探究（悬线偏角法）'}</div>
+                  <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 10, whiteSpace: 'nowrap' } : null) }}>{compact ? '静电场 · 库仑定律' : RIGHT_TIP}</div>
+                </div>
+                {!compact && <span style={styles.badge}>电学 · 实验课</span>}
+              </div>
+
+              {!compact && (
+                <div style={styles.stepRow}>
+                  {STEPS.map((item, i) => (
+                    <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                      {item.short}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div data-role="live" style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+                {liveItems.map(([k, v, color, short]) => (
+                  <div key={k} style={styles.liveItem}>
+                    <span style={compact ? { whiteSpace: 'nowrap', fontSize: 10.8 } : null}>{compact && short ? short : k}</span>
+                    <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 13.2, whiteSpace: 'normal', lineHeight: 1.35, wordBreak: 'break-word' }}>{v}</b>
+                  </div>
+                ))}
+              </div>
+              {ui.mana && (
+                <div style={styles.manualHint}>手动模式：已改电荷量 / 距离 / 电性（点「▶ 演示」或切换步骤恢复自动）</div>
+              )}
+
+              {!compact && (
+                <>
+                  <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                  <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                  <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+                </>
+              )}
+              <Section title="操作步骤" color="#2E7D32">
+                <ol style={styles.ol}>
+                  {LESSON.steps[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+                </ol>
+              </Section>
+              <Section title="注意事项" color="#C62828">
+                <ul style={styles.ul}>
+                  {LESSON.notes[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+                </ul>
+              </Section>
+              <Section title="实验结论" color="#E65100"><div><RichText text={LESSON.conclusion[step]} /></div></Section>
+            </div>
+
+            <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
+              <div style={styles.ctrlRow}>
+                <button type="button" data-ctrl="q" style={{ ...styles.ctrlBtn, ...(compact ? styles.ctrlBtnCompact : null) }} onClick={cycleQ}>q = {ui.q} nC</button>
+                <button type="button" data-ctrl="r" style={{ ...styles.ctrlBtn, ...(compact ? styles.ctrlBtnCompact : null) }} onClick={cycleR}>r = {ui.rCm} cm</button>
+                <button type="button" data-ctrl="q1" style={{ ...styles.ctrlBtn, ...(compact ? styles.ctrlBtnCompact : null) }} onClick={cycleQ1}>Q = {ui.Q1} nC</button>
+                <button type="button" data-ctrl="sign" style={{ ...styles.ctrlBtn, ...(ui.sB < 0 ? styles.ctrlOn : null), ...(compact ? styles.ctrlBtnCompact : null) }} onClick={toggleSign}>{ui.sB > 0 ? 'B 带同种电荷' : 'B 带异种电荷'}</button>
+              </div>
+              <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{compact ? FOOT_COMPACT : FOOT_FULL}</div>
+            </div>
+          </aside>
+        </div>
+      ) : (
+        <canvas
+          ref={canvasRef}
+          data-role="diy-canvas"
+          style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none', cursor: 'default' }}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onDoubleClick={() => {}}
+          onContextMenu={handleContextMenu}
+        />
+      )}
     </SceneShell>
   )
+}
+
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>
+        <span style={{ ...styles.sectionBar, background: color }} />
+        {title}
+      </div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
+
+/* ================================================================== */
+/* 样式（与 ElectromagneticInductionScene / HandGeneratorScene 同一套） */
+/* ================================================================== */
+const styles = {
+  workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
+  workspaceStack: { flexDirection: 'column' },
+  demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
+  canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#070D1A', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
+  railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
+  side: {
+    width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
+    background: 'linear-gradient(180deg, #FFFFFF 0%, #FAFCFE 100%)', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-8px 0 24px rgba(38,50,56,0.06)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
+  badge: { fontSize: 11, fontWeight: 700, color: '#6A1B9A', background: '#F3E5F5', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
+  stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
+  sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
+  sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
+  sectionBody: { fontSize: 13.5, lineHeight: 1.8, color: '#37474F', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 20 },
+  ul: { margin: 0, paddingLeft: 19 },
+  liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '11px 13px', marginTop: 2, marginBottom: 4 },
+  liveCardCompact: { gridTemplateColumns: 'repeat(3, 1fr)', padding: '7px 9px', gap: 6 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
+  manualHint: { fontSize: 12, fontWeight: 700, color: '#B26A00', margin: '2px 0 4px' },
+  railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
+  railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
+  railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EC,#FFEFD6)', color: '#E65100', borderRadius: 11, padding: '12px 10px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 10px rgba(251,140,0,0.16)', lineHeight: 1.45 },
+  busy: { opacity: 0.62, cursor: 'default' },
+  footNote: { marginTop: 8, fontSize: 11, lineHeight: 1.6, color: '#90A4AE', textAlign: 'left' },
+  ctrlRow: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginBottom: 7 },
+  ctrlBtn: { border: '1px solid #CFD8DC', background: '#F8FAFC', color: '#455A64', borderRadius: 8, padding: '4px 9px', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap', lineHeight: 1.3 },
+  ctrlBtnCompact: { padding: '3px 6px', fontSize: 10.2 },
+  ctrlOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100' },
 }

@@ -928,6 +928,8 @@ export const EXPERIMENT_CATALOG = [
     difficulty: 2,
     grade: '高二',
     tags: ['库仑定律', '点电荷', '控制变量', '悬线偏角法'],
+    objective: '探究库仑力与电量距离的关系',
+    book: '人教版必修三 第九章 静电场·第 2 节 库仑定律',
     examLevel: '★★★',
   },
   {
