@@ -376,75 +376,189 @@ export function drawProbeRod(ctx, g, p, { label = '', color = EFC.cyan, active =
   if (label) txt(ctx, label, x + 7, y - 37, { color: hexA('#E8F2FC', 0.9), fs: 7.8, weight: 800 })
 }
 
-/** 灵敏电流计（中央零点，±300 μA）：frac −1~1 为指针偏转比例 */
-export function drawGalvo(ctx, g, { frac = 0, label = '灵敏电流计' } = {}) {
+/* ── 灵敏电流计：直接借用 NB 原厂 1:1 实拍器件 ──
+ * 素材：D:\NB物理实验 原图集 iconsnewname/电流表_6.png 裁出的 fig/ammeter6_c.png
+ * （与电学 SVG 沙盒里那只 ammeter 是同一件器材、同一张图）。
+ * 画法照 electricSvgInstruments 的既定做法：**实拍机身打底 → 白盘矢量重绘盖住图里印死的
+ * 指针 → 自己画 −50..0..50 中央零位弧刻度 + 会动的红针**，这样既有照片的机壳/底座铭牌/
+ * 黑红接线柱，针又能跟着 Δφ 走。
+ * 几何全部按 256×256 原图逐像素实测（与 electricSvgInstruments 的 CZ 表同源）：
+ *   机壳 12..244 × 6..196、底座 4..252 × 196..248；白面 25,27–231,170；轴心 (128,164)；
+ *   刻度弧 r = 93 + 9·t²（t = |θ−270°| / 53°）；21 根齿 216.3°…324.2°，长齿=数字、间隔 10.78°；
+ *   数字半径 111~121.5；黑/红两柱 59.5 / 196.5 @ y194。
+ * 实物尺度：机壳宽 248 px ↔ 8.12 cm（2.32R），与 NB 真机约 84 mm 宽一致。
+ */
+const GALVO_ART = '/physics-lab/assets/equipment/fig/ammeter6_c.png?v=20261120f'
+const GALVO_IMG = (() => {
+  if (typeof window === 'undefined' || typeof window.Image !== 'function') return null
+  const im = new window.Image()
+  im.decoding = 'async'
+  im.src = GALVO_ART
+  return im
+})()
+const GZ = {
+  w: 248, h: 242, cx: 128, cy: 121,
+  face: [25, 27, 206, 143],
+  hub: [128, 164],
+  posts: [[59.5, 194], [196.5, 194]],
+}
+const GZ_TICKS = [
+  216.3, 221.0, 226.6, 231.7, 237.5, 242.6, 248.2, 253.6, 259.2, 264.6, 270.0,
+  275.6, 281.0, 286.8, 292.2, 297.8, 302.8, 308.5, 313.6, 319.3, 324.2,
+]
+const GZ_NUMS = [
+  ['50', 119], ['40', 116], ['30', 113.5], ['20', 112], ['10', 111], ['0', 111],
+  ['10', 111], ['20', 113], ['30', 114], ['40', 117.5], ['50', 121.5],
+]
+
+/** 电流计的屏幕几何（表体、两柱、针轴），供导线落点复用，避免场景里再算一遍 */
+export function galvoSolid(g) {
   const G = T2G.galvo
+  const k = (G.R * 2.32 * g.s) / GZ.w
   const cx = g.X(G.cx)
   const cy = g.Y(G.cy)
-  const R = G.R * g.s
+  const ox = cx - GZ.cx * k
+  const oy = cy - GZ.cy * k
+  return {
+    k, ox, oy, cx, cy,
+    hub: { x: ox + GZ.hub[0] * k, y: oy + GZ.hub[1] * k },
+    left: { x: ox + GZ.posts[0][0] * k, y: oy + GZ.posts[0][1] * k },
+    right: { x: ox + GZ.posts[1][0] * k, y: oy + GZ.posts[1][1] * k },
+    bottom: oy + GZ.h * k,
+  }
+}
+
+/** 灵敏电流计（NB 同款 1:1，中央零点 −50..0..50）：frac −1~1 为指针偏转比例 */
+export function drawGalvo(ctx, g, { frac = 0, label = '灵敏电流计' } = {}) {
+  const S = galvoSolid(g)
+  const { k, ox, oy } = S
+  const rad = (d) => (d * Math.PI) / 180
+  const PX = (x) => ox + x * k
+  const PY = (y) => oy + y * k
+  const hx = S.hub.x
+  const hy = S.hub.y
+  const arcR = (a) => (93 + 9 * Math.pow(Math.abs(a - 270) / 53, 2)) * k
+  const at = (a, r) => [hx + Math.cos(rad(a)) * r, hy + Math.sin(rad(a)) * r]
+  const ink = '#777c81'
+  const tickInk = '#6d7378'
+
   ctx.save()
-  // 外壳
-  const body = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R)
-  body.addColorStop(0, '#2A3543')
-  body.addColorStop(0.5, '#41505F')
-  body.addColorStop(1, '#232C38')
-  ctx.fillStyle = body
-  rr(ctx, cx - R * 1.16, cy - R * 1.1, R * 2.32, R * 2.2, 8)
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(200,220,240,0.35)'
-  ctx.lineWidth = 1.2
-  rr(ctx, cx - R * 1.16, cy - R * 1.1, R * 2.32, R * 2.2, 8)
-  ctx.stroke()
-  // 表盘
-  ctx.beginPath()
-  ctx.arc(cx, cy, R, Math.PI * 0.86, Math.PI * 0.14, true)
-  ctx.lineTo(cx, cy)
-  ctx.closePath()
-  const face = ctx.createLinearGradient(0, cy - R, 0, cy + R * 0.4)
-  face.addColorStop(0, '#F7FAFC')
-  face.addColorStop(1, '#DCE6EE')
-  ctx.fillStyle = face
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(40,60,80,0.5)'
-  ctx.lineWidth = 1
-  ctx.stroke()
-  // 刻度（中央零点，左右各 5 格）
-  ctx.strokeStyle = 'rgba(40,60,80,0.55)'
-  for (let i = -5; i <= 5; i += 1) {
-    const a = -Math.PI / 2 + (i / 5) * (Math.PI * 0.42)
-    const r0 = R * (i === 0 ? 0.72 : 0.8)
-    ctx.lineWidth = i === 0 ? 1.6 : 1
-    ctx.beginPath()
-    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0)
-    ctx.lineTo(cx + Math.cos(a) * R * 0.93, cy + Math.sin(a) * R * 0.93)
-    ctx.stroke()
-  }
-  txt(ctx, '0', cx, cy - R * 0.62, { color: '#37474F', fs: 7, weight: 800, align: 'center' })
-  txt(ctx, 'μA', cx, cy - R * 0.34, { color: '#78909C', fs: 6.6, weight: 700, align: 'center' })
-  // 指针
-  const a = -Math.PI / 2 + Math.max(-1, Math.min(1, frac)) * (Math.PI * 0.42)
-  ctx.strokeStyle = '#D0342C'
-  ctx.lineWidth = 1.8
-  ctx.beginPath()
-  ctx.moveTo(cx, cy + R * 0.42)
-  ctx.lineTo(cx + Math.cos(a) * R * 0.86, cy + Math.sin(a) * R * 0.86)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.arc(cx, cy + R * 0.42, 2.2, 0, Math.PI * 2)
-  ctx.fillStyle = '#37474F'
-  ctx.fill()
-  // 接线柱
-  for (const sx of [-1, 1]) {
-    ctx.beginPath()
-    ctx.arc(cx + sx * R * 0.72, cy + R * 1.0, 2.4, 0, Math.PI * 2)
-    ctx.fillStyle = sx < 0 ? '#C8D3DE' : '#E14B3C'
+  /* ① 实拍机身（黑壳 + 底座「−500~500」铭牌 + 黑/红接线柱 + 镀铬轴帽），原图直贴 */
+  const ready = GALVO_IMG && GALVO_IMG.complete && GALVO_IMG.naturalWidth > 0
+  if (ready) {
+    ctx.drawImage(GALVO_IMG, ox, oy, 256 * k, 256 * k)
+  } else {
+    // 首帧图还没解码完：同一轮廓的矢量黑壳顶一下，不闪空
+    ctx.fillStyle = '#242B34'
+    rr(ctx, PX(12), PY(6), 232 * k, 190 * k, 6 * k)
     ctx.fill()
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)'
-    ctx.lineWidth = 0.7
-    ctx.stroke()
+    ctx.fillStyle = '#1A2027'
+    rr(ctx, PX(4), PY(196), 248 * k, 52 * k, 5 * k)
+    ctx.fill()
   }
+
+  /* ② 白盘：盖住实拍图里印死的那根指针，再画自己的刻度与针 */
+  const [fx, fy, fw, fh] = GZ.face
+  const face = ctx.createLinearGradient(0, PY(fy), 0, PY(fy + fh))
+  face.addColorStop(0, '#FFFFFF')
+  face.addColorStop(0.62, '#FDFDFD')
+  face.addColorStop(1, '#F0F0EE')
+  ctx.fillStyle = face
+  ctx.beginPath()
+  rr(ctx, PX(fx), PY(fy), fw * k, fh * k, 2.5 * k)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(18,24,30,0.20)'
+  ctx.lineWidth = Math.max(0.6, 1.2 * k)
+  ctx.beginPath()
+  rr(ctx, PX(fx) + 0.4, PY(fy) + 0.4, fw * k - 0.8, fh * k - 0.8, 2.5 * k)
+  ctx.stroke()
+
+  /* ③ 刻度弧（抛物线拱，不共心）+ 21 根垂直于弧的齿 */
+  ctx.beginPath()
+  for (let i = 0; i <= 80; i += 1) {
+    const a = 215.8 + (324.6 - 215.8) * (i / 80)
+    const [x1, y1] = at(a, arcR(a))
+    if (i === 0) ctx.moveTo(x1, y1)
+    else ctx.lineTo(x1, y1)
+  }
+  ctx.strokeStyle = '#5a5f64'
+  ctx.lineWidth = Math.max(0.7, 1.9 * k)
+  ctx.lineJoin = 'round'
+  ctx.stroke()
+
+  GZ_TICKS.forEach((a, i) => {
+    const major = i % 2 === 0
+    const [q1x, q1y] = at(a - 1.2, arcR(a - 1.2))
+    const [q2x, q2y] = at(a + 1.2, arcR(a + 1.2))
+    let nx = -(q2y - q1y)
+    let ny = q2x - q1x
+    const L = Math.hypot(nx, ny) || 1
+    nx /= L
+    ny /= L
+    const [px0, py0] = at(a, arcR(a))
+    if (nx * (px0 - hx) + ny * (py0 - hy) < 0) { nx = -nx; ny = -ny }
+    const len = (major ? 9.8 : 5.5) * k
+    ctx.beginPath()
+    ctx.moveTo(px0, py0)
+    ctx.lineTo(px0 + nx * len, py0 + ny * len)
+    ctx.strokeStyle = major ? '#4b5056' : tickInk
+    ctx.lineWidth = Math.max(0.6, (major ? 2.2 : 1.7) * k)
+    ctx.stroke()
+  })
+
+  /* ④ 数字（字基线压在长齿上，随弧旋转）+ 两端「−」「+」+ 单位 mA */
+  const fs = Math.max(3.4, 12 * k)
+  ctx.fillStyle = ink
+  ctx.font = `500 ${fs.toFixed(1)}px ${FONT}`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  GZ_NUMS.forEach(([str, r], i) => {
+    const a = GZ_TICKS[i * 2] + (GZ_TICKS[i * 2] <= 270 ? 0.7 : -1.1)
+    const [tx, ty] = at(a, (r - 1.0) * k)
+    ctx.save()
+    ctx.translate(tx, ty)
+    ctx.rotate(rad(a + 90))
+    ctx.fillText(str, 0, 0)
+    ctx.restore()
+  })
+  ctx.font = `600 ${Math.max(3.4, 11 * k).toFixed(1)}px ${FONT}`
+  const [mx, my] = at(213.4, 94.6 * k)
+  ctx.fillText('−', mx, my)
+  const [px2, py2] = at(325.3, 93.6 * k)
+  ctx.fillText('+', px2, py2)
+  ctx.font = `400 ${Math.max(4.4, 28 * k).toFixed(1)}px ${FONT}`
+  ctx.fillStyle = '#969ba0'
+  ctx.fillText('mA', S.hub.x, hy - 38 * k)
+  ctx.fillStyle = '#5e6368'
+  ctx.fillRect(S.hub.x - 14 * k, hy - 25 * k, 28 * k, Math.max(0.6, 2.2 * k))
+
+  /* ⑤ 针：中央零点指向正上，左右各 52.5° 满偏（正 Δφ 向右偏） */
+  const ang = rad(270 + Math.max(-1, Math.min(1, frac)) * 52.5)
+  const LEN = 101 * k
+  ctx.strokeStyle = '#D01F24'
+  ctx.lineWidth = Math.max(1, 1.45 * k)
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(hx, hy)
+  ctx.lineTo(hx + Math.cos(ang) * LEN, hy + Math.sin(ang) * LEN)
+  ctx.stroke()
+  // 镀铬轴帽（原图是扁圆，不是正圆）
+  const hub = ctx.createRadialGradient(hx - 2 * k, hy - 3 * k, 0.5 * k, hx, hy, 10 * k)
+  hub.addColorStop(0, '#F2F4F5')
+  hub.addColorStop(0.62, '#CFD4D8')
+  hub.addColorStop(1, '#A3A9AF')
+  ctx.beginPath()
+  ctx.ellipse(hx, hy - 2.5 * k, 9.6 * k, 6.6 * k, 0, 0, Math.PI * 2)
+  ctx.fillStyle = hub
+  ctx.fill()
+  ctx.strokeStyle = '#7B8288'
+  ctx.lineWidth = Math.max(0.5, 1 * k)
+  ctx.stroke()
   ctx.restore()
-  txt(ctx, label, cx, cy + R * 1.42, { color: hexA('#C8D3DE', 0.9), fs: 7.6, weight: 800, align: 'center' })
+
+  if (label) {
+    txt(ctx, label, S.cx, S.bottom + 17, { color: hexA('#C8D3DE', 0.82), fs: 7.4, weight: 800, align: 'center' })
+  }
 }
 
 /** 6 V 电源（四节干电池组 + 两极接线柱） */

@@ -15,7 +15,7 @@ import {
   drawSpace, drawFieldFrame, drawChargeBall, drawFieldLines, drawProbe,
   drawCard, drawPill, drawTable, drawGraph, drawBanner, drawLegend, rr, txt, MONO,
   drawEquipRings, drawProbeV, drawPlateEquip, drawWorkPath,
-  drawBench, drawPaperBoard, drawCopperPost, drawProbeRod, drawGalvo, drawDc6,
+  drawBench, drawPaperBoard, drawCopperPost, drawProbeRod, drawGalvo, drawDc6, galvoSolid,
   drawLeadWire, drawPaperDots, drawPaperEquip, drawPaperFieldArcs, drawPaperVLabel,
   PAPER_C, T2G,
 } from './electricPotentialRig.js'
@@ -631,12 +631,9 @@ function drawT2(ctx, W, H, st) {
     drawProbeRod(ctx, g, { x: PAPER_C.x + refP.x, y: PAPER_C.y + refP.y }, { label: '基准', color: '#C8D3DE' })
     drawProbeRod(ctx, g, { x: PAPER_C.x + st.probe.x, y: PAPER_C.y + st.probe.y }, { label: '移动', color: EFC.amber, active: true })
     if (st.inst.meter && st.stage >= 2) {
-      const G = T2G.galvo
-      const cx = g.X(G.cx)
-      const cy = g.Y(G.cy)
-      const R = G.R * g.s
-      drawLeadWire(ctx, cx - R * 0.72, cy + R, g.X(PAPER_C.x + refP.x) + 4, g.Y(PAPER_C.y + refP.y) - 30, 'rgba(210,214,220,0.85)', { sag: 0.1 })
-      drawLeadWire(ctx, cx + R * 0.72, cy + R, g.X(PAPER_C.x + st.probe.x) + 4, g.Y(PAPER_C.y + st.probe.y) - 30, 'rgba(255,201,77,0.85)', { sag: 0.1 })
+      const GS = galvoSolid(g)
+      drawLeadWire(ctx, GS.left.x, GS.left.y - 1, g.X(PAPER_C.x + refP.x) + 4, g.Y(PAPER_C.y + refP.y) - 30, 'rgba(210,214,220,0.85)', { sag: 0.1 })
+      drawLeadWire(ctx, GS.right.x, GS.right.y - 1, g.X(PAPER_C.x + st.probe.x) + 4, g.Y(PAPER_C.y + st.probe.y) - 30, 'rgba(255,201,77,0.85)', { sag: 0.1 })
     }
   }
 
@@ -675,7 +672,7 @@ function drawT2(ctx, W, H, st) {
         color: 'rgba(198,218,240,0.7)', fs: 8.2, weight: 800, align: 'center',
       })
     }
-    if (!st.inst.meter) drawGhost(ctx, g, { x: T2G.galvo.cx, y: T2G.galvo.cy, w: 8.4, h: 8.6, label: '⑤ 电流计', round: 8 })
+    if (!st.inst.meter) drawGhost(ctx, g, { x: T2G.galvo.cx, y: T2G.galvo.cy, w: 8.2, h: 8.0, label: '⑤ 电流计', round: 8 })
     if (!st.inst.source) drawGhost(ctx, g, { x: T2G.src.cx, y: T2G.src.cy, w: T2G.src.w, h: T2G.src.h, label: '⑥ 电源', round: 5 })
   }
 
