@@ -297,13 +297,15 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'electricMotor',
     name: '电动机原理',
-    description: '通电线圈在磁场中受力转动，理解换向器的作用',
+    description: 'Tab1 四步暗场（轴截面图）：认识 5 件器材与构造 → 通电看转动（换向器每半圈换向一次）→ 拆掉换向器对比（线圈停在 θ = 90° 平衡位置）→ 改电流看转速（Rr 10 → 0 Ω：I 0.20 → 0.38 A、n 0.27 → 1.89 r/s）与换向（只反接电源或只对调磁极 ⇒ 反转）；Tab2 自己动手：1:1 实物（电动机、电池组、开关、电流表、电压表、滑动变阻器）自由接线，闭合开关转子转动、两柱对调就反转',
+    objective: '认识电动机原理与换向器的作用',
     category: 'electric',
     subCategory: '初中电学',
     difficulty: 2,
     grade: '九年级',
-    tags: ['电动机', '安培力', '换向器', '左手定则'],
+    tags: ['电动机', '安培力', '换向器', '平衡位置', '转速与转向', '左手定则'],
     examLevel: '★★',
+    book: '人教版九年级全一册 20.4 电动机',
   },
   {
     key: 'handGenerator',
