@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   K, MG, GAIN, THETA_DRAW_MAX, force, thetaDeg, thetaDrawDeg, uN,
-  Q_POINTS, R_POINTS, ratioOf, verdict,
+  Q_POINTS, R_POINTS, ratioOf, verdict, signedForce, routeErr,
 } from './coulombLawModel.js'
 
 describe('coulombLawModel · 库仑力', () => {
@@ -51,9 +51,23 @@ describe('coulombLawModel · 悬线偏角', () => {
     expect(thetaDrawDeg(60, 2, 10)).toBeCloseTo(4 * thetaDeg(60, 2, 10), 10)
   })
 
-  it('图示偏角封顶 52°：贴得很近也不会画到 90°', () => {
+  it('图示偏角封顶 40°：贴得很近也不会画到 90°', () => {
     expect(thetaDrawDeg(100, 6, 5)).toBe(THETA_DRAW_MAX)
     expect(thetaDrawDeg(100, 6, 5)).toBeLessThanOrEqual(THETA_DRAW_MAX)
+  })
+})
+
+describe('coulombLawModel · 互验与符号', () => {
+  it('signedForce：异种电荷取负（相吸），同种取正（相斥），大小相同', () => {
+    expect(signedForce(60, 6, 10)).toBeCloseTo(force(60, 6, 10), 12)
+    expect(signedForce(60, -6, 10)).toBeCloseTo(-force(60, 6, 10), 12)
+    expect(Math.abs(signedForce(60, -6, 10))).toBeCloseTo(Math.abs(signedForce(60, 6, 10)), 12)
+  })
+
+  it('routeErr：两条路线（kQq/r² 与 mg·tanθ）误差 < 1%', () => {
+    expect(routeErr(60, 2, 10)).toBeLessThan(1)
+    expect(routeErr(60, 6, 30)).toBeLessThan(1)
+    expect(routeErr(100, 8, 5)).toBeLessThan(1)
   })
 })
 

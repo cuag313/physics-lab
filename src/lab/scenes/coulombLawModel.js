@@ -11,7 +11,7 @@
  *
  * 为什么必须“放大偏角”：
  *   真实量级下 F 只有 10⁻⁴ N，θ 只有零点几度到几度 —— 肉眼看不见。
- *   本页把图示偏角按 GAIN = 4 线性放大（θ_draw = 4θ，最多画到 52°），
+ *   本页把图示偏角按 GAIN = 4 线性放大（θ_draw = 4θ，最多画到 40°），
  *   面板里的 θ、F 一律是**真实值**；小角度下 tanθ ≈ θ，所以放大后的图示偏角
  *   仍然与 F 成正比 —— 这正是“用偏角比较力的大小”的合法性来源。
  *   一旦把 θ（真实角）当成“正比于 F 的读数”直接写进结论就错了：tanθ 才正比于 F。
@@ -22,7 +22,7 @@ export const G = 9.8            // m/s²
 export const M = 5e-4           // kg，0.5 g 轻质小球
 export const MG = M * G         // 4.9e-3 N
 export const GAIN = 4           // 图示偏角放大倍数
-export const THETA_DRAW_MAX = 52 // 图示偏角上限（度），超过就画到 52° 并注明“已到画面上限”
+export const THETA_DRAW_MAX = 40 // 图示偏角上限（度）：悬线再偏就撞横杆夹扣/跑出画框
 
 /** A 球电量档（nC）—— 固定球，用电荷分布均匀的较大球体 */
 export const Q_A = [20, 40, 60, 80, 100]
@@ -88,3 +88,15 @@ export function ratioOf(qA_nC, qB_nC, r1, r2) {
 /** 有效数字格式（面板用） */
 export const f2 = (v) => v.toFixed(2)
 export const f3 = (v) => v.toFixed(3)
+
+/** 带符号的库仑力：q < 0（异种电荷）时返回负值，方向由调用方按“相吸”处理 */
+export function signedForce(qA_nC, qB_nC, r_cm) {
+  return (qB_nC < 0 ? -1 : 1) * force(qA_nC, Math.abs(qB_nC), r_cm)
+}
+
+/** 两条路线互验：公式值 vs 偏角反算值 mg·tanθ 的相对误差（%） */
+export function routeErr(qA_nC, qB_nC, r_cm) {
+  const f = force(qA_nC, Math.abs(qB_nC), r_cm)
+  const back = MG * Math.tan((thetaDeg(qA_nC, Math.abs(qB_nC), r_cm) * Math.PI) / 180)
+  return Math.abs((back - f) / f) * 100
+}

@@ -1,65 +1,65 @@
-# coulombLaw（库仑定律探究）· Tab2 开工体检记录
+# coulombLaw（库仑定律探究）· Tab2「自己动手」设计记录（重做版）
 
-- 项目 key：`coulombLaw`（catalog 名称「库仑定律探究」，高二 ★★★，tags：库仑定律 / 点电荷 / 控制变量 / 悬线偏角法）
-- 体检日期：2026-12-24
-- 体检范围：Tab2「🔧 自己动手」（**自绘 Canvas 三阶段：① 组装装置 ② 测量取点 ③ 作图验证**，不是 `BuilderSVG`）
-- 结论状态：**Tab2 原样保留（只做加法），阶段与交互一处未改**。本项 Tab1 整文件重写时曾误删 Tab2 复用的旧绘制助手（`drawStageBack` / `drawBench` / `drawRuler` / `drawForces` / `drawToast` / 9 参 `arrow` / 旧 `drawRig`），导致「自己动手」页 `drawStageBack is not defined` 全白；已按「原样搬运 + 只改名」恢复，并以 `scripts/qa-elec-coulomb.cjs` 三档实测通过（画布 1280×715 / 844×332 / 844×326，`ERRORS: none`）。
-- 共享件改动：**无**。`BuilderSVG.jsx` / `electricSvgInstruments.js` / `electricLab.js` 一行未动。
+- 项目 key：`coulombLaw`（catalog「库仑定律探究」，高二 ★★★）
+- 重做日期：2026-12-24
+- 本轮依据：用户指令「Tab2 参考抖音库仑实验视频 + NB / PhET / 帧理SVG + 电学以往特色重新设计；Tab1 也参考抖音优秀案例重样打造」。原浅色三阶段 Tab2（`renderDiyAssemble` / `renderDiyMeasure` / `drawDiyGraph`）已整段废弃，改为暗场写实 Canvas 三阶段。
+- 代码：`src/lab/scenes/CoulombLawScene.jsx`（场景 + 三阶段状态机）、`src/lab/scenes/coulombRig.js`（共享写实画法，与 Tab1 同一套几何）、`src/lab/scenes/coulombLawModel.js`（物理口径）。
+- 共享件（`BuilderSVG.jsx` / `electricSvgInstruments.js` / `electricLab.js`）：**一行未动**。
 
 ---
 
-## 0. Tab2 结构（自绘 Canvas，与本项目其他电学项的 BuilderSVG 不同）
+## 0. 为什么是「悬线偏角法」而不是扭秤
 
-| 阶段 | 入口函数 | 做什么 |
+抖音原链 `v.douyin.com/ECnL0u5aicA` 无法解析（image post），改以 `video_search` 取三条同题视频对标：
+
+| 来源 | 装置 | 取用点 |
 | --- | --- | --- |
-| ① 组装装置 | `renderDiyAssemble` + `drawDiyGhosts` / `drawDiyStand` / `drawDiySphereA` / `drawDiyBallB` / `drawDiyRuler` / `drawDiyIcon` / `drawDiyPalette` | 右侧器材栏 4 件（底座支架 / 带电球 A / 点电荷 B / 刻度尺），左键拖到虚位吸附，右键取回；四件齐了「开始测量」才亮 |
-| ② 测量取点 | `renderDiyMeasure` + `drawDiyPanel` | 面板给 r 滑块（10~36 cm）+ 记录按钮，最多记 4 组 (r, θ)；画布中央画装配好的装置与实时偏角 |
-| ③ 作图验证 | `drawDiyGraph` | 以 1/r² 为横轴做**过原点最小二乘**拟合，画数据点 + 拟合线 + 结论 |
+| 人教版必修三 9.2 演示（`7721324579129494835`） | 铁架台 + 丝线挂带电小球 + 固定球 | 主装置：铁架台 / 横杆印 cm 刻度 / 绝缘支柱托固定球 A / 丝线挂小球 B / 钢尺量 r / 量角器读 θ |
+| 库仑扭秤讲解（`7690978386361321649`、`7690883175630769442`） | 玻璃罩 + 银丝 + 配重 + 刻度盘 | Tab1 第 4 步「库仑扭秤（1785）」插图：扭转角比较力的大小 |
+| 1 分钟讲透库仑定律（`7699321786084707619`） | — | 结论行 `F = kQ₁Q₂/r²` 与两条路线互验的讲法 |
 
-- 复用底层：`diyGeom(W, H)` 给出组装区坐标；`diyInstall(type)` / `startDiyMeasure()` / `diyRebuild()` 三个状态机入口；指针判位靠画布缓存的 `canvas._R`（`getPos` 换算）。
-- 与本项 Tab1 共用同一个 `canvasRef`，靠 `tab === 1 ? <div flex><canvas/><aside/></div> : <canvas data-role="diy-canvas"/>` 条件挂载 —— **这是重写时最容易踩坑的一处**：两套渲染循环必须各自处理 `k = min(1, h/560)`（Tab2）与 `ecLayout` 变换（Tab1）。
+> 扭秤做 1:1 实物台的成本远高于课堂可操作性（银丝扭转不可量化），故 Tab2 用「悬线偏角法」：θ 可直接量、F = mg·tanθ 可算、F ∝ q 与 F ∝ 1/r² 都能一两步验证。
 
 ---
 
-## 1. 体检 6 条
+## 1. 三阶段（Tab2）
 
-| # | 检查项 | 结果 |
+| 阶段 | 画布 | 右侧操作 |
 | --- | --- | --- |
-| 1 | 四件器材齐全、名称与实物一致 | ✅ 底座支架（立杆 + 横杆，立在台面右侧）/ 带电球 A（大球，电荷分布在球表面）/ 点电荷 B（小球 + 绝缘细线，挂横杆上）/ 刻度尺（量两球心距 r） |
-| 2 | 四件齐了才能测量 | ✅ 计数 `0/4 → 4/4`，未齐时「还差 4 件：①②③④」提示 + 「四件齐了才能开始测量」 |
-| 3 | 右栏器材可拖可右键取回 | ✅ 拖拽吸附虚位、右键回栏，QA 切页后 `data-role="diy-canvas"` 存在且尺寸正常 |
-| 4 | 测量段读数与模型一致 | ✅ 读数走 `coulombInfo(s)`（与 Tab1 同一套 k / m / Q / q / r 口径），r 滑块 10~36 cm 连续 |
-| 5 | 作图段横轴用 1/r²、过原点拟合 | ✅ 过原点最小二乘 `F = k'·(1/r²)`，数据点 4 组，结论行给斜率与「过原点 ⇒ F ∝ 1/r²」 |
-| 6 | 三档无溢出、无 console 报错 | ✅ `qa-elec-coulomb.cjs d|ml|mp`：`overflow: ok`、`ERRORS: none` |
+| ① 组装装置 | 5 处虚线虚位（① 铁架台 ② 绝缘支柱 ③ 球 A ④ 球 B + 丝线 ⑤ 钢尺），已装件按写实画法落位 | 器材栏 5 件，点一下装、再点取下；`data-install="base|ins|a|b|ruler"`；未装齐时「开始测量」禁用 |
+| ② 测量取点 | 装配好的装置 + 实时 θ 弧 + 三力（F / mg / T）+ 钢尺虚线量 r + 顶部 θ / F / 电性 三枚药丸 | A 球电量 Q 档（20/40/60/80/100 nC）、q 档（2/4/6/8 nC）、r 滑杆（5~30 cm）、电性切换；「记录一组」写进记录表；「一键扫电量 / 一键扫距离」自动跑 4 组；「清空」 |
+| ③ 作图验证 | 左装置 + 右两张图（F–q、F–1/r²），都画过原点拟合线 | 记录表（# / Q / q / r / θ / F），底部结论横幅 `F ∝ q、F ∝ 1/r² ⇒ F = kQq/r²` |
+
+- 交互判位：`data-stage`、`data-role="diy-canvas"`、`canvas.dataset.{stage,inst,q,Q,r,force,theta,sign,recs}` 供 QA 直读。
+- 记录上限 12 组（同一 (Q,q,r,电性) 重复记录会覆盖，避免刷数据）。
 
 ---
 
-## 2. 本项对 Tab2 的唯一动作：恢复被误删的旧助手
+## 2. 物理口径（Tab1 / Tab2 唯一来源 `coulombLawModel.js`）
 
-重写 Tab1 时删掉了旧的浅色主题绘制助手，但 Tab2 的 `renderDiyAssemble` / `renderDiyMeasure` 仍在调用它们。恢复清单（**原文搬运，只改名**）：
-
-| 旧助手 | 处理 |
+| 量 | 取值 |
 | --- | --- |
-| `drawStageBack(ctx, G)` | 原样恢复（舞台渐变底 + 圆角描边） |
-| `drawBench(ctx, G)` | 原样恢复（台面 + 前沿厚度） |
-| `drawRuler(ctx, G, s, info, gm)` | 原样恢复（虚线标尺 + `r = … cm` 药丸） |
-| `drawForces(ctx, G, s, info, gm)` | 原样恢复（mg / T / F / F′ 四箭头 + θ 弧） |
-| `drawToast(ctx, W, H, s)` | 原样恢复（底部提示条） |
-| `arrow(ctx, x0,y0,x1,y1,color,width,label,labelColor,labelSize)` | 原样恢复（**9 参带白底标签版**，与 Tab1 新版 7 参箭头不同名） |
-| `drawRig(ctx, G, s, info, gm, opt)` | **改名 `drawRigLegacy`**，避免与 Tab1 新的 `drawRig(ctx, LG, ui)` 撞名；Tab2 调用点同步改 |
+| k | `9.0×10⁹ N·m²/C²` |
+| 小球质量 | `m = 0.5 g ⇒ mg = 4.9×10⁻³ N` |
+| 电量 | `Q_A ∈ {20,40,60,80,100} nC`、`q_B ∈ {2,4,6,8} nC` |
+| 球心距 | `r ∈ {5,10,15,20,25,30} cm`（滑杆 5~30 连续） |
+| 力 / 偏角 | `F = kQq/r²`、`θ = arctan(F/mg)` |
+| 样板 | 60 nC / 6 nC / 10 cm ⇒ `F = 324 μN`、`θ = 3.78°` |
+| 扫电量 | F = 108 / 216 / 324 / 432 μN，`F/q = 54 μN/nC` |
+| 扫距离 | F = 36 / 81 / 144 / 324 μN，`F·r² = 3.24 μN·m²` |
+| 作图 | 图示偏角 `= 4θ`（封顶 40°，`THETA_DRAW_MAX`），面板与记录表一律真实 θ |
 
-- Tab1 新箭头改名 `vecArrow`（7 参、无标签），两套箭头互不干扰。
-- 教训（已并入电学篇 §10 第 39 条）：**整文件重写含「复用旧画法」的项目时，先把旧助手整段切出来留档，再动手写新 Tab1**；`oxlint` 对「Tab2 分支里调用已删函数」只在运行时报 `ReferenceError`，静态检查查不出。
+- 自检：量程覆盖（θ 最大 40° 在量角器 0~90° 内、钢尺 30 cm 覆盖 r 5~30 cm）；θ 只在有静电力时非零；换电性只改方向不改大小；`F·r²`、`F/q` 恒定即控制变量成立。
 
 ---
 
-## 3. 三档实测（`node scripts/qa-elec-coulomb.cjs d|ml|mp`）
+## 3. 三档实测（`node scripts/qa-elec-coulomb2.cjs d|ml|mp|all`）
 
-| 档位 | 画布 | Tab2 切页 | 溢出 | 报错 |
+| 档位 | 画布 | Tab2 | 溢出 | 报错 |
 | --- | --- | --- | --- | --- |
-| desk 1280×800 | 1280×715 | ✅ | ok | none |
-| m-land 844×390 | 844×332 | ✅ | ok | none |
-| m-port 390×844 | 844×326（force-landscape） | ✅ | ok | none |
+| desk 1280×800 | 829×699 | stage 3 / inst 5/5 / recs 7 / F 324 μN / θ 3.78° | ok | none |
+| m-land 844×390 | 588×316 | stage 2 / inst 5/5 | ok | none |
+| m-port 390×844 | 588×310（force-landscape） | stage 2 / inst 5/5 | ok | none |
 
-- Tab2 页 `侧栏仍在=false`（正确：Tab2 是整幅自绘画布，不挂 `scene-side`）。
-- 遗留：Tab2 的「测量段」只给 r 滑块、没有 q 滑块（q 固定在 6 nC），要改需动 `drawDiyPanel` 的记录逻辑，本项按「Tab2 冻结」不动，记入 §5 加法清单。
+- 本轮修掉的运行期错误：`ghostSlots()` 用了 `rr` / `txt` 但场景文件未从 `coulombRig.js` 导入 ⇒ `ReferenceError: rr is not defined` 打断 rAF，画布停在旧帧（面板已 5/5、画布还显示 0/5）。教训：rig 里的绘图助手在场景文件里被新代码复用时，**必须显式进导入表**，oxlint 查不出运行期 `ReferenceError`。
+- 视觉返修：量角器 `protR 8 → 3.4 cm`（原来像半透明大圆盘压住横杆）、刻度改在横杆上方一侧并只标 0/30/60/90/120/150/180；第 1 步的 5 条引线全部撤掉，改「编号徽标 ①~⑤ + 顶部图例 chips」；球标签与力标签分画（A 球上方、B 球左上方、mg 在箭头右侧、F 值不再上画布，避免与 A 标签互压）；`drawGraph` 的 `note` 从「压拟合线」移到绘图区右下角；`F–1/r²` 表列改正为 `1/r²/(m⁻²)` = 11/25/44/100。
