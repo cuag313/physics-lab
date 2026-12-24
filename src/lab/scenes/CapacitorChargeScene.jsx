@@ -65,7 +65,7 @@ const LESSON = {
     '**④ 时间常数**：**τ = RC**；1τ 到 63.2%，5τ 到 99.3%，通常说「5τ 充满」。',
   ].join('\n'),
   apparatus:
-    'Tab1：6 V 电源、单刀双掷开关、电阻、1000 μF 电容器、电流计。Tab2：**6 V 蓄电池**（三格 2 V）、单刀双掷开关（NB 实拍双向闸刀，76 mm 银底板 + 三柱）、**电阻箱**（200 / 500 / 1000 Ω）、**电解电容 470 / 1000 / 2200 μF**、灵敏电流计（±50 mA 中央零点）、数字万用表（直流 20 V）。',
+    'Tab1：6 V 电源、单刀双掷开关、电阻、1000 μF 电容器、电流计。Tab2：**6 V 蓄电池**（三格 2 V）、单刀双掷开关（NB 实拍底座 76×17 mm：银底板 + 三柱，刀臂绕中柱摆三档）、**电阻箱**（200 / 500 / 1000 Ω）、**电解电容 470 / 1000 / 2200 μF**、灵敏电流计（±50 mA 中央零点）、数字万用表（直流 20 V）。',
   steps: [
     [
       '认清电路：电源、双掷开关、电阻、电容器、电流计各在哪。',
@@ -494,7 +494,7 @@ function drawStage4(ctx, W, H, st, ui) {
 /* ==================== Tab2 实物台 ==================== */
 const T2_ITEMS = [
   { key: 'src', name: '6 V 蓄电池', desc: '三格铅蓄电池（2 V×3）' },
-  { key: 'sw', name: '单刀双掷开关', desc: 'NB 实拍双向闸刀（76 mm 银底板），1 充电 / 2 放电' },
+  { key: 'sw', name: '单刀双掷开关', desc: 'NB 实拍底座 76×17 mm，刀臂绕中柱摆 1/中/2 三档' },
   { key: 'box', name: '电阻箱', desc: '200 / 500 / 1000 Ω' },
   { key: 'cap', name: '电解电容器', desc: '470 / 1000 / 2200 μF，25 V' },
   { key: 'galvo', name: '灵敏电流计', desc: '中央零点 ±50 mA' },
@@ -631,7 +631,7 @@ function drawT2(ctx, W, H, st) {
       color: EFC.ink, fs: 8.8,
     })
   } else if (st.phase === 'idle') {
-    drawPill(ctx, 0, stage.bot - 6, '扳开关到 1 充电、2 放电', { color: EFC.ink, fs: 8.8 })
+    drawPill(ctx, 0, stage.bot - 6, '点开关或按下方按钮扳到 1 充电、2 放电', { color: EFC.ink, fs: 8.8 })
   }
   return { uNow, iNow, frac, tau, settled: st.tms >= 5 * tau - 1e-9 }
 }
@@ -842,7 +842,7 @@ export default function CapacitorChargeScene() {
     const cnt = Object.values(cur.inst).filter(Boolean).length
     if (cnt === T2_ITEMS.length && cur.stage === 1) {
       cur.stage = 2
-      cur.msg = '器材齐了：扳开关到 1 充电、到 2 放电'
+      cur.msg = '器材齐了：点台面上的开关（或下方按钮）扳到 1 充电'
       ding('ok')
     } else {
       ding(cur.inst[key] ? 'ok' : 'warn')
@@ -854,7 +854,7 @@ export default function CapacitorChargeScene() {
   function setStage(n) {
     const cur = S.current
     cur.stage = n
-    cur.msg = n === 2 ? '扳开关到 1 充电、2 放电，看指针与读数' : '换 R、换 C 各做一遍，记录 τ'
+    cur.msg = n === 2 ? '点开关扳到 1 充电、2 放电，看指针与读数' : '换 R、换 C 各做一遍，记录 τ'
     lastKey.current = ''
     ding('ok')
     bump((v) => v + 1)
@@ -897,6 +897,26 @@ export default function CapacitorChargeScene() {
     cur.msg = '开关回到中位，电容器保持当前电荷（理想电容器不漏电）'
     lastKey.current = ''
     bump((v) => v + 1)
+  }
+
+  /* 直接点台面上的开关本体：中位 → ① 充电 → ② 放电 → 中位 循环 */
+  function tapSwitch(e) {
+    const canvas = canvasRef.current
+    const cur = S.current
+    if (!canvas || cur.tab !== 2) return
+    if (Object.values(cur.inst).filter(Boolean).length < T2_ITEMS.length) return
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const L = efLayout(rect.width, rect.height)
+    const sx = (e.clientX - rect.left - rect.width / 2) / L.k
+    const sy = (e.clientY - rect.top - rect.height / 2) / L.k
+    const SS = spdtSolid(efGeom(efStage(L, { top: 54, bot: 30 }), { cw: 50, ch: 30 }))
+    /* 命中区外扩 8%：手机上刀臂/底板都能点到 */
+    const pad = SS.w * 0.08
+    if (sx < SS.x0 - pad || sx > SS.x1 + pad || sy < SS.y0 - pad || sy > SS.y1 + pad) return
+    if (!cur.closed) flip(0)
+    else if (cur.pos === 0) flip(1)
+    else resetSwitch()
   }
 
   function nextRC(which) {
@@ -1000,6 +1020,7 @@ export default function CapacitorChargeScene() {
                 ref={canvasRef}
                 data-role="diy-canvas"
                 style={{ ...styles.canvasAbs, touchAction: 'none' }}
+                onPointerDown={tapSwitch}
                 data-stage={st.stage}
                 data-inst={cnt}
                 data-switch={st.pos}
@@ -1057,7 +1078,7 @@ export default function CapacitorChargeScene() {
 
               {st.stage >= 2 && (
                 <>
-                  <div style={styles.subTitle}>单刀双掷开关（扳到哪一档）</div>
+                  <div style={styles.subTitle}>单刀双掷开关（点开关本体或按下面按钮）</div>
                   <div style={styles.ctrlRow}>
                     <button type="button" data-flip="0" style={{ ...styles.ctrlBtn, ...(st.pos === 0 && st.phase === 'charge' ? styles.ctrlOn : null) }} onClick={() => flip(0)}>
                       1 充电

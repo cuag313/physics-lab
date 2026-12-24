@@ -40,7 +40,7 @@ export const CCF = {
   sub: 'rgba(198,218,240,0.72)',
 }
 
-const FIG_V = '20261224b'
+const FIG_V = '20261224c'
 const IMG = (name) => {
   if (typeof window === 'undefined' || typeof window.Image !== 'function') return null
   const im = new window.Image()
@@ -52,15 +52,21 @@ const ACCUM_IMG = IMG('accumulator_c')
 const GALVO_IMG = IMG('ammeter6_c')
 const RESBOX_IMG = IMG('resbox_c')
 const MULTI_IMG = IMG('multimeter_c')
-/* NB 图集「双向开关」实拍件（原 512×128，裁透明边后 368×116）：银底板 + 三个接线柱
-   （左黑 / 中红 / 右黑）+ 两片银刀座 + 顶部铜刀（刀头黑胶木柄） */
-const SW_IMG = IMG('switch_spdt_c')
-const SW_AR = 368 / 116
-/* 实拍件上的柱位（按 368×116 照片实测回推，比例 0.01 = 1%） */
+/* NB 图集「双向开关」实拍件：只取**底座**（银底板 + 三片刀座 + 三个接线柱，左黑/中红/右黑），
+   原图顶部那把平放的刀片不用 —— 实物的刀臂是绕中柱摆动的，贴死一张平放图会让三个档位
+   长得一模一样（也画不出中位）。刀臂改为矢量件，钢色/黑柄直接从照片取色。
+   原 512×128 → 去刀片后 364×83。 */
+const SW_IMG = IMG('switch_spdt_base')
+const SW_AR = 364 / 83
+/* 底座实拍件上的关键位（按 364×83 照片逐像素实测，比例 0.01 = 1%） */
 const SW_P = {
-  l: { x: 0.095, y: 0.733 },   // 左黑柱 = 掷点 ②（放电）
-  c: { x: 0.448, y: 0.759 },   // 中红柱 = 公共端（接电源 +）
-  r: { x: 0.937, y: 0.741 },   // 右黑柱 = 掷点 ①（充电）
+  l: { x: 0.104, y: 0.506 },   // 左黑柱 = 掷点 ②（放电）接线柱
+  c: { x: 0.434, y: 0.506 },   // 中红柱 = 公共端（接电源 +）
+  r: { x: 0.929, y: 0.506 },   // 右黑柱 = 掷点 ①（充电）接线柱
+  /* 三片刀座的顶（刀尖落点） */
+  hl: { x: 0.188, y: 0.012 },
+  hc: { x: 0.512, y: 0.012 },
+  hr: { x: 0.845, y: 0.012 },
 }
 
 const ready = (im) => !!im && im.complete && im.naturalWidth > 0
@@ -71,7 +77,7 @@ const ready = (im) => !!im && im.complete && im.naturalWidth > 0
 export const T2 = {
   bench: { x0: -23, x1: 23, y0: -9.6, y1: 11.2 },
   src: { cx: -18.6, cy: 1.6, w: 9.0, h: 9.26 },     // 6 V 蓄电池（机壳 90 mm 宽）
-  sw: { cx: -9.9, cy: 1.2, w: 7.6, h: 4.0 },       // 单刀双掷开关（76×24 mm 银底板实拍件，占位盒 76×40 mm）
+  sw: { cx: -9.9, cy: 1.2, w: 7.6, h: 4.0 },       // 单刀双掷开关（NB 实拍底座 76×17 mm，占位盒 76×40 mm 容刀臂抬起）
   box: { cx: -3.0, cy: 6.4, w: 4.7, h: 5.9 },      // 电阻箱（47×59 mm 面板，1:1）
   cap: { cx: 4.4, cy: 1.2 },                       // 电解电容（立放，底部圆心在 cy）
   galvo: { cx: 11.4, cy: 2.4, R: 3.1 },            // 灵敏电流计（机身 8.12 cm 宽）
@@ -504,7 +510,7 @@ export function drawCap(ctx, g, { Cmu = 1000, label = '' } = {}) {
 }
 
 /* ==================================================================== */
-/*  单刀双掷开关（NB 图集无此件 → 64×40 mm 胶木底座 + 铜刀 1:1 写实）     */
+/*  单刀双掷开关（NB 图集「双向开关」底座实拍件 + 绕中柱摆动的矢量刀臂）  */
 /* ==================================================================== */
 export function spdtSolid(g) {
   const S = T2.sw
@@ -512,7 +518,7 @@ export function spdtSolid(g) {
   const h = S.h * g.s
   const x = g.X(S.cx - S.w / 2)
   const y = g.Y(S.cy + S.h / 2)
-  /* 实拍件按原图比例贴在占位盒底部（相机底座落台面），盒仍留 64×40 mm 供虚位框用 */
+  /* 底座实拍件按原图比例贴在占位盒底部（底板落台面），盒仍留 76×40 mm 供虚位框/刀臂使用 */
   const iw = w
   const ih = w / SW_AR
   const ix = x
@@ -525,91 +531,137 @@ export function spdtSolid(g) {
     com: { x: PX(SW_P.c), y: PY(SW_P.c) },      // 公共端（红柱）→ 接电源 +
     t1: { x: PX(SW_P.r), y: PY(SW_P.r) },       // 掷点 ① 右黑柱 → 接电阻箱（充电）
     t2: { x: PX(SW_P.l), y: PY(SW_P.l) },       // 掷点 ② 左黑柱 → 接放电回路
+    piv: { x: PX(SW_P.hc), y: PY(SW_P.hc) },    // 刀臂转轴 = 中间那片刀座顶
+    hit1: { x: PX(SW_P.hr), y: PY(SW_P.hr) },   // ① 刀尖落点（右刀座顶）
+    hit2: { x: PX(SW_P.hl), y: PY(SW_P.hl) },   // ② 刀尖落点（左刀座顶）
     cx: x + w / 2,
   }
 }
 
 /**
- * 单刀双掷开关（NB 图集「双向开关」1:1 实拍件）
- * pos=0 掷向 ① 充电（刀在右）、pos=1 掷向 ② 放电（镜像，刀在左）；
- * closed=false 时实拍件压暗 + 矢量竖刀（刀在中间，等于断开）。
+ * 单刀双掷开关：底座用 NB 图集实拍件，刀臂是矢量件、绕中间刀座摆动。
+ * pos=0 掷向 ①（充电，刀臂落右）、pos=1 掷向 ②（放电，刀臂落左）；
+ * closed=false 为**中位**：刀臂抬起到约 62°，两侧刀座都不接触（真正断开）。
  */
 export function drawSpdt(ctx, g, { pos = 0, closed = false, label = '单刀双掷开关' } = {}) {
   const S = spdtSolid(g)
   const I = S.im
+  const P = S.piv
   ctx.save()
 
+  /* ---- 底座 ---- */
   if (ready(SW_IMG)) {
-    ctx.save()
-    if (closed && pos === 0) {
-      /* 镜像：刀甩到右侧掷点 ①（充电） */
-      ctx.translate(I.x + I.w, I.y)
-      ctx.scale(-1, 1)
-      ctx.drawImage(SW_IMG, 0, 0, I.w, I.h)
-      ctx.restore()
-    } else {
-      if (!closed) ctx.globalAlpha = 0.55
-      ctx.drawImage(SW_IMG, I.x, I.y, I.w, I.h)
-      ctx.restore()
-      if (!closed) {
-        /* 中位：实拍件压暗后补一根竖刀，表示刀在两掷点之间（断开） */
-        ctx.globalAlpha = 0.9
-        const px = S.com.x
-        const py = S.com.y
-        const len = I.h * 0.62
-        ctx.strokeStyle = '#D7DEE6'
-        ctx.lineWidth = Math.max(2.2, I.h * 0.11)
-        ctx.lineCap = 'round'
-        ctx.beginPath()
-        ctx.moveTo(px, py - 2)
-        ctx.lineTo(px, py - 2 - len)
-        ctx.stroke()
-        ctx.strokeStyle = '#2A2E33'
-        ctx.lineWidth = Math.max(3.0, I.h * 0.16)
-        ctx.beginPath()
-        ctx.moveTo(px, py - 2 - len * 0.72)
-        ctx.lineTo(px, py - 2 - len)
-        ctx.stroke()
-        ctx.globalAlpha = 1
-      }
-    }
+    ctx.drawImage(SW_IMG, I.x, I.y, I.w, I.h)
   } else {
-    /* 首帧兜底：同轮廓矢量（银底板 + 三柱 + 铜刀） */
-    const base = ctx.createLinearGradient(0, I.y + I.h * 0.62, 0, I.y + I.h)
-    base.addColorStop(0, '#E3E7EC')
-    base.addColorStop(0.5, '#B9C0C8')
-    base.addColorStop(1, '#7E868F')
+    /* 首帧兜底：同轮廓矢量底座（银底板 + 三柱 + 三刀座），比例照照片 */
+    const base = ctx.createLinearGradient(0, I.y + I.h * 0.55, 0, I.y + I.h)
+    base.addColorStop(0, '#EEF1F4')
+    base.addColorStop(0.55, '#CBD2D9')
+    base.addColorStop(1, '#8E979F')
     ctx.fillStyle = base
-    rr(ctx, I.x, I.y + I.h * 0.62, I.w, I.h * 0.38, Math.max(2, I.h * 0.05))
+    rr(ctx, I.x, I.y + I.h * 0.52, I.w, I.h * 0.48, Math.max(2, I.h * 0.05))
     ctx.fill()
-    const post = (p, cap) => {
-      const r = Math.max(2.2, I.h * 0.10)
+    /* 三片刀座 */
+    ;[SW_P.hl, SW_P.hc, SW_P.hr].forEach((p) => {
+      const sx = I.x + I.w * p.x
+      const bw = I.w * 0.048
+      const gd = ctx.createLinearGradient(sx - bw / 2, 0, sx + bw / 2, 0)
+      gd.addColorStop(0, '#C9D1D9')
+      gd.addColorStop(0.45, '#F2F5F8')
+      gd.addColorStop(1, '#9AA3AC')
+      ctx.fillStyle = gd
+      ctx.fillRect(sx - bw / 2, I.y, bw, I.h * 0.52)
+    })
+    /* 三只接线柱 */
+    const post = (p, fill) => {
+      const px = I.x + I.w * p.x
+      const py = I.y + I.h * p.y
+      const r = Math.max(2.2, I.h * 0.115)
       ctx.beginPath()
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2)
-      ctx.fillStyle = cap
+      ctx.arc(px, py, r, 0, Math.PI * 2)
+      ctx.fillStyle = fill
       ctx.fill()
-      ctx.strokeStyle = 'rgba(0,0,0,0.35)'
+      ctx.strokeStyle = 'rgba(0,0,0,0.4)'
       ctx.lineWidth = 0.7
       ctx.stroke()
     }
-    post(S.t2, '#23272B')
-    post(S.com, '#C0392B')
-    post(S.t1, '#23272B')
-    const target = pos === 0 ? S.t1 : S.t2
-    const ang = Math.atan2(target.y - S.com.y, target.x - S.com.x)
-    const full = Math.hypot(target.x - S.com.x, target.y - S.com.y) * 0.86
-    const len = closed ? full : full * 0.55
-    ctx.strokeStyle = '#D9AE62'
-    ctx.lineWidth = Math.max(2.0, I.h * 0.09)
-    ctx.lineCap = 'round'
-    ctx.beginPath()
-    ctx.moveTo(S.com.x, S.com.y)
-    ctx.lineTo(S.com.x + Math.cos(ang) * len, S.com.y + Math.sin(ang) * len)
-    ctx.stroke()
+    post(SW_P.l, '#2A2D31')
+    post(SW_P.c, '#8E2410')
+    post(SW_P.r, '#2A2D31')
   }
 
+  /* ---- 刀臂（照片里就是：刀片从中柱伸出、黑胶木握柄压在转轴这一头，刀尖探出刀座） ---- */
+  const tgt = pos === 0 ? S.hit1 : S.hit2
+  const L = P.x - I.x                                        // 刀长 = 转轴到底板边（照照片比例）
+  const th = Math.max(3.4, I.h * 0.28)                         // 刀身厚（照照片 28/83 ≈ 34% 底板高）
+  const ang = closed ? Math.atan2(tgt.y - P.y, tgt.x - P.x) : -1.08   // 中位约 62° 抬起
+  ctx.save()
+  ctx.translate(P.x, P.y)
+  ctx.rotate(ang)
+
+  /* 落在台面上的投影 */
+  ctx.fillStyle = 'rgba(0,0,0,0.32)'
+  rr(ctx, 1, -th * 0.5 + Math.max(1.4, th * 0.45), L, th, th * 0.5)
+  ctx.fill()
+  /* 钢刀身 */
+  const bg = ctx.createLinearGradient(0, -th * 0.5, 0, th * 0.5)
+  bg.addColorStop(0, '#F4F6F9')
+  bg.addColorStop(0.45, '#D3DAE2')
+  bg.addColorStop(1, '#8C96A1')
+  ctx.fillStyle = bg
+  rr(ctx, 0, -th * 0.5, L, th, th * 0.48)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(74,84,96,0.6)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  /* 刃口高光 */
+  ctx.fillStyle = 'rgba(255,255,255,0.64)'
+  rr(ctx, L * 0.2, -th * 0.32, Math.max(2, L * 0.5), Math.max(0.8, th * 0.18), th * 0.09)
+  ctx.fill()
+  /* 黑胶木握柄：压在转轴这一头（照片 50/216 ≈ 23%），颜色 #23262A */
+  const hl = Math.max(th * 1.7, L * 0.24)
+  const hw = th * 1.18
+  const hg = ctx.createLinearGradient(0, -hw * 0.5, 0, hw * 0.5)
+  hg.addColorStop(0, '#3B4046')
+  hg.addColorStop(0.45, '#23262A')
+  hg.addColorStop(1, '#14171A')
+  ctx.fillStyle = hg
+  rr(ctx, -th * 0.4, -hw * 0.5, hl, hw, hw * 0.4)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)'
+  ctx.lineWidth = 0.7
+  ctx.stroke()
+  /* 柄上细高光 */
+  ctx.fillStyle = 'rgba(255,255,255,0.15)'
+  rr(ctx, th * 0.9, -hw * 0.32, Math.max(2, hl * 0.5), Math.max(0.7, hw * 0.15), hw * 0.07)
+  ctx.fill()
+  ctx.restore()
+
+  /* 把刀座口的照片压回刀臂上：刀是“插/夹”在刀座里的，不是拱在上面的 */
+  const clip = (f0, f1) => {
+    if (!ready(SW_IMG)) return
+    const sw = SW_IMG.naturalWidth
+    const shh = SW_IMG.naturalHeight
+    ctx.drawImage(
+      SW_IMG,
+      f0 * sw, 0, (f1 - f0) * sw, shh * 0.185,
+      I.x + I.w * f0, I.y, I.w * (f1 - f0), I.h * 0.185,
+    )
+  }
+  clip(0.4835, 0.5302)
+  if (closed) clip(pos === 0 ? 0.8159 : 0.1593, pos === 0 ? 0.8626 : 0.2060)
+
+  /* 转轴压片：让刀臂看得出是“装在中柱上”的 */
+  ctx.beginPath()
+  ctx.arc(P.x, P.y + I.h * 0.03, Math.max(1.5, th * 0.34), 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(222,229,236,0.92)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(70,80,92,0.85)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+
   /* 掷点标注：① / ② 小圈号（右侧器材区已写「1 充电 / 2 放电」，台面只留编号避免压线） */
-  const fs = Math.max(7.2, Math.min(9.2, I.h * 0.42))
+  const fs = Math.max(7.2, Math.min(9.2, I.h * 0.5))
   txt(ctx, '①', S.t1.x, I.y - 5, {
     color: pos === 0 && closed ? '#FF9F80' : CCF.sub, fs, weight: 900, align: 'center',
   })
