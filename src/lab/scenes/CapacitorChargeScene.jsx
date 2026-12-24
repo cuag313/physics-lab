@@ -65,7 +65,7 @@ const LESSON = {
     '**④ 时间常数**：**τ = RC**；1τ 到 63.2%，5τ 到 99.3%，通常说「5τ 充满」。',
   ].join('\n'),
   apparatus:
-    'Tab1：6 V 电源、单刀双掷开关、电阻、1000 μF 电容器、电流计。Tab2：**6 V 蓄电池**（三格 2 V）、单刀双掷开关（64×40 mm）、**电阻箱**（200 / 500 / 1000 Ω）、**电解电容 470 / 1000 / 2200 μF**、灵敏电流计（±50 mA 中央零点）、数字万用表（直流 20 V）。',
+    'Tab1：6 V 电源、单刀双掷开关、电阻、1000 μF 电容器、电流计。Tab2：**6 V 蓄电池**（三格 2 V）、单刀双掷开关（NB 实拍双向闸刀，76 mm 银底板 + 三柱）、**电阻箱**（200 / 500 / 1000 Ω）、**电解电容 470 / 1000 / 2200 μF**、灵敏电流计（±50 mA 中央零点）、数字万用表（直流 20 V）。',
   steps: [
     [
       '认清电路：电源、双掷开关、电阻、电容器、电流计各在哪。',
@@ -494,7 +494,7 @@ function drawStage4(ctx, W, H, st, ui) {
 /* ==================== Tab2 实物台 ==================== */
 const T2_ITEMS = [
   { key: 'src', name: '6 V 蓄电池', desc: '三格铅蓄电池（2 V×3）' },
-  { key: 'sw', name: '单刀双掷开关', desc: '64×40 mm，1 充电 / 2 放电' },
+  { key: 'sw', name: '单刀双掷开关', desc: 'NB 实拍双向闸刀（76 mm 银底板），1 充电 / 2 放电' },
   { key: 'box', name: '电阻箱', desc: '200 / 500 / 1000 Ω' },
   { key: 'cap', name: '电解电容器', desc: '470 / 1000 / 2200 μF，25 V' },
   { key: 'galvo', name: '灵敏电流计', desc: '中央零点 ±50 mA' },
@@ -537,10 +537,12 @@ function drawT2(ctx, W, H, st) {
 
   /* 导线（先画，压在器材下面） */
   if (inst.src && inst.sw) {
-    drawLead(ctx, AS.pos.x, AS.pos.y - 1, SS.com.x - 3, SS.com.y, 'rgba(220,90,70,0.92)', { sag: 0.16, w: 1.9 })
+    // 电源 + → 沿电池右侧下到开关左端，再从底板后侧进公共端（红柱）
+    drawRoute(ctx, [[AS.pos.x, AS.pos.y - 1], P(-14.35, 5.6), P(-14.35, -0.55), P(SS.com.x / g.s, -0.55), [SS.com.x, SS.com.y]], 'rgba(220,90,70,0.92)', { w: 1.9, round: 6 })
   }
   if (inst.sw && inst.box) {
-    drawRoute(ctx, [P(-10.94, 2.0), P(-10.94, 4.0), P(BS.left.x / g.s - 0, 4.0), [BS.left.x, BS.left.y - 3]], 'rgba(220,90,70,0.92)', { w: 1.9 })
+    // 充电支路：开关右黑柱（掷点 ①）→ 绕到台面上沿 → 电阻箱左柱
+    drawRoute(ctx, [[SS.t1.x, SS.t1.y], P(SS.t1.x / g.s, 3.3), P(BS.left.x / g.s, 3.3), [BS.left.x, BS.left.y - 3]], 'rgba(220,90,70,0.92)', { w: 1.9 })
   }
   if (inst.box && inst.cap) {
     drawRoute(ctx, [[BS.right.x, BS.right.y - 3], P(-1.6, 3.4), P(1.4, 3.4), [CS.pos.x, CS.pos.y + 2]], 'rgba(220,90,70,0.92)', { w: 1.9 })
@@ -551,9 +553,9 @@ function drawT2(ctx, W, H, st) {
   if (inst.galvo && inst.src) {
     drawRoute(ctx, [[GS.right.x + 2, GS.right.y], P(16.0, -1.2), P(-22.0, -1.2), P(-22.0, 6.4), [AS.neg.x, AS.neg.y - 1]], 'rgba(70,110,180,0.92)', { w: 1.9 })
     if (inst.sw) {
-      // 放电支路：开关掷点 2 接在「电流计 → 电源 −」这条回路上
-      drawRoute(ctx, [P(-10.94, -1.6), P(-10.94, -1.2), P(-6.0, -1.2)], 'rgba(70,110,180,0.92)', { w: 1.9 })
-      drawJunction(ctx, g.X(-6.0), g.Y(-1.2), 'rgba(70,110,180,0.95)')
+      // 放电支路：开关左黑柱（掷点 ②）直接落到「电流计 → 电源 −」这条干线上
+      drawLead(ctx, SS.t2.x, SS.t2.y + 2, SS.t2.x, g.Y(-1.2), 'rgba(70,110,180,0.92)', { sag: 0, w: 1.9 })
+      drawJunction(ctx, SS.t2.x, g.Y(-1.2), 'rgba(70,110,180,0.95)')
     }
   }
   if (inst.meter && inst.cap) {

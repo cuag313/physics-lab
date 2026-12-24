@@ -40,7 +40,7 @@ export const CCF = {
   sub: 'rgba(198,218,240,0.72)',
 }
 
-const FIG_V = '20261224a'
+const FIG_V = '20261224b'
 const IMG = (name) => {
   if (typeof window === 'undefined' || typeof window.Image !== 'function') return null
   const im = new window.Image()
@@ -52,6 +52,16 @@ const ACCUM_IMG = IMG('accumulator_c')
 const GALVO_IMG = IMG('ammeter6_c')
 const RESBOX_IMG = IMG('resbox_c')
 const MULTI_IMG = IMG('multimeter_c')
+/* NB 图集「双向开关」实拍件（原 512×128，裁透明边后 368×116）：银底板 + 三个接线柱
+   （左黑 / 中红 / 右黑）+ 两片银刀座 + 顶部铜刀（刀头黑胶木柄） */
+const SW_IMG = IMG('switch_spdt_c')
+const SW_AR = 368 / 116
+/* 实拍件上的柱位（按 368×116 照片实测回推，比例 0.01 = 1%） */
+const SW_P = {
+  l: { x: 0.095, y: 0.733 },   // 左黑柱 = 掷点 ②（放电）
+  c: { x: 0.448, y: 0.759 },   // 中红柱 = 公共端（接电源 +）
+  r: { x: 0.937, y: 0.741 },   // 右黑柱 = 掷点 ①（充电）
+}
 
 const ready = (im) => !!im && im.complete && im.naturalWidth > 0
 
@@ -61,7 +71,7 @@ const ready = (im) => !!im && im.complete && im.naturalWidth > 0
 export const T2 = {
   bench: { x0: -23, x1: 23, y0: -9.6, y1: 11.2 },
   src: { cx: -18.6, cy: 1.6, w: 9.0, h: 9.26 },     // 6 V 蓄电池（机壳 90 mm 宽）
-  sw: { cx: -10.6, cy: 1.2, w: 6.4, h: 4.0 },      // 单刀双掷开关（64×40 mm）
+  sw: { cx: -9.9, cy: 1.2, w: 7.6, h: 4.0 },       // 单刀双掷开关（76×24 mm 银底板实拍件，占位盒 76×40 mm）
   box: { cx: -3.0, cy: 6.4, w: 4.7, h: 5.9 },      // 电阻箱（47×59 mm 面板，1:1）
   cap: { cx: 4.4, cy: 1.2 },                       // 电解电容（立放，底部圆心在 cy）
   galvo: { cx: 11.4, cy: 2.4, R: 3.1 },            // 灵敏电流计（机身 8.12 cm 宽）
@@ -502,79 +512,116 @@ export function spdtSolid(g) {
   const h = S.h * g.s
   const x = g.X(S.cx - S.w / 2)
   const y = g.Y(S.cy + S.h / 2)
+  /* 实拍件按原图比例贴在占位盒底部（相机底座落台面），盒仍留 64×40 mm 供虚位框用 */
+  const iw = w
+  const ih = w / SW_AR
+  const ix = x
+  const iy = y + h - ih
+  const PX = (f) => ix + iw * f.x
+  const PY = (f) => iy + ih * f.y
   return {
     x, y, w, h, x0: x, x1: x + w, y0: y, y1: y + h,
-    com: { x: x + w * 0.28, y: y + h * 0.5 },
-    t1: { x: x + w * 0.76, y: y + h * 0.20 },     // 掷点 ①：接电源（充电）
-    t2: { x: x + w * 0.76, y: y + h * 0.80 },     // 掷点 ②：接回放电支路
+    im: { x: ix, y: iy, w: iw, h: ih },
+    com: { x: PX(SW_P.c), y: PY(SW_P.c) },      // 公共端（红柱）→ 接电源 +
+    t1: { x: PX(SW_P.r), y: PY(SW_P.r) },       // 掷点 ① 右黑柱 → 接电阻箱（充电）
+    t2: { x: PX(SW_P.l), y: PY(SW_P.l) },       // 掷点 ② 左黑柱 → 接放电回路
     cx: x + w / 2,
   }
 }
 
+/**
+ * 单刀双掷开关（NB 图集「双向开关」1:1 实拍件）
+ * pos=0 掷向 ① 充电（刀在右）、pos=1 掷向 ② 放电（镜像，刀在左）；
+ * closed=false 时实拍件压暗 + 矢量竖刀（刀在中间，等于断开）。
+ */
 export function drawSpdt(ctx, g, { pos = 0, closed = false, label = '单刀双掷开关' } = {}) {
   const S = spdtSolid(g)
-  const { w, h } = S
+  const I = S.im
   ctx.save()
-  /* 胶木底座 */
-  const base = ctx.createLinearGradient(0, S.y, 0, S.y + h)
-  base.addColorStop(0, '#3A3F46')
-  base.addColorStop(0.5, '#24282D')
-  base.addColorStop(1, '#15181C')
-  ctx.fillStyle = base
-  rr(ctx, S.x, S.y, w, h, Math.max(2, h * 0.14))
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(180,196,210,0.16)'
-  ctx.lineWidth = 1
-  rr(ctx, S.x, S.y, w, h, Math.max(2, h * 0.14))
-  ctx.stroke()
-  /* 三个接线柱：铜柱 + 黑/红胶木帽 */
-  const post = (p, capColor) => {
-    const r = Math.max(2.4, h * 0.11)
-    const g2 = ctx.createRadialGradient(p.x - r * 0.4, p.y - r * 0.5, r * 0.2, p.x, p.y, r)
-    g2.addColorStop(0, '#F0D6A0')
-    g2.addColorStop(0.6, '#C79A52')
-    g2.addColorStop(1, '#8B6427')
-    ctx.beginPath()
-    ctx.arc(p.x, p.y, r, 0, Math.PI * 2)
-    ctx.fillStyle = g2
+
+  if (ready(SW_IMG)) {
+    ctx.save()
+    if (closed && pos === 0) {
+      /* 镜像：刀甩到右侧掷点 ①（充电） */
+      ctx.translate(I.x + I.w, I.y)
+      ctx.scale(-1, 1)
+      ctx.drawImage(SW_IMG, 0, 0, I.w, I.h)
+      ctx.restore()
+    } else {
+      if (!closed) ctx.globalAlpha = 0.55
+      ctx.drawImage(SW_IMG, I.x, I.y, I.w, I.h)
+      ctx.restore()
+      if (!closed) {
+        /* 中位：实拍件压暗后补一根竖刀，表示刀在两掷点之间（断开） */
+        ctx.globalAlpha = 0.9
+        const px = S.com.x
+        const py = S.com.y
+        const len = I.h * 0.62
+        ctx.strokeStyle = '#D7DEE6'
+        ctx.lineWidth = Math.max(2.2, I.h * 0.11)
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(px, py - 2)
+        ctx.lineTo(px, py - 2 - len)
+        ctx.stroke()
+        ctx.strokeStyle = '#2A2E33'
+        ctx.lineWidth = Math.max(3.0, I.h * 0.16)
+        ctx.beginPath()
+        ctx.moveTo(px, py - 2 - len * 0.72)
+        ctx.lineTo(px, py - 2 - len)
+        ctx.stroke()
+        ctx.globalAlpha = 1
+      }
+    }
+  } else {
+    /* 首帧兜底：同轮廓矢量（银底板 + 三柱 + 铜刀） */
+    const base = ctx.createLinearGradient(0, I.y + I.h * 0.62, 0, I.y + I.h)
+    base.addColorStop(0, '#E3E7EC')
+    base.addColorStop(0.5, '#B9C0C8')
+    base.addColorStop(1, '#7E868F')
+    ctx.fillStyle = base
+    rr(ctx, I.x, I.y + I.h * 0.62, I.w, I.h * 0.38, Math.max(2, I.h * 0.05))
     ctx.fill()
+    const post = (p, cap) => {
+      const r = Math.max(2.2, I.h * 0.10)
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2)
+      ctx.fillStyle = cap
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(0,0,0,0.35)'
+      ctx.lineWidth = 0.7
+      ctx.stroke()
+    }
+    post(S.t2, '#23272B')
+    post(S.com, '#C0392B')
+    post(S.t1, '#23272B')
+    const target = pos === 0 ? S.t1 : S.t2
+    const ang = Math.atan2(target.y - S.com.y, target.x - S.com.x)
+    const full = Math.hypot(target.x - S.com.x, target.y - S.com.y) * 0.86
+    const len = closed ? full : full * 0.55
+    ctx.strokeStyle = '#D9AE62'
+    ctx.lineWidth = Math.max(2.0, I.h * 0.09)
+    ctx.lineCap = 'round'
     ctx.beginPath()
-    ctx.arc(p.x, p.y, r * 0.62, 0, Math.PI * 2)
-    ctx.fillStyle = capColor
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)'
-    ctx.lineWidth = 0.7
+    ctx.moveTo(S.com.x, S.com.y)
+    ctx.lineTo(S.com.x + Math.cos(ang) * len, S.com.y + Math.sin(ang) * len)
     ctx.stroke()
   }
-  post(S.com, '#31363C')
-  post(S.t1, '#C0392B')
-  post(S.t2, '#2C5F9E')
-  /* 铜刀：从公共端甩向所选掷点（中间 0.58 长度表示断开） */
-  const target = pos === 0 ? S.t1 : S.t2
-  const ang = Math.atan2(target.y - S.com.y, target.x - S.com.x)
-  const full = Math.hypot(target.x - S.com.x, target.y - S.com.y) * 0.86
-  const len = closed ? full : full * 0.58
-  ctx.strokeStyle = '#D9AE62'
-  ctx.lineWidth = Math.max(2.2, h * 0.075)
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(S.com.x, S.com.y)
-  ctx.lineTo(S.com.x + Math.cos(ang) * len, S.com.y + Math.sin(ang) * len)
-  ctx.stroke()
-  ctx.strokeStyle = 'rgba(255,240,210,0.55)'
-  ctx.lineWidth = Math.max(0.8, h * 0.022)
-  ctx.beginPath()
-  ctx.moveTo(S.com.x, S.com.y - h * 0.012)
-  ctx.lineTo(S.com.x + Math.cos(ang) * len, S.com.y + Math.sin(ang) * len - h * 0.012)
-  ctx.stroke()
-  /* 掷点标注 */
-  txt(ctx, '1 充电', S.t1.x + 4, S.t1.y - h * 0.16, { color: pos === 0 && closed ? '#FF9F80' : CCF.sub, fs: 6.8, weight: 800, align: 'left' })
-  txt(ctx, '2 放电', S.t2.x + 4, S.t2.y + h * 0.26, { color: pos === 1 && closed ? '#8FBFFF' : CCF.sub, fs: 6.8, weight: 800, align: 'left' })
+
+  /* 掷点标注：① / ② 小圈号（右侧器材区已写「1 充电 / 2 放电」，台面只留编号避免压线） */
+  const fs = Math.max(7.2, Math.min(9.2, I.h * 0.42))
+  txt(ctx, '①', S.t1.x, I.y - 5, {
+    color: pos === 0 && closed ? '#FF9F80' : CCF.sub, fs, weight: 900, align: 'center',
+  })
+  txt(ctx, '②', S.t2.x, I.y - 5, {
+    color: pos === 1 && closed ? '#8FBFFF' : CCF.sub, fs, weight: 900, align: 'center',
+  })
   ctx.restore()
   if (label) {
     txt(ctx, label, S.cx, S.y1 + 12, { color: hexA('#C8D3DE', 0.8), fs: 7.2, weight: 800, align: 'center' })
   }
 }
+
 
 /* ==================================================================== */
 /*  导线                                                                */
