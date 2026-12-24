@@ -1,0 +1,596 @@
+/**
+ * electricPotentialRig.js — 「电势与电势差」共享画法（Tab1 暗场 / Tab2 描迹台共用唯一来源）
+ *
+ * 通用暗场底、场区框、电荷球、场线、探针、平行板、卡片 / 表格 / 图 / 横幅一律复用
+ * electricFieldRig.js（同一套配色与几何），本文件只补「电势」这一课独有的画法：
+ *   · 等势面（同心圆族 + 电势标签，虚线紫）
+ *   · 平行板间的等距等势线 + U = E·d 标注
+ *   · 做功路径（三条不同路径 + 移动电荷 + 累积功）
+ *   · Tab2 描迹法台：实验木板 / 白纸 / 复写纸 / 导电纸（200×150 mm，1:1）/ 铜柱电极
+ *     （Ø8×25 mm，间距 100 mm）/ 两根探针 / 灵敏电流计（Ø72 mm，中央零点）/ 6 V 电源 / 软导线
+ *
+ * 约定：
+ *   ① 等势线一律紫色虚线（#B794F6），电势标签带单位 V，负号用 −；
+ *   ② 场线仍用红→蓝（正电荷出发、终止于负电荷），与场强课一致；
+ *   ③ 导电纸上的场线用「过两电极的圆族」精确画法，不逐点数值追踪（与等势圆正交）。
+ */
+
+import {
+  rr, txt, FONT, MONO, hexA, EFC, efLayout, efStage, efGeom,
+  drawSpace, drawFieldFrame, drawArrow, drawChargeBall, drawFieldLines, drawProbe,
+  drawPlates, drawUniformField, drawCard, drawPill, drawTable, drawGraph, drawBanner, drawLegend, drawHead,
+} from './electricFieldRig.js'
+import { equipCircle, paperV, PAPER } from './electricPotentialModel.js'
+
+export {
+  rr, txt, FONT, MONO, hexA, EFC, efLayout, efStage, efGeom,
+  drawSpace, drawFieldFrame, drawArrow, drawChargeBall, drawFieldLines, drawProbe,
+  drawPlates, drawUniformField, drawCard, drawPill, drawTable, drawGraph, drawBanner, drawLegend, drawHead,
+}
+
+/* ==================== 等势面（同心圆族） ==================== */
+/**
+ * rings = [{ r(cm), V(V), strong? }]
+ * opts.labelAt: 'top' | 'right' | 'bottom'；opts.alpha；opts.dash
+ */
+export function drawEquipRings(ctx, g, cx, cy, rings, { alpha = 1, labelAt = 'top', dash = [5, 4], width = 1.15 } = {}) {
+  const { X, Y, box, s } = g
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.beginPath()
+  rr(ctx, X(box.x0), Y(box.y1), box.w * s, box.h * s, 12)
+  ctx.clip()
+  ctx.setLineDash(dash)
+  for (const ring of rings) {
+    const R = ring.r * g.s
+    if (!(R > 1.5)) continue
+    ctx.beginPath()
+    ctx.arc(g.X(cx), g.Y(cy), R, 0, Math.PI * 2)
+    ctx.strokeStyle = ring.strong ? hexA('#B794F6', 0.9) : hexA('#B794F6', 0.52)
+    ctx.lineWidth = ring.strong ? width + 0.5 : width
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  for (const ring of rings) {
+    const R = ring.r * g.s
+    if (!(R > 16)) continue
+    if (R > Math.min(g.box.w, g.box.h) * g.s * 0.5 - 10) continue
+    const at = ring.at || labelAt
+    let lx = g.X(cx)
+    let ly = g.Y(cy) - R - 2
+    let align = 'center'
+    if (at === 'right') { lx = g.X(cx) + R + 4; ly = g.Y(cy); align = 'left' }
+    else if (at === 'bottom') { ly = g.Y(cy) + R + 9; align = 'center' }
+    const text = `${ring.V >= 0 ? '' : '−'}${Math.abs(ring.V)} V`
+    txt(ctx, text, lx, ly, {
+      color: hexA('#C7A8FF', 0.92), fs: 8.2, weight: 800, align, font: MONO,
+    })
+  }
+}
+
+/** 探针 + 电势读数（不做 E 箭头） */
+export function drawProbeV(ctx, g, p, { label = 'P', V = 0, color = EFC.cyan, dy = -14, dx = 0 } = {}) {
+  const x = g.X(p.x)
+  const y = g.Y(p.y)
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.3
+  ctx.beginPath()
+  ctx.arc(x, y, 4.2, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(x - 7, y)
+  ctx.lineTo(x + 7, y)
+  ctx.moveTo(x, y - 7)
+  ctx.lineTo(x, y + 7)
+  ctx.stroke()
+  ctx.restore()
+  drawPill(ctx, x + dx, y + dy, `${label}  φ = ${V >= 0 ? '' : '−'}${Math.abs(V)} V`, {
+    color: V >= 0 ? EFC.ink : EFC.neg, fs: 8.4,
+  })
+}
+
+/* ==================== 平行板：等距等势线 ==================== */
+/** 平行板 + 板间等距等势线（等电势差）+ U 标注 */
+export function drawPlateEquip(ctx, g, { cx = 0, cy = 0, d = 3, len = 20, U = 300, n = 5 } = {}) {
+  drawPlates(ctx, g, { cx, cy, d, len, labels: true })
+  const topY = cy + d / 2
+  const botY = cy - d / 2
+  ctx.save()
+  ctx.setLineDash([5, 4])
+  ctx.lineWidth = 1.1
+  for (let i = 1; i <= n; i += 1) {
+    const y = botY + (d * i) / (n + 1)
+    ctx.strokeStyle = hexA('#B794F6', i === 1 || i === n ? 0.62 : 0.4)
+    ctx.beginPath()
+    ctx.moveTo(g.X(cx - len / 2 + 1.2), g.Y(y))
+    ctx.lineTo(g.X(cx + len / 2 - 1.2), g.Y(y))
+    ctx.stroke()
+  }
+  ctx.restore()
+  // 一侧标注电势（上板 U、下板 0）
+  txt(ctx, `${U} V`, g.X(cx - len / 2) - 6, g.Y(topY) - 4, { color: EFC.pos, fs: 8.2, weight: 800, align: 'right', font: MONO })
+  txt(ctx, '0 V', g.X(cx - len / 2) - 6, g.Y(botY) + 10, { color: EFC.neg, fs: 8.2, weight: 800, align: 'right', font: MONO })
+}
+
+/* ==================== 做功路径 ==================== */
+/** pts = [[x,y],…]（cm）；progress 0~1 沿折线前进；返回当前点 */
+export function drawWorkPath(ctx, g, pts, { progress = 1, color = EFC.amber, width = 2.1, dash = [6, 5], alpha = 1 } = {}) {
+  if (!pts || pts.length < 2) return null
+  const segs = []
+  let total = 0
+  for (let i = 1; i < pts.length; i += 1) {
+    const a = pts[i - 1]
+    const b = pts[i]
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+    segs.push({ a, b, L, acc: total })
+    total += L
+  }
+  const reach = Math.max(0, Math.min(1, progress)) * total
+
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.lineWidth = width
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = hexA('#FFC94D', 0.32)
+  ctx.setLineDash(dash)
+  ctx.beginPath()
+  ctx.moveTo(g.X(pts[0][0]), g.Y(pts[0][1]))
+  for (let i = 1; i < pts.length; i += 1) ctx.lineTo(g.X(pts[i][0]), g.Y(pts[i][1]))
+  ctx.stroke()
+
+  ctx.setLineDash([])
+  ctx.strokeStyle = hexA(color, 0.95)
+  ctx.beginPath()
+  ctx.moveTo(g.X(pts[0][0]), g.Y(pts[0][1]))
+  let cur = pts[0]
+  for (const s of segs) {
+    if (reach >= s.acc + s.L) {
+      ctx.lineTo(g.X(s.b[0]), g.Y(s.b[1]))
+      cur = s.b
+    } else if (reach > s.acc) {
+      const t = (reach - s.acc) / s.L
+      const x = s.a[0] + (s.b[0] - s.a[0]) * t
+      const y = s.a[1] + (s.b[1] - s.a[1]) * t
+      ctx.lineTo(g.X(x), g.Y(y))
+      cur = [x, y]
+      break
+    } else break
+  }
+  ctx.stroke()
+  ctx.restore()
+  return cur
+}
+
+/* ==================== Tab2：描迹法实验台 ==================== */
+export const T2G = {
+  board: { cx: 2, cy: 2.4, w: 24, h: 16.5 },       // 实验木板 240×165 mm
+  paper: { cx: 2, cy: 2.4, w: 20, h: 15 },         // 导电纸 200×150 mm（1:1）
+  elec: { y: 2.4, dx: 5, r: 0.4, h: 1.6 },         // 铜柱 Ø8×25 mm，间距 100 mm
+  galvo: { cx: 19.4, cy: 4.6, R: 3.5 },            // 灵敏电流计 表盘 Ø72 mm（置于木板右侧空处，左右平衡）
+  src: { cx: -16.4, cy: -4.6, w: 9, h: 5.2 },      // 6 V 电源（四节干电池组）
+  refDot: { y: 2.4 },
+}
+
+/** 实验台台面（深色木 + 前缘高光） */
+export function drawBench(ctx, g) {
+  const x0 = g.X(-21.5)
+  const x1 = g.X(25)
+  const yTop = g.Y(13.4)
+  const yBot = g.Y(-10.2)
+  ctx.save()
+  const grad = ctx.createLinearGradient(0, yTop, 0, yBot)
+  grad.addColorStop(0, 'rgba(58,42,30,0.96)')
+  grad.addColorStop(0.5, 'rgba(42,30,22,0.96)')
+  grad.addColorStop(1, 'rgba(28,20,15,0.96)')
+  ctx.fillStyle = grad
+  rr(ctx, x0, yTop, x1 - x0, yBot - yTop, 10)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(216,178,106,0.20)'
+  ctx.lineWidth = 1.4
+  rr(ctx, x0, yTop, x1 - x0, yBot - yTop, 10)
+  ctx.stroke()
+  // 木纹
+  ctx.strokeStyle = 'rgba(255,220,170,0.05)'
+  ctx.lineWidth = 0.8
+  for (let i = 0; i < 7; i += 1) {
+    const y = yTop + 8 + i * 9
+    ctx.beginPath()
+    ctx.moveTo(x0 + 12, y)
+    ctx.bezierCurveTo(g.X(-6), y + 3, g.X(10), y - 3, x1 - 12, y + 1)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** 导电纸中心（设计坐标 cm）：木板中心右上偏一点，电极以纸心为原点 ±5 cm */
+export const PAPER_C = { x: 3.15, y: 1.4 }
+
+/** 实验木板（含白纸 / 复写纸 / 导电纸三层，角落掀起） */
+export function drawPaperBoard(ctx, g, { board = true, carbon = true, paper = true, paperAlpha = 1 } = {}) {
+  const B = T2G.board
+  const P = T2G.paper
+  ctx.save()
+  if (board) {
+    const x = g.X(B.cx - B.w / 2)
+    const y = g.Y(B.cy + B.h / 2)
+    const w = B.w * g.s
+    const h = B.h * g.s
+    const grad = ctx.createLinearGradient(0, y, 0, y + h)
+    grad.addColorStop(0, '#B98B55')
+    grad.addColorStop(0.35, '#A5763F')
+    grad.addColorStop(1, '#7E582C')
+    ctx.fillStyle = grad
+    rr(ctx, x, y, w, h, 6)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,226,178,0.30)'
+    ctx.lineWidth = 1.2
+    rr(ctx, x, y, w, h, 6)
+    ctx.stroke()
+    ctx.strokeStyle = 'rgba(70,44,18,0.16)'
+    ctx.lineWidth = 0.8
+    for (let i = 1; i < 8; i += 1) {
+      const yy = y + (h * i) / 8
+      ctx.beginPath()
+      ctx.moveTo(x + 5, yy)
+      ctx.bezierCurveTo(x + w * 0.35, yy + 2, x + w * 0.7, yy - 2, x + w - 5, yy)
+      ctx.stroke()
+    }
+  }
+  if (paper || carbon) {
+    // 白纸（底层，比导电纸略大一圈）
+    const wp = g.X(2 - 10.6)
+    const hp = g.Y(2.4 + 7.9)
+    ctx.fillStyle = 'rgba(244,248,252,0.94)'
+    rr(ctx, wp, hp, 21.2 * g.s, 15.8 * g.s, 3)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(150,180,205,0.55)'
+    ctx.lineWidth = 0.9
+    rr(ctx, wp, hp, 21.2 * g.s, 15.8 * g.s, 3)
+    ctx.stroke()
+  }
+  if (carbon) {
+    const cx0 = g.X(PAPER_C.x - 0.55 - P.w / 2)
+    const cy0 = g.Y(PAPER_C.y + 0.5 + P.h / 2)
+    ctx.fillStyle = '#20303E'
+    rr(ctx, cx0, cy0, P.w * g.s, P.h * g.s, 3)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(160,200,235,0.22)'
+    ctx.lineWidth = 1
+    rr(ctx, cx0, cy0, P.w * g.s, P.h * g.s, 3)
+    ctx.stroke()
+  }
+  if (paper) {
+    const x = g.X(PAPER_C.x - P.w / 2)
+    const y = g.Y(PAPER_C.y + P.h / 2)
+    const w = P.w * g.s
+    const h = P.h * g.s
+    ctx.save()
+    ctx.globalAlpha = paperAlpha
+    const grad = ctx.createLinearGradient(0, y, 0, y + h)
+    grad.addColorStop(0, 'rgba(238,244,250,0.97)')
+    grad.addColorStop(1, 'rgba(206,220,232,0.97)')
+    ctx.fillStyle = grad
+    rr(ctx, x, y, w, h, 3)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.72)'
+    ctx.lineWidth = 1
+    rr(ctx, x, y, w, h, 3)
+    ctx.stroke()
+    // 2 cm 方格（导电纸背面印的坐标格）
+    ctx.strokeStyle = 'rgba(90,140,180,0.18)'
+    ctx.lineWidth = 0.5
+    ctx.beginPath()
+    for (let u = -P.w / 2; u <= P.w / 2 + 0.01; u += 2) {
+      ctx.moveTo(g.X(PAPER_C.x + u), g.Y(PAPER_C.y - P.h / 2))
+      ctx.lineTo(g.X(PAPER_C.x + u), g.Y(PAPER_C.y + P.h / 2))
+    }
+    for (let v = -P.h / 2; v <= P.h / 2 + 0.01; v += 2) {
+      ctx.moveTo(g.X(PAPER_C.x - P.w / 2), g.Y(PAPER_C.y + v))
+      ctx.lineTo(g.X(PAPER_C.x + P.w / 2), g.Y(PAPER_C.y + v))
+    }
+    ctx.stroke()
+    // 右上角掀起
+    ctx.beginPath()
+    ctx.moveTo(x + w - 18, y)
+    ctx.lineTo(x + w, y)
+    ctx.lineTo(x + w, y + 16)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'
+    ctx.fill()
+    ctx.restore()
+  }
+  ctx.restore()
+}
+
+/** 铜柱电极（Ø8×25 mm）+ 顶端接线柱 */
+export function drawCopperPost(ctx, g, x, y, { sign = 1 } = {}) {
+  const r = T2G.elec.r * g.s
+  const h = T2G.elec.h * g.s
+  const X = g.X(x)
+  const Y = g.Y(y)
+  ctx.save()
+  // 柱体
+  const grad = ctx.createLinearGradient(X - r, 0, X + r, 0)
+  grad.addColorStop(0, '#8A5A22')
+  grad.addColorStop(0.35, '#E8B96D')
+  grad.addColorStop(0.62, '#C98F3F')
+  grad.addColorStop(1, '#7C4F1C')
+  ctx.fillStyle = grad
+  rr(ctx, X - r, Y - h, r * 2, h, r * 0.55)
+  ctx.fill()
+  // 顶面椭圆
+  ctx.beginPath()
+  ctx.ellipse(X, Y - h, r, r * 0.42, 0, 0, Math.PI * 2)
+  ctx.fillStyle = '#F2CE92'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(90,55,18,0.5)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  // 底座阴影
+  ctx.beginPath()
+  ctx.ellipse(X, Y + 1, r * 1.15, r * 0.4, 0, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(20,12,6,0.35)'
+  ctx.fill()
+  // 接线柱
+  ctx.beginPath()
+  ctx.arc(X, Y - h - r * 0.9, r * 0.55, 0, Math.PI * 2)
+  ctx.fillStyle = sign > 0 ? '#E14B3C' : '#3F7FC4'
+  ctx.fill()
+  ctx.restore()
+  txt(ctx, sign > 0 ? '+' : '−', X, Y - h - r * 0.6, { color: '#FFFFFF', fs: 8.6, weight: 900, align: 'center' })
+}
+
+/** 探针（细钢针 + 绝缘柄），p 为针尖 */
+export function drawProbeRod(ctx, g, p, { label = '', color = EFC.cyan, active = false } = {}) {
+  const x = g.X(p.x)
+  const y = g.Y(p.y)
+  ctx.save()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 1.5
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.lineTo(x + 0.6 * g.s * 0.35, y - 3.4 * g.s * 0.35 - 6)
+  ctx.stroke()
+  // 绝缘柄
+  ctx.strokeStyle = active ? EFC.amber : '#C8D3DE'
+  ctx.lineWidth = 5
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(x + 2.1, y - 12)
+  ctx.lineTo(x + 4.6, y - 34)
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)'
+  ctx.lineWidth = 1.4
+  ctx.beginPath()
+  ctx.moveTo(x + 1.2, y - 13)
+  ctx.lineTo(x + 3.6, y - 33)
+  ctx.stroke()
+  // 针尖落点
+  ctx.beginPath()
+  ctx.arc(x, y, 2.1, 0, Math.PI * 2)
+  ctx.fillStyle = color
+  ctx.fill()
+  ctx.restore()
+  if (label) txt(ctx, label, x + 7, y - 37, { color: hexA('#E8F2FC', 0.9), fs: 7.8, weight: 800 })
+}
+
+/** 灵敏电流计（中央零点，±300 μA）：frac −1~1 为指针偏转比例 */
+export function drawGalvo(ctx, g, { frac = 0, label = '灵敏电流计' } = {}) {
+  const G = T2G.galvo
+  const cx = g.X(G.cx)
+  const cy = g.Y(G.cy)
+  const R = G.R * g.s
+  ctx.save()
+  // 外壳
+  const body = ctx.createLinearGradient(cx - R, cy - R, cx + R, cy + R)
+  body.addColorStop(0, '#2A3543')
+  body.addColorStop(0.5, '#41505F')
+  body.addColorStop(1, '#232C38')
+  ctx.fillStyle = body
+  rr(ctx, cx - R * 1.16, cy - R * 1.1, R * 2.32, R * 2.2, 8)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(200,220,240,0.35)'
+  ctx.lineWidth = 1.2
+  rr(ctx, cx - R * 1.16, cy - R * 1.1, R * 2.32, R * 2.2, 8)
+  ctx.stroke()
+  // 表盘
+  ctx.beginPath()
+  ctx.arc(cx, cy, R, Math.PI * 0.86, Math.PI * 0.14, true)
+  ctx.lineTo(cx, cy)
+  ctx.closePath()
+  const face = ctx.createLinearGradient(0, cy - R, 0, cy + R * 0.4)
+  face.addColorStop(0, '#F7FAFC')
+  face.addColorStop(1, '#DCE6EE')
+  ctx.fillStyle = face
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(40,60,80,0.5)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  // 刻度（中央零点，左右各 5 格）
+  ctx.strokeStyle = 'rgba(40,60,80,0.55)'
+  for (let i = -5; i <= 5; i += 1) {
+    const a = -Math.PI / 2 + (i / 5) * (Math.PI * 0.42)
+    const r0 = R * (i === 0 ? 0.72 : 0.8)
+    ctx.lineWidth = i === 0 ? 1.6 : 1
+    ctx.beginPath()
+    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0)
+    ctx.lineTo(cx + Math.cos(a) * R * 0.93, cy + Math.sin(a) * R * 0.93)
+    ctx.stroke()
+  }
+  txt(ctx, '0', cx, cy - R * 0.62, { color: '#37474F', fs: 7, weight: 800, align: 'center' })
+  txt(ctx, 'μA', cx, cy - R * 0.34, { color: '#78909C', fs: 6.6, weight: 700, align: 'center' })
+  // 指针
+  const a = -Math.PI / 2 + Math.max(-1, Math.min(1, frac)) * (Math.PI * 0.42)
+  ctx.strokeStyle = '#D0342C'
+  ctx.lineWidth = 1.8
+  ctx.beginPath()
+  ctx.moveTo(cx, cy + R * 0.42)
+  ctx.lineTo(cx + Math.cos(a) * R * 0.86, cy + Math.sin(a) * R * 0.86)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(cx, cy + R * 0.42, 2.2, 0, Math.PI * 2)
+  ctx.fillStyle = '#37474F'
+  ctx.fill()
+  // 接线柱
+  for (const sx of [-1, 1]) {
+    ctx.beginPath()
+    ctx.arc(cx + sx * R * 0.72, cy + R * 1.0, 2.4, 0, Math.PI * 2)
+    ctx.fillStyle = sx < 0 ? '#C8D3DE' : '#E14B3C'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)'
+    ctx.lineWidth = 0.7
+    ctx.stroke()
+  }
+  ctx.restore()
+  txt(ctx, label, cx, cy + R * 1.42, { color: hexA('#C8D3DE', 0.9), fs: 7.6, weight: 800, align: 'center' })
+}
+
+/** 6 V 电源（四节干电池组 + 两极接线柱） */
+export function drawDc6(ctx, g) {
+  const S = T2G.src
+  const x = g.X(S.cx - S.w / 2)
+  const y = g.Y(S.cy + S.h / 2)
+  const w = S.w * g.s
+  const h = S.h * g.s
+  ctx.save()
+  ctx.fillStyle = '#1E2833'
+  rr(ctx, x, y, w, h, 5)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(200,220,240,0.32)'
+  ctx.lineWidth = 1.1
+  rr(ctx, x, y, w, h, 5)
+  ctx.stroke()
+  // 四节干电池
+  const bw = (w - 10) / 4
+  for (let i = 0; i < 4; i += 1) {
+    const bx = x + 5 + i * bw
+    const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0)
+    grad.addColorStop(0, '#2F3B48')
+    grad.addColorStop(0.5, '#4B5B6B')
+    grad.addColorStop(1, '#28323D')
+    ctx.fillStyle = grad
+    rr(ctx, bx + 1, y + 6, bw - 2, h - 16, 2)
+    ctx.fill()
+    ctx.fillStyle = '#D8B26A'
+    rr(ctx, bx + 1, y + 6, bw - 2, 3.2, 1.5)
+    ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'
+    rr(ctx, bx + 2, y + 11, bw * 0.35, h - 24, 1.5)
+    ctx.fill()
+  }
+  // 接线柱
+  for (const sx of [-1, 1]) {
+    ctx.beginPath()
+    ctx.arc(x + w / 2 + sx * (w * 0.36), y + h - 3, 2.6, 0, Math.PI * 2)
+    ctx.fillStyle = sx < 0 ? '#E14B3C' : '#3F7FC4'
+    ctx.fill()
+  }
+  ctx.restore()
+  txt(ctx, '6 V 直流电源', x + w / 2, y + h * 0.34, { color: 'rgba(232,242,252,0.86)', fs: 7.4, weight: 800, align: 'center' })
+}
+
+/** 软导线（二次贝塞尔，带轻微垂度） */
+export function drawLeadWire(ctx, x0, y0, x1, y1, color = 'rgba(220,90,70,0.9)', { sag = 0.18 } = {}) {
+  const mx = (x0 + x1) / 2
+  const my = (y0 + y1) / 2 + Math.abs(x1 - x0) * sag
+  ctx.save()
+  ctx.strokeStyle = 'rgba(0,0,0,0.35)'
+  ctx.lineWidth = 4
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(x0, y0)
+  ctx.quadraticCurveTo(mx, my + 1.5, x1, y1)
+  ctx.stroke()
+  ctx.strokeStyle = color
+  ctx.lineWidth = 2.2
+  ctx.beginPath()
+  ctx.moveTo(x0, y0)
+  ctx.quadraticCurveTo(mx, my, x1, y1)
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** 纸面上的打点（描迹记录）：dots = [{x, y, v}]（cm，纸面坐标） */
+export function drawPaperDots(ctx, g, dots, { highlight = -1 } = {}) {
+  const off = PAPER_C
+  dots.forEach((d, i) => {
+    const X = g.X(d.x + off.x)
+    const Y = g.Y(d.y + off.y)
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(X, Y, i === highlight ? 3.4 : 2.6, 0, Math.PI * 2)
+    ctx.fillStyle = i === highlight ? EFC.amber : 'rgba(46,68,92,0.9)'
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    ctx.restore()
+  })
+}
+
+/** 导电纸上的等势线（阿波罗尼斯圆），纸面坐标 */
+export function drawPaperEquip(ctx, g, v, { alpha = 0.85 } = {}) {
+  const c = equipCircle(v)
+  const off = PAPER_C
+  ctx.save()
+  ctx.setLineDash([5, 4])
+  ctx.strokeStyle = hexA('#7B4FD0', alpha)
+  ctx.lineWidth = 1.5
+  if (!c) {
+    // 中垂线（直线）
+    ctx.beginPath()
+    ctx.moveTo(g.X(off.x), g.Y(off.y - PAPER.h / 2))
+    ctx.lineTo(g.X(off.x), g.Y(off.y + PAPER.h / 2))
+    ctx.stroke()
+    ctx.restore()
+    return
+  }
+  ctx.beginPath()
+  ctx.arc(g.X(c.cx + off.x), g.Y(off.y), c.r * g.s, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** 导电纸上的电场线（过两电极的圆族，与等势圆正交） */
+export function drawPaperFieldArcs(ctx, g, { a = PAPER.a, n = 5, alpha = 0.55 } = {}) {
+  const off = PAPER_C
+  const ya = g.Y(off.y)
+  const xA = g.X(-a + off.x)
+  const xB = g.X(a + off.x)
+  ctx.save()
+  ctx.strokeStyle = hexA('#FF8A7A', alpha)
+  ctx.lineWidth = 1.1
+  for (let i = 0; i < n; i += 1) {
+    const cAbs = [1.2, 2.6, 4.6, 7.6, 12][i] || 12
+    for (const sgn of [1, -1]) {
+      const cyv = sgn * cAbs
+      const R = Math.hypot(a, cyv)
+      const cy = g.Y(off.y + cyv)
+      ctx.beginPath()
+      const a0 = Math.atan2(ya - cy, xA - g.X(off.x))
+      const a1 = Math.atan2(ya - cy, xB - g.X(off.x))
+      const ccw = a1 > a0
+      ctx.arc(g.X(off.x), cy, R * g.s, a0, a1, ccw)
+      ctx.stroke()
+    }
+  }
+  ctx.restore()
+}
+
+/** 纸面电势数值小标（如 +2 V / 0 V / −2 V） */
+export function drawPaperVLabel(ctx, g, x, y, v, { color = '#7B4FD0' } = {}) {
+  const off = PAPER_C
+  const a = Math.abs(v)
+  const s = a >= 10 ? `${Math.round(a)}` : `${(Math.round(a * 100) / 100).toFixed(2)}`
+  txt(ctx, `${v >= 0 ? '+' : '−'}${s} V`, g.X(x + off.x), g.Y(y + off.y), {
+    color, fs: 7.6, weight: 800, align: 'center', font: MONO,
+  })
+}
+
+/** 探针在纸上某点的电势（纸面坐标 → 实际 φ） */
+export function probePaperV(x, y) {
+  return paperV(x, y)
+}
+

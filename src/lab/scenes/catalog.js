@@ -947,12 +947,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'electricPotential',
     name: '电势与电势差',
-    description: '点电荷 V=kQ/r 与同心等势面、偶极子等势线（处处垂直电场线）、A→B 电势差 W=qΔV 与路径无关；自己动手布电荷看电势标量叠加',
+    objective: '用描迹法画等势线，理解 φ、U 与 E',
+    description: 'φ=kQ/r 与等差等势面（越外越疏）、等势面处处垂直电场线、W=qU_AB 与路径无关、U=Ed；自己动手用稳恒电流场描迹法量出等势线，指零打点、连点成线',
     category: 'electric',
     subCategory: '高中电磁学',
     difficulty: 3,
     grade: '高二',
-    tags: ['电势', '电势差', '等势面', 'W=qU'],
+    tags: ['电势', '电势差', '等势面', 'W=qU', '描迹法'],
     examLevel: '★★★',
   },
   {
