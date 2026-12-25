@@ -326,7 +326,7 @@ export default function ElectricFieldDeflectionScene() {
       const L = efLayout(W, H)
       const stage = efStage(L, { top: 58, bot: 40, pad: 10 })
       drawHead(ctx, stage, SUB_TITLE[1], '老版 Tab2 原样回来：8 个旋钮 + 5 档衰减 + 6 档扫描范围 + 同步 + DC/AC，屏上即时变化')
-      drawOscView(ctx, stage, st.osc, st.areas, st.oscT)
+      drawOscView(ctx, stage, st.osc, st.areas, st.oscT, compact)
       return
     }
     if (st.sub === 2) {

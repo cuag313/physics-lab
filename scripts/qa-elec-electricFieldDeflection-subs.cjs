@@ -61,17 +61,18 @@ const knobPos = (page, knobKey) => page.evaluate((key) => {
   const bot = H / 2 - 40
   const sw = x1 - x0
   const sh = bot - top
-  const panelW = Math.min(sw * 0.52, 470)
-  const panelH = sh - 80 - 6
+  const compact = w < 900 || h < 520
+  const panelW = Math.min(sw * (compact ? 0.68 : 0.52), 470)
+  const panelH = sh - (compact ? 58 : 80) - 6
   const P = { x: x0, y: top, w: panelW, h: panelH }
   const map = {
     bright: [P.x + panelW * 0.845, P.y + panelH * 0.175],
     focus: [P.x + panelW * 0.845, P.y + panelH * 0.293],
     aux: [P.x + panelW * 0.845, P.y + panelH * 0.411],
-    yPos: [P.x + panelW * 0.115, P.y + panelH * 0.585],
-    yGain: [P.x + panelW * 0.365, P.y + panelH * 0.585],
-    xGain: [P.x + panelW * 0.615, P.y + panelH * 0.585],
-    xPos: [P.x + panelW * 0.865, P.y + panelH * 0.585],
+    yPos: [P.x + panelW * 0.115, P.y + panelH * 0.555],
+    yGain: [P.x + panelW * 0.365, P.y + panelH * 0.555],
+    xGain: [P.x + panelW * 0.615, P.y + panelH * 0.555],
+    xPos: [P.x + panelW * 0.865, P.y + panelH * 0.555],
   }
   const p = map[key]
   if (!p) return null

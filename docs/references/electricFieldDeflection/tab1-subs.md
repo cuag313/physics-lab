@@ -32,3 +32,11 @@
 - `_sub-d0.png`（子项① 桌面）、`_sub-d1-off/on/knob/roll.png`（子项② 关机/开机/拖旋钮/滚动）、`_sub-d2.png / _sub-d2-n3.png / _sub-d2-sin.png`（子项③ 每屏 2、每屏 3、X 正弦）。
 - `_sub-ml-*.png`（844×390）、`_sub-mp-*.png`（390×844）；三档 `errs none`、`sw ≤ cw`。
 - 读数断言见 `docs/改造工作流-电学篇.md` §31.8。
+## 面板窄屏（compact）口径（2026-12-25 第三轮返修补）
+
+- 判定：`compact = w < 900 || h < 520`，`drawOscView(ctx, stage, osc, areas, t, compact)`。
+- `guideH` 桌面 80 / 手机 58；`panelW = min(stage.w*0.52, 470)`（放宽到 0.68 会让旋钮压标签）。
+- 旋钮刻字环：由 0.82π 改 **±132°（264°）**，顶部留 96° 缺口给标题；标题画在 `y - r - max(22, r*0.9)`。
+- 字号：桌面 `{titleFs:8.2, tickFs:6.2, labelFs:6.6}`；手机 `{titleFs:11, tickFs:7.4, labelFs:7, noLabel:true, hideTicks:true}`。
+- 手机档 `hideTicks` 时只画当前档位大字（fs `max(11, r*0.62)`，琥珀色）；扫描档短名 `['10','100','1k','10k','100k','外X']`。
+- 右列旋钮标签画在旋钮**左侧**（`labelLeft`，避免压上一格）；中部四钮用短名（垂直 / Y增益 / X增益 / 水平 / 灰度 / 聚焦 / 辅焦 / 微调）。

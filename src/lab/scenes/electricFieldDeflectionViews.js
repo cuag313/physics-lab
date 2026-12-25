@@ -50,10 +50,15 @@ export const OSC_KNOBS = {
   xGain: { label: 'X 增益', min: 0.5, max: 1.8, fmt: (v) => `×${v.toFixed(2)}` },
   fine: { label: '扫描微调', min: 1, max: 10, fmt: (v) => `×${v.toFixed(1)}` },
 }
+/* 手机档的短名（844×390 下面板只有 316 px 宽，四字标签会溢出） */
+const SHORT_LABEL = { bright: '灰度', focus: '聚焦', aux: '辅焦', yPos: '垂直', xPos: '水平', yGain: 'Y增益', xGain: 'X增益', fine: '微调' }
 
 export const ATTEN_LABELS = ['×1', '×10', '×100', '×1000', '∿']
 const ATTEN_RATIO = [1, 0.1, 0.01, 0.001, 1]
 export const SCAN_LABELS = ['10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '外X']
+/* 手机档：刻字环上放不下「10 Hz」这种全写，收成一位单位写法 */
+const SCAN_LABELS_COMPACT = ['10', '100', '1k', '10k', '100k', '外X']
+const ATTEN_LABELS_COMPACT = ['×1', '×10', '×100', '×1000', '∿']
 const SCAN_BASE = [10, 100, 1000, 10000, 100000, 0]
 
 /** 旋钮命中区 ↔ 档位：把竖直拖动的比例（0 = 底、1 = 顶）写回状态 */
@@ -113,8 +118,18 @@ export function oscStateText(o, m) {
   return `波形在滚动：扫描 ${m.fScan.toFixed(1)} Hz 与 ${DF.F_SIGNAL} Hz 不成整数比（n = ${m.n.toFixed(2)}）`
 }
 
+/** 手机档用的短状态句（横幅只有一屏宽的三分之一，长句会溢出） */
+export function oscStateTextShort(o, m) {
+  if (!o.power) return '电源关闭'
+  if (o.warm < 1) return '预热中…'
+  if (!m.internal) return `衰减 ${ATTEN_LABELS[o.atten]}：无 Y 信号`
+  if (m.noSeq) return '外X：光点只上下'
+  if (m.stable) return `稳定 ${m.fScan.toFixed(0)} Hz = 50÷${Math.round(m.n)}`
+  return `滚动 ${m.fScan.toFixed(0)} Hz`
+}
+
 /* ---------------- 面板小件 ---------------- */
-function knobUi(ctx, areas, o, key, x, y, r, hl) {
+function knobUi(ctx, areas, o, key, x, y, r, hl, opt = {}) {
   const cfg = OSC_KNOBS[key]
   const ratio = clamp((o[key] - cfg.min) / (cfg.max - cfg.min), 0, 1)
   if (hl) {
@@ -153,14 +168,27 @@ function knobUi(ctx, areas, o, key, x, y, r, hl) {
   ctx.arc(x, y, Math.max(1.5, r * 0.2), 0, TAU)
   ctx.fillStyle = '#8FA0AE'
   ctx.fill()
-  txt(ctx, `${cfg.label} ${cfg.fmt(o[key])}`, x, y - r - 7, { color: hl ? EFC.amber : DIM, fs: Math.max(6.6, r * 0.52), align: 'center', weight: 800 })
+  if (!opt.noLabel) {
+    const nm = opt.short && SHORT_LABEL[key] ? SHORT_LABEL[key] : cfg.label
+    const txt2 = `${nm} ${cfg.fmt(o[key])}`
+    if (opt.labelLeft) {
+      txt(ctx, txt2, x - r - 5, y + 2, { color: hl ? EFC.amber : DIM, fs: Math.max(opt.labelFs || 6.6, r * 0.52), align: 'right', weight: 800 })
+    } else {
+      txt(ctx, txt2, x, y - r - 7, { color: hl ? EFC.amber : DIM, fs: Math.max(opt.labelFs || 6.6, r * 0.52), align: 'center', weight: 800 })
+    }
+  }
   areas.push({
     kind: 'knob', key, x: x - r - 6, y: y - r - 6, w: r * 2 + 12, h: r * 2 + 12, top: y - r, bot: y + r,
   })
 }
 
-function rotaryUi(ctx, areas, o, key, x, y, r, labels, title, hl, onNext) {
-  txt(ctx, title, x, y - r - 26, { color: hl ? EFC.amber : DIM, fs: Math.max(7, r * 0.34), align: 'center', weight: 900 })
+function rotaryUi(ctx, areas, o, key, x, y, r, labels, title, hl, onNext, opt = {}) {
+  /* 标题：贴着刻字环的顶部缺口（离旋钮中心 40 px 左右），比"上一排小旋钮的读数"近得多，
+     不会被读成邻钮标签；刻字环收窄到 210°，顶部才留得出这块空位 */
+  const tFs = Math.max(opt.titleFs || 8.2, r * 0.42)
+  txt(ctx, title, x, y - r - Math.max(22, r * 0.9), {
+    color: hl ? EFC.amber : 'rgba(214,232,248,0.95)', fs: tFs, align: 'center', weight: 900,
+  })
   if (hl) {
     ctx.save()
     ctx.beginPath()
@@ -182,15 +210,24 @@ function rotaryUi(ctx, areas, o, key, x, y, r, labels, title, hl, onNext) {
   ctx.strokeStyle = 'rgba(168,198,226,0.42)'
   ctx.lineWidth = 1
   ctx.stroke()
-  const a0 = -Math.PI * 0.82
-  const a1 = Math.PI * 0.82
+  const a0 = -Math.PI * (132 / 360)
+  const a1 = Math.PI * (132 / 360)
   const idx = o[key]
-  labels.forEach((lb, i) => {
-    const a = a0 + (i / (labels.length - 1)) * (a1 - a0)
-    txt(ctx, lb, x + Math.cos(a) * (r + 13), y + Math.sin(a) * (r + 13), {
-      color: i === idx ? EFC.amber : FAINT, fs: Math.max(6, r * 0.27), align: 'center', weight: i === idx ? 900 : 700,
+  const tickR = r + Math.max(10, r * 0.40)
+  const tickFs = Math.max(opt.tickFs || 6.2, r * 0.30)
+  if (opt.hideTicks) {
+    /* 手机档：844×390 上刻字环只剩 4 px，读不出 —— 改成「指针位置 + 档位大字」，刻度不画 */
+    txt(ctx, labels[idx], x, y - r - 6, {
+      color: EFC.amber, fs: Math.max(11, r * 0.62), align: 'center', weight: 900,
     })
-  })
+  } else {
+    labels.forEach((lb, i) => {
+      const a = a0 + (i / (labels.length - 1)) * (a1 - a0)
+      txt(ctx, lb, x + Math.cos(a) * tickR, y + Math.sin(a) * tickR, {
+        color: i === idx ? EFC.amber : FAINT, fs: tickFs, align: 'center', weight: i === idx ? 900 : 700,
+      })
+    })
+  }
   const a = a0 + (idx / (labels.length - 1)) * (a1 - a0)
   ctx.save()
   ctx.beginPath()
@@ -204,7 +241,7 @@ function rotaryUi(ctx, areas, o, key, x, y, r, labels, title, hl, onNext) {
   areas.push({ kind: 'click', key, x: x - r - 6, y: y - r - 6, w: r * 2 + 12, h: r * 2 + 12, fn: onNext })
 }
 
-function switchUi(ctx, areas, x, y, w, h, labels, idx, hl, onNext) {
+function switchUi(ctx, areas, x, y, w, h, labels, idx, hl, onNext, opt = {}) {
   if (hl) {
     ctx.save()
     ctx.setLineDash([3, 3])
@@ -227,7 +264,7 @@ function switchUi(ctx, areas, x, y, w, h, labels, idx, hl, onNext) {
   ctx.fill()
   labels.forEach((lb, i) => {
     txt(ctx, lb, x + 4 + stepW * i + stepW / 2, y + h + 9, {
-      color: i === idx ? EFC.amber : FAINT, fs: Math.max(6.4, h * 0.62), align: 'center', weight: i === idx ? 900 : 700,
+      color: i === idx ? EFC.amber : FAINT, fs: Math.max(opt.labelFs || 6.4, h * 0.62), align: 'center', weight: i === idx ? 900 : 700,
     })
   })
   areas.push({ kind: 'click', x: x - 4, y: y - 4, w: w + 8, h: h + 8, fn: onNext })
@@ -363,7 +400,7 @@ function drawFace(ctx, box, round, o, m, tSec, small, { trace = true } = {}) {
 }
 
 /* ---------------- ② 主体 ---------------- */
-export function drawOscView(ctx, stage, o, areas, tSec) {
+export function drawOscView(ctx, stage, o, areas, tSec, compact = false) {
   const m = oscModel(o)
   const cur = oscGuideStep(o, m)
   const shown = o.guide || cur
@@ -372,9 +409,17 @@ export function drawOscView(ctx, stage, o, areas, tSec) {
     return !!gd && gd.keys.indexOf(k) >= 0
   }
 
-  const guideH = 80
+  /* 手机档：面板吃满更多宽度、字号下限抬一档（844×390 下面板原字号只剩 4 px，读不出档位） */
+  const K = compact ? 1.3 : 1
+  const guideH = compact ? 58 : 80
   const panelH = stage.h - guideH - 6
   const panelW = Math.min(stage.w * 0.52, 470)
+  /* 手机档只是把字号下限抬高，版式与桌面完全同构 —— 面板一旦放宽，旋钮就会压住标签 */
+  const opt = compact
+    ? { titleFs: 11, tickFs: 7.4, labelFs: 7, noLabel: true, hideTicks: true }
+    : { titleFs: 8.2, tickFs: 6.2, labelFs: 6.6 }
+  const scanLabels = compact ? SCAN_LABELS_COMPACT : SCAN_LABELS
+  const attenLabels = compact ? ATTEN_LABELS_COMPACT : ATTEN_LABELS
   const P = { x: stage.x0, y: stage.top, w: panelW, h: panelH }
 
   /* 机身 + 面板 */
@@ -397,7 +442,7 @@ export function drawOscView(ctx, stage, o, areas, tSec) {
   ctx.stroke()
 
   /* 机箱小屏（方形） */
-  const sc = { x: P.x + 14, y: P.y + 14, w: P.w * 0.615, h: P.h * 0.42 }
+  const sc = { x: P.x + 14, y: P.y + 14, w: P.w * 0.615, h: P.h * (compact ? 0.36 : 0.42) }
   rr(ctx, sc.x - 4, sc.y - 4, sc.w + 8, sc.h + 8, 7)
   ctx.fillStyle = '#141B21'
   ctx.fill()
@@ -435,7 +480,7 @@ export function drawOscView(ctx, stage, o, areas, tSec) {
   ctx.lineWidth = 1.1
   ctx.stroke()
   txt(ctx, o.power ? '电源 开' : '电源 关', pwX + pwW / 2, pwY + pwH / 2, {
-    color: o.power ? '#DFFFF4' : 'rgba(206,224,244,0.8)', fs: Math.max(7.2, pwH * 0.44), align: 'center', weight: 900,
+    color: o.power ? '#DFFFF4' : 'rgba(206,224,244,0.8)', fs: Math.max(7.2 * K, pwH * 0.44), align: 'center', weight: 900,
   })
   areas.push({
     kind: 'click', key: 'power', x: pwX, y: pwY, w: pwW, h: pwH,
@@ -445,40 +490,41 @@ export function drawOscView(ctx, stage, o, areas, tSec) {
   /* 右侧竖排：灰度 / 聚焦 / 辅助聚焦 */
   const colKeys = ['bright', 'focus', 'aux']
   colKeys.forEach((k, i) => {
-    knobUi(ctx, areas, o, k, kx, P.y + P.h * (0.175 + i * 0.118), kr, hl(k))
+    knobUi(ctx, areas, o, k, kx, P.y + P.h * ((compact ? 0.19 : 0.175) + i * (compact ? 0.126 : 0.118)), kr, hl(k), compact ? { ...opt, labelLeft: true } : opt)
   })
 
   /* 中部四个旋钮：垂直位移 / Y 增益 / X 增益 / 水平位移 */
-  const midY = P.y + P.h * 0.585
+  const midY = P.y + P.h * 0.555
   const mr = clamp(P.w * 0.036, 10, 16)
   const midKeys = ['yPos', 'yGain', 'xGain', 'xPos']
   midKeys.forEach((k, i) => {
-    knobUi(ctx, areas, o, k, P.x + P.w * [0.115, 0.365, 0.615, 0.865][i], midY, mr, hl(k))
+    knobUi(ctx, areas, o, k, P.x + P.w * [0.115, 0.365, 0.615, 0.865][i], midY, mr, hl(k), compact ? { ...opt, noLabel: false, short: true } : opt)
   })
 
-  /* 下部：衰减（5 档）/ 扫描微调 / 扫描范围（6 档） */
-  const bigY = P.y + P.h * 0.755
-  const bigR = clamp(P.w * 0.052, 13, 24)
-  rotaryUi(ctx, areas, o, 'atten', P.x + P.w * 0.20, bigY, bigR, ATTEN_LABELS, '衰减', hl('atten'), () => {
+  /* 下部：衰减（5 档）/ 扫描微调 / 扫描范围（6 档）——标题贴在旋钮正上方，和上一排读数拉开 */
+  const bigY = P.y + P.h * 0.795
+  const bigR = clamp(P.w * 0.044, 12, 21)
+  rotaryUi(ctx, areas, o, 'atten', P.x + P.w * 0.20, bigY, bigR, attenLabels, '衰减', hl('atten'), () => {
     o.atten = (o.atten + 1) % ATTEN_LABELS.length
-  })
-  knobUi(ctx, areas, o, 'fine', P.x + P.w * 0.5, bigY, clamp(P.w * 0.034, 10, 16), hl('fine'))
-  rotaryUi(ctx, areas, o, 'scan', P.x + P.w * 0.80, bigY, bigR, SCAN_LABELS, '扫描范围', hl('scan'), () => {
+  }, opt)
+  knobUi(ctx, areas, o, 'fine', P.x + P.w * 0.5, bigY, clamp(P.w * 0.032, 9, 15), hl('fine'), compact ? { ...opt, short: true } : opt)
+  rotaryUi(ctx, areas, o, 'scan', P.x + P.w * 0.80, bigY, bigR, scanLabels, compact ? '扫描范围 /Hz' : '扫描范围', hl('scan'), () => {
     o.scan = (o.scan + 1) % SCAN_LABELS.length
-  })
+  }, opt)
 
   /* 底部：DC/AC 耦合 · Y 输入 · X 输入 · 同步 */
   const botY = P.y + P.h * 0.905
-  switchUi(ctx, areas, P.x + P.w * 0.045, botY, P.w * 0.185, Math.max(12, P.h * 0.024), ['DC', 'AC'], o.acdc === 'DC' ? 0 : 1, hl('acdc'), () => {
+  const swH = Math.max(11, P.h * 0.024)
+  switchUi(ctx, areas, P.x + P.w * 0.045, botY, P.w * 0.185, swH, ['DC', 'AC'], o.acdc === 'DC' ? 0 : 1, hl('acdc'), () => {
     o.acdc = o.acdc === 'DC' ? 'AC' : 'DC'
-  })
-  txt(ctx, 'Y 输入', P.x + P.w * 0.345, botY - 9, { color: FAINT, fs: 7, align: 'center', weight: 800 })
+  }, opt)
+  txt(ctx, 'Y 输入', P.x + P.w * 0.345, botY - 9, { color: FAINT, fs: opt.labelFs, align: 'center', weight: 800 })
   bncUi(ctx, P.x + P.w * 0.345, botY + 12, clamp(P.w * 0.024, 7, 11), '')
-  txt(ctx, 'X 输入', P.x + P.w * 0.62, botY - 9, { color: FAINT, fs: 7, align: 'center', weight: 800 })
+  txt(ctx, 'X 输入', P.x + P.w * 0.62, botY - 9, { color: FAINT, fs: opt.labelFs, align: 'center', weight: 800 })
   bncUi(ctx, P.x + P.w * 0.62, botY + 12, clamp(P.w * 0.024, 7, 11), '')
-  switchUi(ctx, areas, P.x + P.w * 0.755, botY, P.w * 0.185, Math.max(12, P.h * 0.024), ['+', '−'], o.sync ? 1 : 0, hl('sync'), () => {
+  switchUi(ctx, areas, P.x + P.w * 0.755, botY, P.w * 0.185, swH, ['+', '−'], o.sync ? 1 : 0, hl('sync'), () => {
     o.sync = o.sync ? 0 : 1
-  })
+  }, opt)
   txt(ctx, '同步', P.x + P.w * 0.905, botY - 9, { color: FAINT, fs: 7, align: 'center', weight: 800 })
 
   /* 放大圆屏 */
@@ -490,12 +536,12 @@ export function drawOscView(ctx, stage, o, areas, tSec) {
   ctx.fillStyle = 'rgba(160,182,200,0.16)'
   ctx.fill()
   drawFace(ctx, g, true, o, m, tSec, false)
-  txt(ctx, '荧光屏（放大）· 每格 5 mm', g.cx, g.cy + r + 16, { color: DIM, fs: 8.2, align: 'center', weight: 800 })
+  txt(ctx, compact ? '荧光屏 · 每格 5 mm' : '荧光屏（放大）· 每格 5 mm', g.cx, g.cy + r + 16, { color: DIM, fs: compact ? 8.6 : 8.2, align: 'center', weight: 800 })
 
-  const stText = oscStateText(o, m)
+  const stText = compact ? oscStateTextShort(o, m) : oscStateText(o, m)
   const okState = o.power && o.warm >= 1 && m.internal && m.stable && !m.noSeq
   drawBanner(ctx, g.cx, g.cy + r + 38, Math.max(150, (stage.x1 - gx0) - 6), stText, {
-    color: okState ? EFC.green : EFC.amber, fs: 8.6,
+    color: okState ? EFC.green : EFC.amber, fs: compact ? 8.4 : 8.6,
   })
 
   /* 8 条气泡指南（点开看文字） */
@@ -503,7 +549,7 @@ export function drawOscView(ctx, stage, o, areas, tSec) {
   const gStr = `第 ${gd.n} 步 · ${gd.t}：${gd.text}`
   let gW = 0
   for (const ch of gStr) gW += /[\u4e00-\u9fa5]/.test(ch) ? 1 : 0.54
-  const gfs = Math.max(6.8, Math.min(8.6, ((stage.w - 8) / gW) * 1.02))
+  const gfs = Math.max(compact ? 7.8 : 6.8, Math.min(compact ? 9.4 : 8.6, ((stage.w - 8) / gW) * 1.02))
   txt(ctx, gStr, stage.x0 + 2, stage.bot - 56, {
     color: shown === cur ? EFC.amber : DIM, fs: gfs, weight: 800,
   })
@@ -596,8 +642,10 @@ function drawStructCard(ctx, box, uy) {
   const yMid = (contentTop + contentBot) / 2
   const scrHalf = clamp((contentBot - contentTop) / 2 - 12, 30, 96)
   const dPx = clamp(scrHalf * 0.40, 14, 30)
-  const xGap = dPx * 1.7
   const gapY = clamp(dPx * 0.95, 10, 26)
+  /* 屏上落点（先算：X 板的缝要比束的偏移更宽，束才真的从缝里穿过） */
+  const hitY = yMid - clamp(uy, -1, 1) * scrHalf * 0.76
+  const xGap = Math.max(dPx * 1.7, Math.abs(hitY - yMid) * 0.78)
 
   ctx.save()
   ctx.setLineDash([4, 4])
@@ -632,7 +680,7 @@ function drawStructCard(ctx, box, uy) {
     ctx.lineCap = 'round'
     ctx.stroke()
   }
-  txt(ctx, '加速极 A/B · Uₐ', (accA + accB) / 2, yMid + gapY + 24, { color: FAINT, fs: 6.8, align: 'center', weight: 700 })
+  txt(ctx, '加速极 A/B · Ua', (accA + accB) / 2, yMid + gapY + 24, { color: FAINT, fs: 7.4, align: 'center', weight: 700 })
 
   /* Y 偏转板 */
   const ypA = xL + W * 0.46
@@ -648,7 +696,7 @@ function drawStructCard(ctx, box, uy) {
   txt(ctx, '+Y', (ypA + ypB) / 2, yMid - dPx - 8, { color: EFC.pos, fs: 6.8, align: 'center', weight: 900 })
   txt(ctx, '−Y', (ypA + ypB) / 2, yMid + dPx + 12, { color: EFC.neg, fs: 6.8, align: 'center', weight: 900 })
 
-  /* X 偏转板（⊥纸面：剖面画成上下两片更远的板） */
+  /* X 偏转板（在 Y 板之后；板间距按束的实际偏移放宽 ⇒ 束从缝中穿过，不会从板上方飞过） */
   const xpA = xL + W * 0.71
   const xpB = xL + W * 0.80
   for (const sg of [-1, 1]) {
@@ -659,7 +707,7 @@ function drawStructCard(ctx, box, uy) {
     ctx.lineWidth = 0.8
     ctx.stroke()
   }
-  txt(ctx, 'X 板', (xpA + xpB) / 2, yMid + xGap + 14, { color: EFC.cyan, fs: 6.8, align: 'center', weight: 800 })
+  txt(ctx, 'X 偏转板', (xpA + xpB) / 2, yMid + xGap + 13, { color: EFC.cyan, fs: 6.8, align: 'center', weight: 800 })
 
   /* 荧光屏 + 亮点 */
   const scrX = xR - 6
@@ -669,7 +717,6 @@ function drawStructCard(ctx, box, uy) {
   ctx.strokeStyle = 'rgba(160,196,175,0.6)'
   ctx.lineWidth = 1
   ctx.stroke()
-  const hitY = yMid - clamp(uy, -1, 1) * scrHalf * 0.76
   ctx.beginPath()
   ctx.arc(scrX - 1, hitY, 4, 0, TAU)
   ctx.fillStyle = DFC.phosphor
