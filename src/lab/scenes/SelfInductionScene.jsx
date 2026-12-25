@@ -13,10 +13,10 @@ import {
   SIF, SLOT, STAGE_SLOTS, drawBench,
   accumSolid, drawAccum, lampSolid, drawLamp, swSolid, drawSwitch,
   coilSolid, drawCoil, transSolid, drawTransformer,
-  wirePath, flowDots, symBatteryV, symSwitchH, symCoilV, symLamp, symTransformerPair, postMark,
+  wirePath, flowDots, symBatteryV, symSwitchH, symCoilV, symLamp, symTransformerPair, postMark, TX_DX_R,
   rr, txt, MONO, EFC, efLayout, efStage, efGeom,
   drawSpace, drawCard, drawPill, drawTable, drawBanner, drawArrow,
-  drawTrace, drawGhost, hexA,
+  drawTrace, drawGhost, drawJunction, hexA,
 } from './selfInductionRig.js'
 
 /**
@@ -187,11 +187,9 @@ function scaled(ctx, x, y, s, fn) {
   ctx.restore()
 }
 
-/** 线圈按目标上下端放大：把跨度先除以 s，缩放后正好落在 y0..y1 */
-function symCoilFit(ctx, x, y0, y1, s, opts) {
-  const cy = (y0 + y1) / 2
-  const half = (y1 - y0) / 2 / s
-  scaled(ctx, x, cy, s, () => symCoilV(ctx, x, cy - half, cy + half, opts))
+/** 线圈符号：直接按目标上下端画（半圆相接，不叠） */
+function symCoilFit(ctx, x, y0, y1, opts) {
+  symCoilV(ctx, x, y0, y1, opts)
 }
 
 function drawTopHead(ctx, L, st, sub) {
@@ -225,10 +223,11 @@ function drawNarration(ctx, L, st) {
 
 /* 极简折线图（自己画，用于叠多条曲线） */
 function miniPlot(ctx, x, y, w, h, series, { title = '', tMax = 3, yMax = 1, unit = '' } = {}) {
+  const legends = series.filter((s) => s.label)
   drawCard(ctx, x, y, w, h, { title, accent: EFC.cyan, fs: 8.4 })
   const padL = 28
   const padR = 9
-  const padT = 18
+  const padT = 16 + 11 * legends.length
   const padB = 16
   const ix = x + padL
   const iy = y + padT
@@ -277,9 +276,8 @@ function miniPlot(ctx, x, y, w, h, series, { title = '', tMax = 3, yMax = 1, uni
     ctx.stroke()
     ctx.restore()
   }
-  series.forEach((s, i) => {
-    if (!s.label) return
-    txt(ctx, s.label, ix + 6, iy + 12 + i * 12, { color: s.color, fs: 7.2, weight: 800 })
+  legends.forEach((s, i) => {
+    txt(ctx, s.label, x + 12, y + 22 + i * 11, { color: s.color, fs: 7.2, weight: 800 })
   })
 }
 
@@ -410,19 +408,18 @@ function drawStageOn(ctx, W, H, st, ui) {
   const segs = [
     [[xa, yMid - 17], [xa, yT], [sx - 23, yT]],
     [[sx + 23, yT], [xb, yT], [xb, cTop]],
-    [[xb, cBot], [xb, yB], [lx + 10, yB]],
-    [[lx - 10, yB], [xa, yB], [xa, yMid + 17]],
+    [[xb, cBot], [xb, yB], [lx + 13, yB]],
+    [[lx - 13, yB], [xa, yB], [xa, yMid + 17]],
   ]
   for (const s of segs) wirePath(ctx, s, { on })
   for (const s of segs) flowDots(ctx, s, { phase: st.t * 0.55, on, gap: 30 })
 
-  const sc = Math.max(1, Math.min(1.9, (xb - xa) / 330))
-  scaled(ctx, xa, yMid, sc, () => symBatteryV(ctx, xa, yMid, { U: SI.U, on: 1 }))
-  scaled(ctx, sx, yT, sc, () => symSwitchH(ctx, sx, yT, { closed: ui.on, label: '' }))
-  symCoilFit(ctx, xb, cTop, cBot, sc, { turns: 9, core: ui.iron ? 1 : 0, on, label: '' })
-  scaled(ctx, lx, yB, sc, () => symLamp(ctx, lx, yB, { bright: ui.bright, label: '' }))
+  symBatteryV(ctx, xa, yMid, { U: SI.U, on: 1 })
+  symSwitchH(ctx, sx, yT, { closed: ui.on })
+  symCoilFit(ctx, xb, cTop, cBot, { turns: 9, core: ui.iron ? 1 : 0, on, label: '' })
+  symLamp(ctx, lx, yB, { bright: ui.bright })
 
-  txt(ctx, '开关 K', sx, yT - 11, { color: SIF.sub, fs: 8, weight: 800, align: 'center' })
+  txt(ctx, '开关 K', sx - 26, yT - 15, { color: SIF.sub, fs: 8, weight: 800, align: 'right' })
   txt(ctx, '灯 B', lx + 20, yB + 4, { color: SIF.sub, fs: 8, weight: 800 })
   txt(ctx, 'L', xb + 20, cTop - 2, { color: hexA(SIF.i, 0.95), fs: 9, weight: 900, font: MONO })
 
@@ -493,22 +490,24 @@ function drawStageOff(ctx, W, H, st, ui) {
 
   const supply = [
     [[xa, yMid - 17], [xa, yT], [sx - 23, yT]],
-    [[sx + 23, yT], [xb, yT], [xb, yMid - 10]],
-    [[xb, yMid + 10], [xb, yB], [xa, yB], [xa, yMid + 17]],
+    [[sx + 23, yT], [xb, yT], [xb, yMid - 13]],
+    [[xb, yMid + 13], [xb, yB], [xa, yB], [xa, yMid + 17]],
   ]
   for (const s of supply) wirePath(ctx, s, { on: nSupply })
   if (nSupply > 0.03) for (const s of supply) flowDots(ctx, s, { phase: st.t * 0.5, on: nSupply, gap: 28 })
 
   wirePath(ctx, [[xm, yT], [xm, cTop]], { on: nSupply })
   wirePath(ctx, [[xm, cBot], [xm, yB]], { on: nSupply })
+  /* 并联节点：线圈支路接在上下导线上 */
+  drawJunction(ctx, xm, yT, offPhase ? SIF.i : 'rgba(158,182,206,0.92)')
+  drawJunction(ctx, xm, yB, offPhase ? SIF.i : 'rgba(158,182,206,0.92)')
 
-  const sc = Math.max(1, Math.min(1.9, (xb - xa) / 330))
-  scaled(ctx, xa, yMid, sc, () => symBatteryV(ctx, xa, yMid, { U: SI.U, on: offPhase ? 0.45 : 1 }))
-  scaled(ctx, sx, yT, sc, () => symSwitchH(ctx, sx, yT, { closed: !offPhase, label: '' }))
-  symCoilFit(ctx, xm, cTop, cBot, sc, { turns: 9, core: ui.iron ? 1 : 0, on: offPhase ? nLoop : nSupply, label: '' })
-  scaled(ctx, xb, yMid, sc, () => symLamp(ctx, xb, yMid, { bright: lampBright, label: '' }))
+  symBatteryV(ctx, xa, yMid, { U: SI.U, on: offPhase ? 0.45 : 1 })
+  symSwitchH(ctx, sx, yT, { closed: !offPhase })
+  symCoilFit(ctx, xm, cTop, cBot, { turns: 9, core: ui.iron ? 1 : 0, on: offPhase ? nLoop : nSupply, label: '' })
+  symLamp(ctx, xb, yMid, { bright: lampBright })
 
-  txt(ctx, '开关 K', sx, yT - 11, { color: SIF.sub, fs: 8, weight: 800, align: 'center' })
+  txt(ctx, '开关 K', sx - 26, yT - 15, { color: SIF.sub, fs: 8, weight: 800, align: 'right' })
   txt(ctx, '灯（与 L 并联）', xb - 24, yMid + 3, { color: SIF.sub, fs: 8, weight: 800, align: 'right' })
   txt(ctx, 'L', xm + 22, cTop - 2, { color: hexA(SIF.i, 0.95), fs: 9, weight: 900, font: MONO })
 
@@ -524,11 +523,11 @@ function drawStageOff(ctx, W, H, st, ui) {
   /* 状态与读数写在回路内部 */
   const by = yT + 28
   if (offPhase) {
-    drawBanner(ctx, xa + (xb - xa) * 0.26, by, (xb - xa) * 0.4, `I₀ = ${f2(ui.I0)} A 全挤过灯 → 峰值 ${(lampP(ui.I0) / SI.P_LAMP).toFixed(0)} 倍额定`, {
-      color: SIF.i, fs: 9.2,
+    drawBanner(ctx, xa + (xb - xa) * 0.3, by, (xb - xa) * 0.54, `I₀ = ${f2(ui.I0)} A 全挤过灯 → 峰值 ${(lampP(ui.I0) / SI.P_LAMP).toFixed(0)} 倍额定`, {
+      color: SIF.i, fs: 8.8,
     })
   } else {
-    drawPill(ctx, xa + (xb - xa) * 0.26, by, `合闸中：线圈电流升到 ${fmtI(ui.IL)}`, { color: EFC.ink, fs: 8.6 })
+    drawPill(ctx, xa + (xb - xa) * 0.3, by, `合闸中：线圈电流升到 ${fmtI(ui.IL)}`, { color: EFC.ink, fs: 8.4 })
   }
   txt(ctx, `I_L = ${fmtI(ui.IL)}　U_灯 = ${fmtV(ui.IL * SI.R_LAMP)}　τ′ = ${fmtTau(ui.tauOff)}`, xa + 22, by + 26, {
     color: SIF.i, fs: 9, weight: 800, font: MONO,
@@ -568,48 +567,80 @@ function drawStageOff(ctx, W, H, st, ui) {
 /* ==================== ③ 自感系数 L ==================== */
 function drawStageL(ctx, W, H, st, ui) {
   drawSpace(ctx, W, H)
-  const { L, ax0, ax1, ay0, table, plot, cH, availW } = frameOf(W, H)
+  const { L, ax0, ay0, table, plot, cH, availW } = frameOf(W, H)
   drawTopHead(ctx, L, st, 'L = μN²S / l　·　τ = L/R_支路　·　1τ → 63.2%，5τ → 99.3%')
 
-  const coilX = ax0 + 60
-  const cLen = Math.max(100, Math.min(170, cH * 0.62))
-  const cTop = ay0 + 30
+  const coilX = ax0 + 74
+  const cLen = Math.max(110, Math.min(cH * 0.56, 220))
+  const cTop = ay0 + 50
   const cBot = cTop + cLen
-  symCoilFit(ctx, coilX, cTop, cBot, 1.5, { turns: Math.max(9, Math.round(cLen / 11)), core: ui.iron ? 1 : 0, on: 0.7, label: '' })
-  txt(ctx, '自感线圈', coilX, cBot + 22, { color: SIF.sub, fs: 9, weight: 800, align: 'center' })
-  txt(ctx, ui.iron ? '铁芯插到底' : '铁芯在一边', coilX, cBot + 38, {
+  const turnsN = Math.max(4, Math.round(cLen / 28))
+  const maxR = 15
+  /* 磁感线：一圈圈椭圆绕在线圈外，插铁芯后变密变亮（μ 大 → Φ 大 → L 大） */
+  const fx = 1 + (ui.iron ? 0.9 : 0)
+  const yMidC = cTop + cLen / 2
+  for (let i = 1; i <= 3; i += 1) {
+    ctx.save()
+    ctx.strokeStyle = hexA(SIF.flux, (0.13 + 0.075 * i) * fx)
+    ctx.lineWidth = 1.15
+    ctx.beginPath()
+    ctx.ellipse(coilX, yMidC, maxR + 10 + i * 7, cLen * 0.48 + 10 + i * 11, 0, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+  txt(ctx, ui.iron ? 'Φ 变大' : 'Φ 小', coilX + maxR + 34, yMidC - 4, {
+    color: hexA(SIF.flux, ui.iron ? 0.95 : 0.6), fs: 8, weight: 900, align: 'left', font: MONO,
+  })
+  /* 铁芯钢棒：插入时穿过线圈、上下各探出一截 */
+  if (ui.iron) {
+    const rodW = Math.max(8, Math.min(13, cLen * 0.055))
+    const gd = ctx.createLinearGradient(coilX - rodW / 2, 0, coilX + rodW / 2, 0)
+    gd.addColorStop(0, '#5A6674')
+    gd.addColorStop(0.35, '#C6D0DA')
+    gd.addColorStop(0.62, '#8E9BA8')
+    gd.addColorStop(1, '#4E5964')
+    ctx.save()
+    ctx.fillStyle = gd
+    rr(ctx, coilX - rodW / 2, cTop - 20, rodW, cLen + 40, rodW * 0.34)
+    ctx.fill()
+    ctx.fillStyle = '#39434E'
+    rr(ctx, coilX - rodW * 0.82, cTop - 27, rodW * 1.64, 8, 3)
+    ctx.fill()
+    ctx.restore()
+  }
+  symCoilV(ctx, coilX, cTop, cBot, { turns: turnsN, core: 0, on: ui.iron ? 0.98 : 0.6, label: '', maxR })
+  txt(ctx, '自感线圈 n = 200 匝', coilX, cBot + 24, { color: SIF.sub, fs: 9, weight: 800, align: 'center' })
+  txt(ctx, ui.iron ? '铁芯插到底：L 涨到 18 H' : '空心：L = 6 H（铁芯还在桌上）', coilX, cBot + 40, {
     color: ui.iron ? SIF.flux : 'rgba(198,218,240,0.6)', fs: 8.2, weight: 800, align: 'center',
   })
 
-  /* 三个读数牌（横排三步，不压右卡） */
-  const chipX = coilX + 54
-  const chipW = Math.min(availW * 0.42, 236)
+  /* 三个读数牌（竖排，在「为什么」上方） */
+  const chipX = Math.max(coilX + 108, ax0 + availW * 0.44)
+  const chipW = Math.min(availW - (chipX - ax0) - 12, 210)
   const chips = [
     ['自感系数 L', fmtH(ui.L), SIF.flux],
     ['τ = L/R_B', fmtTau(ui.tau), SIF.u],
     ['τ′ = L/R_灯', fmtTau(ui.tauOff), SIF.i],
   ]
   chips.forEach(([k, v, c], i) => {
-    const y = ay0 + 14 + i * 36
-    drawCard(ctx, chipX, y, chipW, 30, { accent: c, fs: 8 })
-    txt(ctx, k, chipX + 9, y + 19, { color: 'rgba(198,218,240,0.8)', fs: 8.4, weight: 700 })
-    txt(ctx, v, chipX + chipW - 10, y + 20, { color: c, fs: 11, weight: 900, align: 'right', font: MONO })
+    const y = ay0 + 12 + i * 34
+    drawCard(ctx, chipX, y, chipW, 28, { accent: c, fs: 8 })
+    txt(ctx, k, chipX + 9, y + 18, { color: 'rgba(198,218,240,0.8)', fs: 8.4, weight: 700 })
+    txt(ctx, v, chipX + chipW - 10, y + 19, { color: c, fs: 11, weight: 900, align: 'right', font: MONO })
   })
 
-  /* 右侧：为什么 */
-  const whyX = chipX + chipW + 26
-  if (whyX + 90 < ax1) {
-    txt(ctx, '为什么插铁芯 L 变大？', whyX, ay0 + 26, { color: EFC.ink, fs: 9.4, weight: 900 })
-    const lines = [
-      '铁芯的 μ 是空气的几千倍，',
-      '同样电流下磁通量大得多，',
-      '「阻碍电流变化」的本领更大。',
-      '',
-      'N 加倍 → L 变 4 倍（L ∝ N²）；',
-      'S 变大、l 变短 → L 变大。',
-    ]
-    lines.forEach((s, i) => txt(ctx, s, whyX, ay0 + 48 + i * 17, { color: 'rgba(210,228,244,0.86)', fs: 8.4, weight: 700 }))
-  }
+  /* 读数牌下方：为什么插铁芯 L 变大 */
+  const whyY = ay0 + 12 + chips.length * 34 + 16
+  txt(ctx, '为什么插铁芯 L 变大？', chipX, whyY, { color: EFC.ink, fs: 9.4, weight: 900 })
+  const lines = [
+    '铁芯的 μ 是空气的几千倍，',
+    '同样电流下磁通量大得多，',
+    '「阻碍电流变化」的本领更大。',
+    '',
+    'N 加倍 → L 变 4 倍（L ∝ N²）；',
+    'S 变大、l 变短 → L 变大。',
+  ]
+  lines.forEach((s, i) => txt(ctx, s, chipX, whyY + 20 + i * 16, { color: 'rgba(210,228,244,0.86)', fs: 8.4, weight: 700 }))
 
   /* 下段：表 + 亮度曲线 */
   const rows = [
@@ -625,12 +656,11 @@ function drawStageL(ctx, W, H, st, ui) {
     s1.push([t, onBright(t, SI.L_AIR)])
     s2.push([t, onBright(t, SI.L_IRON)])
   }
-  const pcx = plot.x + plot.w * 0.5
   miniPlot(ctx, plot.x, plot.y, plot.w, plot.h, [
     { pts: s1, color: hexA(SIF.i, 0.62), w: 1.6, label: '6 H：τ = 0.30 s' },
     { pts: s2, color: SIF.i, w: 2.2, label: '18 H：τ = 0.90 s' },
   ], { title: '灯 B 亮度 – t（通电自感）', tMax: 3, yMax: 0.9 })
-  txt(ctx, `5τ 才有 99.3%：${fmtTau(5 * ui.tau)}`, pcx, plot.y + plot.h + 2, { color: SIF.u, fs: 7.4, weight: 800, align: 'center' })
+  txt(ctx, `5τ 才有 99.3%：${fmtTau(5 * ui.tau)}`, plot.x + plot.w - 12, plot.y + plot.h - 8, { color: SIF.u, fs: 7.4, weight: 800, align: 'right' })
   drawNarration(ctx, L, st)
 }
 
@@ -645,7 +675,7 @@ function drawStageMutual(ctx, W, H, st, ui) {
   const cx = (xa + xr) / 2
   const yT = ay0 + 74
   const yB = ay0 + cH
-  const txH = Math.max(52, Math.min(78, cH * 0.24))
+  const txH = Math.max(96, Math.min(168, cH * 0.62))
   const txCy = yT + (yB - yT) * 0.52
   const txTop = txCy - txH / 2
   const txBot = txCy + txH / 2
@@ -657,28 +687,35 @@ function drawStageMutual(ctx, W, H, st, ui) {
   const on1 = clamp(ui.I1 / (SI.U / SI.R1), 0, 1)
   const secOn = ui.secB > 0.04 || e2mag > 0.04 ? 1 : 0
 
+  /* 变压器符号的弦线（线圈导线）到中线的距离，随符号一起放大 */
+  const sc = Math.max(1, Math.min(2.0, (xr - xa) / 360))
+  const txDx = txH * TX_DX_R
+  const xPri = cx - txDx
+  const xSec = cx + txDx
+
   const prim = [
     [[xa, txCy - 17], [xa, yT], [sx - 23, yT]],
-    [[sx + 23, yT], [cx - 13, yT], [cx - 13, txTop - 7]],
-    [[cx - 13, txBot + 7], [cx - 13, yB], [xa, yB], [xa, txCy + 17]],
+    [[sx + 23, yT], [xPri, yT], [xPri, txTop]],
+    [[xPri, txBot], [xPri, yB], [xa, yB], [xa, txCy + 17]],
   ]
   for (const s of prim) wirePath(ctx, s, { on: live ? on1 : 0 })
   if (live && on1 > 0.03) for (const s of prim) flowDots(ctx, s, { phase: st.t * 0.7, on: on1, gap: 28 })
 
   const sec = [
-    [[cx + 13, txTop - 7], [cx + 13, yT + 16], [xr, yT + 16], [xr, lampY - 10]],
-    [[xr, lampY + 10], [xr, yB], [cx + 13, yB], [cx + 13, txBot + 7]],
+    [[xSec, txTop], [xSec, yT + 16], [xr, yT + 16], [xr, lampY - 13]],
+    [[xr, lampY + 13], [xr, yB], [xSec, yB], [xSec, txBot]],
   ]
   for (const s of sec) wirePath(ctx, s, { on: secOn })
   if (secOn) for (const s of sec) flowDots(ctx, s, { phase: st.t * 1.2, on: secOn, gap: 26 })
 
-  const sc = Math.max(1, Math.min(2.0, (xr - xa) / 360))
-  scaled(ctx, xa, txCy, sc, () => symBatteryV(ctx, xa, txCy, { U: SI.U, on: 0.95 }))
-  scaled(ctx, sx, yT, sc, () => symSwitchH(ctx, sx, yT, { closed: live, label: '' }))
-  scaled(ctx, cx, txCy, sc, () => symTransformerPair(ctx, cx, txCy, { flux: live ? on1 : (e2mag > 0.05 ? 0.7 : 0.22), phase: st.t, h: txH / sc, n1: SI.N1, n2: ui.n2 }))
-  scaled(ctx, xr, lampY, sc, () => symLamp(ctx, xr, lampY, { bright: ui.secB, label: '' }))
+  symBatteryV(ctx, xa, txCy, { U: SI.U, on: 0.95 })
+  symSwitchH(ctx, sx, yT, { closed: live })
+  scaled(ctx, cx, txCy, sc, () => symTransformerPair(ctx, cx, txCy, {
+    flux: live ? on1 : (e2mag > 0.05 ? 0.7 : 0.22), phase: st.t, h: txH / sc, n1: SI.N1, n2: ui.n2,
+  }))
+  symLamp(ctx, xr, lampY, { bright: ui.secB })
 
-  txt(ctx, '开关 K', sx, yT - 11, { color: SIF.sub, fs: 8, weight: 800, align: 'center' })
+  txt(ctx, '开关 K', sx - 26, yT - 15, { color: SIF.sub, fs: 8, weight: 800, align: 'right' })
   txt(ctx, '灯', xr - 14, lampY + 3, { color: SIF.sub, fs: 8, weight: 800, align: 'right' })
 
   if (e2mag > 0.02) {

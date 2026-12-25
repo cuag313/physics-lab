@@ -21,6 +21,7 @@ import {
   drawSpace, drawCard, drawPill, drawTable, drawGraph, drawBanner, drawLegend, drawHead, drawArrow,
 } from './electricFieldRig.js'
 import { drawLead, drawRoute, drawJunction, drawTrace, drawGhost } from './capacitorChargeRig.js'
+import { symBattery, symSwitch, symBulb } from '../render/symbols.js'
 
 export {
   rr, txt, FONT, MONO, hexA, EFC, efLayout, efStage, efGeom,
@@ -54,7 +55,17 @@ const ACCUM_IMG = IMG('accumulator_c')
 const BULB_IMG = IMG('bulb_c')
 const COIL_IMG = IMG('coil_c')
 const TRANS_IMG = IMG('transformer_c')
-const SW_IMG = IMG('switch_c')
+const SWU_IMG = IMG('switch_uni_base')
+/* NB 图集「2.单向开关」实测（244×98 裁图，已去掉刀身与刀座本身，只留银底板 + 黑/红柱 + 右边刀座）：
+   刀座（左）x 50..74、刀座顶 y 15；右边刀座 x 160..177 由照片保留；刀轴 (62,34)；刀尖落点 = 右刀座顶 (168,15) */
+const SWU = {
+  ar: 244 / 98,
+  hinge: { x: 35 / 244, y: 42 / 98 },      // 左黑接线柱（导线落点）
+  hit: { x: 203 / 244, y: 47 / 98 },       // 右红接线柱（导线落点）
+  piv: { x: 62 / 244, y: 34 / 98 },        // 刀轴（左刀座上的螺丝）
+  jawTop: { x: 168 / 244, y: 20 / 98 },    // 刀尖落点（右刀座口的槽口）
+  bracket: { x0: 50 / 244, x1: 74 / 244, y0: 15 / 98, y1: 60 / 98 },
+}
 
 const ready = (im) => !!im && im.complete && im.naturalWidth > 0
 
@@ -221,87 +232,146 @@ export function drawLamp(ctx, g, slot, { bright = 0, label = '' } = {}) {
 }
 
 /* ==================================================================== */
-/*  单刀开关（NB 实拍 switch_c 底座 226×158 + 矢量刀身绕左柱转）          */
+/*  单刀开关（NB「2.单向开关」实拍底座 + 矢量刀身绕左刀座转）              */
+/*  照片里那把斜抬着的刀身不用（贴死一张姿态图就画不出闭合态），           */
+/*  只保留不动的部分：银底板、黑/红接线柱、右侧刀座；                         */
+/*  刀身按照片比例重画：薄钢片 + 刀尖一头的黑胶木柄，绕刀轴摆。             */
 /* ==================================================================== */
 export function swSolid(g, slot = SLOT.sw) {
   const w = slot.w * g.s
-  const h = slot.h * g.s
+  const ih = w / SWU.ar
   const x = g.X(slot.cx - slot.w / 2)
-  const y = g.Y(slot.cy + slot.h / 2)
+  const yTop = g.Y(slot.cy + slot.h / 2)
+  const yBot = yTop + slot.h * g.s
+  const y = yBot - ih
+  const PX = (f) => x + w * f
+  const PY = (f) => y + ih * f
   return {
-    x, y, w, h, x0: x, x1: x + w, y0: y, y1: y + h, cx: x + w / 2,
-    /* 左黑柱 = 转轴（刀座），右红柱 = 刀尖落点 */
-    hinge: { x: x + w * (36 / 226), y: y + h * (124 / 158) },
-    hit: { x: x + w * (200 / 226), y: y + h * (120 / 158) },
+    x, y, w, h: ih, x0: x, x1: x + w, y0: y, y1: yBot, cx: x + w / 2,
+    /* 接线柱（导线落点）/ 刀轴 / 刀尖落点 */
+    hinge: { x: PX(SWU.hinge.x), y: PY(SWU.hinge.y) },
+    hit: { x: PX(SWU.hit.x), y: PY(SWU.hit.y) },
+    piv: { x: PX(SWU.piv.x), y: PY(SWU.piv.y) },
+    jawTop: { x: PX(SWU.jawTop.x), y: PY(SWU.jawTop.y) },
+    bracket: { x0: PX(SWU.bracket.x0), x1: PX(SWU.bracket.x1), y0: PY(SWU.bracket.y0), y1: PY(SWU.bracket.y1) },
   }
 }
 
 export function drawSwitch(ctx, g, { closed = false, label = '单刀开关', slot = SLOT.sw } = {}) {
   const S = swSolid(g, slot)
   ctx.save()
-  if (ready(SW_IMG)) {
-    ctx.drawImage(SW_IMG, S.x, S.y, S.w, S.h)
+  /* ---- 底座实拍件（NB 原图：银底板 + 黑/红接线柱 + 左右刀座，刀身已抹掉）---- */
+  if (ready(SWU_IMG)) {
+    ctx.drawImage(SWU_IMG, S.x, S.y, S.w, S.h)
   } else {
-    const base = ctx.createLinearGradient(0, S.y + S.h * 0.45, 0, S.y + S.h)
-    base.addColorStop(0, '#D3DAE2')
-    base.addColorStop(1, '#8E979F')
-    ctx.fillStyle = base
-    rr(ctx, S.x, S.y + S.h * 0.45, S.w, S.h * 0.55, Math.max(2, S.h * 0.06))
+    /* 首帧兜底：同轮廓矢量底座 */
+    const bg = ctx.createLinearGradient(0, S.y + S.h * 0.62, 0, S.y1)
+    bg.addColorStop(0, '#EEF1F4')
+    bg.addColorStop(0.5, '#C9D1D9')
+    bg.addColorStop(1, '#8B949D')
+    ctx.fillStyle = bg
+    rr(ctx, S.x0, S.y + S.h * 0.612, S.w, S.h * 0.388, Math.max(2, S.h * 0.035))
     ctx.fill()
-    for (const [p, fill] of [[S.hinge, '#2A2D31'], [S.hit, '#8E2410']]) {
+    for (const [fx, fill] of [[0.145, '#23272B'], [0.832, '#8E2410']]) {
       ctx.beginPath()
-      ctx.arc(p.x, p.y, Math.max(2.2, S.h * 0.11), 0, Math.PI * 2)
+      ctx.arc(S.x0 + S.w * fx, S.y + S.h * 0.52, Math.max(2.2, S.h * 0.1), 0, Math.PI * 2)
       ctx.fillStyle = fill
+      ctx.fill()
+    }
+    for (const [fx, fw] of [[0.235, 0.075], [0.665, 0.062]]) {
+      const jg = ctx.createLinearGradient(S.x0 + S.w * fx, 0, S.x0 + S.w * (fx + fw), 0)
+      jg.addColorStop(0, '#9AA3AC')
+      jg.addColorStop(0.45, '#F2F5F8')
+      jg.addColorStop(1, '#AAB3BC')
+      ctx.fillStyle = jg
+      rr(ctx, S.x0 + S.w * fx, S.y + S.h * 0.18, S.w * fw, S.h * 0.43, S.w * 0.03)
       ctx.fill()
     }
   }
   ctx.restore()
 
-  /* 刀身：绕左柱转，闭合时刀尖落到右柱，断开时抬起 44° */
-  const L = Math.hypot(S.hit.x - S.hinge.x, S.hit.y - S.hinge.y) * 1.02
-  const th = Math.max(3.2, S.h * 0.17)
-  const ang = closed
-    ? Math.atan2(S.hit.y - S.hinge.y, S.hit.x - S.hinge.x)
-    : -0.78
+  /* ---- 刀身：照片比例 118/244 长、12/244 厚，黑胶木柄 50×48 在刀尖 ---- */
+  const H = S.piv
+  const gray = S.w * (118 / 244)
+  const th = Math.max(2.2, S.w * (12 / 244))
+  const hl = S.w * (50 / 244)
+  const hw = S.w * (48 / 244)
+  const angClosed = Math.atan2(S.jawTop.y - H.y, S.jawTop.x - H.x)
+  const ang = closed ? angClosed : angClosed - 0.42
   ctx.save()
-  ctx.translate(S.hinge.x, S.hinge.y)
+  ctx.translate(H.x, H.y)
   ctx.rotate(ang)
-  ctx.fillStyle = 'rgba(0,0,0,0.3)'
-  rr(ctx, 1, -th * 0.4 + Math.max(1.2, th * 0.5), L, th * 0.9, th * 0.4)
+  /* 投在底板上的影子 */
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'
+  rr(ctx, th * 0.4, th * 0.55, gray, th * 0.9, th * 0.45)
   ctx.fill()
-  const bg = ctx.createLinearGradient(0, -th * 0.5, 0, th * 0.5)
-  bg.addColorStop(0, '#F4F6F9')
-  bg.addColorStop(0.45, '#D3DAE2')
-  bg.addColorStop(1, '#8C96A1')
-  ctx.fillStyle = bg
-  rr(ctx, 0, -th * 0.5, L, th, th * 0.48)
+  /* 钢刀身：根部粗、梢部略窄（照片 12 → 9） */
+  const mg = ctx.createLinearGradient(0, -th / 2, 0, th / 2)
+  mg.addColorStop(0, '#EDF2F6')
+  mg.addColorStop(0.3, '#CBD4DC')
+  mg.addColorStop(0.72, '#A3ADB7')
+  mg.addColorStop(1, '#828D97')
+  ctx.fillStyle = mg
+  ctx.beginPath()
+  ctx.moveTo(-th * 0.45, -th * 0.42)
+  ctx.lineTo(gray, -th * 0.33)
+  ctx.lineTo(gray, th * 0.33)
+  ctx.lineTo(-th * 0.45, th * 0.42)
+  ctx.closePath()
   ctx.fill()
-  ctx.strokeStyle = 'rgba(74,84,96,0.6)'
-  ctx.lineWidth = 0.8
+  ctx.strokeStyle = 'rgba(70,80,92,0.5)'
+  ctx.lineWidth = Math.max(0.5, th * 0.09)
   ctx.stroke()
-  /* 黑胶木握柄压在转轴这一头 */
-  const hl = Math.max(th * 1.8, L * 0.26)
-  const hw = th * 1.2
-  const hg = ctx.createLinearGradient(0, -hw * 0.5, 0, hw * 0.5)
-  hg.addColorStop(0, '#3B4046')
-  hg.addColorStop(0.45, '#23262A')
-  hg.addColorStop(1, '#14171A')
+  /* 刀轴圆头（照片里刀根露在刀座左侧的一小段） */
+  ctx.beginPath()
+  ctx.arc(-th * 0.15, 0, th * 0.68, 0, Math.PI * 2)
+  ctx.fillStyle = '#B9C2CB'
+  ctx.fill()
+  /* 黑胶木柄：压在刀尖这一头，块头比刀身厚得多（照片 48/12 ≈ 4 倍） */
+  const hg = ctx.createLinearGradient(0, -hw / 2, 0, hw / 2)
+  hg.addColorStop(0, '#454A50')
+  hg.addColorStop(0.3, '#262A2E')
+  hg.addColorStop(0.72, '#16191C')
+  hg.addColorStop(1, '#0C0E10')
   ctx.fillStyle = hg
-  rr(ctx, -th * 0.4, -hw * 0.5, hl, hw, hw * 0.4)
+  rr(ctx, gray - hl * 0.22, -hw / 2, hl, hw, hw * 0.26)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)'
+  ctx.lineWidth = 0.7
+  ctx.stroke()
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'
+  rr(ctx, gray - hl * 0.1, -hw * 0.28, Math.max(1.4, hl * 0.42), Math.max(0.5, hw * 0.13), hw * 0.07)
   ctx.fill()
   ctx.restore()
 
-  /* 转轴压片 */
+  /* ---- 刀轴螺丝 ---- */
+  const pr = Math.max(1.6, S.w * 0.052)
   ctx.beginPath()
-  ctx.arc(S.hinge.x, S.hinge.y, Math.max(1.6, th * 0.42), 0, Math.PI * 2)
-  ctx.fillStyle = 'rgba(222,229,236,0.94)'
+  ctx.arc(H.x, H.y, pr, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(226,232,239,0.96)'
   ctx.fill()
-  ctx.strokeStyle = 'rgba(70,80,92,0.85)'
+  ctx.strokeStyle = 'rgba(66,76,88,0.9)'
   ctx.lineWidth = 0.8
   ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(H.x, H.y, pr * 0.42, 0, Math.PI * 2)
+  ctx.fillStyle = 'rgba(120,132,146,0.9)'
+  ctx.fill()
 
   if (label) {
-    txt(ctx, label, S.cx, S.y1 + 11, { color: hexA('#C8D3DE', 0.8), fs: 7.2, weight: 800, align: 'center' })
+    /* 标签压在底边导线上时带一层暗底，不糊线 */
+    const fs = 7.2
+    ctx.save()
+    ctx.font = `800 ${fs}px sans-serif`
+    const tw = ctx.measureText(label).width + 10
+    ctx.fillStyle = 'rgba(9,14,21,0.86)'
+    rr(ctx, S.cx - tw / 2, S.y1 + 4, tw, fs + 6, (fs + 6) / 2)
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(150,180,205,0.28)'
+    ctx.lineWidth = 0.7
+    ctx.stroke()
+    ctx.restore()
+    txt(ctx, label, S.cx, S.y1 + 13.4, { color: hexA('#D6E1EB', 0.9), fs, weight: 800, align: 'center' })
   }
 }
 
@@ -548,185 +618,169 @@ export function flowDots(ctx, pts, { phase = 0, gap = 26, r = 2.2, on = 1, color
   ctx.restore()
 }
 
-/** 电池符号（竖直；上 + 下 −），(x,y) 为中心 */
+/* ------------------------------------------------------------------ */
+/*  暗场标准符号（一律走 src/lab/render/symbols.js 的人教版画法）        */
+/*  口径：符号尺寸固定、不随画幅缩放；调用方按占位断开导线。            */
+/* ------------------------------------------------------------------ */
+const SYM_INK_ON = '#E4EEF8'
+const SYM_INK_OFF = 'rgba(186,204,222,0.86)'
+
+/** 电池组符号（竖直；上 + 下 −），(x,y) 为中心，占位 ±17 */
 export function symBatteryV(ctx, x, y, { U = 6, label = true, on = 1, fs = 8.6 } = {}) {
+  const a = 0.55 + 0.45 * Math.min(1, on)
+  const k = 17 / 13.5                       // 标准符号半宽 13.5 → 占位 17
   ctx.save()
-  ctx.lineCap = 'round'
-  ctx.strokeStyle = SIF.wire
-  ctx.lineWidth = 2.2
-  ctx.beginPath()
-  ctx.moveTo(x, y - 17)
-  ctx.lineTo(x, y - 7.5)
-  ctx.moveTo(x, y + 7.5)
-  ctx.lineTo(x, y + 17)
-  ctx.stroke()
-  ctx.strokeStyle = hexA(SIF.pos, 0.55 + 0.45 * on)
-  ctx.lineWidth = 2.6
-  ctx.beginPath()
-  ctx.moveTo(x - 10, y - 7.5)
-  ctx.lineTo(x + 10, y - 7.5)
-  ctx.stroke()
-  ctx.strokeStyle = hexA(SIF.neg, 0.55 + 0.45 * on)
-  ctx.beginPath()
-  ctx.moveTo(x - 5.4, y + 7.5)
-  ctx.lineTo(x + 5.4, y + 7.5)
-  ctx.stroke()
+  ctx.translate(x, y)
+  ctx.rotate(-Math.PI / 2)                  // 标准层画的是「沿水平导线」，转 90° 立起来，+ 在上
+  symBattery(ctx, 0, 0, { n: 2, scale: k, ink: hexA(SYM_INK_ON, a), showPolarity: false })
   ctx.restore()
   if (label) {
-    txt(ctx, '+', x + 13, y - 7, { color: hexA(SIF.pos, 0.9), fs: fs * 0.9, weight: 900, font: MONO })
-    txt(ctx, '−', x + 13, y + 8, { color: hexA(SIF.neg, 0.9), fs: fs, weight: 900, font: MONO })
-    txt(ctx, `${U} V`, x - 14, y + 2, { color: SIF.sub, fs: fs * 0.9, weight: 800, align: 'right', font: MONO })
+    txt(ctx, '+', x + 15, y - 9, { color: hexA(SIF.pos, 0.95), fs: fs * 1.05, weight: 900, font: MONO })
+    txt(ctx, '−', x + 15, y + 10, { color: hexA(SIF.neg, 0.95), fs: fs * 1.15, weight: 900, font: MONO })
+    txt(ctx, `${U} V`, x - 15, y + 2, { color: SIF.sub, fs: fs * 0.95, weight: 800, align: 'right', font: MONO })
   }
 }
 
-/** 单刀开关符号（水平），(x,y) 为中心 */
-export function symSwitchH(ctx, x, y, { closed = true, span = 30, label = '' } = {}) {
-  const x0 = x - span / 2
-  const x1 = x + span / 2
-  ctx.save()
-  ctx.strokeStyle = SIF.wire
-  ctx.lineWidth = 2.2
-  ctx.beginPath()
-  ctx.moveTo(x0 - 8, y)
-  ctx.lineTo(x0, y)
-  ctx.moveTo(x1, y)
-  ctx.lineTo(x1 + 8, y)
-  ctx.stroke()
-  dot(ctx, x0, y, 2.2, '#D8E2EC')
-  dot(ctx, x1, y, 2.2, '#D8E2EC')
-  ctx.strokeStyle = closed ? hexA(SIF.i, 0.95) : 'rgba(200,214,228,0.85)'
-  ctx.lineWidth = 2.6
-  ctx.beginPath()
-  ctx.moveTo(x0, y)
-  if (closed) ctx.lineTo(x1, y)
-  else ctx.lineTo(x0 + span * 0.92 * Math.cos(-0.72), y + span * 0.92 * Math.sin(-0.72))
-  ctx.stroke()
-  ctx.restore()
-  if (label) txt(ctx, label, x, y - 12, { color: SIF.sub, fs: 8.2, weight: 800, align: 'center' })
+/** 单刀开关符号（水平），(x,y) 为中心，span = 沿导线占位（默认 46 → 两端 ±23） */
+export function symSwitchH(ctx, x, y, { closed = true, span = 46, label = '' } = {}) {
+  const k = span / 2 / 19                   // 标准符号占位 19（half 16 + 引线 3）
+  symSwitch(ctx, x, y, { closed, scale: k, ink: closed ? hexA(SIF.i, 0.95) : SYM_INK_OFF })
+  if (label) txt(ctx, label, x, y - 13, { color: SIF.sub, fs: 8.2, weight: 800, align: 'center' })
 }
 
-/** 线圈符号（竖直，弧朝右鼓起）；y0 上端、y1 下端 */
-export function symCoilV(ctx, x, y0, y1, { turns = 7, core = 0, on = 1, label = 'L' } = {}) {
+/**
+ * 线圈符号（竖直；半圆朝右鼓，人教版「线圈」画法：相邻半圆首尾相接）
+ * y0 上端、y1 下端；铁芯 core>0 时在线圈内侧加一根钢棒（铁芯插在里面）
+ */
+export function symCoilV(ctx, x, y0, y1, { turns = 7, core = 0, on = 1, label = 'L', maxR = 8.5 } = {}) {
   const len = y1 - y0
-  const step = len / turns
-  const r = Math.min(step * 0.62, 7)
-  /* 铁芯：竖棒，core=1 深灰、core=0 淡 */
+  const n = Math.max(2, Math.round(turns))
+  const step = len / n
+  const r = Math.min(step / 2, maxR)         // ≤ step/2：相邻半圆相接，不叠成一团
+  /* 铁芯：竖钢棒，画在半圆里侧（弧朝右，棒在弧内） */
   if (core > 0.02) {
+    const rodW = Math.max(3.4, r * 0.62)
+    const rx = x + r * 0.42 - rodW / 2
+    const gd = ctx.createLinearGradient(rx, 0, rx + rodW, 0)
+    gd.addColorStop(0, `rgba(96,108,122,${0.45 + 0.4 * core})`)
+    gd.addColorStop(0.42, `rgba(196,206,216,${0.5 + 0.42 * core})`)
+    gd.addColorStop(1, `rgba(84,94,106,${0.45 + 0.4 * core})`)
     ctx.save()
-    ctx.fillStyle = `rgba(154,166,180,${0.2 + 0.55 * core})`
-    rr(ctx, x - 6, y0 - 6, 12, len + 12, 3)
+    ctx.fillStyle = gd
+    rr(ctx, rx, y0 + 1, rodW, len - 2, rodW * 0.45)
     ctx.fill()
-    ctx.strokeStyle = `rgba(60,72,86,${0.3 + 0.4 * core})`
-    ctx.lineWidth = 0.9
-    ctx.stroke()
     ctx.restore()
   }
   ctx.save()
-  ctx.strokeStyle = hexA(SIF.i, 0.5 + 0.5 * Math.min(1, on))
-  ctx.lineWidth = 2.1
-  ctx.beginPath()
-  for (let i = 0; i < turns; i += 1) {
-    const cy = y0 + step * (i + 0.5)
-    ctx.moveTo(x, cy - r)
-    ctx.arc(x, cy, r, -Math.PI / 2, Math.PI / 2)
-  }
-  ctx.stroke()
-  ctx.strokeStyle = SIF.wire
+  ctx.strokeStyle = hexA(SIF.i, 0.52 + 0.48 * Math.min(1, on))
   ctx.lineWidth = 2.2
+  ctx.lineCap = 'butt'
+  ctx.lineJoin = 'round'
   ctx.beginPath()
-  ctx.moveTo(x, y0 - 7)
-  ctx.lineTo(x, y0)
-  ctx.moveTo(x, y1)
-  ctx.lineTo(x, y1 + 7)
+  ctx.moveTo(x, y0)
+  for (let i = 0; i < n; i += 1) {
+    const cyy = y0 + step * (i + 0.5)
+    ctx.lineTo(x, cyy - r)
+    ctx.arc(x, cyy, r, -Math.PI / 2, Math.PI / 2)   // 右半圆
+  }
+  ctx.lineTo(x, y1)
   ctx.stroke()
   ctx.restore()
-  if (label) txt(ctx, label, x + 11, y0 - 4, { color: hexA(SIF.i, 0.95), fs: 8.6, weight: 900, font: MONO })
+  if (label) txt(ctx, label, x + r + 4, y0 - 4, { color: hexA(SIF.i, 0.95), fs: 8.6, weight: 900, font: MONO })
 }
 
-/** 灯泡符号：(x,y) 圆心 */
-export function symLamp(ctx, x, y, { bright = 0, r = 9, label = '' } = {}) {
+/** 小灯泡符号（人教版：圆圈 + 叉丝 ⊗），(x,y) 圆心；r 为半径 */
+export function symLamp(ctx, x, y, { bright = 0, r = 11, label = '' } = {}) {
   const b = Math.max(0, Math.min(1.6, bright))
-  ctx.save()
   if (b > 0.02) {
-    const gl = ctx.createRadialGradient(x, y, r * 0.2, x, y, r * (2.0 + b * 1.6))
-    gl.addColorStop(0, `rgba(255,236,170,${0.42 * Math.min(1, b)})`)
+    const gl = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * (2.1 + b * 1.5))
+    gl.addColorStop(0, `rgba(255,236,170,${0.40 * Math.min(1, b)})`)
     gl.addColorStop(1, 'rgba(255,200,110,0)')
+    ctx.save()
     ctx.fillStyle = gl
     ctx.beginPath()
-    ctx.arc(x, y, r * (2.0 + b * 1.6), 0, Math.PI * 2)
+    ctx.arc(x, y, r * (2.1 + b * 1.5), 0, Math.PI * 2)
     ctx.fill()
+    ctx.restore()
   }
-  ctx.beginPath()
-  ctx.arc(x, y, r, 0, Math.PI * 2)
-  ctx.fillStyle = `rgba(255,244,214,${0.10 + 0.70 * Math.min(1, b)})`
-  ctx.fill()
-  ctx.strokeStyle = b > 0.05 ? hexA(SIF.i, 0.95) : 'rgba(210,226,240,0.9)'
-  ctx.lineWidth = 1.8
-  ctx.stroke()
-  /* 灯丝叉 */
-  ctx.strokeStyle = b > 0.05 ? 'rgba(255,255,235,0.95)' : 'rgba(210,226,240,0.7)'
-  ctx.lineWidth = 1.1
-  ctx.beginPath()
-  ctx.moveTo(x - r * 0.45, y + r * 0.5)
-  ctx.lineTo(x - r * 0.45, y - r * 0.15)
-  ctx.lineTo(x + r * 0.45, y - r * 0.15)
-  ctx.lineTo(x + r * 0.45, y + r * 0.5)
-  ctx.moveTo(x - r * 0.22, y - r * 0.15)
-  ctx.lineTo(x - r * 0.22, y - r * 0.6)
-  ctx.moveTo(x + r * 0.22, y - r * 0.15)
-  ctx.lineTo(x + r * 0.22, y - r * 0.6)
-  ctx.stroke()
-  ctx.restore()
+  symBulb(ctx, x, y, {
+    r,
+    ink: b > 0.05 ? '#FFE082' : hexA(SYM_INK_ON, 0.92),
+    fill: b > 0.05 ? `rgba(255,213,79,${(0.18 + 0.4 * Math.min(1, b)).toFixed(3)})` : 'rgba(8,16,28,0.9)',
+  })
   if (label) txt(ctx, label, x, y + r + 11, { color: SIF.sub, fs: 8.2, weight: 800, align: 'center' })
 }
 
-/** 互感双线圈（变压器符号）：两只竖线圈夹一个铁芯，(cx,cy) 为铁芯中心 */
-export function symTransformerPair(ctx, cx, cy, { flux = 0, phase = 0, h = 54, n1 = 200, n2 = 400 } = {}) {
+/**
+ * 互感双线圈（可拆变压器符号）：人教版画法 —— 中间铁芯两条平行竖线，两侧各一串「首尾相接的半圆」
+ * 表示原 / 副线圈，半圆朝外鼓；副线圈匝数多 → 圈更密。引线在弦线端点，直接接回路导线。
+ * (cx,cy) 为铁芯中心；h 为线圈高度（放大前的逻辑尺寸）。
+ * 返回 { dx }：弦线到中心线的水平距离（调用方据此断线接线：x = cx ∓ dx·scale）。
+ */
+export const TX_DX_R = 0.122
+export function symTransformerPair(ctx, cx, cy, { flux = 0, phase = 0, h = 60, n1 = 200, n2 = 400, label = true } = {}) {
   const y0 = cy - h / 2
   const y1 = cy + h / 2
-  /* 铁芯：两条竖线 */
+  const gap = h * 0.055                                  // 铁芯两条线的半间距
+  const dx = h * TX_DX_R                                 // 线圈弦线到中线的距离（导线接在这里）
+  /* 圈数按匝数比给密度：200 → 4 圈、400 → 6 圈（12 圈就密成一团了） */
+  const t1 = 4
+  const t2 = Math.max(t1 + 1, Math.min(10, Math.round((n2 / Math.max(1, n1)) * t1 * 0.75)))
+  const r1 = h / (2 * t1)                                 // 首尾相接
+  const r2 = h / (2 * t2)
+  const lit = Math.min(1, Math.max(0.12, flux))
+
+  /* 铁芯：两条平行竖线，上下各伸出一点点 */
   ctx.save()
-  ctx.strokeStyle = `rgba(154,166,180,${0.35 + 0.5 * Math.min(1, flux)})`
-  ctx.lineWidth = 2.4
+  ctx.strokeStyle = `rgba(176,188,202,${0.42 + 0.5 * lit})`
+  ctx.lineWidth = Math.max(1.2, h * 0.022)
+  ctx.lineCap = 'round'
   ctx.beginPath()
-  ctx.moveTo(cx - 4, y0 - 4)
-  ctx.lineTo(cx - 4, y1 + 4)
-  ctx.moveTo(cx + 4, y0 - 4)
-  ctx.lineTo(cx + 4, y1 + 4)
+  ctx.moveTo(cx - gap, y0 - h * 0.07)
+  ctx.lineTo(cx - gap, y1 + h * 0.07)
+  ctx.moveTo(cx + gap, y0 - h * 0.07)
+  ctx.lineTo(cx + gap, y1 + h * 0.07)
   ctx.stroke()
-  /* 磁通：铁芯里向上/向下的箭头 */
+  /* 磁通：铁芯缝里的细箭头（随 phase 反向） */
   if (flux > 0.03) {
-    for (let i = 0; i < 4; i += 1) {
-      const yy = y0 + 6 + i * ((h - 12) / 3)
-      const dir = ((phase * 30 + i * 13) % 26) < 13 ? 1 : -1
-      ctx.globalAlpha = 0.25 + 0.55 * Math.min(1, flux)
-      drawArrow(ctx, cx, yy, cx, yy - 9 * dir, SIF.flux, 1.4, { head: 3.4 })
+    const dir = Math.sin(phase * 2.2) >= 0 ? 1 : -1
+    for (let i = 0; i < 3; i += 1) {
+      const yy = y0 + h * (0.22 + i * 0.28)
+      ctx.globalAlpha = 0.3 + 0.55 * lit
+      drawArrow(ctx, cx, yy + h * 0.045 * dir, cx, yy - h * 0.045 * dir, SIF.flux, Math.max(1, h * 0.014), { head: Math.max(2.4, h * 0.045) })
       ctx.globalAlpha = 1
     }
   }
   ctx.restore()
-  /* 两只线圈：弧相对鼓起 */
-  const coil = (x, dirn, n, lx, align) => {
-    const turns = 6
+
+  /* 线圈：弦线在 x，半圆朝**外侧**鼓；相邻半圆首尾相接（side<0 走左半圆） */
+  const coil = (x, side, turns, r) => {
     const step = h / turns
-    const r = 6.4
     ctx.save()
-    ctx.strokeStyle = hexA(SIF.i, 0.55 + 0.45 * Math.min(1, flux))
-    ctx.lineWidth = 2.0
+    ctx.strokeStyle = hexA(SIF.i, 0.34 + 0.6 * lit)
+    ctx.lineWidth = Math.max(1.6, h * 0.032)
+    ctx.lineCap = 'butt'
+    ctx.lineJoin = 'round'
     ctx.beginPath()
+    ctx.moveTo(x, y0)
     for (let i = 0; i < turns; i += 1) {
-      const ccy = y0 + step * (i + 0.5)
-      ctx.moveTo(x, ccy - r)
-      ctx.arc(x, ccy, r, -Math.PI / 2, Math.PI / 2, dirn < 0)
+      const cyy = y0 + step * (i + 0.5)
+      ctx.lineTo(x, cyy - r)
+      ctx.arc(x, cyy, r, -Math.PI / 2, Math.PI / 2, side < 0)
     }
+    ctx.lineTo(x, y1)
     ctx.stroke()
     ctx.restore()
-    txt(ctx, `${n} 匝`, lx, y1 + 15, { color: SIF.sub, fs: 7.8, weight: 800, align, font: MONO })
   }
-  coil(cx - 13, -1, n1, cx - 30, 'right')
-  coil(cx + 13, 1, n2, cx + 30, 'left')
-  txt(ctx, '原', cx - 24, cy, { color: SIF.sub, fs: 8.2, weight: 800, align: 'right' })
-  txt(ctx, '副', cx + 24, cy, { color: SIF.sub, fs: 8.2, weight: 800, align: 'left' })
+  coil(cx - dx, -1, t1, r1)
+  coil(cx + dx, +1, t2, r2)
+
+  if (label) {
+    txt(ctx, '原', cx - dx - r1 - h * 0.035, cy, { color: SIF.sub, fs: Math.max(7, h * 0.115), weight: 800, align: 'right' })
+    txt(ctx, '副', cx + dx + r2 + h * 0.035, cy, { color: SIF.sub, fs: Math.max(7, h * 0.115), weight: 800, align: 'left' })
+    txt(ctx, '铁芯', cx, y1 + h * 0.145, { color: 'rgba(176,188,202,0.78)', fs: Math.max(6.4, h * 0.092), weight: 700, align: 'center' })
+  }
+  return { dx }
 }
 
 /** Tab2 场景里的接线柱小圆点（导线落点用，画在柱帽上） */
