@@ -21,7 +21,7 @@ import {
   drawSpace, drawCard, drawPill, drawTable, drawGraph, drawBanner, drawLegend, drawHead, drawArrow,
 } from './electricFieldRig.js'
 import { drawLead, drawRoute, drawJunction, drawTrace, drawGhost } from './capacitorChargeRig.js'
-import { symBattery, symSwitch, symBulb } from '../render/symbols.js'
+import { symBattery, symSwitch, symBulb, symInductor } from '../render/symbols.js'
 
 export {
   rr, txt, FONT, MONO, hexA, EFC, efLayout, efStage, efGeom,
@@ -74,26 +74,25 @@ const ready = (im) => !!im && im.complete && im.naturalWidth > 0
 /* ==================================================================== */
 export const T2B = { x0: -24, x1: 24, y0: -8.6, y1: 12.2 }
 
-/** 各机位（cx/cy 为器材几何中心，w/h 为 1:1 实物尺寸） */
+/**
+ * 统一机位（cx/cy 为器材几何中心，w/h 为 1:1 实物尺寸）
+ * —— 四个阶段共用同一张实验台：器材一旦装上就固定不动，换阶段只换接线，
+ *    不再出现「换一步器材就跑位」的假分区。
+ *    台面 x −24…24 cm、y −8.6…12.2 cm（深 20.8 cm、宽 48 cm）。
+ */
 export const SLOT = {
-  acc: { cx: -19.0, cy: 5.4, w: 9.0, h: 9.26 },     // 6 V 蓄电池：机壳 90 × 92.6 mm
-  sw: { cx: -10.6, cy: 1.8, w: 7.6, h: 5.31 },      // 单刀开关：底板 76 × 53 mm
-  lampA: { cx: -3.6, cy: 9.0, w: 6.4, h: 3.03 },    // 小灯泡 A：底板 64 × 30 mm（NB bulb_c 256×121）
-  lampB: { cx: 4.0, cy: 9.0, w: 6.4, h: 3.03 },     // 小灯泡 B
-  coil: { cx: 11.6, cy: 3.1, w: 4.6, h: 9.52 },     // 自感线圈：Ø46 × 95 mm（NB coil_c 115×238）
-  coilLow: { cx: 0.4, cy: 3.2, w: 4.6, h: 9.52 },   // 断电自感：线圈挪到左中
-  lampC: { cx: 8.8, cy: 3.4, w: 6.4, h: 3.03 },     // 断电自感：灯与线圈并联
-  trans: { cx: 2.0, cy: 4.6, w: 13.0, h: 13.0 },    // 可拆变压器：130 × 130 mm（NB transformer_c 256×256）
-  lampD: { cx: 17.4, cy: 8.4, w: 6.4, h: 3.03 },    // 互感：副边灯泡
+  acc: { cx: -18.4, cy: 5.0, w: 9.0, h: 9.26 },     // 6 V 蓄电池：机壳 90 × 92.6 mm
+  sw: { cx: -9.6, cy: 1.2, w: 7.6, h: 5.31 },       // 单刀开关：底板 76 × 53 mm
+  lampA: { cx: -3.0, cy: 9.2, w: 6.4, h: 3.03 },    // 小灯泡 A：底板 64 × 30 mm（NB bulb_c 256×121）
+  lampB: { cx: 4.2, cy: 9.2, w: 6.4, h: 3.03 },     // 小灯泡 B（②并联支路 / ③与 L 并联 / ④副边灯）
+  coil: { cx: 7.6, cy: 2.0, w: 4.6, h: 9.52 },      // 自感线圈：Ø46 × 95 mm（NB coil_c 115×238）
+  trans: { cx: 17.0, cy: 5.0, w: 13.0, h: 13.0 },   // 可拆变压器：130 × 130 mm（NB transformer_c 256×256）
 }
 
-/** 各阶段使用的机位（阶段①组装 = 全部虚位） */
-export const STAGE_SLOTS = {
-  1: ['acc', 'sw', 'lampA', 'lampB', 'coil'],
-  2: ['acc', 'sw', 'lampA', 'lampB', 'coil'],
-  3: ['acc', 'sw', 'coilLow', 'lampC'],
-  4: ['acc', 'sw', 'trans', 'lampD'],
-}
+/** 台面上要装的 6 件（顺序即器材区顺序） */
+export const T2_KEYS = ['acc', 'sw', 'lampA', 'lampB', 'coil', 'trans']
+/** 各阶段都摆同一批器材；区别只在接线 */
+export const STAGE_SLOTS = { 1: T2_KEYS, 2: T2_KEYS, 3: T2_KEYS, 4: T2_KEYS }
 
 /* ==================================================================== */
 /*  实验台                                                              */
@@ -186,7 +185,7 @@ export function lampSolid(g, slot) {
   }
 }
 
-export function drawLamp(ctx, g, slot, { bright = 0, label = '' } = {}) {
+export function drawLamp(ctx, g, slot, { bright = 0, label = '', labelSide = 'below' } = {}) {
   const L = lampSolid(g, slot)
   const b = Math.max(0, Math.min(1.6, bright))
   ctx.save()
@@ -227,7 +226,10 @@ export function drawLamp(ctx, g, slot, { bright = 0, label = '' } = {}) {
   }
   ctx.restore()
   if (label) {
-    txt(ctx, label, L.cx, L.y1 + 11, { color: hexA('#C8D3DE', 0.8), fs: 7.2, weight: 800, align: 'center' })
+    /* 默认写在灯座正下方居中；labelSide='left' 改为右对齐贴灯座左沿（右侧接着画电阻块/线圈法兰时用） */
+    txt(ctx, label, labelSide === 'left' ? L.x - 5 : L.cx, L.y1 + 30, {
+      color: hexA('#C8D3DE', 0.8), fs: 7.2, weight: 800, align: labelSide === 'left' ? 'right' : 'center',
+    })
   }
 }
 
@@ -557,16 +559,19 @@ const dot = (ctx, x, y, r, fill) => {
   ctx.fill()
 }
 
-/** 折线导线；on<1 时用暗色，on=1 时亮琥珀 */
+/** 折线导线；on<1 时用暗色，on=1 时亮琥珀
+ *  点可以是 [x,y] 也可以是端子对象 {x,y} —— 器件端子都是 {x,y}，
+ *  混用时若不归一化，moveTo 会拿到 undefined → 第一段（端子到第一个拐点）整段丢失 */
 export function wirePath(ctx, pts, { on = 0, w = 2.2, color = null } = {}) {
   if (!pts || pts.length < 2) return
+  const q = pts.map((p) => (Array.isArray(p) ? p : [p.x, p.y]))
   const a = Math.max(0, Math.min(1, on))
   ctx.save()
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
   ctx.beginPath()
-  ctx.moveTo(pts[0][0], pts[0][1])
-  for (let i = 1; i < pts.length; i += 1) ctx.lineTo(pts[i][0], pts[i][1])
+  ctx.moveTo(q[0][0], q[0][1])
+  for (let i = 1; i < q.length; i += 1) ctx.lineTo(q[i][0], q[i][1])
   ctx.strokeStyle = color || (a > 0.02 ? hexA(SIF.i, 0.35 + 0.6 * a) : SIF.wire)
   ctx.lineWidth = w
   ctx.stroke()
@@ -580,8 +585,9 @@ export function wirePath(ctx, pts, { on = 0, w = 2.2, color = null } = {}) {
 }
 
 /** 沿折线跑的电流小箭头（phase 单位：秒，speed：cm/s 等效像素） */
-export function flowDots(ctx, pts, { phase = 0, gap = 26, r = 2.2, on = 1, color = SIF.i, arrow = true } = {}) {
-  if (!pts || pts.length < 2 || on <= 0.02) return
+export function flowDots(ctx, pts0, { phase = 0, gap = 26, r = 2.2, on = 1, color = SIF.i, arrow = true } = {}) {
+  if (!pts0 || pts0.length < 2 || on <= 0.02) return
+  const pts = pts0.map((p) => (Array.isArray(p) ? p : [p.x, p.y]))
   const seg = []
   let total = 0
   for (let i = 0; i < pts.length - 1; i += 1) {
@@ -689,6 +695,18 @@ export function symCoilV(ctx, x, y0, y1, { turns = 7, core = 0, on = 1, label = 
   if (label) txt(ctx, label, x + r + 4, y0 - 4, { color: hexA(SIF.i, 0.95), fs: 8.6, weight: 900, font: MONO })
 }
 
+/** 标准层电感符号（竖直）：占满 y0…y1，改用 symbols.js 的人教版 4 个半圆，
+ *  相邻半圆首尾相接、弦线就是导线本身；core>0 时加一根铁芯线（插铁芯）。 */
+export function symCoilStd(ctx, x, y0, y1, { on = 1, core = 0, loops = 4 } = {}) {
+  const len = Math.abs(y1 - y0)
+  const base = loops * 2 * 6.2                     // SIZE.inductor：r = 6.2
+  const k = len / base
+  const a = 0.52 + 0.48 * Math.min(1, Math.max(0, on))
+  symInductor(ctx, x, (y0 + y1) / 2, {
+    axis: 'v', scale: k, loops, core: core > 0.02, ink: hexA(SIF.i, a),
+  })
+}
+
 /** 小灯泡符号（人教版：圆圈 + 叉丝 ⊗），(x,y) 圆心；r 为半径 */
 export function symLamp(ctx, x, y, { bright = 0, r = 11, label = '' } = {}) {
   const b = Math.max(0, Math.min(1.6, bright))
@@ -712,22 +730,24 @@ export function symLamp(ctx, x, y, { bright = 0, r = 11, label = '' } = {}) {
 }
 
 /**
- * 互感双线圈（可拆变压器符号）：人教版画法 —— 中间铁芯两条平行竖线，两侧各一串「首尾相接的半圆」
- * 表示原 / 副线圈，半圆朝外鼓；副线圈匝数多 → 圈更密。引线在弦线端点，直接接回路导线。
+ * 互感双线圈（可拆变压器符号）：人教版画法 —— 中间铁芯两条平行竖线，
+ * 左（原）右（副）各一串「首尾相接的半圆」，**两串半圆都朝里鼓、对着铁芯**，
+ * 弦线在外侧，导线接在弦线上下两端；副线圈匝数多 → 半圆更密。
  * (cx,cy) 为铁芯中心；h 为线圈高度（放大前的逻辑尺寸）。
- * 返回 { dx }：弦线到中心线的水平距离（调用方据此断线接线：x = cx ∓ dx·scale）。
+ * 返回 { dxL, dxR }：左右弦线到中心线的水平距离（调用方据此断线接线：x = cx ∓ dxL/R·scale）。
  */
-export const TX_DX_R = 0.122
+export const TX_DX_L = 0.168
+export const TX_DX_R = 0.140
 export function symTransformerPair(ctx, cx, cy, { flux = 0, phase = 0, h = 60, n1 = 200, n2 = 400, label = true } = {}) {
   const y0 = cy - h / 2
   const y1 = cy + h / 2
   const gap = h * 0.055                                  // 铁芯两条线的半间距
-  const dx = h * TX_DX_R                                 // 线圈弦线到中线的距离（导线接在这里）
-  /* 圈数按匝数比给密度：200 → 4 圈、400 → 6 圈（12 圈就密成一团了） */
-  const t1 = 4
-  const t2 = Math.max(t1 + 1, Math.min(10, Math.round((n2 / Math.max(1, n1)) * t1 * 0.75)))
+  const t1 = 5
+  const t2 = Math.max(t1 + 1, Math.min(11, Math.round((n2 / Math.max(1, n1)) * t1 * 0.7)))
   const r1 = h / (2 * t1)                                 // 首尾相接
   const r2 = h / (2 * t2)
+  const dxL = gap + r1 + h * 0.012                        // 半圆最里侧刚碰到铁芯线外沿
+  const dxR = gap + r2 + h * 0.012
   const lit = Math.min(1, Math.max(0.12, flux))
 
   /* 铁芯：两条平行竖线，上下各伸出一点点 */
@@ -753,8 +773,8 @@ export function symTransformerPair(ctx, cx, cy, { flux = 0, phase = 0, h = 60, n
   }
   ctx.restore()
 
-  /* 线圈：弦线在 x，半圆朝**外侧**鼓；相邻半圆首尾相接（side<0 走左半圆） */
-  const coil = (x, side, turns, r) => {
+  /* 线圈：弦线在 x，半圆朝**铁芯**鼓（左串朝右、右串朝左）；相邻半圆首尾相接 */
+  const coil = (x, inward, turns, r) => {
     const step = h / turns
     ctx.save()
     ctx.strokeStyle = hexA(SIF.i, 0.34 + 0.6 * lit)
@@ -766,21 +786,22 @@ export function symTransformerPair(ctx, cx, cy, { flux = 0, phase = 0, h = 60, n
     for (let i = 0; i < turns; i += 1) {
       const cyy = y0 + step * (i + 0.5)
       ctx.lineTo(x, cyy - r)
-      ctx.arc(x, cyy, r, -Math.PI / 2, Math.PI / 2, side < 0)
+      if (inward > 0) ctx.arc(x, cyy, r, -Math.PI / 2, Math.PI / 2, false)   // 右半圆
+      else ctx.arc(x, cyy, r, -Math.PI / 2, Math.PI / 2, true)               // 左半圆
     }
     ctx.lineTo(x, y1)
     ctx.stroke()
     ctx.restore()
   }
-  coil(cx - dx, -1, t1, r1)
-  coil(cx + dx, +1, t2, r2)
+  coil(cx - dxL, +1, t1, r1)
+  coil(cx + dxR, -1, t2, r2)
 
   if (label) {
-    txt(ctx, '原', cx - dx - r1 - h * 0.035, cy, { color: SIF.sub, fs: Math.max(7, h * 0.115), weight: 800, align: 'right' })
-    txt(ctx, '副', cx + dx + r2 + h * 0.035, cy, { color: SIF.sub, fs: Math.max(7, h * 0.115), weight: 800, align: 'left' })
+    txt(ctx, '原', cx - dxL - h * 0.045, cy, { color: SIF.sub, fs: Math.max(7, h * 0.115), weight: 800, align: 'right' })
+    txt(ctx, '副', cx + dxR + h * 0.045, cy, { color: SIF.sub, fs: Math.max(7, h * 0.115), weight: 800, align: 'left' })
     txt(ctx, '铁芯', cx, y1 + h * 0.145, { color: 'rgba(176,188,202,0.78)', fs: Math.max(6.4, h * 0.092), weight: 700, align: 'center' })
   }
-  return { dx }
+  return { dxL, dxR }
 }
 
 /** Tab2 场景里的接线柱小圆点（导线落点用，画在柱帽上） */

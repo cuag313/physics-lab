@@ -10,10 +10,10 @@ import {
   EM2_PEAK, M, L2, TAU1, fmtTau, fmtI, fmtV, fmtH,
 } from './selfInductionModel.js'
 import {
-  SIF, SLOT, STAGE_SLOTS, drawBench,
+  SIF, SLOT, T2_KEYS, drawBench,
   accumSolid, drawAccum, lampSolid, drawLamp, swSolid, drawSwitch,
   coilSolid, drawCoil, transSolid, drawTransformer,
-  wirePath, flowDots, symBatteryV, symSwitchH, symCoilV, symLamp, symTransformerPair, postMark, TX_DX_R,
+  wirePath, flowDots, symBatteryV, symSwitchH, symCoilV, symCoilStd, symLamp, symTransformerPair, postMark, TX_DX_L, TX_DX_R,
   rr, txt, MONO, EFC, efLayout, efStage, efGeom,
   drawSpace, drawCard, drawPill, drawTable, drawBanner, drawArrow,
   drawTrace, drawGhost, drawJunction, hexA,
@@ -63,9 +63,9 @@ const LESSON = {
   purpose: '理解**自感现象**与**自感系数 L**，会算 **τ = L/R**、**ε_L = −L·ΔI/Δt**；理解**互感**与变压器 **U₂/U₁ = n₂/n₁**。',
   principle: [
     '**① 通电自感**：线圈中电流增大 ⇒ 磁通量增大 ⇒ ε_L = −L·dI/dt **阻碍增大**，灯慢慢变亮，I = (U/R)(1 − e^(−t/τ))。',
-    '**② 断电自感**：电流减小 ⇒ ε_L **维持原电流**；L 与灯并联时，L 的电流只能经灯流过，灯闪亮一下。',
+    '**② 断电自感**：电流减小 ⇒ ε_L **维持原电流**；L 与灯并联时，L 的电流只能经灯流过，灯**闪一下**就灭。',
     '**③ 自感系数**：L = μN²S/l，匝数越多、截面积越大、插铁芯（μ 大），L 越大；τ = L/R。',
-    '**④ 互感**：一个线圈的电流变化，在另一个线圈里激起 ε₂ = M·dI₁/dt；变压器 U₁/U₂ = n₁/n₂，通直流阻交流（X_L = 2πfL）。',
+    '**④ 互感**：一个线圈的电流变化，在另一个线圈里激起 ε₂ = M·dI₁/dt；变压器 U₁/U₂ = n₁/n₂，**通直流、阻交流**（X_L = 2πfL）。',
   ].join('\n'),
   apparatus:
     'Tab1：6 V 电源、开关、自感线圈 L、小灯泡、可拆变压器。Tab2：**6 V 蓄电池**（三格 2 V）、单刀开关（NB 实拍底座 76×53 mm + 矢量刀身）、**小灯泡 2 只**（6 V / 2 W，底板 64×30 mm）、**自感线圈**（Ø46×95 mm，NB 实拍件，铁芯钢棒从上口插入）、**可拆变压器**（130×130 mm，NB 实拍件，原 200 匝 / 副 400 匝）。',
@@ -187,11 +187,6 @@ function scaled(ctx, x, y, s, fn) {
   ctx.restore()
 }
 
-/** 线圈符号：直接按目标上下端画（半圆相接，不叠） */
-function symCoilFit(ctx, x, y0, y1, opts) {
-  symCoilV(ctx, x, y0, y1, opts)
-}
-
 function drawTopHead(ctx, L, st, sub) {
   const title = TOP_TITLE[st.step]
   const fs = fitSize(ctx, title, L.W - 56, 12.6)
@@ -279,27 +274,6 @@ function miniPlot(ctx, x, y, w, h, series, { title = '', tMax = 3, yMax = 1, uni
   legends.forEach((s, i) => {
     txt(ctx, s.label, x + 12, y + 22 + i * 11, { color: s.color, fs: 7.2, weight: 800 })
   })
-}
-
-/** 定值电阻（陶瓷方块 + 两道光环），Tab2 支路 A 的 2 Ω */
-function drawResBlock(ctx, x, y, w = 26, h = 12, label = '2 Ω') {
-  ctx.save()
-  const gd = ctx.createLinearGradient(x, y - h / 2, x, y + h / 2)
-  gd.addColorStop(0, '#E8DCC2')
-  gd.addColorStop(0.5, '#CBB896')
-  gd.addColorStop(1, '#A8926E')
-  ctx.fillStyle = gd
-  rr(ctx, x, y - h / 2, w, h, 2.4)
-  ctx.fill()
-  ctx.strokeStyle = 'rgba(60,48,30,0.55)'
-  ctx.lineWidth = 0.8
-  ctx.stroke()
-  ctx.fillStyle = 'rgba(58,96,150,0.85)'
-  ctx.fillRect(x + w * 0.24, y - h / 2, w * 0.08, h)
-  ctx.fillStyle = 'rgba(150,40,40,0.85)'
-  ctx.fillRect(x + w * 0.6, y - h / 2, w * 0.08, h)
-  ctx.restore()
-  txt(ctx, label, x + w / 2, y + h / 2 + 9, { color: 'rgba(206,222,238,0.8)', fs: 7.4, weight: 800, align: 'center', font: MONO })
 }
 
 /* ==================== 状态推演 ==================== */
@@ -394,7 +368,7 @@ function drawStageOn(ctx, W, H, st, ui) {
   drawTopHead(ctx, L, st, 'ε_L = −L·dI/dt　·　I = (U/R)(1 − e^(−t/τ))　·　τ = L/R')
 
   const xa = ax0 + 44
-  const xb = ax1 - 50
+  const xb = ax1 - 74          // 标准电感符号的半圆朝右鼓，右侧留出半圆的宽度
   const yT = ay0 + 34
   const yB = ay0 + cH
   const yMid = (yT + yB) / 2
@@ -416,12 +390,12 @@ function drawStageOn(ctx, W, H, st, ui) {
 
   symBatteryV(ctx, xa, yMid, { U: SI.U, on: 1 })
   symSwitchH(ctx, sx, yT, { closed: ui.on })
-  symCoilFit(ctx, xb, cTop, cBot, { turns: 9, core: ui.iron ? 1 : 0, on, label: '' })
+  symCoilStd(ctx, xb, cTop, cBot, { loops: 4, core: ui.iron ? 1 : 0, on })
   symLamp(ctx, lx, yB, { bright: ui.bright })
 
   txt(ctx, '开关 K', sx - 26, yT - 15, { color: SIF.sub, fs: 8, weight: 800, align: 'right' })
-  txt(ctx, '灯 B', lx + 20, yB + 4, { color: SIF.sub, fs: 8, weight: 800 })
-  txt(ctx, 'L', xb + 20, cTop - 2, { color: hexA(SIF.i, 0.95), fs: 9, weight: 900, font: MONO })
+  txt(ctx, '灯 B', lx, yB - 20, { color: SIF.sub, fs: 8, weight: 800, align: 'center' })
+  txt(ctx, 'L', xb - 8, cTop + 2, { color: hexA(SIF.i, 0.95), fs: 9, weight: 900, font: MONO, align: 'right' })
 
   /* 自感电动势：线圈里电流向下，ε_L 向上顶 */
   const mag = Math.abs(ui.emf) / SI.U
@@ -504,12 +478,12 @@ function drawStageOff(ctx, W, H, st, ui) {
 
   symBatteryV(ctx, xa, yMid, { U: SI.U, on: offPhase ? 0.45 : 1 })
   symSwitchH(ctx, sx, yT, { closed: !offPhase })
-  symCoilFit(ctx, xm, cTop, cBot, { turns: 9, core: ui.iron ? 1 : 0, on: offPhase ? nLoop : nSupply, label: '' })
+  symCoilStd(ctx, xm, cTop, cBot, { loops: 4, core: ui.iron ? 1 : 0, on: offPhase ? nLoop : nSupply })
   symLamp(ctx, xb, yMid, { bright: lampBright })
 
   txt(ctx, '开关 K', sx - 26, yT - 15, { color: SIF.sub, fs: 8, weight: 800, align: 'right' })
   txt(ctx, '灯（与 L 并联）', xb - 24, yMid + 3, { color: SIF.sub, fs: 8, weight: 800, align: 'right' })
-  txt(ctx, 'L', xm + 22, cTop - 2, { color: hexA(SIF.i, 0.95), fs: 9, weight: 900, font: MONO })
+  txt(ctx, 'L', xm + 26, cTop - 2, { color: hexA(SIF.i, 0.95), fs: 9, weight: 900, font: MONO })
 
   if (offPhase) {
     const lp = [[xm, cTop], [xm, yT], [xb, yT], [xb, yMid - 10]]
@@ -529,8 +503,8 @@ function drawStageOff(ctx, W, H, st, ui) {
   } else {
     drawPill(ctx, xa + (xb - xa) * 0.3, by, `合闸中：线圈电流升到 ${fmtI(ui.IL)}`, { color: EFC.ink, fs: 8.4 })
   }
-  txt(ctx, `I_L = ${fmtI(ui.IL)}　U_灯 = ${fmtV(ui.IL * SI.R_LAMP)}　τ′ = ${fmtTau(ui.tauOff)}`, xa + 22, by + 26, {
-    color: SIF.i, fs: 9, weight: 800, font: MONO,
+  txt(ctx, `I_L = ${fmtI(ui.IL)}　U_灯 = ${fmtV(ui.IL * SI.R_LAMP)}　τ′ = ${fmtTau(ui.tauOff)}`, xb - 8, by + 28, {
+    color: SIF.i, fs: 9, weight: 800, font: MONO, align: 'right',
   })
 
   const rows = offPhase
@@ -571,7 +545,7 @@ function drawStageL(ctx, W, H, st, ui) {
   drawTopHead(ctx, L, st, 'L = μN²S / l　·　τ = L/R_支路　·　1τ → 63.2%，5τ → 99.3%')
 
   const coilX = ax0 + 74
-  const cLen = Math.max(110, Math.min(cH * 0.56, 220))
+  const cLen = Math.max(90, Math.min(cH * 0.38, 140))
   const cTop = ay0 + 50
   const cBot = cTop + cLen
   const turnsN = Math.max(4, Math.round(cLen / 28))
@@ -609,8 +583,10 @@ function drawStageL(ctx, W, H, st, ui) {
     ctx.restore()
   }
   symCoilV(ctx, coilX, cTop, cBot, { turns: turnsN, core: 0, on: ui.iron ? 0.98 : 0.6, label: '', maxR })
-  txt(ctx, '自感线圈 n = 200 匝', coilX, cBot + 24, { color: SIF.sub, fs: 9, weight: 800, align: 'center' })
-  txt(ctx, ui.iron ? '铁芯插到底：L 涨到 18 H' : '空心：L = 6 H（铁芯还在桌上）', coilX, cBot + 40, {
+  /* 说明文字压在表格上方（不许钻进下段卡片） */
+  const capY = Math.min(cBot + 26, table.y - 30)
+  txt(ctx, '自感线圈 n = 200 匝', coilX, capY, { color: SIF.sub, fs: 9, weight: 800, align: 'center' })
+  txt(ctx, ui.iron ? '铁芯插到底：L 涨到 18 H' : '空心：L = 6 H（铁芯还在桌上）', coilX, capY + 15, {
     color: ui.iron ? SIF.flux : 'rgba(198,218,240,0.6)', fs: 8.2, weight: 800, align: 'center',
   })
 
@@ -629,18 +605,15 @@ function drawStageL(ctx, W, H, st, ui) {
     txt(ctx, v, chipX + chipW - 10, y + 19, { color: c, fs: 11, weight: 900, align: 'right', font: MONO })
   })
 
-  /* 读数牌下方：为什么插铁芯 L 变大 */
+  /* 读数牌下方：为什么插铁芯 L 变大（只留三行，不许压到下面的卡片） */
   const whyY = ay0 + 12 + chips.length * 34 + 16
   txt(ctx, '为什么插铁芯 L 变大？', chipX, whyY, { color: EFC.ink, fs: 9.4, weight: 900 })
   const lines = [
-    '铁芯的 μ 是空气的几千倍，',
-    '同样电流下磁通量大得多，',
-    '「阻碍电流变化」的本领更大。',
-    '',
-    'N 加倍 → L 变 4 倍（L ∝ N²）；',
-    'S 变大、l 变短 → L 变大。',
+    '铁芯 μ 是空气的几千倍 → 同电流下 Φ 大得多',
+    'N 加倍 → L 变 4 倍（L ∝ N²）；S 大、l 短 → L 大',
+    '所以插铁芯 τ 变 3 倍 —— 灯 B 亮得更慢',
   ]
-  lines.forEach((s, i) => txt(ctx, s, chipX, whyY + 20 + i * 16, { color: 'rgba(210,228,244,0.86)', fs: 8.4, weight: 700 }))
+  lines.forEach((s, i) => txt(ctx, s, chipX, whyY + 20 + i * 15, { color: 'rgba(210,228,244,0.86)', fs: 8.2, weight: 700 }))
 
   /* 下段：表 + 亮度曲线 */
   const rows = [
@@ -689,9 +662,8 @@ function drawStageMutual(ctx, W, H, st, ui) {
 
   /* 变压器符号的弦线（线圈导线）到中线的距离，随符号一起放大 */
   const sc = Math.max(1, Math.min(2.0, (xr - xa) / 360))
-  const txDx = txH * TX_DX_R
-  const xPri = cx - txDx
-  const xSec = cx + txDx
+  const xPri = cx - txH * TX_DX_L
+  const xSec = cx + txH * TX_DX_R
 
   const prim = [
     [[xa, txCy - 17], [xa, yT], [sx - 23, yT]],
@@ -758,7 +730,31 @@ function drawStageMutual(ctx, W, H, st, ui) {
 }
 /* ==================== Tab2：1:1 实物台 ==================== */
 const NAMES = {
-  acc: '蓄电池', sw: '开关', lampA: '灯 A', lampB: '灯 B', coil: '自感线圈', trans: '可拆变压器',
+  acc: '6 V 蓄电池', sw: '单刀开关', lampA: '小灯泡 A', lampB: '小灯泡 B', coil: '自感线圈 L', trans: '可拆变压器',
+}
+
+/** 竖放的定值电阻（2 Ω）：画在竖导线上，两端留 0 */
+function drawResV(ctx, x, y0, y1, label = '2 Ω') {
+  const w = 11
+  const h = Math.max(8, y1 - y0)
+  ctx.save()
+  const gd = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0)
+  gd.addColorStop(0, '#E8DCC2')
+  gd.addColorStop(0.5, '#CBB896')
+  gd.addColorStop(1, '#A8926E')
+  ctx.fillStyle = gd
+  rr(ctx, x - w / 2, y0, w, h, 2.4)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(60,48,30,0.55)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  /* 两道光环（色环电阻） */
+  ctx.fillStyle = 'rgba(58,96,150,0.85)'
+  ctx.fillRect(x - w / 2, y0 + h * 0.22, w, 2)
+  ctx.fillStyle = 'rgba(150,40,40,0.85)'
+  ctx.fillRect(x - w / 2, y0 + h * 0.62, w, 2)
+  ctx.restore()
+  txt(ctx, label, x + 9, y0 + h / 2 + 2.6, { color: 'rgba(206,222,238,0.9)', fs: 7.4, weight: 800, font: MONO })
 }
 
 function drawT2(ctx, W, H, st) {
@@ -768,158 +764,184 @@ function drawT2(ctx, W, H, st) {
   const g = efGeom(stage, { cw: 50, ch: 21.6 })
   drawBench(ctx, g)
 
-  const slots = STAGE_SLOTS[st.stage] || STAGE_SLOTS[1]
-  if (st.stage === 1) {
-    /* 组装位的虚框：变压器太大，①底排另给一个不压灯/开关的位置 */
-    const GHOST = { trans: { cx: 0.4, cy: -1.4, w: 13.0, h: 13.0 } }
-    for (const k of [...slots, 'trans']) {
-      if (st.inst[k]) continue
-      const s = GHOST[k] || SLOT[k]
-      drawGhost(ctx, {
-        x: g.X(s.cx - s.w / 2), y: g.Y(s.cy + s.h / 2),
-        w: s.w * g.s, h: s.h * g.s, label: NAMES[k],
-      })
-    }
-  }
-
   const A = accumSolid(g, SLOT.acc)
-  const S = swSolid(g, SLOT.sw)
-  const iron = st.iron
-  const Lv = Lof(iron)
-  const yLo = g.Y(-1.6)
-  const yHi1 = g.Y(11.5)
-  const yHi2 = g.Y(11.0)
+  const SW = swSolid(g, SLOT.sw)
+  const LA = lampSolid(g, SLOT.lampA)
+  const LB = lampSolid(g, SLOT.lampB)
+  const C = coilSolid(g, SLOT.coil)
+  const T = transSolid(g, SLOT.trans)
+  const Lv = Lof(st.iron)
+  /* 走线基线（cm）：底部回线压到 −6.9，绕开线圈与铁芯的标注；左侧外回线 −23.5 */
+  const YB = -6.9
+  const XL = -23.5
+  const YNEG = 10.4
 
-/* ---------- 阶段②：通电自感（A 支路：灯 + 2 Ω ｜ B 支路：灯 + 线圈） ---------- */
-  if (st.stage === 2) {
-    const LA = lampSolid(g, SLOT.lampA)
-    const LB = lampSolid(g, SLOT.lampB)
-    const C = coilSolid(g, SLOT.coil)
-    const nOn = st.closed ? clamp(onI(st.tms, Lv) / I_ON, 0, 1) : 0
-
-    /* 先摆器件、后走线：导线压在实拍件上，才看得出接的是哪个接线柱 */
-    drawAccum(ctx, g, { slot: SLOT.acc })
-    drawSwitch(ctx, g, { closed: st.closed, slot: SLOT.sw })
-    drawLamp(ctx, g, SLOT.lampA, { bright: st.closed ? 0.81 : 0, label: '灯 A（串 2 Ω）' })
-    drawLamp(ctx, g, SLOT.lampB, { bright: st.closed ? onBright(st.tms, Lv) : 0, label: '灯 B（串线圈）' })
-    drawCoil(ctx, g, { core: iron ? 1 : 0, flux: nOn, label: `线圈 L = ${fmtH(Lv)}`, slot: SLOT.coil })
-
-    const rA = [[A.pos.x, A.pos.y], [A.pos.x, g.Y(7.9)], [S.hinge.x, g.Y(7.9)], [S.hinge.x, S.hinge.y]]
-    const rTop = [[S.hit.x, S.hit.y], [S.hit.x, yHi1], [LA.a.x, yHi1], [LA.a.x, LA.a.y]]
-    const rTopB = [[S.hit.x, S.hit.y], [S.hit.x, yHi2], [LB.a.x, yHi2], [LB.a.x, LB.a.y]]
-    const rB = [[LB.b.x, LB.b.y], [LB.b.x, g.Y(10.4)], [C.a.x, g.Y(10.4)], [C.a.x, C.a.y]]
-    const rRet = [
-      [C.b.x, C.b.y], [g.X(14.6), C.b.y], [g.X(14.6), yLo], [g.X(-22.6), yLo],
-      [g.X(-22.6), g.Y(9.9)], [A.neg.x, g.Y(9.9)], [A.neg.x, A.neg.y],
-    ]
-    for (const r of [rA, rTop, rTopB, rB, rRet]) wirePath(ctx, r, { on: nOn })
-    if (nOn > 0.03) {
-      for (const r of [rA, rTop, rTopB, rB, rRet]) flowDots(ctx, r, { phase: st.t * 0.5, on: nOn, gap: 30 })
+  /* ================= ① 组装：一件一件拖进来，进来一件就摆一件 ================= */
+  if (st.stage === 1) {
+    const drag = st.drag
+    for (const k of T2_KEYS) {
+      if (st.inst[k]) continue
+      const s = SLOT[k]
+      const gx = g.X(s.cx - s.w / 2) - 3
+      const gy = g.Y(s.cy + s.h / 2) - 3
+      const gw = s.w * g.s + 6
+      const gh = s.h * g.s + 6
+      drawGhost(ctx, { x: gx, y: gy, w: gw, h: gh, label: NAMES[k] })
+      if (drag && drag.key === k) {
+        ctx.save()
+        ctx.setLineDash([7, 5])
+        ctx.strokeStyle = 'rgba(255,193,77,0.95)'
+        ctx.lineWidth = 2.2
+        rr(ctx, gx, gy, gw, gh, 8)
+        ctx.stroke()
+        ctx.restore()
+        txt(ctx, '松手放这里', gx + gw / 2, gy - 8, { color: EFC.amber, fs: 8.6, weight: 900, align: 'center' })
+      }
     }
+    if (st.inst.trans) drawTransformer(ctx, g, { flux: 0, label: '可拆变压器（原 200 / 副 400 匝）', slot: SLOT.trans })
+    if (st.inst.coil) drawCoil(ctx, g, { core: 0, flux: 0, label: `自感线圈 L = ${fmtH(Lof(false))}`, slot: SLOT.coil })
+    if (st.inst.lampA) drawLamp(ctx, g, SLOT.lampA, { bright: 0, label: '灯 A' })
+    if (st.inst.lampB) drawLamp(ctx, g, SLOT.lampB, { bright: 0, label: '灯 B' })
+    if (st.inst.acc) drawAccum(ctx, g, { slot: SLOT.acc })
+    if (st.inst.sw) drawSwitch(ctx, g, { closed: false, label: '单刀开关', slot: SLOT.sw })
 
-    /* 支路 A 的 2 Ω 定值电阻（与线圈直流电阻相等，两灯稳态一样亮） */
-    const rx = LA.b.x + 9
-    const ry = LA.b.y
-    wirePath(ctx, [[LA.b.x, LA.b.y], [rx, ry]], { on: nOn })
-    drawResBlock(ctx, rx, ry, 26, 12, '2 Ω')
-    wirePath(ctx, [[rx + 26, ry], [rx + 26, yLo]], { on: nOn })
-    for (const p of [A.pos, A.neg, S.hinge, S.hit, LA.a, LA.b, LB.a, LB.b, C.a, C.b]) postMark(ctx, p)
+    const cnt = Object.values(st.inst).filter(Boolean).length
+    drawPill(ctx, 0, stage.bot - 4, cnt === 6
+      ? '6 件器材齐了 → ②通电自感：合闸看灯 B 慢慢亮'
+      : `已装 ${cnt}/6：按住右侧器材，拖到台面对应虚框里松手（也可点一下装）`,
+    { color: cnt === 6 ? EFC.green : EFC.ink, fs: 8.6 })
+    return
   }
 
-  /* ---------- 阶段③：断电自感（L ∥ 灯） ---------- */
-  if (st.stage === 3) {
-    const C = coilSolid(g, SLOT.coilLow)
-    const LC = lampSolid(g, SLOT.lampC)
-    const offPhase = st.phase === 'off'
-    const I = offPhase ? offI(st.tms, Lv, st.I0) : (st.closed ? coilIL(st.tms, Lv) : 0)
-    const nOn = clamp(I / I_L0, 0, 1)
-    const supply = st.closed && !offPhase
-    const lampBright = offPhase ? brightOf(lampP(I)) : brightOf(lampP(SI.U / SI.R_LAMP))
-
+/* ---------- 阶段②：通电自感（A 支路：灯 A + 2 Ω ｜ B 支路：灯 B + 线圈） ---------- */
+  if (st.stage === 2) {
+    const nOn = st.closed ? clamp(onI(st.tms, Lv) / I_ON, 0, 1) : 0
+    drawTransformer(ctx, g, { flux: 0, label: '', slot: SLOT.trans })
+    drawCoil(ctx, g, { core: st.core, flux: nOn, label: `线圈 L = ${fmtH(Lv)}`, slot: SLOT.coil })
+    drawLamp(ctx, g, SLOT.lampA, { bright: st.closed ? brightOf(lampP(SI.U / (SI.R_LAMP + SI.R_A))) : 0, label: '灯 A（串 2 Ω）', labelSide: 'left' })
+    drawLamp(ctx, g, SLOT.lampB, { bright: st.closed ? onBright(st.tms, Lv) : 0, label: '灯 B' })
     drawAccum(ctx, g, { slot: SLOT.acc })
-    drawSwitch(ctx, g, { closed: supply, slot: SLOT.sw })
-    drawCoil(ctx, g, { core: iron ? 1 : 0, flux: nOn, label: `线圈 L = ${fmtH(Lv)}`, slot: SLOT.coilLow })
-    drawLamp(ctx, g, SLOT.lampC, { bright: lampBright, label: '灯（与 L 并联）' })
+    drawSwitch(ctx, g, { closed: st.closed, label: '单刀开关', slot: SLOT.sw })
 
-    const rA = [[A.pos.x, A.pos.y], [A.pos.x, g.Y(7.9)], [S.hinge.x, g.Y(7.9)], [S.hinge.x, S.hinge.y]]
-    const rL = [[S.hit.x, S.hit.y], [S.hit.x, yHi1], [C.a.x, yHi1], [C.a.x, C.a.y]]
-    const rLamp = [[S.hit.x, S.hit.y], [S.hit.x, yHi2], [LC.a.x, yHi2], [LC.a.x, LC.a.y]]
-    const rRet = [
-      [C.b.x, C.b.y], [g.X(3.6), C.b.y], [g.X(3.6), yLo], [g.X(-22.6), yLo],
-      [g.X(-22.6), g.Y(9.9)], [A.neg.x, g.Y(9.9)], [A.neg.x, A.neg.y],
-    ]
-    const rRet2 = [[LC.b.x, LC.b.y], [g.X(12.4), LC.b.y], [g.X(12.4), yLo], [g.X(3.6), yLo]]
-    for (const r of [rA, rL, rLamp]) wirePath(ctx, r, { on: supply ? nOn : 0 })
-    wirePath(ctx, rRet, { on: supply ? nOn : 0 })
-    wirePath(ctx, rRet2, { on: supply ? nOn : 0 })
-    if (supply && nOn > 0.03) for (const r of [rA, rL, rLamp]) flowDots(ctx, r, { phase: st.t * 0.6, on: nOn, gap: 28 })
+    const yTop = g.Y(11.0)
+    const yBus = g.Y(YB)
+    const yLamp = LA.a.y
+    /* 电源 + → 开关 → 顶母线 → 两灯 */
+    /* 电源 + → 开关 → 顶母线 → 两灯（每条支路从母线「正对柱位」直落，横段一律走高、不横穿灯座） */
+    const rMain = [A.pos, [A.pos.x, yTop], [SW.hinge.x, yTop], SW.hinge]
+    const rHotA = [SW.hit, [SW.hit.x, yTop], [LA.a.x, yTop], LA.a]
+    /* B 支路的顶线不要走「灯座高度」横穿灯 A 底座：沿顶母线到灯 B 左柱正上方再直落 */
+    const rHotB = [[LA.a.x, yTop], [LB.a.x, yTop], LB.a]
+    /* 灯 A 串 2 Ω 回底部母线；灯 B 串线圈回底部母线 */
+    const rA1 = [LA.b, [LA.b.x, g.Y(6.4)]]
+    const rA2 = [[LA.b.x, g.Y(4.1)], [LA.b.x, yBus]]
+    const rB1 = [LB.b, [g.X(6.45), yLamp], [g.X(6.45), C.a.y], C.a]
+    const rRet = [C.b, [g.X(10.2), C.b.y], [g.X(10.2), yBus], [g.X(XL), yBus], [g.X(XL), g.Y(YNEG)], [A.neg.x, g.Y(YNEG)], A.neg]
+    const rs = [rMain, rHotA, rHotB, rA1, rA2, rB1, rRet]
+    for (const r of rs) wirePath(ctx, r, { on: nOn })
+    drawResV(ctx, LA.b.x, g.Y(6.4), g.Y(4.1))
+    if (nOn > 0.03) for (const r of rs) flowDots(ctx, r, { phase: st.t * 0.5, on: nOn, gap: 30 })
+    drawJunction(ctx, LA.a.x, yTop, SIF.i)
+    drawJunction(ctx, LA.b.x, yBus, SIF.i)
+    for (const p of [A.pos, A.neg, SW.hinge, SW.hit, LA.a, LA.b, LB.a, LB.b, C.a, C.b]) postMark(ctx, p)
 
-    /* 断电：L 与灯组成自感回路 —— L 下 → 底母线 → 灯下 → 灯上 → 顶 → L 上 */
-    if (offPhase) {
-      const l1 = [[C.b.x, C.b.y], [g.X(3.6), C.b.y], [g.X(3.6), yLo], [g.X(12.4), yLo], [g.X(12.4), LC.b.y], [LC.b.x, LC.b.y]]
-      const l2 = [[LC.a.x, LC.a.y], [LC.a.x, yHi2], [C.a.x, yHi2], [C.a.x, C.a.y]]
-      wirePath(ctx, l1, { on: nOn, w: 2.8 })
-      wirePath(ctx, l2, { on: nOn, w: 2.8 })
-      flowDots(ctx, l1, { phase: st.t * 1.1, on: nOn, gap: 24 })
-      flowDots(ctx, l2, { phase: st.t * 1.1, on: nOn, gap: 24 })
+    drawPill(ctx, 0, stage.bot - 4, st.closed
+      ? `合闸：灯 A 立刻亮，灯 B 慢慢亮　I = ${fmtI(onI(st.tms, Lv))}　τ = ${fmtTau(tauOn(Lv))}`
+      : '点开关（或台面上的开关本体）合闸：灯 A 立刻亮，灯 B 由暗到亮', { color: EFC.ink, fs: 8.6 })
+    return
+  }
+
+  /* ---------- 阶段③：断电自感（L ∥ 灯 B） ---------- */
+  if (st.stage === 3) {
+    const offPhase = st.phase === 'off'
+    const Icoil = offPhase ? offI(st.tms, Lv, st.I0) : (st.closed ? coilIL(st.tms, Lv) : 0)
+    const nOn = clamp(Icoil / I_L0, 0, 1)
+    /* 灯只在「有电流流过它」时亮：合闸时它并在电源上；断电后由线圈续流，闪一下随即变暗 */
+    const lampBri = offPhase
+      ? brightOf(lampP(Icoil))
+      : (st.closed ? brightOf(lampP(SI.U / SI.R_LAMP)) : 0)
+
+    drawTransformer(ctx, g, { flux: 0, label: '', slot: SLOT.trans })
+    drawCoil(ctx, g, { core: st.core, flux: nOn, label: `线圈 L = ${fmtH(Lv)}`, slot: SLOT.coil })
+    drawLamp(ctx, g, SLOT.lampA, { bright: 0, label: '灯 A（本步不接）' })
+    drawLamp(ctx, g, SLOT.lampB, { bright: lampBri, label: '灯 B' })
+    drawAccum(ctx, g, { slot: SLOT.acc })
+    drawSwitch(ctx, g, { closed: st.closed && !offPhase, label: '单刀开关', slot: SLOT.sw })
+
+    const yHot = g.Y(7.15)
+    /* 电源 + → 开关 → 顶部节点：一路进灯 B，一路进线圈 */
+    const rMain = [A.pos, [A.pos.x, g.Y(11.0)], [SW.hinge.x, g.Y(11.0)], SW.hinge]
+    const rHot1 = [SW.hit, [SW.hit.x, yHot], [g.X(1.95), yHot], [LB.a.x, LB.a.y]]
+    const rHot2 = [[g.X(1.95), yHot], [g.X(6.06), yHot], C.a]
+    /* 灯 B 下端与线圈下端并到同一根回线 → 电源 − */
+    const rRet1 = [LB.b, [LB.b.x, g.Y(11.15)], [g.X(10.6), g.Y(11.15)], [g.X(10.6), C.b.y], C.b]
+    const rRet2 = [[g.X(10.6), C.b.y], [g.X(10.6), g.Y(YB)], [g.X(XL), g.Y(YB)], [g.X(XL), g.Y(YNEG)], [A.neg.x, g.Y(YNEG)], A.neg]
+    /* 断电瞬间：线圈里的电流被「逼」着经过灯 B（画成加粗的自感回路） */
+    const rs = [rHot1, rHot2, rRet1, rRet2]
+    wirePath(ctx, rMain, { on: st.closed && !offPhase ? Math.max(nOn, 0.35) : 0 })
+    for (const r of rs) wirePath(ctx, r, { on: offPhase ? nOn : (st.closed ? nOn : 0), w: offPhase ? 2.8 : 2.2 })
+    if (!offPhase && st.closed) flowDots(ctx, rMain, { phase: st.t * 0.6, on: 0.5, gap: 30 })
+    if (offPhase && nOn > 0.03) {
+      for (const r of rs) flowDots(ctx, r, { phase: st.t * 1.2, on: nOn, gap: 24 })
+    } else if (st.closed) {
+      for (const r of rs) flowDots(ctx, r, { phase: st.t * 0.6, on: nOn, gap: 28 })
     }
-    for (const p of [A.pos, A.neg, S.hinge, S.hit, C.a, C.b, LC.a, LC.b]) postMark(ctx, p)
+    drawJunction(ctx, g.X(1.95), yHot, SIF.i)
+    drawJunction(ctx, g.X(10.6), C.b.y, SIF.i)
+    for (const p of [A.pos, A.neg, SW.hinge, SW.hit, C.a, C.b, LB.a, LB.b]) postMark(ctx, p)
+
+    drawPill(ctx, 0, stage.bot - 4, offPhase
+      ? `断电：L 里 ${fmtI(st.I0)} 的电流只能经灯 B 泄放 → 灯猛地闪亮（${(lampP(st.I0) / SI.P_LAMP).toFixed(0)} 倍额定），随即按 τ′ 变暗、熄灭`
+      : (st.closed
+        ? `合闸：线圈电流按 τ_L = L/R线 建立，现在 ${fmtI(Icoil)}（稳态 3 A），灯的电流由电源提供`
+        : (st.offDone
+          ? '断电结束：½LI² 放完了，灯已经熄灭 —— 线圈只「暂存」能量一瞬间，不会一直供电'
+          : '先合闸，等线圈电流升到 3 A，再断开 —— 看灯只闪一下，不会一直亮')),
+    { color: offPhase ? SIF.i : EFC.ink, fs: 8.6 })
+    return
   }
 
   /* ---------- 阶段④：互感（可拆变压器） ---------- */
   if (st.stage === 4) {
-    const T = transSolid(g, SLOT.trans)
-    const LD = lampSolid(g, SLOT.lampD)
     const e2 = st.phase === 'make' ? mutualMake(st.tms) : st.phase === 'break' ? mutualBreak(st.tms) : 0
     const fluxN = clamp(Math.abs(e2) / EM2_PEAK, 0, 1)
     const live = st.phase === 'make'
     const n1 = clamp(primaryI(st.tms, live) / (SI.U / SI.R1), 0, 1)
     const secOn = fluxN > 0.06 ? 1 : 0
-    const yHiT = g.Y(9.6)
-    const yMid = g.Y(0.4)
 
-    drawAccum(ctx, g, { slot: SLOT.acc })
-    drawSwitch(ctx, g, { closed: live, slot: SLOT.sw })
     drawTransformer(ctx, g, { flux: fluxN, phase: st.t, label: '可拆变压器（原 200 / 副 400 匝）', slot: SLOT.trans })
-    drawLamp(ctx, g, SLOT.lampD, { bright: secBright(e2), label: '副边灯' })
+    drawCoil(ctx, g, { core: st.core, flux: 0, label: '', slot: SLOT.coil })
+    drawLamp(ctx, g, SLOT.lampB, { bright: secBright(e2), label: '灯 B' })
+    drawLamp(ctx, g, SLOT.lampA, { bright: 0, label: '灯 A（不接）' })
+    drawAccum(ctx, g, { slot: SLOT.acc })
+    drawSwitch(ctx, g, { closed: st.closed, label: '单刀开关', slot: SLOT.sw })
 
-    const rA = [[A.pos.x, A.pos.y], [A.pos.x, g.Y(7.9)], [S.hinge.x, g.Y(7.9)], [S.hinge.x, S.hinge.y]]
-    const rP = [[S.hit.x, S.hit.y], [S.hit.x, yHiT], [T.p1.x, yHiT], [T.p1.x, T.p1.y]]
-    const rP2 = [
-      [T.p2.x, T.p2.y], [T.p2.x, yLo], [g.X(-22.6), yLo],
-      [g.X(-22.6), g.Y(9.9)], [A.neg.x, g.Y(9.9)], [A.neg.x, A.neg.y],
-    ]
-    const rS1 = [[T.s1.x, T.s1.y], [T.s1.x, yHiT], [LD.a.x, yHiT], [LD.a.x, LD.a.y]]
-    const rS2 = [[T.s2.x, T.s2.y], [g.X(9.8), T.s2.y], [g.X(9.8), yMid], [g.X(20.4), yMid]]
-    const rS3 = [[LD.b.x, LD.b.y], [g.X(20.4), LD.b.y], [g.X(20.4), yMid]]
-    for (const r of [rA, rP, rP2]) wirePath(ctx, r, { on: live ? n1 : 0 })
-    for (const r of [rS1, rS2, rS3]) wirePath(ctx, r, { on: secOn })
-    if (live && n1 > 0.03) for (const r of [rA, rP, rP2]) flowDots(ctx, r, { phase: st.t * 0.7, on: n1, gap: 28 })
-    if (secOn) flowDots(ctx, rS1, { phase: st.t * 1.2, on: 1, gap: 26 })
-    for (const p of [A.pos, A.neg, S.hinge, S.hit, T.p1, T.p2, T.s1, T.s2, LD.a, LD.b]) postMark(ctx, p)
-  }
+    const yHot = g.Y(7.15)
+    /* 原边：电源 + → 开关 → 原线圈 p1；p2 → 底部母线 → 电源 − */
+    const rMain = [A.pos, [A.pos.x, g.Y(11.0)], [SW.hinge.x, g.Y(11.0)], SW.hinge]
+    const rHot = [SW.hit, [SW.hit.x, yHot], [g.X(10.2), yHot], [g.X(10.2), T.p1.y], T.p1]
+    const rRet = [T.p2, [T.p2.x, g.Y(3.4)], [g.X(10.2), g.Y(3.4)], [g.X(10.2), g.Y(YB)], [g.X(XL), g.Y(YB)],
+      [g.X(XL), g.Y(YNEG)], [A.neg.x, g.Y(YNEG)], A.neg]
+    /* 副边：s1 → 灯 B 左柱（外圈），s2 → 灯 B 右柱（内圈），两条线都从变压器上方绕过 */
+    const rS1 = [T.s1, [T.s1.x, g.Y(12.0)], [g.X(1.95), g.Y(12.0)], [g.X(1.95), LB.a.y], LB.a]
+    const rS2 = [T.s2, [g.X(23.8), T.s2.y], [g.X(23.8), g.Y(11.6)], [g.X(6.33), g.Y(11.6)], [g.X(6.33), LB.b.y], LB.b]
+    for (const r of [rMain, rHot, rRet]) wirePath(ctx, r, { on: n1 })
+    wirePath(ctx, rS1, { on: secOn })
+    wirePath(ctx, rS2, { on: secOn })
+    if (n1 > 0.03) for (const r of [rMain, rHot, rRet]) flowDots(ctx, r, { phase: st.t * 0.7, on: n1, gap: 28 })
+    if (secOn) {
+      flowDots(ctx, rS1, { phase: st.t * 1.2, on: 1, gap: 26 })
+      flowDots(ctx, rS2, { phase: st.t * 1.2, on: 1, gap: 26 })
+    }
+    for (const p of [A.pos, A.neg, SW.hinge, SW.hit, T.p1, T.p2, T.s1, T.s2, LB.a, LB.b]) postMark(ctx, p)
 
-  /* ---------- 底部提示 ---------- */
-  if (st.stage === 1) {
-    const cnt = Object.values(st.inst).filter(Boolean).length
-    drawPill(ctx, 0, stage.bot - 4, `已装 ${cnt}/6 件　${cnt === 6 ? '器材齐了，去②通电自感' : '按右侧器材区顺序装'}`,
-      { color: cnt === 6 ? EFC.green : EFC.ink, fs: 8.6 })
-  } else if (st.stage === 2) {
-    drawPill(ctx, 0, stage.bot - 4, st.closed
-      ? `合闸：灯 A 立刻亮，灯 B 慢慢亮　I = ${fmtI(onI(st.tms, Lv))}　τ = ${fmtTau(tauOn(Lv))}`
-      : '点开关合闸：灯 A 立刻亮，灯 B 越来越亮', { color: EFC.ink, fs: 8.6 })
-  } else if (st.stage === 3) {
-    const I = st.phase === 'off' ? offI(st.tms, Lv, st.I0) : coilIL(st.tms, Lv)
-    drawPill(ctx, 0, stage.bot - 4, st.phase === 'off'
-      ? `断电：灯闪亮！I = ${fmtI(I)}　峰值 ${(lampP(st.I0) / SI.P_LAMP).toFixed(0)} 倍额定`
-      : (st.closed ? `合闸：线圈电流升到 ${fmtI(I)}（等 3 A）` : '点开关合闸 → 等线圈电流到 3 A → 再断开看闪亮'),
-    { color: st.phase === 'off' ? SIF.i : EFC.ink, fs: 8.6 })
-  } else if (st.stage === 4) {
-    const e2 = st.phase === 'make' ? mutualMake(st.tms) : st.phase === 'break' ? mutualBreak(st.tms) : 0
     drawPill(ctx, 0, stage.bot - 4, st.phase === 'idle'
-      ? '合闸/断开原边：副边灯就闪一下（互感）'
-      : `ε₂ = ${fmtV(e2)}　副边灯 ${(secBright(e2)).toFixed(2)} 倍额定`,
+      ? (st.mutDone
+        ? '断开了：ε₂ 已衰减到 0，灯闪一下就灭 —— 通稳定直流时副边始终没有电压'
+        : '合闸 / 断开原边：只有电流「变化」的瞬间副边才有 ε₂，灯只闪一下；原边通稳定直流时副边没电压')
+      : `ε₂ = ${fmtV(e2)}　副边灯 ${(secBright(e2)).toFixed(2)} 倍额定　（稳定直流 → ε₂ = 0）`,
     { color: Math.abs(e2) > 1 ? SIF.u : EFC.ink, fs: 8.6 })
+    return
   }
 }
 
@@ -941,6 +963,8 @@ export default function SelfInductionScene() {
     inst: { acc: false, sw: false, lampA: false, lampB: false, coil: false, trans: false },
     closed: false,
     phase: 'idle',
+    offDone: false,
+    mutDone: false,
     tms: 0,
     iron: false,
     core: 0,
@@ -974,8 +998,14 @@ export default function SelfInductionScene() {
         if (st.phase === 'on' || st.phase === 'make' || st.phase === 'break' || st.phase === 'off') {
           st.tms += dt
           const Lv = Lof(st.iron)
-          if (st.phase === 'off' && st.tms > 6 * tauOff(Lv) && st.tms > 0.6) st.phase = 'idle'
-          if (st.phase === 'break' && st.tms > 6 * TAU1) st.phase = 'idle'
+          if (st.phase === 'off' && st.tms > 6 * tauOff(Lv) && st.tms > 0.6) {
+            st.phase = 'idle'
+            st.offDone = true            // 记下「已经放完」，文案不要退回「还没做」
+          }
+          if (st.phase === 'break' && st.tms > 6 * TAU1) {
+            st.phase = 'idle'
+            st.mutDone = true
+          }
           if ((st.phase === 'on' || st.phase === 'make') && st.tms > 9) st.tms = 9
         }
       }
@@ -1121,11 +1151,11 @@ export default function SelfInductionScene() {
   function install(key) {
     const cur = S.current
     cur.inst[key] = !cur.inst[key]
-    cur.msg = cur.inst[key] ? `已装上「${NAMES[key]}」` : `已取下「${NAMES[key]}」`
     const cnt = Object.values(cur.inst).filter(Boolean).length
+    cur.msg = cur.inst[key] ? `已装上「${NAMES[key]}」　台面 ${cnt}/6` : `已取下「${NAMES[key]}」　台面 ${cnt}/6`
     if (cnt === 6 && cur.stage === 1) {
       cur.stage = 2
-      cur.msg = '器材齐了：点台面上的开关合闸，看灯 A 立刻亮、灯 B 慢慢亮'
+      cur.msg = '器材齐了：点开关（或台面上的开关本体）合闸，看灯 A 立刻亮、灯 B 慢慢亮'
       ding('ok')
     } else {
       ding(cur.inst[key] ? 'ok' : 'warn')
@@ -1134,16 +1164,93 @@ export default function SelfInductionScene() {
     bump((v) => v + 1)
   }
 
+  /* ---------- 拖拽装配（鼠标 / 触屏共用 pointer 事件） ---------- */
+  const dragRef = useRef(null)
+  const lastDrop = useRef(0)
+  const [dragUI, setDragUI] = useState(null)
+
+  function slotCM(clientX, clientY) {
+    const canvas = canvasRef.current
+    if (!canvas) return null
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    if (clientX < rect.left - 6 || clientX > rect.right + 6 || clientY < rect.top - 6 || clientY > rect.bottom + 6) return null
+    const L = efLayout(rect.width, rect.height)
+    const sx = (clientX - rect.left - rect.width / 2) / L.k
+    const sy = (clientY - rect.top - rect.height / 2) / L.k
+    const stg = efStage(L, { top: 52, bot: 26 })
+    const g = efGeom(stg, { cw: 50, ch: 21.6 })
+    return { x: (sx - g.ox) / g.s, y: (g.oy - sy) / g.s }
+  }
+
+  function hitKey(p, key) {
+    const s = SLOT[key]
+    if (!p || !s) return null
+    return Math.abs(p.x - s.cx) <= s.w / 2 + 2.4 && Math.abs(p.y - s.cy) <= s.h / 2 + 2.4 ? key : null
+  }
+
+  function startDrag(key, e) {
+    const cur = S.current
+    if (cur.tab !== 2 || cur.inst[key]) return
+    dragRef.current = { key, x0: e.clientX, y0: e.clientY, moved: false, over: null }
+    setDragUI({ key, x: e.clientX, y: e.clientY, over: null })
+    cur.drag = { key, over: null }
+    lastKey.current = ''
+  }
+
+  useEffect(() => {
+    const onMove = (ev) => {
+      const d = dragRef.current
+      if (!d) return
+      if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) > 6) d.moved = true
+      const over = hitKey(slotCM(ev.clientX, ev.clientY), d.key)
+      d.over = over
+      S.current.drag = { key: d.key, over }
+      setDragUI({ key: d.key, x: ev.clientX, y: ev.clientY, over })
+      lastKey.current = ''
+      if (d.moved && ev.cancelable) ev.preventDefault()
+    }
+    const onUp = (ev) => {
+      const d = dragRef.current
+      if (!d) return
+      dragRef.current = null
+      lastDrop.current = performance.now()
+      S.current.drag = null
+      setDragUI(null)
+      lastKey.current = ''
+      const over = hitKey(slotCM(ev.clientX, ev.clientY), d.key)
+      if (!d.moved || over === d.key) {
+        install(d.key)
+      } else {
+        S.current.msg = `「${NAMES[d.key]}」要落在台面同名的虚框里 —— 看虚框在哪儿再拖一次`
+        ding('warn')
+        bump((v) => v + 1)
+      }
+    }
+    window.addEventListener('pointermove', onMove, { passive: false })
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+  }, [])
+
   function setStage(n) {
     const cur = S.current
     cur.stage = n
     cur.closed = false
     cur.phase = 'idle'
     cur.tms = 0
+    cur.offDone = false
+    cur.mutDone = false
     cur.I0 = I_L0
-    cur.msg = n === 2 ? '点开关合闸：灯 A 立刻亮，灯 B 由暗到亮'
-      : n === 3 ? '先合闸等线圈电流升到 3 A，再断开看灯闪亮'
-        : '点开关通、断原边，看副边灯闪一下'
+    cur.msg = n === 2 ? '②通电自感：点开关合闸，灯 A 立刻亮、灯 B 慢慢亮（自感阻碍电流增大）'
+      : n === 3 ? '③断电自感：先合闸等线圈电流升到 3 A，再断开 —— 灯 B 只闪一下，随即熄灭'
+        : '④互感：合闸/断开原边，副线圈的灯 B 闪一下；原边通稳定直流时副边没有电压'
+    /* 换阶段只换接线：灯 B 在②串线圈、③与 L 并联、④当副边灯 */
+    if (n === 3) cur.I0 = I_L0
     lastKey.current = ''
     ding('ok')
     bump((v) => v + 1)
@@ -1160,6 +1267,8 @@ export default function SelfInductionScene() {
       return
     }
     const Lv = Lof(cur.iron)
+    cur.offDone = false
+    cur.mutDone = false
     if (cur.stage === 2) {
       cur.closed = !cur.closed
       cur.phase = cur.closed ? 'on' : 'idle'
@@ -1220,7 +1329,7 @@ export default function SelfInductionScene() {
       return
     }
     if (cur.stage !== 4) {
-      const cs = coilSolid(g, cur.stage === 3 ? SLOT.coilLow : SLOT.coil)
+      const cs = coilSolid(g, SLOT.coil)
       const cp = cs.w * 0.16
       if (sx > cs.x0 - cp && sx < cs.x1 + cp && sy > cs.y0 - cp && sy < cs.y1 + cp) toggleCore()
     }
@@ -1304,6 +1413,27 @@ export default function SelfInductionScene() {
     const e2 = st.phase === 'make' ? mutualMake(st.tms) : st.phase === 'break' ? mutualBreak(st.tms) : 0
     return (
       <SceneShell title={title} tab={tab} onTabChange={changeTab} onReset={resetAll} tab1Label={TAB1} tab2Label={TAB2}>
+        {dragUI && (
+          <div style={{
+            position: 'fixed',
+            left: Math.round(dragUI.x + 14),
+            top: Math.round(dragUI.y + 12),
+            zIndex: 999,
+            pointerEvents: 'none',
+            background: dragUI.over ? 'rgba(46,125,50,0.96)' : 'rgba(21,101,192,0.96)',
+            color: '#fff',
+            borderRadius: 9,
+            padding: '5px 10px',
+            fontSize: 11.6,
+            fontWeight: 800,
+            whiteSpace: 'nowrap',
+            boxShadow: '0 6px 16px rgba(0,0,0,0.3)',
+          }}
+          >
+            {NAMES[dragUI.key]}{dragUI.over ? '　松手就位 ✓' : '　拖到台面虚框'}
+          </div>
+        )}
+        <div style={styles.mainCol}>
         <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
           <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
             <div style={styles.canvasWrap}>
@@ -1350,23 +1480,46 @@ export default function SelfInductionScene() {
                 ))}
               </div>
 
-              <div style={styles.subTitle}>器材区　{cnt}/6</div>
-              {['acc', 'sw', 'lampA', 'lampB', 'coil', 'trans'].map((k, i) => (
+              <div style={styles.subTitle}>器材区　{cnt}/6　（按住拖到台面虚框）</div>
+              {T2_KEYS.map((k, i) => (
                 <button
                   key={k}
                   type="button"
                   data-install={k}
-                  style={{ ...styles.paletteItem, ...(st.inst[k] ? styles.paletteOn : null) }}
-                  onClick={() => install(k)}
+                  style={{
+                    ...styles.paletteItem,
+                    ...(st.inst[k] ? styles.paletteOn : null),
+                    touchAction: 'none',
+                    userSelect: 'none',
+                    cursor: st.inst[k] ? 'pointer' : 'grab',
+                    opacity: dragUI && dragUI.key === k ? 0.45 : 1,
+                  }}
+                  onPointerDown={(e) => startDrag(k, e)}
+                  onClick={() => {
+                    /* 真拖拽在 pointerup 里已经装好；这里只补「纯点击」（含自动化脚本的 .click()） */
+                    if (performance.now() - lastDrop.current < 500) return
+                    install(k)
+                  }}
+                  onDragStart={(e) => e.preventDefault()}
                 >
-                  <span style={styles.paletteNo}>{i + 1}</span>
+                  <span style={styles.paletteNo}>{st.inst[k] ? '✓' : i + 1}</span>
                   <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0 }}>
                     <b style={{ fontSize: 12.6, color: st.inst[k] ? '#1B5E20' : '#37474F' }}>{INST_DESC[k].n}</b>
                     <span style={{ fontSize: 10.6, color: '#78909C' }}>{INST_DESC[k].d}</span>
                   </span>
-                  <span style={{ marginLeft: 'auto', fontSize: 11, color: st.inst[k] ? '#2E7D32' : '#90A4AE' }}>{st.inst[k] ? '✓ 已装' : '点击装'}</span>
+                  <span style={{ marginLeft: 'auto', fontSize: 11, color: st.inst[k] ? '#2E7D32' : '#607D8B', whiteSpace: 'nowrap' }}>
+                    {st.inst[k] ? '已装·点取下' : '⠿ 拖过去'}
+                  </span>
                 </button>
               ))}
+
+              {st.stage === 1 && (
+                <div style={{ ...styles.tipBox, marginTop: 4 }}>
+                  <b>怎么装</b>
+                  <div>按住右边一件器材，拖到台面上的虚框里再松手 —— 落下就摆好，不用等。</div>
+                  <div>落错位置会有提示；装齐 6 件自动进入②通电自感。</div>
+                </div>
+              )}
 
               {st.stage >= 2 && (
                 <>
@@ -1424,16 +1577,19 @@ export default function SelfInductionScene() {
                   </div>
                   <div style={styles.tipBox}>
                     <b>看结论</b>
+                    <div>线圈**通直流、阻交流**：直流稳态它就是一段 2 Ω 的小电阻，电流照样过</div>
+                    <div>它靠磁场储能 W = ½LI²，能量有限 —— 断电后灯只**闪一下**，放完就灭</div>
                     <div>插铁芯 L 变 3 倍 ⇒ τ 也变 3 倍，灯亮得**更慢**</div>
-                    <div>断电自感：I₀ = 3 A 挤过灯，峰值 **81 倍**额定</div>
-                    <div>互感只在**电流变化**时发生，稳定直流没有 ε₂</div>
+                    <div>互感只在**电流变化**时发生，原边通稳定直流时 ε₂ = 0</div>
                   </div>
                 </>
               )}
 
-              <div style={styles.msgLine}>{st.msg || '按①顺序装器材；②里点开关看两灯；③里断开看闪亮；④里看互感'}</div>
+              <div style={styles.msgLine}>{st.msg || '①按住器材拖到台面虚框；②点开关看两灯；③断开看灯闪一下；④看互感'}</div>
             </div>
           </aside>
+        </div>
+        <div style={styles.foot}>{footNote}</div>
         </div>
       </SceneShell>
     )
@@ -1441,6 +1597,7 @@ export default function SelfInductionScene() {
 
   return (
     <SceneShell title={title} tab={tab} onTabChange={changeTab} onReset={resetAll} tab1Label={TAB1} tab2Label={TAB2}>
+      <div style={styles.mainCol}>
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
         <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
           {compact && (
@@ -1534,15 +1691,16 @@ export default function SelfInductionScene() {
         </aside>
       </div>
       <div style={styles.foot}>{footNote}</div>
+      </div>
     </SceneShell>
   )
 }
 
 const INST_DESC = {
-  acc: { n: '6 V 蓄电池', d: '三格 2 V，容量足够线圈升到 3 A' },
+  acc: { n: '6 V 蓄电池', d: '三格 2 V，供 6 V 直流' },
   sw: { n: '单刀开关', d: 'NB 实拍底座 + 矢量刀身' },
-  lampA: { n: '小灯泡 A', d: '6 V / 2 W，串 2 Ω 作对照' },
-  lampB: { n: '小灯泡 B', d: '6 V / 2 W，与线圈 L 串联' },
+  lampA: { n: '小灯泡 A', d: '6 V / 2 W，②里串 2 Ω 对照' },
+  lampB: { n: '小灯泡 B', d: '6 V / 2 W，②串线圈、③④做并联/副边' },
   coil: { n: '自感线圈 L', d: 'Ø46×95 mm，可插铁芯' },
   trans: { n: '可拆变压器', d: '原 200 匝 / 副 400 匝，共铁芯' },
 }
@@ -1557,6 +1715,9 @@ function Section({ title, color, children }) {
 }
 
 const styles = {
+  /* .scene-main 是 flex 行容器：左右两栏 + 底部脚注必须一起包在同一个列容器里，
+     否则脚注会被当成第三列，右侧多出一块空白区 */
+  mainCol: { flex: 1, minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' },
   workspace: { display: 'flex', flex: 1, minHeight: 0, gap: 8, padding: 8 },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { flex: '1 1 62%', minWidth: 0, display: 'flex', flexDirection: 'column', minHeight: 0 },
