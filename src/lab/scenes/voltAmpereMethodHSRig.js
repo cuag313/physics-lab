@@ -1,5 +1,6 @@
 import { rr, txt, FONT, MONO, drawGvDarkSpace, hexA, fitFs } from './shmRig.js'
 import { symBattery, symResistor, symMeter } from '../render/symbols.js'
+import { drawDarkRheostat, darkRheoAx, darkRheoLeadLeft, darkRheoFlow } from './darkRheostat.js'
 import {
   E, R_IN, RA, RV, RX_LIST, CRIT_RX,
   errPctOf, trial,
@@ -197,53 +198,7 @@ function drawLegend(ctx, G, y1, on) {
 }
 
 /* ==================== 回路 ==================== */
-function drawRheo(ctx, G, LG, ui) {
-  const { s, yT, bxL, bxR, yBox, boxH } = LG
-  const on = ui.on
-  const ink = on ? '#E6EEF5' : '#90A4AE'
-  const ax = bxL + ui.r * (bxR - bxL)
-  /* 金属杆 */
-  ctx.save()
-  ctx.strokeStyle = ink; ctx.lineWidth = 2.2 * s; ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(bxL, yT); ctx.lineTo(bxR, yT); ctx.stroke()
-  ctx.restore()
-  /* 电阻体 */
-  rr(ctx, bxL, yBox - boxH / 2, bxR - bxL, boxH, 2.4 * s)
-  ctx.fillStyle = '#0E1A2E'; ctx.fill()
-  ctx.save()
-  ctx.strokeStyle = 'rgba(144,164,174,0.40)'; ctx.lineWidth = 0.8 * s
-  ctx.beginPath()
-  for (let i = 1; i < 20; i++) {
-    const tx = bxL + ((bxR - bxL) * i) / 20
-    ctx.moveTo(tx, yBox - boxH / 2 + 2 * s); ctx.lineTo(tx, yBox + boxH / 2 - 2 * s)
-  }
-  ctx.stroke()
-  ctx.restore()
-  /* 有效段 A → 滑片 */
-  ctx.save()
-  ctx.strokeStyle = on ? '#FFB74D' : '#8D6E63'; ctx.lineWidth = 3.2 * s; ctx.lineCap = 'round'
-  if (on) { ctx.shadowColor = 'rgba(255,183,77,0.6)'; ctx.shadowBlur = 6 }
-  ctx.beginPath(); ctx.moveTo(bxL + 1.5 * s, yBox); ctx.lineTo(ax, yBox); ctx.stroke()
-  ctx.restore()
-  rr(ctx, bxL, yBox - boxH / 2, bxR - bxL, boxH, 2.4 * s)
-  ctx.strokeStyle = ink; ctx.lineWidth = 1.5 * s; ctx.stroke()
-  /* 滑片 */
-  ctx.save()
-  const stem = on ? '#FFE082' : '#B0BEC5'
-  ctx.strokeStyle = stem; ctx.fillStyle = stem; ctx.lineWidth = 2.0 * s; ctx.lineCap = 'round'
-  ctx.beginPath(); ctx.moveTo(ax, yT); ctx.lineTo(ax, yBox - boxH / 2 - 3 * s); ctx.stroke()
-  ctx.beginPath()
-  ctx.moveTo(ax, yBox - boxH / 2 + 1 * s)
-  ctx.lineTo(ax - 4.2 * s, yBox - boxH / 2 - 4 * s)
-  ctx.lineTo(ax + 4.2 * s, yBox - boxH / 2 - 4 * s)
-  ctx.closePath(); ctx.fill()
-  ctx.beginPath(); ctx.arc(ax, yT, 4.4 * s, 0, Math.PI * 2)
-  ctx.fillStyle = '#FFD54F'; ctx.fill()
-  ctx.strokeStyle = '#0E1A2E'; ctx.lineWidth = 1.1 * s; ctx.stroke()
-  ctx.restore()
-  txt(ctx, 'P', ax, yT - 11 * s, { color: '#FFD54F', fs: 8.4 * s, weight: 900, align: 'center' })
-  return ax
-}
+/* 滑变统一画法见 darkRheostat.js（四柱一上一下：A 下左 + D 上右，B/C 空置） */
 
 /**
  * 画回路。method: 'outer' | 'inner' | 'both'（第①步两种跨接位置同时显示）
@@ -267,7 +222,11 @@ export function drawCircuit(ctx, G, LG, ui, { method = 'outer', showBoth = false
   ctx.moveTo(rxX + hRes, yB); ctx.lineTo(amX - hMet, yB)
   ctx.moveTo(amX + hMet, yB); ctx.lineTo(xR, yB); ctx.lineTo(xR, yT)
   ctx.moveTo(xR, yT); ctx.lineTo(LG.bxR, yT)
-  ctx.moveTo(LG.bxL, yT); ctx.lineTo(xL, yT); ctx.lineTo(xL, yB)
+  /* 左引线：必须落到「下左 A 柱」，不能接上左 C 柱（接 C+ D 就是两上，滑片被短路） */
+  const lead = darkRheoLeadLeft(LG)
+  ctx.moveTo(lead[0].x, lead[0].y)
+  for (let i = 1; i < lead.length; i++) ctx.lineTo(lead[i].x, lead[i].y)
+  ctx.lineTo(xL, yT); ctx.lineTo(xL, yB)
   ctx.stroke()
   ctx.restore()
 
@@ -304,19 +263,25 @@ export function drawCircuit(ctx, G, LG, ui, { method = 'outer', showBoth = false
   if (on) {
     const ac = '#FF8A80'
     const sz = 3.3
+    const ax0 = darkRheoAx(LG, ui.r)
     arrowHead(ctx, (battX + hBat + swX - hSw) / 2, yB + 8.5, 'r', ac, sz)
     arrowHead(ctx, (swX + hSw + rxX - hRes) / 2, yB + 8.5, 'r', ac, sz)
     arrowHead(ctx, (rxX + hRes + amX - hMet) / 2, yB + 8.5, 'r', ac, sz)
     arrowHead(ctx, (amX + hMet + xR) / 2, yB + 8.5, 'r', ac, sz)
     arrowHead(ctx, xR + 8.5, (yT + yB) / 2, 'u', ac, sz)
     arrowHead(ctx, (LG.bxR + xR) / 2, yT - 8.5, 'l', ac, sz)
-    arrowHead(ctx, (xL + LG.bxL) / 2, yT - 8.5, 'l', ac, sz)
+    /* 杆（D → 滑片）与有效丝段（滑片 → A）各一支，贴器件本身而不是导线 */
+    if (LG.bxR - ax0 > 22 * s) arrowHead(ctx, (ax0 + LG.bxR) / 2, yT - 8.5, 'l', ac, sz)
+    if (ax0 - LG.bxL > 22 * s) arrowHead(ctx, (LG.bxL + ax0) / 2, LG.yBox - 3.5 * s, 'l', ac, sz)
+    arrowHead(ctx, (xL + LG.jog) / 2, yT - 8.5, 'l', ac, sz)
     arrowHead(ctx, xL - 8.5, (yT + yB) / 2, 'd', ac, sz)
     const pts = [
       { x: battX + hBat, y: yB }, { x: swX - hSw, y: yB }, { x: swX + hSw, y: yB },
       { x: rxX - hRes, y: yB }, { x: rxX + hRes, y: yB }, { x: amX - hMet, y: yB },
       { x: amX + hMet, y: yB }, { x: xR, y: yB }, { x: xR, y: yT },
-      { x: LG.bxR, y: yT }, { x: LG.bxL, y: yT }, { x: xL, y: yT }, { x: xL, y: yB },
+      /* 杆上 D → 滑片 → 下落 → 有效丝段 → A 柱 → jog → 折回左上角 */
+      ...darkRheoFlow(LG, ax0),
+      { x: xL, y: yT }, { x: xL, y: yB },
       { x: battX - hBat, y: yB },
     ]
     dotsAlong(ctx, pts, { gap: 24, phase: ui.flow || 0, color: '#FF5252', r: 2.0 * s, alpha: 0.95 })
@@ -341,8 +306,13 @@ export function drawCircuit(ctx, G, LG, ui, { method = 'outer', showBoth = false
   txt(ctx, '电压表 V', vx + vR + 5 * s, yV - 5 * s, { color: on ? '#A5D6A7' : '#90A4AE', fs: 7.4 * s, weight: 800 })
 
   /* 滑变 */
-  drawRheo(ctx, G, LG, ui)
+  const { ax: rheoAx } = drawDarkRheostat(ctx, LG, { r: ui.r, on, hl: ui.hlIdx === 2 ? 1 : 0, clock })
   txt(ctx, `滑动变阻器（限流）R₁ = ${f2(ui.Rr)} Ω`, G.cx, LG.yBox + 20 * s, { color: on ? '#FFD54F' : '#B0BEC5', fs: fitFs(ctx, `滑动变阻器（限流）R₁ = ${f2(ui.Rr)} Ω`, 8.4 * s, LG.loopW * 0.66), weight: 900, align: 'center' })
+  /* 小画布（手机）不画第二行注释：字号缩到 4px 只会和 V 支路标注挤在一起 */
+  if (G.k > 0.8) txt(ctx, '一上一下 · 接入段 A→P', G.cx, LG.yBox + 32 * s, { color: on ? '#FFE082' : '#78909C', fs: 7.6 * s, weight: 800, align: 'center' })
+  if (on) {
+    dotsAlong(ctx, darkRheoFlow(LG, rheoAx), { gap: 24, phase: ui.flow || 0, color: '#FF8A80', r: 1.7 * s, alpha: 0.95 })
+  }
 
   /* ② 外接：电压表分流 Iv */
   if (method === 'outer' && !showBoth) {
