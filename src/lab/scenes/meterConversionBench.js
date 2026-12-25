@@ -54,7 +54,7 @@ export const KEYS_V = ['acc', 'sw2', 'rheo2', 'stdv', 'gal2', 'rf']
 
 /** 电流表台（限流接法）：3 V 电池组 + 单刀开关 + 20 Ω 滑变 + 标准电流表 + 表头（跨分流电阻） */
 export const SLOT_A = {
-  batt: { cx: -20.5, cy: 10.4, w: 15.0, h: 4.22 },
+  batt: { cx: -20.5, cy: 9.7, w: 15.0, h: 4.22 },
   sw: { cx: -21.0, cy: 3.4, w: 7.6, h: 3.06 },
   rheo: { cx: 5.5, cy: 9.0, w: 20.0, h: 8.30 },
   std: { cx: -8.5, cy: -2.6, w: 8.6, h: 8.6 },
@@ -62,14 +62,18 @@ export const SLOT_A = {
   sh: { cx: 4.2, cy: -5.9, w: 4.6, h: 2.0 },
 }
 
-/** 电压表台（分压接法）：6 V 蓄电池 + 单刀开关 + 20 Ω 滑变（三端）+ 标准电压表 + 表头串电阻箱 */
+/**
+ * 电压表台（分压接法）：6 V 蓄电池 + 单刀开关 + 20 Ω 滑变（三端）+ 标准电压表 + 表头串电阻箱
+ * —— 蓄电池放左下、开关放它右上，两根电源引线都在空处走直线；
+ *    两表与电阻箱整体压低一档，把「滑变下沿 ~ 表名牌」之间让成一条干净的中带走线。
+ */
 export const SLOT_V = {
-  acc: { cx: -22.0, cy: 8.6, w: 9.0, h: 9.26 },
-  sw2: { cx: -11.0, cy: 11.6, w: 7.6, h: 3.06 },
+  acc: { cx: -22.0, cy: 2.0, w: 9.0, h: 9.26 },
+  sw2: { cx: -14.0, cy: 7.2, w: 7.6, h: 3.06 },
   rheo2: { cx: 6.0, cy: 9.0, w: 20.0, h: 8.30 },
-  stdv: { cx: -9.0, cy: -2.9, w: 8.4, h: 8.57 },
-  gal2: { cx: 3.0, cy: -2.9, w: 8.6, h: 8.6 },
-  rf: { cx: 17.5, cy: -2.5, w: 8.0, h: 10.9 },
+  stdv: { cx: -9.0, cy: -5.2, w: 8.4, h: 8.57 },
+  gal2: { cx: 3.0, cy: -5.2, w: 8.6, h: 8.6 },
+  rf: { cx: 17.5, cy: -3.9, w: 8.0, h: 10.9 },
 }
 
 export const slotOf = (bench, key) => (bench === 'amp' ? SLOT_A[key] : SLOT_V[key])
@@ -584,93 +588,86 @@ export function drawShunt(ctx, g, slot, galSolid, { value = 0.167 } = {}) {
 }
 
 /* ==================================================================== */
-/*  接线柱标记 / 走线                                                    */
+/*  走线（2026-12-25 重排：单向串联链 + 后沿/侧沿走线，不留悬空短头）      */
 /* ==================================================================== */
-const RAIL_ON = 'rgba(255,193,77,0.95)'
-const RAIL_OFF = 'rgba(158,182,206,0.82)'
-
-/** 一条横轨；cuts 是它跨过、但不相连的竖向导线 x（画成断口） */
-function rail(ctx, g, ycm, x0, x1, cuts, on, lw) {
-  const y = g.Y(ycm)
-  const lo = Math.min(x0, x1)
-  const hi = Math.max(x0, x1)
-  const gap = g.s * 0.5
-  const xs = [lo]
-  for (const c of cuts) if (c > lo + gap && c < hi - gap) xs.push(c)
-  xs.push(hi)
-  ctx.save()
-  ctx.strokeStyle = on ? RAIL_ON : RAIL_OFF
-  ctx.lineWidth = lw
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  for (let i = 0; i < xs.length - 1; i += 1) {
-    const a = xs[i] + (i > 0 ? gap : 0)
-    const b = xs[i + 1] - (i < xs.length - 2 ? gap : 0)
-    if (b > a) {
-      ctx.moveTo(a, y)
-      ctx.lineTo(b, y)
-    }
-  }
-  ctx.stroke()
-  ctx.restore()
-}
-
 const cm = (g, x, y) => [g.X(x), g.Y(y)]
+const cmX = (g, p) => (p.x - g.ox) / g.s
+const cmY = (g, p) => (g.oy - p.y) / g.s
 
-/** 电流表台（限流）：电池 + → 开关 → 改装表 → 标准表 → 滑变 D/A → 电池 − */
-function wiresAmp(ctx, g, S, on) {
+/* 表柱高度、走线通道一律从几何反算，换机位不用改数 */
+const LANE_A_BACK = 13.0   /* 电流表台：台面后沿（电池上沿与台边之间） */
+const LANE_V_MID = 3.0     /* 电压表台：中带（滑变下沿 4.85 与表名牌之间） */
+const LANE_V_TOP = 10.2    /* 电压表台：高带（电池 − → A 的电源线，跨过开关上方） */
+const LANE_V_LOW = -11.0   /* 电压表台：台面下沿（低于电阻箱铭牌） */
+
+/**
+ * 电流表台（限流）：电池 + → 单刀开关 → 标准表（0.6 / 3 A 柱）→ 改装表（∥Rs）→ 滑变 D…A → 电池 −
+ * 三条口径：① 串联链一律「左 → 右」单向推进，不走回头路（回头是旧版四条平行横轨的根源）；
+ *          ② 除后沿一条回流线外不再叠轨，每条导线最多两次拐弯；
+ *          ③ 不留悬空短头，只有真 T 形接点才点柱。
+ * @param {number} stdIdx 标准电流表用的量程柱（0.6 A → 1；3 A → 2）
+ */
+function wiresAmp(ctx, g, S, on, stdIdx = 1) {
   const { B, SW, R, STD, G } = S
   const lw = Math.max(1.7, g.s * 0.16)
-  const WP = (pts) => wirePath(ctx, pts, { on, w: lw })
-  const ch1 = -7.9
-  const ch2 = -7.3
-  const ch3 = -9.6
-  const ch5 = -11.4
-  WP([B.pos, [B.pos.x, g.Y(6.4)], [SW.hinge.x, g.Y(6.4)], SW.hinge])
-  WP([SW.hit, [SW.hit.x, g.Y(ch2)]])
-  WP([[G.posts[0].x, g.Y(ch2)], G.posts[0]])
-  rail(ctx, g, ch2, SW.hit.x, G.posts[0].x, [R.A.x, STD.posts[1].x], on, lw)
-  WP([G.posts[1], [G.posts[1].x, g.Y(ch1)]])
-  WP([[STD.posts[0].x, g.Y(ch1)], STD.posts[0]])
-  rail(ctx, g, ch1, G.posts[1].x, STD.posts[0].x, [R.A.x, STD.posts[1].x], on, lw)
-  /* 标准表「+」→ 滑变 D（右上柱）：下行到 ch3 → 绕到滑变右侧 → 上到滑杆高度 → 左进 D */
-  WP([STD.posts[1], [STD.posts[1].x, g.Y(ch3)]])
-  rail(ctx, g, ch3, STD.posts[1].x, 17.4, [R.A.x], on, lw)
-  WP([cm(g, 17.4, ch3), cm(g, 17.4, 12.9), [R.D.x, g.Y(12.9)], R.D])
-  /* 滑变 A（左下柱）→ 电池「−」 */
-  WP([R.A, [R.A.x, g.Y(ch5)]])
-  rail(ctx, g, ch5, R.A.x, -26.6, [], on, lw)
-  WP([cm(g, -26.6, ch5), cm(g, -26.6, 12.6), B.neg])
+  const P = (pts) => wirePath(ctx, pts, { on, w: lw })
+  const stdOut = STD.posts[Math.min(stdIdx, STD.posts.length - 1)]
+  const yPost = cmY(g, STD.posts[0])
+
+  /* ① 电池 +（右柱）→ 开关左黑柱：下到电池下方再横过去，落柱 */
+  P([B.pos, cm(g, cmX(g, B.pos), 5.9), cm(g, cmX(g, SW.hinge), 5.9), SW.hinge])
+  /* ② 开关右红柱 → 标准表「−」：一条 L，横段与表柱同高 */
+  P([SW.hit, cm(g, cmX(g, SW.hit), yPost), STD.posts[0]])
+  /* ③ 标准表量程柱 → 改装表「−」：同高直连（从两表座后走，只在两表之间露出） */
+  P([stdOut, G.posts[0]])
+  /* ④ 改装表「+」→ 滑变 D（滑杆右端）：沿台面右侧上去，从右端进柱 */
+  P([G.posts[1], cm(g, 19.4, yPost), cm(g, 19.4, cmY(g, R.D)), R.D])
+  /* ⑤ 滑变 A（线圈左端）→ 电池 −：绕滑变左肩上台面后沿，再从左端落回电池 − */
+  P([
+    R.A, cm(g, -5.6, cmY(g, R.A)), cm(g, -5.6, LANE_A_BACK),
+    cm(g, -27.2, LANE_A_BACK), cm(g, -27.2, cmY(g, B.neg)), B.neg,
+  ])
 }
 
-/** 电压表台（分压）：电源跨 A—B；负载（标准表 ∥ 改装表）跨 A—D(滑杆) */
+/**
+ * 电压表台（分压）：蓄电池跨 A—B；负载（标准电压表 ∥ 改装表串 Rf）跨 A—D
+ * 电源 + 走中带总线到 B；电源 − 抬到 A 高度直进 A；负载 − 从 A 左侧下落接两表「−」；
+ * 负载 + 从 D 沿右侧下行，一路接电阻箱 b、一路沿台面下沿回标准表「+」。
+ * 中带总线在 A 支路垂线处断开一个口（跨线不相连）。
+ */
 function wiresVolt(ctx, g, S, on) {
   const { B, SW, R, STD, G, RF } = S
   const lw = Math.max(1.7, g.s * 0.16)
-  const WP = (pts) => wirePath(ctx, pts, { on, w: lw })
-  const chB = -7.4
-  const chR = -12.2
-  /* 电源 + → 开关 → 滑变 B（下右柱） */
-  WP([B.pos, [B.pos.x, g.Y(9.6)], [SW.hinge.x, g.Y(9.6)], SW.hinge])
-  WP([SW.hit, [SW.hit.x, g.Y(3.9)], cm(g, 17.8, 3.9), cm(g, 17.8, 9.25), R.B])
-  /* 电源 − → 滑变 A（A 节点） */
-  WP([B.neg, [B.neg.x, g.Y(9.9)], [R.A.x, g.Y(9.9)]])
-  WP([R.A, [R.A.x, g.Y(chB)]])
-  /* 黑轨：A 节点横轨 → 标准表「−」与改装表「−」；跨过标准表中柱要断口 */
-  rail(ctx, g, chB, G.posts[0].x, STD.posts[0].x, [STD.posts[1].x], on, lw)
-  WP([[STD.posts[0].x, g.Y(chB)], STD.posts[0]])
-  WP([[G.posts[0].x, g.Y(chB)], G.posts[0]])
-  /* 结点：A 支路落在黑轨上、电源 − 落在 A 竖线上 */
-  postMark(ctx, { x: R.A.x, y: g.Y(chB) }, { r: Math.max(2, g.s * 0.2) })
-  postMark(ctx, { x: R.A.x, y: g.Y(9.9) }, { r: Math.max(2, g.s * 0.2) })
-  /* 红轨（D 节点）：滑杆 D → 右侧下行 → 底部横轨 → 电阻箱 b 与标准表「+」 */
-  WP([R.D, cm(g, 23.6, 12.9), cm(g, 23.6, chR)])
-  rail(ctx, g, chR, 23.6, STD.posts[1].x, [STD.posts[1].x], on, lw)
-  WP([[RF.b.x, g.Y(chR)], RF.b])
-  WP([[STD.posts[1].x, g.Y(chR)], STD.posts[1]])
-  postMark(ctx, { x: RF.b.x, y: g.Y(chR) }, { r: Math.max(2, g.s * 0.2) })
-  /* 表头「+」→ 电阻箱 a：串联成分压电阻 */
-  WP([G.posts[1], [G.posts[1].x, g.Y(-6.2)], [RF.a.x, g.Y(-6.2)], RF.a])
+  const P = (pts) => wirePath(ctx, pts, { on, w: lw })
+  const dropX = -4.6 /* A 支路下落线，也是中带总线的断口位置 */
+  const yPost = cmY(g, STD.posts[0])
+  const pv = cm(g, dropX, yPost)
+  const pv2 = cm(g, 22.2, cmY(g, RF.b))
+  const busY = g.Y(LANE_V_MID)
+  const gapPx = Math.max(4, g.s * 0.45)
+
+  /* ① 电池 + → 开关左黑柱：抬到刀轴柱高度再横过去 */
+  P([B.pos, cm(g, cmX(g, B.pos), cmY(g, SW.hinge)), SW.hinge])
+  /* ② 开关右红柱 → 滑变 B（线圈右端）：先下到中带，右侧绕过滑变，从右端进 B */
+  const xh = cmX(g, SW.hit) + 1.0
+  P([SW.hit, cm(g, xh, cmY(g, SW.hit)), cm(g, xh, LANE_V_MID), [g.X(dropX) - gapPx, busY]])
+  P([[g.X(dropX) + gapPx, busY], cm(g, 17.2, LANE_V_MID), cm(g, 17.2, cmY(g, R.B)), R.B])
+  /* ③ 电池 − → 滑变 A：出电池后走高带（台面后沿下），到 A 支路垂线处落下来汇进 A 节点。
+     注意：不能与 ① 同高，也不能斜着抄近路——斜线会让「+ / − 两条电源线」看起来是短路的 */
+  P([B.neg, cm(g, cmX(g, B.neg), LANE_V_TOP), cm(g, dropX, LANE_V_TOP), cm(g, dropX, cmY(g, R.A))])
+  /* ④ A 节点 → 两表「−」：A 先左出到落线，再顺落线下到表柱高度，左右各一枝（T 点标柱） */
+  P([R.A, cm(g, dropX, cmY(g, R.A)), pv, STD.posts[0]])
+  P([pv, G.posts[0]])
+  postMark(ctx, pv, { r: Math.max(2, g.s * 0.2) })
+  /* ⑤ D 节点 → 电阻箱 b 与标准表「+」：右侧下行，一路接 b，一路沿下沿回标准表 + */
+  P([R.D, cm(g, 22.2, cmY(g, R.D)), pv2, RF.b])
+  P([pv2, cm(g, 22.2, LANE_V_LOW), cm(g, cmX(g, STD.posts[1]), LANE_V_LOW), STD.posts[1]])
+  postMark(ctx, pv2, { r: Math.max(2, g.s * 0.2) })
+  /* ⑥ 改装表「+」→ 电阻箱 a：串联成分压电阻，只拐两个直角弯 */
+  P([
+    G.posts[1], cm(g, cmX(g, G.posts[1]) + 0.7, cmY(g, G.posts[1])),
+    cm(g, cmX(g, G.posts[1]) + 0.7, cmY(g, RF.a)), RF.a,
+  ])
 }
 
 /* ==================================================================== */
@@ -714,13 +711,21 @@ export function drawT2(ctx, W, H, st, view) {
   /* ---------- 导线（画在器材之前，柱位处被器材压住，接头自然） ---------- */
   if (cnt === keys.length) {
     const on = closed ? 1 : 0
-    if (bench === 'amp') wiresAmp(ctx, g, S, on)
+    const stdIdx = bench === 'amp' && Ifs > 1 ? 2 : 1
+    if (bench === 'amp') wiresAmp(ctx, g, S, on, stdIdx)
     else wiresVolt(ctx, g, S, on)
     if (on > 0 && bench === 'amp') {
-      /* 电流小箭头：沿主回路跑（电压表台是分压支路，箭头会飘在空处，故只给电流表台） */
+      /* 电流小箭头：沿整条串联回路跑（电压表台是分压支路，箭头会飘在空处，故只给电流表台） */
+      const sx = S.R.rodX0 + Math.max(0, Math.min(1, ratio)) * (S.R.rodX1 - S.R.rodX0)
+      const yP = g.Y(cmY(g, S.STD.posts[0]))
       const ampP = [
-        S.B.pos, [S.B.pos.x, g.Y(6.4)], [S.SW.hinge.x, g.Y(6.4)], S.SW.hinge,
-        S.SW.hit, [S.SW.hit.x, g.Y(-6.8)], [S.G.posts[0].x, g.Y(-6.8)], S.G.posts[0],
+        S.B.pos, [S.B.pos.x, g.Y(5.9)], [S.SW.hinge.x, g.Y(5.9)], S.SW.hinge,
+        S.SW.hit, [S.SW.hit.x, yP], S.STD.posts[0],
+        S.STD.posts[stdIdx], S.G.posts[0], S.G.posts[1],
+        cm(g, 19.4, cmY(g, S.STD.posts[0])), cm(g, 19.4, cmY(g, S.R.D)), S.R.D,
+        [sx, S.R.rodY], [sx, S.R.coilTop], [S.R.A.x, S.R.coilTop], S.R.A,
+        cm(g, -5.6, cmY(g, S.R.A)), cm(g, -5.6, LANE_A_BACK),
+        cm(g, -27.2, LANE_A_BACK), cm(g, -27.2, cmY(g, S.B.neg)), S.B.neg,
       ]
       const inten = bench === 'amp' ? Math.min(1, c.I / Math.max(0.02, Ifs)) : Math.min(1, c.U / Math.max(0.05, Ifs))
       flowDots(ctx, ampP, { on: 0.4 + 0.6 * inten, phase: st.phase || 0, gap: Math.max(18, g.s * 2.6) })
