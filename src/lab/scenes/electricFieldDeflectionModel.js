@@ -10,6 +10,9 @@
  *       Y = y₁ + L′·tanθ = U_d·L·(L + 2L′)/(4·d·Uₐ) —— 与 q、m 无关，只由电压比与几何决定。
  *   · 打板临界：y₁ ≥ d/2 ⇔ |U_d| ≥ 2·d²·Uₐ/L² = 0.08·Uₐ（本教具 Uₐ = 400 V 时只有 32 V）。
  *
+ * 极性口径（唯一）：电子带负电，**被正极板吸引**。本课取 U_d > 0 ⇒ **下板为正** ⇒ 电子向下偏，
+ *   屏幕上 Y 向下为正；上板为正（U_d < 0）则向上偏。画极性符号时上板标 '−'、下板标 '+'，别标反。
+ *
  * 示波器口径（Tab1 第④步）：Y 板加正弦 U_Y = Um·sin(2πf·t)、X 板加锯齿 U_X，
  *   屏上光点 (X, Y) ∝ (U_X, U_Y)，锯齿周期 = n·信号周期 ⇒ 屏上出现 n 个完整正弦。
  *
@@ -110,7 +113,9 @@ export function scopeWave(n, samples = 160) {
   const pts = []
   for (let i = 0; i <= samples; i += 1) {
     const u = i / samples
-    pts.push(scopeSpot(n, u))
+    /* x 直接由 u 求：不能用 scopeSpot 的 uu = u % 1，否则 u = 1 会折回 x = −1，
+       画出来的波形在屏上多一条贯穿全宽的横线（2026-12-25 实测踩到） */
+    pts.push({ x: 2 * u - 1, y: Math.sin(2 * Math.PI * n * u) })
   }
   return pts
 }

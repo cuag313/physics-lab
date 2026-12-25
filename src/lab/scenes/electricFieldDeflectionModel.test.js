@@ -72,8 +72,11 @@ describe('带电粒子在电场中的偏转 · 物理口径', () => {
     const zeros = pts.filter((p) => Math.abs(p.y) < 1e-9).length
     expect(zeros).toBe(5)                  // u = 0, 0.25, 0.5, 0.75, 1
     expect(pts[0].x).toBeCloseTo(-1, 9)
-    // 末端 i = samples 时 u 又绕回 0（锯齿回扫），所以取倒数第二点应接近 +1
-    expect(pts[pts.length - 2].x).toBeCloseTo(1 - 2 / 200, 9)
+    /* 末点必须是 +1：旧写法最后一点折回 −1，屏上会多出一条贯穿全宽的横线（§10 第 58 条） */
+    expect(pts[pts.length - 1].x).toBeCloseTo(1, 9)
+    expect(pts[pts.length - 1].y).toBeCloseTo(0, 9)
+    /* x 必须单调递增，任何回折都会画成一条假横线 */
+    for (let i = 1; i < pts.length; i += 1) expect(pts[i].x).toBeGreaterThan(pts[i - 1].x)
     expect(scopeSpot(2, 0.999).x).toBeCloseTo(0.998, 6)
   })
 

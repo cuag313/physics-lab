@@ -96,7 +96,7 @@ const LESSON = {
   ],
   notes: [
     [
-      '⚠ 电子带负电：**上板为正时电子向下偏**，别把受力方向画反。',
+      '⚠ 电子带负电、**被正极板吸引**：下板为正 → 电子向下偏；上板为正 → 向上偏。',
       '⚠ 荧光屏只有被电子打到的位置才发光，亮点就是电子束落点。',
     ],
     [
@@ -329,7 +329,7 @@ export default function ElectricFieldDeflectionScene() {
       const u = ((st.run ? st.t : 0) % 3.2) / 3.2
       beamDot = { x: tg.K + (tg.scr - tg.K) * u, y: tg.cy }
     } else if (step === 2) {
-      const bend = clamp(tg.d * 0.40 * relUd, -bendCap, bendCap) * sgn
+      const bend = clamp(tg.d * 0.30 * relUd, -bendCap, bendCap) * sgn
       beam = beamPath(tg, bend, yScrOf(r.Ymm * sgn))
       const u = ((st.run ? st.t : 0) % 4.4) / 4.4
       beamDot = pointOnPolyline(beam, 0.74 + u * 0.24)
@@ -343,7 +343,8 @@ export default function ElectricFieldDeflectionScene() {
       hl,
       field: step === 2 ? 1 : 0,
       accel: step === 1 ? 1 : 0,
-      polarity: Ud * sgn >= 0 ? '+' : '−',
+      /* 极性：sgn > 0 是电子向下偏 ⇒ 正极板在下 ⇒ 上板标 '−'（电子被正极板吸引，不是被排斥） */
+      polarity: Ud * sgn >= 0 ? '−' : '+',
       beam,
       beamDot,
       labels: step === 0 || step === 2,
@@ -480,11 +481,20 @@ export default function ElectricFieldDeflectionScene() {
     const Ud = st.t2Ud
     const r = deflect(Ua, Math.abs(Ud))
     const sgn = Ud >= 0 ? 1 : -1
+    /* 亮点只在「6 件装齐 + 已合闸 + 没打板」时成立；读数药丸必须跟它同源，不能装 5 件也报 Y */
+    const lit = st.closed && cnt === 6 && !r.hit
+    const yPill = !st.closed
+      ? { t: '屏上 Y = —（未合闸）', c: EFC.amber }
+      : cnt < 6
+        ? { t: '屏上 Y = —（器材未装齐）', c: EFC.amber }
+        : r.hit
+          ? { t: '⚠ 电子打在偏转板上', c: EFC.pos }
+          : { t: `屏上 Y = ${fmtMm(r.Ymm * sgn)}`, c: DFC.phosphor }
     const pills = [
       { t: `已装 ${cnt}/6`, c: cnt === 6 ? EFC.green : EFC.amber },
       { t: `Uₐ = ${(Ua / 1000).toFixed(2)} kV`, c: DFC.accel },
       { t: `U_d = ${Ud.toFixed(0)} V`, c: DFC.field },
-      { t: r.hit ? '⚠ 电子打在偏转板上' : `屏上 Y = ${fmtMm(r.Ymm * sgn)}`, c: r.hit ? EFC.pos : DFC.phosphor },
+      yPill,
     ]
     let px = stage.x0 + 4
     const py = stage.top + 11
@@ -533,8 +543,7 @@ export default function ElectricFieldDeflectionScene() {
     const MT = meterSolid(g, SLOT.meter)
     const SW = swSolid(g, SLOT.sw)
 
-    /* 示波管：电子束（只在本步已装齐 + 合闸时出现） */
-    const lit = st.closed && cnt === 6 && !r.hit
+    /* 示波管：电子束（只在本步已装齐 + 合闸时出现；lit 在上方药丸前已算） */
     const spNorm = r.hit ? null : { x: 0, y: -clamp(r.Ymm * sgn, -30, 30) / 30 }
     let tubeBeam = null
     if (lit) {
@@ -558,14 +567,18 @@ export default function ElectricFieldDeflectionScene() {
     /* 导线 */
     const yL = (cm) => g.Y(cm)
     if (st.inst.wire && st.inst.tube && st.inst.hv && st.inst.dsrc && st.inst.meter && st.inst.sw) {
-      /* 走线分两条母线：加速回路走上方 y = 2.2 / 3.4 cm，偏转回路走 0.6 / 1.6 cm，互不重叠 */
-      const w1 = [HV.pos, { x: HV.pos.x, y: yL(2.2) }, { x: SW.hinge.x, y: yL(2.2) }, SW.hinge]
-      const w2 = [SW.hit, { x: SW.hit.x, y: yL(3.4) }, { x: T.A.x, y: yL(3.4) }, T.A]
-      const w3 = [HV.neg, { x: HV.neg.x, y: yL(-0.3) }, { x: T.K.x, y: yL(-0.3) }, T.K]
-      const w4 = [DS.pos, { x: DS.pos.x, y: yL(0.6) }, { x: T.Y1.x, y: yL(0.6) }, T.Y1]
-      const w5 = [DS.neg, { x: DS.neg.x, y: yL(1.6) }, { x: T.Y2.x, y: yL(1.6) }, T.Y2]
-      const w6 = [MT.pos, { x: MT.pos.x, y: yL(0.95) }, { x: T.Y1.x, y: yL(0.95) }]
-      const w7 = [MT.neg, { x: MT.neg.x, y: yL(1.95) }, { x: T.Y2.x, y: yL(1.95) }]
+      /* 走线：七根线各占一条横母线，相邻 0.7 cm（原来挤在 2 cm 里，7 根并成一根粗线看不清——
+         用户判词「电路不明显」就是这个原因）。从上到下：阴极回线 → 加速 → 合闸 → 偏转/表笔 */
+      const BUS = { hvNeg: 4.1, accel: 3.4, hvPos: 2.7, dsPos: 1.9, mtPos: 1.2, dsNeg: 0.5, mtNeg: -0.2 }
+      /* 每根线先「横着让开本机外壳」再往上走：接线柱在仪器正面下部，直接从柱子往上会穿过表盘/液晶 */
+      const out = (p, x) => [{ x: p.x, y: p.y }, { x, y: p.y }]
+      const w1 = [...out(HV.pos, HV.x1 + 7), { x: HV.x1 + 7, y: yL(BUS.hvPos) }, { x: SW.hinge.x, y: yL(BUS.hvPos) }, SW.hinge]
+      const w2 = [SW.hit, { x: SW.hit.x, y: yL(BUS.accel) }, { x: T.A.x, y: yL(BUS.accel) }, T.A]
+      const w3 = [...out(HV.neg, HV.x1 + 16), { x: HV.x1 + 16, y: yL(BUS.hvNeg) }, { x: T.K.x, y: yL(BUS.hvNeg) }, T.K]
+      const w4 = [...out(DS.pos, DS.x0 - 7), { x: DS.x0 - 7, y: yL(BUS.dsPos) }, { x: T.Y1.x, y: yL(BUS.dsPos) }, T.Y1]
+      const w5 = [...out(DS.neg, DS.x1 + 7), { x: DS.x1 + 7, y: yL(BUS.dsNeg) }, { x: T.Y2.x, y: yL(BUS.dsNeg) }, T.Y2]
+      const w6 = [...out(MT.pos, MT.x1 + 7), { x: MT.x1 + 7, y: yL(BUS.mtPos) }, { x: T.Y1.x, y: yL(BUS.mtPos) }]
+      const w7 = [...out(MT.neg, MT.x0 - 7), { x: MT.x0 - 7, y: yL(BUS.mtNeg) }, { x: T.Y2.x, y: yL(BUS.mtNeg) }]
       /* 先给整束线压一层暗底，交叉处才看得清哪根在上面 */
       ctx.save()
       ctx.strokeStyle = 'rgba(14,10,8,0.66)'
@@ -583,8 +596,8 @@ export default function ElectricFieldDeflectionScene() {
       for (const w of [w3, w4, w5, w6, w7]) wirePath(ctx, w, { on: 0, w: 1.9, color: 'rgba(198,78,60,0.92)' })
       wirePath(ctx, w1, { on: hot, w: 2.1, color: null })
       wirePath(ctx, w2, { on: hot, w: 2.1, color: null })
-      /* 结点 */
-      for (const p of [[T.Y1.x, yL(0.6)], [T.Y1.x, yL(0.95)], [T.Y2.x, yL(1.6)], [T.Y2.x, yL(1.95)]]) {
+      /* 结点：万用表两支并在 Y 板那根母线上，必须在对应母线高度上打点（写死旧高度会飘到线外） */
+      for (const p of [[T.Y1.x, yL(BUS.mtPos)], [T.Y2.x, yL(BUS.mtNeg)]]) {
         drawJunction(ctx, p[0], p[1], 'rgba(226,90,70,0.95)')
       }
     }
@@ -856,6 +869,8 @@ export default function ElectricFieldDeflectionScene() {
   const r1 = deflect(st.Ua, step <= 1 ? 0 : st.Ud)
   const cnt = Object.values(st.inst).filter(Boolean).length
   const r2 = deflect(st.t2Ua, Math.abs(st.t2Ud))
+  /* 与画面同源：只有 6 件装齐 + 合闸 + 没打板，屏上才有亮点（DOM 钩子也给空串，避免脚本读到「不存在的读数」） */
+  const t2Lit = st.closed && cnt === 6 && !r2.hit
 
   const liveItems = tab === 1
     ? (step === 0
@@ -1031,7 +1046,7 @@ export default function ElectricFieldDeflectionScene() {
                     data-closed={st.closed ? 1 : 0}
                     data-ua={st.t2Ua}
                     data-ud={st.t2Ud}
-                    data-y={r2.hit ? 'hit' : (r2.Ymm * (st.t2Ud >= 0 ? 1 : -1)).toFixed(3)}
+                    data-y={t2Lit ? (r2.Ymm * (st.t2Ud >= 0 ? 1 : -1)).toFixed(3) : ''}
                     data-hit={r2.hit ? 1 : 0}
                     data-rec={st.records.length}
                   />

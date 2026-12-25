@@ -91,7 +91,7 @@ export function tubeGeom(stage, { padX = 26, cy = null } = {}) {
  *   o.hl      高亮的部位：'K' | 'A' | 'Y' | 'SCR' | null
  *   o.field   偏转板是否加电压（画电场箭头 / 极性）
  *   o.accel   加速极是否加电压（画 K → A 的加速箭头）——与 o.field 分开，②步只加速、③步只偏转
- *   o.polarity 上板符号（'+' 时电子向下偏）
+ *   o.polarity 上板符号（'+' 电子向上偏、'−' 电子向下偏 —— 电子被正极板吸引）
  *   o.beam    电子束折线（[{x,y}] 屏幕坐标），null 不画
  *   o.beamDot 亮点位置 {x,y}
  *   o.labels  是否写部位标签（①步用）
@@ -594,12 +594,12 @@ export function tubeSolid(g, slot = SLOT.tube) {
   return {
     x, y, w, h, x0: x, x1: x + w, y0: y, y1: y + h, cx: x + w / 2, cy,
     rNeck, rScr, P,
-    /* 管座 4 柱（导线落点，柱朝下） */
+    /* 管座 4 柱（导线落点，柱朝下）。柱距 2 cm 左右：挤在 1.4 cm 内皮尺一缩就成一根黑棒 */
     K: { x: P(16), y: cy + rNeck + Math.max(7, rNeck * 0.9) },
-    A: { x: P(32), y: cy + rNeck + Math.max(7, rNeck * 0.9) },
-    Y1: { x: P(52), y: cy + rNeck + Math.max(7, rNeck * 0.9) },
-    Y2: { x: P(66), y: cy + rNeck + Math.max(7, rNeck * 0.9) },
-    base: { x0: P(8), x1: P(74), y0: cy - rNeck, y1: cy + rNeck },
+    A: { x: P(38), y: cy + rNeck + Math.max(7, rNeck * 0.9) },
+    Y1: { x: P(60), y: cy + rNeck + Math.max(7, rNeck * 0.9) },
+    Y2: { x: P(80), y: cy + rNeck + Math.max(7, rNeck * 0.9) },
+    base: { x0: P(8), x1: P(88), y0: cy - rNeck, y1: cy + rNeck },
     scr: { x: P(238), y: cy },
   }
 }

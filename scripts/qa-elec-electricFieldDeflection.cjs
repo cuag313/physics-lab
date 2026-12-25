@@ -80,6 +80,9 @@ async function installAll(page) {
     const ok = await page.evaluate((kk) => {
       const b = document.querySelector(`button[data-install="${kk}"]`)
       if (!b) return false
+      /* 器材区有「已装·点取下」——再点一下会把它取下来，所以已装件必须跳过
+         （本项先做过真实拖拽，示波管此时已是已装态） */
+      if (b.textContent.includes('已装')) return true
       b.click()
       return true
     }, k)
