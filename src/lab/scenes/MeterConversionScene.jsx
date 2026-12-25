@@ -4,10 +4,13 @@ import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import { canvasLocal } from '../utils/pointerPos'
-import { rr, txt, MONO } from './shmRig.js'
-import { drawScene, ecLayout, ecGeom, calGeom, dialArt, smooth } from './meterConversionRig.js'
+import { drawScene, ecLayout, ecGeom, calGeom, smooth } from './meterConversionRig.js'
+import { efLayout } from './electricFieldRig.js'
 import {
-  IG, RG, UG, E_AMP, E_VOLT, RHEO_MAX, A_SET, V_SET,
+  drawT2, slotOf, keysOf, NAMES, DESC, canvasCM as cmOfCanvas, cmToCanvas,
+} from './meterConversionBench.js'
+import {
+  IG, RG, UG, E_AMP, RHEO_MAX, A_SET, V_SET,
   RsFor, RfFor, RconvAmp, RconvVolt,
   ampCircuit, voltCircuit, ampPoints, voltPoints, ampRange, rrOfRatio, PASS_PCT,
 } from './meterConversionModel.js'
@@ -220,251 +223,38 @@ function stateOf(step, t, user) {
   }
 }
 
-/* ==================== Tab2 台面几何 ==================== */
-function benchGeom(W, H, compact) {
-  const k = Math.max(0.52, Math.min(W / 1000, H / 560))
-  const padT = 48 * k
-  const padB = 96 * k
-  const panelW = compact ? 0 : Math.min(268 * k, W * 0.30)
-  const stageW = W - panelW - 16 * k
-  return {
-    k, W, H, compact, panelW,
-    stage: { x: 8 * k, y: padT, w: stageW, h: H - padT - padB },
-    panel: panelW ? { x: W - panelW - 8 * k, y: padT, w: panelW, h: H - padT - padB } : null,
-    ctrlY: H - padB + 6 * k,
-    eps: { x: 10 * k, y: H - padB + 18 * k, w: Math.min(240 * k, stageW * 0.55) },
-  }
-}
-
-/* ==================== Tab2 画法（1:1 实物） ==================== */
-function drawBatteryPack(ctx, x, y, w, closed, k) {
-  /* 两节 1.5 V 圆柱电池并排 + 电池盒 */
-  const bh = 26 * k
-  const bw = Math.min(w, 62 * k)
-  rr(ctx, x - bw / 2 - 4 * k, y - bh / 2 - 5 * k, bw + 8 * k, bh + 10 * k, 4 * k)
-  ctx.fillStyle = '#263238'; ctx.fill()
-  for (let i = 0; i < 2; i++) {
-    const bx = x - bw / 2 + (i + 0.5) * (bw / 2)
-    const g = ctx.createLinearGradient(0, y - bh / 2, 0, y + bh / 2)
-    g.addColorStop(0, '#F5F5F5'); g.addColorStop(0.45, '#DCDCDC'); g.addColorStop(1, '#9E9E9E')
-    rr(ctx, bx - bw * 0.19, y - bh / 2, bw * 0.38, bh, 3 * k)
-    ctx.fillStyle = g; ctx.fill()
-    ctx.fillStyle = '#1565C0'
-    rr(ctx, bx - bw * 0.19, y - bh / 2 + bh * 0.18, bw * 0.38, bh * 0.28, 1.5 * k)
-    ctx.fill()
-    ctx.fillStyle = '#B0BEC5'
-    rr(ctx, bx - 2 * k, y - bh / 2 - 2.4 * k, 4 * k, 2.6 * k, 1 * k)
-    ctx.fill()
-  }
-  txt(ctx, closed ? '电池组 3 V' : '断路', x, y + bh / 2 + 12 * k, { color: closed ? '#37474F' : '#C62828', fs: 8.6 * k, weight: 900, align: 'center' })
-}
-
-function drawKnifeSwitch(ctx, x, y, w, closed, k) {
-  const bw = Math.min(w, 46 * k)
-  rr(ctx, x - bw / 2, y - 7 * k, bw, 14 * k, 2 * k)
-  ctx.fillStyle = '#8D6E63'; ctx.fill()
-  ctx.strokeStyle = '#5D4037'; ctx.lineWidth = 0.8 * k; ctx.stroke()
-  /* 两柱 */
-  for (const dx of [-bw * 0.30, bw * 0.30]) {
-    ctx.fillStyle = '#455A64'
-    ctx.beginPath(); ctx.arc(x + dx, y, 3.2 * k, 0, Math.PI * 2); ctx.fill()
-    ctx.fillStyle = '#CFD8DC'
-    ctx.beginPath(); ctx.arc(x + dx, y - 1 * k, 1.6 * k, 0, Math.PI * 2); ctx.fill()
-  }
-  /* 刀片 */
-  ctx.save()
-  ctx.translate(x - bw * 0.30, y - 2 * k)
-  ctx.rotate(closed ? 0 : -0.42)
-  ctx.fillStyle = '#B0BEC5'
-  rr(ctx, 0, -1.6 * k, bw * 0.62, 3.2 * k, 1.4 * k)
-  ctx.fill()
-  ctx.fillStyle = '#90A4AE'
-  ctx.beginPath(); ctx.arc(bw * 0.62, 0.2 * k, 2.2 * k, 0, Math.PI * 2); ctx.fill()
-  ctx.restore()
-  txt(ctx, closed ? '开关（闭合）' : '开关（断开）', x, y + 15 * k, { color: closed ? '#2E7D32' : '#C62828', fs: 8.2 * k, weight: 800, align: 'center' })
-}
-
-/**
- * 四柱滑动变阻器（实物画法）：A 下左（金）、B 下右（灰空置）、C 上左（灰空置）、D 上右（金）
- * mode: 'limit' 一上一下（A + D）；'divider' 分压（A、B、滑片）
- */
-function drawRheo4(ctx, g, st, k) {
-  const { cx, yBody, bodyW, bodyH, rodY, sliderX } = g
-  const mode = st.mode
-  /* 瓷筒 */
-  const grd = ctx.createLinearGradient(0, yBody, 0, yBody + bodyH)
-  grd.addColorStop(0, '#FFFFFF'); grd.addColorStop(0.5, '#F3EFE8'); grd.addColorStop(1, '#C9BEB2')
-  rr(ctx, cx - bodyW / 2, yBody, bodyW, bodyH, bodyH * 0.42)
-  ctx.fillStyle = grd; ctx.fill()
-  ctx.strokeStyle = '#B9AEA2'; ctx.lineWidth = 0.9 * k; ctx.stroke()
-  /* 密绕电阻丝 */
-  ctx.save()
-  rr(ctx, cx - bodyW / 2, yBody, bodyW, bodyH, bodyH * 0.42); ctx.clip()
-  const n = Math.max(20, Math.round(bodyW / (2.6 * k)))
-  for (let i = 0; i < n; i++) {
-    const px = cx - bodyW / 2 + 2 * k + (i * (bodyW - 4 * k)) / n
-    ctx.strokeStyle = i % 2 ? 'rgba(88,72,58,0.60)' : 'rgba(150,128,104,0.52)'
-    ctx.lineWidth = 0.9 * k
-    ctx.beginPath(); ctx.moveTo(px, yBody - 3 * k); ctx.lineTo(px, yBody + bodyH + 3 * k); ctx.stroke()
-  }
-  ctx.restore()
-  /* 有效段（A→P）染色 */
-  if (st.on) {
-    ctx.save()
-    ctx.globalAlpha = 0.35
-    ctx.fillStyle = '#FF8A00'
-    rr(ctx, cx - bodyW / 2, yBody, Math.max(2 * k, sliderX - (cx - bodyW / 2)), bodyH, bodyH * 0.42)
-    ctx.fill()
-    ctx.restore()
-  }
-  /* 端环 */
-  for (const dx of [-bodyW / 2, bodyW / 2]) {
-    ctx.fillStyle = '#C79A4B'
-    rr(ctx, cx + dx - 3 * k, yBody - 1 * k, 6 * k, bodyH + 2 * k, 1.6 * k); ctx.fill()
-  }
-  /* 金属杆 */
-  ctx.fillStyle = '#B8C2C9'
-  rr(ctx, cx - bodyW / 2 - 7 * k, rodY, bodyW + 14 * k, Math.max(3 * k, 4.4 * k), 2 * k); ctx.fill()
-  ctx.fillStyle = 'rgba(255,255,255,0.72)'
-  rr(ctx, cx - bodyW / 2 - 5 * k, rodY + 1 * k, bodyW + 10 * k, 1.2 * k, 1 * k); ctx.fill()
-  /* 支架 */
-  for (const dx of [-bodyW * 0.40, bodyW * 0.40]) {
-    ctx.fillStyle = '#7E8B94'
-    rr(ctx, cx + dx - 4 * k, yBody + bodyH - 2 * k, 8 * k, 8 * k, 1.5 * k); ctx.fill()
-  }
-  /* 四柱：下 A/B（瓷筒两端下方）、上 C/D（杆两端） */
-  const posts = {
-    A: { x: cx - bodyW / 2, y: yBody + bodyH + 12 * k, gold: true },
-    B: { x: cx + bodyW / 2, y: yBody + bodyH + 12 * k, gold: mode === 'volt' },
-    C: { x: cx - bodyW / 2 - 5 * k, y: rodY - 10 * k, gold: false },
-    D: { x: cx + bodyW / 2 + 5 * k, y: rodY - 10 * k, gold: mode !== 'volt' },
-  }
-  for (const [name, p] of Object.entries(posts)) {
-    ctx.save()
-    ctx.strokeStyle = p.gold ? '#B8860B' : '#90A4AE'
-    ctx.lineWidth = 1.4 * k
-    ctx.beginPath(); ctx.moveTo(p.x, p.y + (name === 'A' || name === 'B' ? -11 * k : 9 * k)); ctx.lineTo(p.x, p.y); ctx.stroke()
-    ctx.fillStyle = p.gold ? '#D4A017' : '#CFD8DC'
-    ctx.beginPath(); ctx.arc(p.x, p.y, 3.4 * k, 0, Math.PI * 2); ctx.fill()
-    ctx.strokeStyle = p.gold ? '#8D6708' : '#90A4AE'; ctx.lineWidth = 0.9 * k; ctx.stroke()
-    ctx.restore()
-    txt(ctx, name, p.x + (name === 'C' ? -6 * k : name === 'D' ? 6 * k : 0), p.y + 9.5 * k, {
-      color: p.gold ? '#8D6708' : '#78909C', fs: 7.4 * k, weight: 900, align: 'center',
-    })
-  }
-  /* 滑片（卡在杆上，触片压丝） */
-  ctx.save()
-  ctx.fillStyle = '#EF6C00'; ctx.strokeStyle = '#B34700'; ctx.lineWidth = 1.2 * k
-  rr(ctx, sliderX - 7 * k, rodY - 9 * k, 14 * k, 15 * k, 3 * k)
-  ctx.fill(); ctx.stroke()
-  ctx.fillStyle = 'rgba(255,255,255,0.5)'
-  rr(ctx, sliderX - 5 * k, rodY - 8 * k, 10 * k, 2 * k, 1 * k); ctx.fill()
-  /* 触片压到电阻丝上 */
-  ctx.strokeStyle = '#B34700'; ctx.lineWidth = 1.6 * k
-  ctx.beginPath(); ctx.moveTo(sliderX, rodY + 5 * k); ctx.lineTo(sliderX, yBody + 2 * k); ctx.stroke()
-  ctx.fillStyle = '#FFB74D'
-  rr(ctx, sliderX - 3 * k, yBody - 2.4 * k, 6 * k, 3.4 * k, 1.2 * k); ctx.fill()
-  /* P 旋钮 */
-  ctx.fillStyle = '#F57C00'
-  ctx.beginPath(); ctx.arc(sliderX, rodY - 13 * k, 3.6 * k, 0, Math.PI * 2); ctx.fill()
-  ctx.restore()
-  txt(ctx, 'P', sliderX, rodY - 26 * k, { color: '#EF6C00', fs: 7.6 * k, weight: 900, align: 'center' })
-  return posts
-}
-
-function drawMeterBox(ctx, x, y, R, o) {
-  /* 表壳 + 盘面 + 接线柱 */
-  const { letter, unit, frac, ticks, rangeText, sub, accent = '#B3261E', over } = o
-  rr(ctx, x - R * 1.16, y - R * 1.02, R * 2.32, R * 1.94, R * 0.18)
-  ctx.fillStyle = accent; ctx.fill()
-  ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1.2; ctx.stroke()
-  rr(ctx, x - R * 1.02, y - R * 0.90, R * 2.04, R * 1.62, R * 0.14)
-  ctx.fillStyle = '#231F20'; ctx.fill()
-  dialArt(ctx, { x, y: y - R * 0.02, R: R * 0.86, letter, unit, frac, ticks, theme: 'bright', over, sub: '' })
-  /* 面板下沿的接线柱 */
-  const ty = y + R * 0.86
-  ctx.fillStyle = '#1B1B1B'
-  ctx.beginPath(); ctx.arc(x - R * 0.62, ty, R * 0.15, 0, Math.PI * 2); ctx.fill()
-  ctx.fillStyle = '#B3261E'
-  ctx.beginPath(); ctx.arc(x + R * 0.62, ty, R * 0.15, 0, Math.PI * 2); ctx.fill()
-  if (rangeText) txt(ctx, rangeText, x, ty + R * 0.30, { color: '#ECEFF1', fs: Math.max(6.4, R * 0.15), weight: 800, align: 'center' })
-  if (sub) txt(ctx, sub, x, y - R * 1.16, { color: '#455A64', fs: Math.max(6.6, R * 0.155), weight: 900, align: 'center' })
-}
-
-/* 记录表 + 偏差图（桌面右侧 / 手机底部条） */
-function drawRecord(ctx, B, st, rows) {
-  const P = B.panel
-  const k = B.k
-  if (!P) return
-  rr(ctx, P.x, P.y, P.w, P.h, 10 * k)
-  ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fill()
-  ctx.strokeStyle = '#CFDDD2'; ctx.lineWidth = 1; ctx.stroke()
-  txt(ctx, '📋 校准记录', P.x + 10 * k, P.y + 16 * k, { color: '#37474F', fs: 10 * k, weight: 900 })
-  txt(ctx, st.mode === 'amp' ? `改装 ${A_SET[st.idx]} A · Rs 偏差 ${st.epsA > 0 ? '+' : ''}${st.epsA}%` : `改装 ${V_SET[st.idx]} V · Rf 偏差 ${st.epsF > 0 ? '+' : ''}${st.epsF}%`,
-    P.x + 10 * k, P.y + 29 * k, { color: '#78909C', fs: 7.6 * k, weight: 700 })
-  const y0 = P.y + 42 * k
-  const cols = [0.10, 0.44, 0.72]
-  const head = ['标准', '改装', 'δ']
-  head.forEach((h, i) => txt(ctx, h, P.x + cols[i] * P.w, y0, { color: '#546E7A', fs: 7.8 * k, weight: 900 }))
-  ctx.save(); ctx.strokeStyle = '#E0E7EC'; ctx.lineWidth = 1
-  ctx.beginPath(); ctx.moveTo(P.x + 8 * k, y0 + 6 * k); ctx.lineTo(P.x + P.w - 8 * k, y0 + 6 * k); ctx.stroke(); ctx.restore()
-  if (!rows.length) {
-    txt(ctx, '先合闸，再拖滑片取读数', P.x + 10 * k, y0 + 22 * k, { color: '#B0BEC5', fs: 8 * k, weight: 700 })
-  }
-  rows.slice(-6).forEach((r, i) => {
-    const ry = y0 + (18 + i * 14) * k
-    const c = Math.abs(r.err) <= PASS_PCT ? '#2E7D32' : '#C62828'
-    txt(ctx, r.std.toFixed(st.mode === 'amp' ? 3 : 2), P.x + cols[0] * P.w, ry, { color: '#37474F', fs: 8 * k, weight: 800, font: MONO })
-    txt(ctx, r.read.toFixed(st.mode === 'amp' ? 3 : 2), P.x + cols[1] * P.w, ry, { color: '#37474F', fs: 8 * k, weight: 800, font: MONO })
-    txt(ctx, `${r.err >= 0 ? '+' : ''}${r.err.toFixed(1)}%`, P.x + cols[2] * P.w, ry, { color: c, fs: 8 * k, weight: 900, font: MONO })
-  })
-  /* 偏差图 */
-  const gy = P.y + P.h * 0.52
-  const gh = P.h * 0.42
-  const gx0 = P.x + 14 * k
-  const gx1 = P.x + P.w - 12 * k
-  txt(ctx, '偏差 δ（%）', gx0, gy - 8 * k, { color: '#546E7A', fs: 7.8 * k, weight: 900 })
-  const EM = 5
-  const yOf = (e) => gy + gh / 2 - (Math.max(-EM, Math.min(EM, e)) / EM) * (gh / 2)
-  ctx.save()
-  ctx.strokeStyle = 'rgba(46,125,50,0.22)'; ctx.fillStyle = 'rgba(46,125,50,0.10)'
-  ctx.fillRect(gx0, yOf(PASS_PCT), gx1 - gx0, yOf(-PASS_PCT) - yOf(PASS_PCT))
-  ctx.strokeStyle = '#B0BEC5'; ctx.lineWidth = 1
-  ;[5, 2.5, 0, -2.5, -5].forEach((e) => {
-    ctx.beginPath(); ctx.moveTo(gx0, yOf(e)); ctx.lineTo(gx1, yOf(e)); ctx.stroke()
-  })
-  ctx.restore()
-  ;[5, 0, -5].forEach((e) => txt(ctx, `${e > 0 ? '+' : ''}${e}`, gx0 - 4 * k, yOf(e), { color: '#90A4AE', fs: 6.8 * k, weight: 800, align: 'right' }))
-  rows.slice(-9).forEach((r, i) => {
-    const gx = gx0 + 6 * k + i * ((gx1 - gx0 - 12 * k) / 8)
-    ctx.save()
-    ctx.fillStyle = Math.abs(r.err) <= PASS_PCT ? '#2E7D32' : '#C62828'
-    ctx.beginPath(); ctx.arc(gx, yOf(r.err), 2.8 * k, 0, Math.PI * 2); ctx.fill()
-    ctx.restore()
-  })
-  const judge = rows.length ? (rows.every((r) => Math.abs(r.err) <= PASS_PCT) ? '合格' : '超差') : '未校准'
-  rr(ctx, P.x + 10 * k, P.y + P.h - 26 * k, P.w - 20 * k, 18 * k, 9 * k)
-  ctx.fillStyle = rows.length && judge === '合格' ? 'rgba(46,125,50,0.14)' : rows.length ? 'rgba(198,40,40,0.12)' : 'rgba(0,0,0,0.05)'
-  ctx.fill()
-  txt(ctx, `${judge}${rows.length ? ` · ${rows.length} 点 · 最大 |δ| ${Math.max(...rows.map((r) => Math.abs(r.err))).toFixed(1)}%` : ''}`,
-    P.x + P.w / 2, P.y + P.h - 14 * k, {
-      color: rows.length ? (judge === '合格' ? '#2E7D32' : '#C62828') : '#90A4AE', fs: 8.2 * k, weight: 900, align: 'center',
-    })
-}
-
 /* ==================== 组件 ==================== */
 export default function MeterConversionScene() {
   const { compact, portrait } = useStageLayout()
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
   const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false, clock: 0, flow: 0, sw: null, r: null })
-  /* Tab2 状态 */
-  const T2 = useRef({ mode: 'amp', idx: 0, ratio: 0.92, closed: false, epsA: 2, epsF: 2, rows: [] })
+  /* Tab2 状态：两张 1:1 实物台（器材区拖动装配）+ 各自的量程 / 记录 */
+  const T2 = useRef({
+    bench: 'amp',
+    inst: {
+      amp: { batt: false, sw: false, rheo: false, std: false, gal: false, sh: false },
+      volt: { acc: false, sw2: false, rheo2: false, stdv: false, gal2: false, rf: false },
+    },
+    closed: { amp: false, volt: false },
+    ratio: { amp: 0.92, volt: 0.06 },
+    idxA: 0,
+    idxV: 0,
+    epsA: 2,
+    epsF: 2,
+    rows: { amp: [], volt: [] },
+    msg: '',
+    drag: null,
+    phase: 0,
+  })
   const canvasRef = useRef(null)
   const animRef = useRef(0)
   const dragRef = useRef(false)
+  const dragInfo = useRef(null)
+  const lastDrop = useRef(0)
+  const slotsKey = useRef('')
+  const [dragUI, setDragUI] = useState(null)
   const lastKey = useRef('')
-  const hitsRef = useRef([])
   const [, setTick] = useState(0)
   const bump = () => setTick((x) => x + 1)
 
@@ -531,6 +321,7 @@ export default function MeterConversionScene() {
     const ctx = canvas.getContext('2d')
     const loop = () => {
       const st = T2.current
+      st.phase = (st.phase || 0) + 0.016
       const w = canvas.clientWidth
       const h = canvas.clientHeight
       if (w && h) {
@@ -538,15 +329,28 @@ export default function MeterConversionScene() {
         const cw = Math.round(w * dpr)
         const ch = Math.round(h * dpr)
         if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+        /* 虚框坐标（画布 CSS px）落到 dataset，供 QA 精确定位拖动落点 */
+        const sk = `${st.bench}:${Math.round(w)}x${Math.round(h)}`
+        if (slotsKey.current !== sk) {
+          slotsKey.current = sk
+          const out = {}
+          for (const k of keysOf(st.bench)) {
+            const sl = slotOf(st.bench, k)
+            const p2 = cmToCanvas(w, h, sl.cx, sl.cy)
+            out[k] = [Math.round(p2.x), Math.round(p2.y)]
+          }
+          canvas.dataset.slots = JSON.stringify(out)
+        }
+        const L = efLayout(w, h)
         ctx.save()
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        ctx.clearRect(0, 0, cw, ch)
+        ctx.setTransform(dpr * L.k, 0, 0, dpr * L.k, (dpr * w) / 2, (dpr * h) / 2)
+        ctx.clearRect(-L.W / 2, -L.H / 2, L.W, L.H)
         try {
           drawBench(ctx, w, h, st)
         } catch (err) {
           ctx.fillStyle = '#C62828'
           ctx.font = '12px sans-serif'
-          ctx.fillText(String(err && err.message ? err.message : err), 12, 24)
+          ctx.fillText(String(err && err.message ? err.message : err), -320, -200)
         }
         ctx.restore()
       }
@@ -557,332 +361,257 @@ export default function MeterConversionScene() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab])
 
-  /* ---------- Tab2 绘制 ---------- */
-  function drawBench(ctx, W, H, st) {
-    const B = benchGeom(W, H, compact)
-    const k = B.k
-    const hits = []
-    hitsRef.current = hits
-    const Ifs = st.mode === 'amp' ? A_SET[st.idx] : V_SET[st.idx]
-    const c = st.mode === 'amp'
-      ? ampCircuit({ Ifs, rr: rrOfRatio(st.ratio), epsPct: st.epsA, closed: st.closed })
-      : voltCircuit({ Ufs: Ifs, rr: rrOfRatio(st.ratio), epsPct: st.epsF, closed: st.closed })
+  /* ---------- Tab2：装配 / 合闸 / 滑片 / 记录（1:1 实物台） ---------- */
+  function benchInfo(bench) {
+    const st = T2.current
+    const idx = bench === 'amp' ? st.idxA : st.idxV
+    return { idx, Ifs: bench === 'amp' ? A_SET[idx] : V_SET[idx] }
+  }
 
-    /* 底板 */
-    rr(ctx, B.stage.x, B.stage.y, B.stage.w, B.stage.h, 12 * k)
-    ctx.fillStyle = '#F4F8F5'; ctx.fill()
-    ctx.strokeStyle = '#D9E5DC'; ctx.lineWidth = 1; ctx.stroke()
-
-    /* 顶部：模式 + 量程 */
-    const y0 = B.stage.y + 14 * k
-    let px = B.stage.x + 12 * k
-    const pillH = 22 * k
-    ;[['amp', '校准电流表'], ['volt', '校准电压表']].forEach(([id, label], i) => {
-      const w2 = 82 * k
-      const on = st.mode === id
-      rr(ctx, px, y0, w2, pillH, pillH / 2)
-      ctx.fillStyle = on ? (i === 0 ? '#15803D' : '#1565C0') : '#FFFFFF'; ctx.fill()
-      ctx.strokeStyle = on ? 'transparent' : '#CFDDD2'; ctx.lineWidth = 1; ctx.stroke()
-      txt(ctx, label, px + w2 / 2, y0 + pillH / 2 + 1, { color: on ? '#fff' : '#4B6270', fs: 8.4 * k, weight: 900, align: 'center' })
-      hits.push({ type: 'mode', id, x: px, y: y0, w: w2, h: pillH })
-      px += w2 + 8 * k
-    })
-    txt(ctx, '量程', px + 2 * k, y0 + pillH / 2, { color: '#6B7A83', fs: 7.8 * k, weight: 800 })
-    px += 30 * k
-    const set = st.mode === 'amp' ? A_SET : V_SET
-    const unit = st.mode === 'amp' ? 'A' : 'V'
-    set.forEach((v, i) => {
-      const w2 = 40 * k
-      const on = st.idx === i
-      rr(ctx, px, y0 + 2 * k, w2, pillH - 4 * k, 7 * k)
-      ctx.fillStyle = on ? '#334155' : '#FFFFFF'; ctx.fill()
-      ctx.strokeStyle = on ? '#1F2937' : '#D2DDE4'; ctx.lineWidth = 1; ctx.stroke()
-      txt(ctx, `${v}${unit}`, px + w2 / 2, y0 + pillH / 2 + 1, { color: on ? '#fff' : '#556876', fs: 8 * k, weight: 900, align: 'center' })
-      hits.push({ type: 'range', i, x: px, y: y0, w: w2, h: pillH })
-      px += w2 + 6 * k
-    })
-    /* 通电状态提示 */
-    const overTxt = st.closed ? (c.over ? '⚠ 超量程' : '通电中') : '断路'
-    txt(ctx, overTxt, B.stage.x + B.stage.w - 10 * k, y0 + pillH / 2, {
-      color: !st.closed ? '#90A4AE' : c.over ? '#C62828' : '#2E7D32', fs: 8.4 * k, weight: 900, align: 'right',
-    })
-
-    /* 台面：上排滑变、下排电池 / 开关 / 两只表 */
-    const zx = B.stage.x + 12 * k
-    const zw = B.stage.w - 24 * k
-    const xL = zx + 8 * k
-    const xR = zx + zw - 8 * k
-    const cy = B.stage.y + B.stage.h * 0.68
-    const yT = B.stage.y + 54 * k
-    const bodyW = Math.min(200 * k, (xR - xL) * 0.44)
-    const bodyH = Math.max(12 * k, 15 * k)
-    const rheoCx = (xL + xR) / 2
-    const yBody = yT + 26 * k
-    const rodY = yBody - 15 * k
-    const sliderX = rheoCx - bodyW * 0.42 + clamp01(st.ratio) * bodyW * 0.84
-    const g = { cx: rheoCx, yBody, bodyW, bodyH, rodY, sliderX }
-
-    /* 下排器件位置 */
-    const batX = xL + 54 * k
-    const swX = xL + 148 * k
-    const convX = xR - 170 * k
-    const stdX = xR - 72 * k
-    const R = Math.min(34 * k, B.stage.h * 0.15)
-    const my = cy - R * 0.86              /* 表的下沿接线柱正好落在 cy 上 */
-
-    /* 导线 */
-    const wOn = st.closed ? (c.over ? '#EF5350' : '#E53935') : '#B77A72'
-    const railP = cy + 22 * k            /* 红轨：滑片 + 两只表的「+」 */
-    const railA = cy + 42 * k            /* 黑轨：A（线圈左端）+ 两只表的「−」 */
-    const railS = cy + 62 * k            /* 黑：电源 − 与 B（线圈右端） */
-    const pConvL = convX - R * 0.62
-    const pConvR = convX + R * 0.62
-    const pStdL = stdX - R * 0.62
-    const pStdR = stdX + R * 0.62
-    const yA = yBody + bodyH + 12 * k
-    ctx.save()
-    ctx.strokeStyle = wOn; ctx.lineWidth = 2.6 * k; ctx.lineCap = 'round'; ctx.lineJoin = 'round'
-    ctx.beginPath()
-    if (st.mode === 'amp') {
-      /* 电池 + → 开关 → 改装表 − → 改装表 + → 标准表 − → 标准表 + → 右侧上升 → D 柱 */
-      ctx.moveTo(batX + 30 * k, cy); ctx.lineTo(swX - 24 * k, cy)
-      ctx.moveTo(swX + 24 * k, cy); ctx.lineTo(pConvL, cy)
-      ctx.moveTo(pConvR, cy); ctx.lineTo(pStdL, cy)
-      ctx.moveTo(pStdR, cy); ctx.lineTo(xR, cy); ctx.lineTo(xR, rodY - 10 * k)
-      ctx.lineTo(rheoCx + bodyW / 2 + 5 * k, rodY - 10 * k)
-      /* A 柱（下左）→ 折左下 → 电池 − */
-      ctx.moveTo(rheoCx - bodyW / 2, yA)
-      ctx.lineTo(xL + 16 * k, yA)
-      ctx.lineTo(xL + 16 * k, cy)
-      ctx.lineTo(batX - 30 * k, cy)
-    } else {
-      /* 分压器（教材接法）：电源跨接 A—B 两端；负载（两只表）跨接 A—滑片 P。
-         黑轨 = A 与两表的「−」；红轨 = 滑片 P 与两表的「+」；B 只回电源 −。 */
-      const ax = rheoCx - bodyW / 2
-      const bx = rheoCx + bodyW / 2
-      const jx = ax - 14 * k
-      const g0 = 7 * k
-      /* 横轨：遇到别的竖导线时留缺口（交叉不相连的标准画法） */
-      const hRail = (y, x0, x1, cuts) => {
-        let xs = x0
-        for (const cx2 of cuts.filter((v) => v > x0 + g0 && v < x1 - g0).sort((a, b) => a - b)) {
-          ctx.moveTo(xs, y); ctx.lineTo(cx2 - g0, y); xs = cx2 + g0
-        }
-        ctx.moveTo(xs, y); ctx.lineTo(x1, y)
-      }
-      ctx.strokeStyle = st.closed ? (c.over ? '#8D1F1A' : '#37474F') : '#8D6E63'
-      ctx.beginPath()
-      ctx.moveTo(batX - 30 * k, cy); ctx.lineTo(batX - 30 * k, railS); ctx.lineTo(bx, railS); ctx.lineTo(bx, yA)
-      ctx.moveTo(pConvL, cy); ctx.lineTo(pConvL, railA)
-      ctx.moveTo(pStdL, cy); ctx.lineTo(pStdL, railA)
-      hRail(railA, jx, pStdL, [bx])
-      ctx.moveTo(jx, railA); ctx.lineTo(jx, yA)
-      ctx.stroke()
-      ctx.fillStyle = st.closed ? '#37474F' : '#8D6E63'
-      ctx.beginPath(); ctx.arc(jx, yA, 2.4 * k, 0, Math.PI * 2); ctx.fill()
-      ctx.strokeStyle = wOn
-      ctx.beginPath()
-      ctx.moveTo(batX + 30 * k, cy); ctx.lineTo(swX - 24 * k, cy)
-      ctx.moveTo(swX + 24 * k, cy); ctx.lineTo(swX + 24 * k, yA)
-      ctx.moveTo(swX + 24 * k, yA); ctx.lineTo(ax, yA)
-      /* 滑片 → 红轨 */
-      ctx.moveTo(sliderX, rodY - 10 * k); ctx.lineTo(sliderX, railP)
-      hRail(railP, sliderX, pStdR, [pConvL, pStdL, bx])
-      ctx.moveTo(pConvR, cy); ctx.lineTo(pConvR, railP)
-      ctx.moveTo(pStdR, cy); ctx.lineTo(pStdR, railP)
-    }
-    ctx.stroke()
-    ctx.restore()
-
-    /* 电池 + 开关（左下） */
-    if (st.mode === 'amp') {
-      drawBatteryPack(ctx, batX, cy, 66 * k, st.closed, k)
-      drawKnifeSwitch(ctx, swX, cy, 52 * k, st.closed, k)
-    } else {
-      /* 学生电源（6 V 可调）：方箱 */
-      rr(ctx, batX - 34 * k, cy - 20 * k, 68 * k, 40 * k, 4 * k)
-      ctx.fillStyle = '#37474F'; ctx.fill()
-      rr(ctx, batX - 26 * k, cy - 14 * k, 52 * k, 16 * k, 3 * k)
-      ctx.fillStyle = '#102027'; ctx.fill()
-      txt(ctx, `${f2(E_VOLT)} V`, batX, cy - 4 * k, { color: '#4DD0E1', fs: 9 * k, weight: 900, align: 'center', font: MONO })
-      txt(ctx, '学生电源', batX, cy + 15 * k, { color: '#CFD8DC', fs: 7.4 * k, weight: 800, align: 'center' })
-      drawKnifeSwitch(ctx, swX, cy, 52 * k, st.closed, k)
-    }
-    hits.push({ type: 'switch', x: swX - 30 * k, y: cy - 22 * k, w: 60 * k, h: 44 * k })
-
-    /* 滑变（四柱） */
-    drawRheo4(ctx, g, { on: st.closed, ratio: st.ratio, mode: st.mode }, k)
-    txt(ctx, st.mode === 'amp'
-      ? `滑动变阻器 ${RHEO_MAX} Ω（限流 · 接 A + D）`
-      : `滑动变阻器 ${RHEO_MAX} Ω（分压 · 接 A、B + 滑片）`,
-    rheoCx, yBody + bodyH + 26 * k, { color: '#37474F', fs: 8 * k, weight: 900, align: 'center' })
-    txt(ctx, st.mode === 'amp' ? `接入 ${c.rr.toFixed(1)} Ω` : `分压段 ${c.rr.toFixed(1)} Ω`, rheoCx, yBody + bodyH + 38 * k, { color: '#EF6C00', fs: 7.8 * k, weight: 900, align: 'center' })
-    hits.push({ type: 'slider', x: rheoCx - bodyW * 0.52, y: rodY - 24 * k, w: bodyW * 1.04, h: 46 * k })
-
-    /* 两只表（下沿接线柱落在 cy 上） */
-    const mTicks = st.mode === 'amp'
-      ? [[0, '0'], [0.5, (Ifs / 2).toFixed(2).replace(/\.?0+$/, '')], [1, `${Ifs}`]]
-      : [[0, '0'], [0.5, (Ifs / 2).toFixed(1)], [1, `${Ifs}`]]
-    drawMeterBox(ctx, convX, my, R, {
-      letter: st.mode === 'amp' ? 'A' : 'V', unit: unit, frac: st.closed ? c.frac : 0,
-      ticks: mTicks, sub: '改装表', accent: '#B3261E', over: c.over,
-    })
-    drawMeterBox(ctx, stdX, my, R, {
-      letter: st.mode === 'amp' ? 'A' : 'V', unit: unit,
-      frac: st.closed ? Math.min(1.05, (st.mode === 'amp' ? c.I : c.U) / Ifs) : 0,
-      ticks: mTicks, sub: '标准表', accent: '#37474F',
-      over: st.closed && (st.mode === 'amp' ? c.I : c.U) > Ifs * 1.05,
-    })
-    txt(ctx, st.closed ? `${st.mode === 'amp' ? c.read.toFixed(3) : c.read.toFixed(2)} ${unit}` : '—',
-      convX, my - R * 1.44, { color: c.over ? '#C62828' : '#B3261E', fs: 9 * k, weight: 900, align: 'center' })
-    txt(ctx, st.closed ? `${st.mode === 'amp' ? c.I.toFixed(3) : c.U.toFixed(2)} ${unit}` : '—',
-      stdX, my - R * 1.44, { color: '#2E7D32', fs: 9 * k, weight: 900, align: 'center' })
-
-    /* 偏差大字 */
-    const dTxt = st.closed ? `δ = ${c.errPct >= 0 ? '+' : ''}${c.errPct.toFixed(2)}%` : 'δ = —'
-    const dCol = !st.closed ? '#78909C' : Math.abs(c.errPct) <= PASS_PCT ? '#2E7D32' : '#C62828'
-    txt(ctx, dTxt, (convX + stdX) / 2, cy + 74 * k, { color: dCol, fs: 11.5 * k, weight: 900, align: 'center', font: MONO })
-    if (c.over) {
-      txt(ctx, '⚠ 指针打表：立即断开开关', (convX + stdX) / 2, cy + 90 * k, { color: '#C62828', fs: 8 * k, weight: 900, align: 'center' })
-    }
-
-    /* 底部控件：Rs/Rf 偏差滑块 + 三个按钮 */
-    const ep = B.eps
-    txt(ctx, st.mode === 'amp' ? '分流电阻 Rs 实际值调偏' : '分压电阻 Rf 实际值调偏', ep.x, ep.y - 6 * k, { color: '#546E7A', fs: 7.8 * k, weight: 800 })
-    const epv = st.mode === 'amp' ? st.epsA : st.epsF
-    ctx.save()
-    ctx.strokeStyle = '#CFDDD2'; ctx.lineWidth = 4 * k; ctx.lineCap = 'round'
-    ctx.beginPath(); ctx.moveTo(ep.x + 4 * k, ep.y + 8 * k); ctx.lineTo(ep.x + ep.w - 8 * k, ep.y + 8 * k); ctx.stroke()
-    ctx.strokeStyle = '#90A4AE'
-    ctx.beginPath(); ctx.moveTo(ep.x + ep.w / 2, ep.y + 8 * k); ctx.lineTo(ep.x + (ep.w * (epv + 12)) / 24, ep.y + 8 * k); ctx.stroke()
-    ctx.restore()
-    const knobX = ep.x + (ep.w * (epv + 12)) / 24
-    ctx.fillStyle = '#5C6BC0'
-    ctx.beginPath(); ctx.arc(knobX, ep.y + 8 * k, 6 * k, 0, Math.PI * 2); ctx.fill()
-    txt(ctx, `${epv > 0 ? '+' : ''}${epv}%`, ep.x + ep.w + 6 * k, ep.y + 12 * k, { color: '#5C6BC0', fs: 8 * k, weight: 900 })
-    hits.push({ type: 'eps', x: ep.x - 6 * k, y: ep.y - 6 * k, w: ep.w + 12 * k, h: 30 * k })
-
-    const btns = [
-      ['记录一点', '#2E7D32', 'rec'],
-      ['一键五点', '#1565C0', 'auto'],
-      ['清空', '#78909C', 'clear'],
-    ]
-    let bx2 = ep.x + ep.w + 66 * k
-    const by2 = ep.y + 6 * k
-    for (const [label, col, id] of btns) {
-      const w2 = Math.max(58 * k, label.length * 12 * k)
-      rr(ctx, bx2, by2 - 12 * k, w2, 24 * k, 12 * k)
-      ctx.fillStyle = col; ctx.fill()
-      txt(ctx, label, bx2 + w2 / 2, by2 + 1, { color: '#fff', fs: 8.6 * k, weight: 900, align: 'center' })
-      hits.push({ type: 'btn', id, x: bx2, y: by2 - 12 * k, w: w2, h: 24 * k })
-      bx2 += w2 + 8 * k
-    }
-
-    /* 记录表（桌面右侧 / 手机底部薄条） */
-    if (B.panel) {
-      drawRecord(ctx, B, st, st.rows)
-    } else {
-      const bh = 46 * k
-      const by3 = H - bh - 4 * k
-      rr(ctx, 6 * k, by3, W - 12 * k, bh, 8 * k)
-      ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill()
-      ctx.strokeStyle = '#CFDDD2'; ctx.lineWidth = 1; ctx.stroke()
-      const fmt = (v) => (st.mode === 'amp' ? `${v.toFixed(3)} A` : `${v.toFixed(2)} V`)
-      txt(ctx, `标准 ${st.closed ? fmt(c.I) : '—'} · 改装 ${st.closed ? fmt(c.read) : '—'} · δ ${st.closed ? `${c.errPct >= 0 ? '+' : ''}${c.errPct.toFixed(1)}%` : '—'}`,
-        12 * k, by3 + 15 * k, { color: dCol, fs: Math.max(10.5, 8.4 * k), weight: 900, font: MONO })
-      const judge = st.rows.length ? (st.rows.every((r) => Math.abs(r.err) <= PASS_PCT) ? '合格' : '超差') : '未校准'
-      txt(ctx, `${judge} · ${st.rows.length} 点`, 12 * k, by3 + 36 * k, { color: '#546E7A', fs: Math.max(9, 7.8 * k), weight: 800 })
+  function circuitFor(bench, o = {}) {
+    const st = T2.current
+    const { idx, Ifs } = benchInfo(bench)
+    const ratio = o.ratio == null ? st.ratio[bench] : o.ratio
+    const eps = o.eps == null ? (bench === 'amp' ? st.epsA : st.epsF) : o.eps
+    const closed = o.closed == null ? st.closed[bench] : o.closed
+    return {
+      idx,
+      Ifs,
+      c: bench === 'amp'
+        ? ampCircuit({ Ifs, rr: rrOfRatio(ratio), epsPct: eps, closed })
+        : voltCircuit({ Ufs: Ifs, rr: rrOfRatio(ratio), epsPct: eps, closed }),
     }
   }
 
-  /* ---------- Tab2 交互 ---------- */
-  const hitAt = (mx, my) => hitsRef.current.find((h) => mx >= h.x && mx <= h.x + h.w && my >= h.y && my <= h.y + h.h)
+  function drawBench(ctx, W, H, st) {
+    const { Ifs, c } = circuitFor(st.bench)
+    drawT2(ctx, W, H, st, { c, Ifs, compact, phase: st.phase })
+  }
 
-  const onBenchDown = useCallback((e) => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const pos = canvasLocal(canvas, e.clientX, e.clientY)
-    const h = hitAt(pos.x, pos.y)
-    if (!h) return
-    const st = T2.current
-    if (h.type === 'mode') { st.mode = h.id; st.idx = 0; st.rows = []; st.ratio = h.id === 'amp' ? 0.92 : 0.06; bump(); return }
-    if (h.type === 'range') { st.idx = h.i; st.rows = []; bump(); return }
-    if (h.type === 'switch') { st.closed = !st.closed; ding(); bump(); return }
-    if (h.type === 'slider' || h.type === 'eps') {
-      if (e.preventDefault) e.preventDefault()
-      try { canvas.setPointerCapture?.(e.pointerId) } catch { /* 忽略 */ }
-      dragRef.current = h.type
-      applyDrag(h.type, pos.x)
-      return
-    }
-    if (h.type === 'btn') {
-      if (h.id === 'clear') { st.rows = []; bump(); return }
-      if (h.id === 'rec') { recordPoint(); return }
-      if (h.id === 'auto') { autoFive(); return }
-    }
-  }, [])
-
-  function applyDrag(type, mx) {
-    const st = T2.current
-    const canvas = canvasRef.current
-    const B = benchGeom(canvas.clientWidth, canvas.clientHeight, compact)
-    if (type === 'slider') {
-      const xL = B.stage.x + 26 * B.k
-      const xR = B.stage.x + B.stage.w - 26 * B.k
-      const bodyW = Math.min(196 * B.k, (xR - xL) * 0.40)
-      const rheoCx = (xL + xR) / 2 + 26 * B.k
-      st.ratio = clamp01((mx - (rheoCx - bodyW * 0.42)) / (bodyW * 0.84))
-    } else {
-      const ep = B.eps
-      st[st.mode === 'amp' ? 'epsA' : 'epsF'] = Math.round(Math.max(-12, Math.min(12, ((mx - ep.x) / ep.w) * 24 - 12)))
-    }
+  function pushMsg(t, kind = 'ok') {
+    T2.current.msg = t
+    ding(kind)
     bump()
   }
 
-  const onBenchMove = useCallback((e) => {
-    if (!dragRef.current) return
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const pos = canvasLocal(canvas, e.clientX, e.clientY)
-    applyDrag(dragRef.current, pos.x)
-  }, [])
-
-  const onBenchUp = useCallback(() => { dragRef.current = false }, [])
-
-  function currentCalc(ratioOverride) {
+  function install(key) {
     const st = T2.current
-    const ratio = ratioOverride == null ? st.ratio : ratioOverride
-    return st.mode === 'amp'
-      ? ampCircuit({ Ifs: A_SET[st.idx], rr: rrOfRatio(ratio), epsPct: st.epsA, closed: st.closed })
-      : voltCircuit({ Ufs: V_SET[st.idx], rr: rrOfRatio(ratio), epsPct: st.epsF, closed: st.closed })
+    const bench = st.bench
+    const k = keysOf(bench)
+    const cntOf = () => k.filter((x) => st.inst[bench][x]).length
+    if (st.inst[bench][key]) {
+      st.inst[bench][key] = false
+      st.closed[bench] = false
+      st.msg = `已取下「${NAMES[key]}」　台面 ${cntOf()}/${k.length}`
+      ding('warn')
+      bump()
+      return
+    }
+    st.inst[bench][key] = true
+    const cnt = cntOf()
+    st.msg = cnt === k.length
+      ? `6 件齐了：合闸 → 拖滑片 → 记录${bench === 'amp' ? '电流表' : '电压表'}读数`
+      : `已装上「${NAMES[key]}」　台面 ${cnt}/${k.length}`
+    ding('ok')
+    bump()
   }
 
-  function recordPoint(ratioOverride) {
+  function setBench(b) {
     const st = T2.current
-    if (!st.closed) { ding('no'); return }
-    const c = currentCalc(ratioOverride)
-    if (c.over) { ding('no'); return }
-    const std = st.mode === 'amp' ? c.I : c.U
-    st.rows = [...st.rows, { std, read: c.read, err: c.errPct }].slice(-12)
+    if (st.bench === b) return
+    st.bench = b
+    st.msg = ''
+    st.drag = null
+    lastKey.current = ''
+    bump()
+  }
+
+  function setRange(i) {
+    const st = T2.current
+    if (st.bench === 'amp') st.idxA = i
+    else st.idxV = i
+    st.rows[st.bench] = []
+    st.msg = st.bench === 'amp'
+      ? `量程换成 ${A_SET[i]} A：分流电阻 Rs = ${RsFor(A_SET[i]).toFixed(4)} Ω`
+      : `量程换成 ${V_SET[i]} V：分压电阻 Rf = ${RfFor(V_SET[i])} Ω`
+    bump()
+  }
+
+  function toggleClosed() {
+    const st = T2.current
+    const bench = st.bench
+    const k = keysOf(bench)
+    const cnt = k.filter((x) => st.inst[bench][x]).length
+    if (cnt < k.length) { pushMsg('器材还没装齐：先把 6 件拖到台面上再合闸', 'no'); return }
+    st.closed[bench] = !st.closed[bench]
+    st.msg = st.closed[bench]
+      ? '合闸：滑片从最大阻值处慢慢减小，看两只表读数'
+      : '断开：指针回零（换接线前一定先断开）'
+    ding()
+    bump()
+  }
+
+  function recordPoint() {
+    const st = T2.current
+    const bench = st.bench
+    if (!st.closed[bench]) { pushMsg('先合闸再记录', 'no'); return }
+    const { c } = circuitFor(bench)
+    if (c.over) { pushMsg('指针打表了（超量程）：先把滑片调回大阻值端', 'no'); return }
+    const std = bench === 'amp' ? c.I : c.U
+    st.rows[bench] = [...st.rows[bench], { std, read: c.read, err: c.errPct }].slice(-12)
+    st.msg = `记下第 ${st.rows[bench].length} 点：标准 ${bench === 'amp' ? `${std.toFixed(3)} A` : `${std.toFixed(3)} V`}`
     ding('ok')
     bump()
   }
 
   function autoFive() {
     const st = T2.current
-    if (!st.closed) st.closed = true
-    const pts = st.mode === 'amp' ? ampPoints(A_SET[0]) : voltPoints(V_SET[st.idx])
-    const base = { ...st, closed: true, ratio: pts[pts.length - 1].rr / RHEO_MAX }
-    T2.current = base
-    base.rows = pts.map((p) => {
-      const c = st.mode === 'amp'
-        ? ampCircuit({ Ifs: A_SET[st.idx], rr: p.rr, epsPct: st.epsA, closed: true })
-        : voltCircuit({ Ufs: V_SET[st.idx], rr: p.rr, epsPct: st.epsF, closed: true })
-      return { std: st.mode === 'amp' ? c.I : c.U, read: c.read, err: c.errPct }
+    const bench = st.bench
+    const k = keysOf(bench)
+    if (k.filter((x) => st.inst[bench][x]).length < k.length) { pushMsg('先把 6 件器材装到台面上', 'no'); return }
+    st.closed[bench] = true
+    const { idx } = benchInfo(bench)
+    const Ifs = bench === 'amp' ? A_SET[idx] : V_SET[idx]
+    const pts = bench === 'amp' ? ampPoints(A_SET[idx]) : voltPoints(V_SET[idx])
+    st.ratio[bench] = Math.max(0, Math.min(1, pts[pts.length - 1].rr / RHEO_MAX))
+    st.rows[bench] = pts.map((p) => {
+      const c = bench === 'amp'
+        ? ampCircuit({ Ifs, rr: p.rr, epsPct: st.epsA, closed: true })
+        : voltCircuit({ Ufs: Ifs, rr: p.rr, epsPct: st.epsF, closed: true })
+      return { std: bench === 'amp' ? c.I : c.U, read: c.read, err: c.errPct }
     })
+    st.msg = `自动取 ${pts.length} 点（满偏的 ${bench === 'amp' ? '25/50/75/100' : '20/40/60/80/100'}%），滑片停在最后一点`
     ding('ok')
     bump()
   }
+
+  function clearRows() {
+    const st = T2.current
+    st.rows[st.bench] = []
+    st.msg = '记录已清空'
+    bump()
+  }
+
+  function setEps(v) {
+    const st = T2.current
+    if (st.bench === 'amp') st.epsA = v
+    else st.epsF = v
+    bump()
+  }
+
+  /* ---------- Tab2：台面上的直接操作（开关本体 / 滑片） ---------- */
+  const applySlider = (px) => {
+    const canvas = canvasRef.current
+    const st = T2.current
+    if (!canvas) return
+    const pt = cmOfCanvas(canvas.clientWidth, canvas.clientHeight, px, 0)
+    const rk = st.bench === 'amp' ? 'rheo' : 'rheo2'
+    const s = slotOf(st.bench, rk)
+    const x0 = s.cx - s.w / 2 + s.w * 0.115
+    const x1 = s.cx - s.w / 2 + s.w * 0.885
+    st.ratio[st.bench] = Math.max(0, Math.min(1, (pt.x - x0) / (x1 - x0)))
+    st.msg = ''
+    bump()
+  }
+
+  const onBenchDown = useCallback((e) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const st = T2.current
+    const pos = canvasLocal(canvas, e.clientX, e.clientY)
+    if (!pos.w || !pos.h) return
+    const pt = cmOfCanvas(pos.w, pos.h, pos.x, pos.y)
+    const k = keysOf(st.bench)
+    if (k.filter((x) => st.inst[st.bench][x]).length < k.length) return
+    const swKey = st.bench === 'amp' ? 'sw' : 'sw2'
+    const ss = slotOf(st.bench, swKey)
+    if (Math.abs(pt.x - ss.cx) <= ss.w / 2 + 1 && Math.abs(pt.y - ss.cy) <= ss.h / 2 + 1.2) {
+      toggleClosed()
+      return
+    }
+    const rk = st.bench === 'amp' ? 'rheo' : 'rheo2'
+    const rs = slotOf(st.bench, rk)
+    const onRheo = Math.abs(pt.x - rs.cx) <= rs.w / 2 && pt.y <= rs.cy + rs.h / 2 && pt.y >= rs.cy - rs.h / 2 - 2
+    if (onRheo) {
+      if (e.preventDefault) e.preventDefault()
+      try { canvas.setPointerCapture?.(e.pointerId) } catch { /* 忽略 */ }
+      dragRef.current = 'slider'
+      applySlider(pos.x)
+    }
+  }, [])
+
+  const onBenchMove = useCallback((e) => {
+    if (dragRef.current !== 'slider') return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const pos = canvasLocal(canvas, e.clientX, e.clientY)
+    if (!pos.w) return
+    applySlider(pos.x)
+  }, [])
+
+  const onBenchUp = useCallback(() => {
+    if (dragRef.current === 'slider') dragRef.current = false
+  }, [])
+
+  /* ---------- Tab2：器材区 → 台面 的拖动装配 ---------- */
+  function canvasCM(clientX, clientY) {
+    const canvas = canvasRef.current
+    if (!canvas) return null
+    const rect = canvas.getBoundingClientRect()
+    if (!rect.width || !rect.height) return null
+    if (clientX < rect.left - 8 || clientX > rect.right + 8 || clientY < rect.top - 8 || clientY > rect.bottom + 8) return null
+    return cmOfCanvas(rect.width, rect.height, clientX - rect.left, clientY - rect.top)
+  }
+
+  function slotAt(pt, key) {
+    const st = T2.current
+    if (!pt) return null
+    const s = slotOf(st.bench, key)
+    return Math.abs(pt.x - s.cx) <= s.w / 2 + 2.4 && Math.abs(pt.y - s.cy) <= s.h / 2 + 2.4 ? key : null
+  }
+
+  function startDrag(key, e) {
+    const st = T2.current
+    if (tab !== 2 || st.inst[st.bench][key]) return
+    dragInfo.current = { key, x0: e.clientX, y0: e.clientY, moved: false }
+    st.drag = { key }
+    setDragUI({ key, x: e.clientX, y: e.clientY, over: null })
+  }
+
+  useEffect(() => {
+    const onMove = (ev) => {
+      const d = dragInfo.current
+      if (!d) return
+      if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) > 6) d.moved = true
+      const over = slotAt(canvasCM(ev.clientX, ev.clientY), d.key)
+      if (over) d.over = over
+      else d.over = null
+      setDragUI({ key: d.key, x: ev.clientX, y: ev.clientY, over })
+      if (d.moved && ev.cancelable) ev.preventDefault()
+    }
+    const onUp = (ev) => {
+      const d = dragInfo.current
+      if (!d) return
+      dragInfo.current = null
+      T2.current.drag = null
+      setDragUI(null)
+      const over = slotAt(canvasCM(ev.clientX, ev.clientY), d.key)
+      if (!d.moved || over === d.key) {
+        /* 只有「真的落下就位」才屏蔽随后的 click，落错时点一下仍能立刻装 */
+        lastDrop.current = performance.now()
+        install(d.key)
+      } else pushMsg(`「${NAMES[d.key]}」要落在台面同名的虚框里 —— 看虚框在哪儿再拖一次`, 'warn')
+    }
+    window.addEventListener('pointermove', onMove, { passive: false })
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /* ---------- 公共 ---------- */
   function chooseStep(i) {
@@ -904,7 +633,23 @@ export default function MeterConversionScene() {
   function resetAll() {
     dragRef.current = false
     if (S.current.tab === 2) {
-      T2.current = { mode: 'amp', idx: 0, ratio: 0.92, closed: false, epsA: 0, epsF: 0, rows: [] }
+      T2.current = {
+        bench: 'amp',
+        inst: {
+          amp: { batt: false, sw: false, rheo: false, std: false, gal: false, sh: false },
+          volt: { acc: false, sw2: false, rheo2: false, stdv: false, gal2: false, rf: false },
+        },
+        closed: { amp: false, volt: false },
+        ratio: { amp: 0.92, volt: 0.06 },
+        idxA: 0,
+        idxV: 0,
+        epsA: 2,
+        epsF: 2,
+        rows: { amp: [], volt: [] },
+        msg: '',
+        drag: null,
+        phase: 0,
+      }
       bump()
       return
     }
@@ -1017,74 +762,246 @@ export default function MeterConversionScene() {
 
   if (tab === 2) {
     const st = T2.current
-    const c2 = st.mode === 'amp'
-      ? ampCircuit({ Ifs: A_SET[st.idx], rr: rrOfRatio(st.ratio), epsPct: st.epsA, closed: st.closed })
-      : voltCircuit({ Ufs: V_SET[st.idx], rr: rrOfRatio(st.ratio), epsPct: st.epsF, closed: st.closed })
-    const t2 = st.mode === 'amp' ? 'amp' : 'volt'
+    const bench = st.bench
+    const keys = keysOf(bench)
+    const inst = st.inst[bench]
+    const cnt = keys.filter((x) => inst[x]).length
+    const full = cnt === keys.length
+    const { c: c2, idx } = circuitFor(bench)
+    const rows = st.rows[bench]
+    const closed = st.closed[bench]
+    const unit = bench === 'amp' ? 'A' : 'V'
+    const stdVal = bench === 'amp' ? c2.I : c2.U
+    const fv = (v) => (bench === 'amp' ? `${v.toFixed(3)} A` : `${v.toFixed(3)} V`)
+    const judge = rows.length ? (rows.every((r) => Math.abs(r.err) <= PASS_PCT) ? '合格' : '超差') : '未校准'
+    const epsNow = bench === 'amp' ? st.epsA : st.epsF
+    const dCol = !closed ? '#78909C' : Math.abs(c2.errPct) <= PASS_PCT ? '#2E7D32' : '#C62828'
+    const statusStr = [
+      bench === 'amp' ? '电流表' : '电压表',
+      idx === 0 ? '小档' : '大档',
+      `台面 ${cnt}/${keys.length}`,
+      closed ? '合闸' : '断路',
+      closed ? `标准 ${fv(stdVal)}` : '标准 —',
+      closed ? `改装 ${fv(c2.read)}` : '改装 —',
+      closed ? `偏差 ${c2.errPct >= 0 ? '+' : ''}${c2.errPct.toFixed(2)}%` : '偏差 —',
+      judge,
+      `${rows.length} 点`,
+    ].join(' ')
+    const maxE = Math.max(1, ...rows.map((r) => Math.abs(r.err)))
     return (
       <SceneShell title="电表改装与校准" tab={tab} onTabChange={changeTab} onReset={resetAll} tab1Label={TAB1} tab2Label={TAB2}>
+        {dragUI && (
+          <div
+            style={{
+              position: 'fixed',
+              left: Math.round(dragUI.x + 14),
+              top: Math.round(dragUI.y + 12),
+              zIndex: 999,
+              pointerEvents: 'none',
+              background: dragUI.over ? 'rgba(46,125,50,0.96)' : 'rgba(21,101,192,0.96)',
+              color: '#fff',
+              borderRadius: 9,
+              padding: '5px 10px',
+              fontSize: 11.6,
+              fontWeight: 800,
+              whiteSpace: 'nowrap',
+              boxShadow: '0 6px 16px rgba(0,0,0,0.3)',
+            }}
+          >
+            {NAMES[dragUI.key]}{dragUI.over ? '　松手就位 ✓' : '　拖到台面虚框'}
+          </div>
+        )}
         <div style={styles.workspace}>
           <div style={styles.canvasWrap}>
             <canvas
               ref={canvasRef}
+              data-role="diy-canvas"
               style={styles.canvasAbs}
               onPointerDown={onBenchDown}
               onPointerMove={onBenchMove}
               onPointerUp={onBenchUp}
               onPointerCancel={onBenchUp}
+              data-bench={bench}
+              data-inst={cnt}
+              data-closed={closed ? 1 : 0}
+              data-rows={rows.length}
             />
+            <span data-role="mc-status" style={styles.srOnly}>{statusStr}</span>
             {compact && <div style={styles.hintStrip}>{HINT_COMPACT}</div>}
-            <span data-role="mc-status" style={styles.srOnly}>
-              {[
-                t2 === 'amp' ? '电流表' : '电压表',
-                st.idx === 0 ? '小档' : '大档',
-                st.closed ? `标准 ${t2 === 'amp' ? `${c2.I.toFixed(3)} A` : `${c2.U.toFixed(2)} V`}` : '标准 —',
-                st.closed ? `改装 ${t2 === 'amp' ? `${c2.read.toFixed(3)} A` : `${c2.read.toFixed(2)} V`}` : '改装 —',
-                st.closed ? `偏差 ${c2.errPct >= 0 ? '+' : ''}${c2.errPct.toFixed(2)}%` : '偏差 —',
-                st.rows.length ? (st.rows.every((r) => Math.abs(r.err) <= PASS_PCT) ? '合格' : '超差') : '未校准',
-                `${st.rows.length} 点`,
-              ].join(' ')}
-            </span>
           </div>
-          {!compact && (
-            <aside className="scene-side" data-mp-keep="1" style={styles.side2}>
-              <div style={styles.sideScroll}>
-                <div style={styles.panelHead}>
-                  <div style={styles.panelTitle}>🔧 自己动手 · 校准台</div>
-                  <div style={styles.panelSub}>{RIGHT_TIP}</div>
+          <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? styles.sideCompact : null) }}>
+            <div style={styles.sideScroll}>
+              <div style={styles.panelHead}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ ...styles.panelTitle, fontSize: compact ? 14.5 : 16.4, whiteSpace: 'nowrap' }}>🔧 自己动手 · 1:1 校准台</div>
+                  <div style={{ ...styles.panelSub, fontSize: compact ? 9.6 : 11.4, whiteSpace: compact ? 'nowrap' : 'normal' }}>{RIGHT_TIP}</div>
                 </div>
-                <Section title="现在在做什么" color="#1565C0">
-                  <div style={{ fontSize: 12.4, lineHeight: 1.6, color: '#37474F' }}>
-                    {t2 === 'amp' ? '改装电流表与标准电流表串在同一回路，滑变限流，滑片从最大阻值慢慢减小。' : '滑变接成分压器，两只电压表并联在滑片与负极之间，滑片从最左端慢慢右移。'}
-                    <br />
-                    <b>{t2 === 'amp' ? `标准 ${st.closed ? c2.I.toFixed(3) : '—'} A / 改装 ${st.closed ? c2.read.toFixed(3) : '—'} A` : `标准 ${st.closed ? c2.U.toFixed(2) : '—'} V / 改装 ${st.closed ? c2.read.toFixed(2) : '—'} V`}</b>
-                    {'  '}δ = <b style={{ color: Math.abs(c2.errPct) <= PASS_PCT ? '#2E7D32' : '#C62828' }}>{st.closed ? `${c2.errPct >= 0 ? '+' : ''}${c2.errPct.toFixed(2)}%` : '—'}</b>
-                  </div>
-                </Section>
-                <Section title="怎么做" color="#2E7D32">
-                  <ol style={styles.ol}>
-                    <li><RichText text="点量程（**0.6 A / 3 A** 或 **1 V / 3 V**）—— 只给本台真能校到的档位。" /></li>
-                    <li><RichText text="**合闸前滑片先置最大阻值**：本台 0 Ω 时电流约 9.5 A，表会打表。" /></li>
-                    <li><RichText text="拖滑片取 4 点以上（**25/50/75/100% 满偏**），每点同时读两只表，点「记录一点」。" /></li>
-                    <li><RichText text="看 δ：**|δ| ≤ 2.5%** 判合格；超差就把 Rs / Rf 偏差滑块拉回来。" /></li>
-                  </ol>
-                </Section>
-                <Section title="误差怎么读" color="#C62828">
-                  <ul style={styles.ul}>
-                    <li><RichText text="Rs 偏大 → 分流变弱 → 表头电流偏大 → 读数**偏大**；偏小则读数偏小。" /></li>
-                    <li><RichText text="Rf 偏大 → 分压过多 → 表头电压偏小 → 读数**偏小**。" /></li>
-                    <li><RichText text="差值不是误差：δ 必须除以**真值**（标准表读数）。" /></li>
-                  </ul>
-                </Section>
-                <Section title="本台边界（实话）" color="#6A1B9A">
-                  <div style={{ fontSize: 12, lineHeight: 1.6, color: '#455A64' }}>
-                    电流表台电源 3 V：0.6 A 档可达 0.148 ~ 9.47 A，所以滑片不能拧到底；电压表台电源 6 V：3 V 档能校到满偏，<b>15 V 档需要 15 V 电源，本台不提供</b>。
-                  </div>
-                </Section>
-                {!compact && <div style={{ ...styles.footNote, marginTop: 10 }}>{HINT_FULL}</div>}
+                {!compact && <span style={styles.badge}>电学 · 电表改装</span>}
               </div>
-            </aside>
-          )}
+
+              <div style={styles.benchRow}>
+                <button type="button" data-bench-btn="amp" style={bench === 'amp' ? styles.benchOn : styles.benchBtn} onClick={() => setBench('amp')}>电流表台</button>
+                <button type="button" data-bench-btn="volt" style={bench === 'volt' ? styles.benchOn : styles.benchBtn} onClick={() => setBench('volt')}>电压表台</button>
+                <span style={{ marginLeft: 'auto', fontSize: 10.6, color: full ? (closed ? '#C62828' : '#2E7D32') : '#78909C', fontWeight: 800 }}>
+                  {full ? (closed ? '● 通电中' : '已装齐') : `还差 ${keys.length - cnt} 件`}
+                </span>
+              </div>
+
+              <div style={styles.subTitle}>器材区　{cnt}/{keys.length}　（按住拖进虚框；点已装的件可取下）</div>
+              {keys.map((k, i) => (
+                <button
+                  key={k}
+                  type="button"
+                  data-install={k}
+                  style={{
+                    ...styles.palItem,
+                    ...(compact ? styles.palItemCompact : null),
+                    ...(inst[k] ? styles.palOn : null),
+                    touchAction: 'none',
+                    userSelect: 'none',
+                    cursor: inst[k] ? 'pointer' : 'grab',
+                    opacity: dragUI && dragUI.key === k ? 0.45 : 1,
+                  }}
+                  onPointerDown={(e) => startDrag(k, e)}
+                  onClick={() => {
+                    /* 真拖拽在 pointerup 里已经装好；这里只补「纯点击」（含自动化脚本的 .click()） */
+                    if (performance.now() - lastDrop.current < 350) return
+                    install(k)
+                  }}
+                  onDragStart={(e) => e.preventDefault()}
+                >
+                  <span style={styles.palNo}>{inst[k] ? '✓' : i + 1}</span>
+                  <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
+                    <b style={{ fontSize: compact ? 11.4 : 12.4, color: inst[k] ? '#1B5E20' : '#37474F', whiteSpace: 'nowrap' }}>{NAMES[k]}</b>
+                    <span style={{ fontSize: compact ? 9.4 : 10.4, color: '#78909C', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>{DESC[k]}</span>
+                  </span>
+                  {!compact && (
+                    <span style={{ fontSize: 10.6, color: inst[k] ? '#2E7D32' : '#607D8B', whiteSpace: 'nowrap' }}>
+                      {inst[k] ? '已装' : '⠿ 拖'}
+                    </span>
+                  )}
+                </button>
+              ))}
+
+              <div style={styles.subTitle}>量程 · 开关</div>
+              <div style={styles.ctrlRow}>
+                {(bench === 'amp' ? A_SET : V_SET).map((v, i) => (
+                  <button key={v} type="button" data-range={i} style={{ ...styles.miniBtn, ...(idx === i ? styles.miniOn : null) }} onClick={() => setRange(i)}>
+                    {`${v} ${unit}`}
+                  </button>
+                ))}
+                <button type="button" data-act="switch" style={{ ...styles.miniBtn, ...styles.miniGo }} onClick={toggleClosed}>
+                  {closed ? '断开开关' : '合闸'}
+                </button>
+              </div>
+
+              <div style={styles.ctrlRow}>
+                <button type="button" data-act="record" style={{ ...styles.miniBtn, ...styles.miniGo }} onClick={recordPoint}>记录一点</button>
+                <button type="button" data-act="auto" style={styles.miniBtn} onClick={autoFive}>一键五点</button>
+                <button type="button" data-act="clear" style={styles.miniBtn} onClick={clearRows}>清空</button>
+              </div>
+
+              <div style={styles.epsRow}>
+                <span style={{ whiteSpace: 'nowrap' }}>{bench === 'amp' ? 'Rs 偏差' : 'Rf 偏差'}</span>
+                <input
+                  data-act="eps"
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={1}
+                  value={epsNow}
+                  onChange={(e) => setEps(Number(e.target.value))}
+                  style={{ flex: 1, minWidth: 60 }}
+                />
+                <b style={{ color: '#5C6BC0', whiteSpace: 'nowrap' }}>{epsNow > 0 ? '+' : ''}{epsNow}%</b>
+              </div>
+
+              <div data-role="live" style={styles.readout}>
+                <div><span>标准表　</span><b style={{ color: '#2E7D32' }}>{closed ? fv(stdVal) : '—'}</b></div>
+                <div><span>改装表　</span><b style={{ color: '#B3261E' }}>{closed ? fv(c2.read) : '—'}</b></div>
+                <div><span>δ　</span><b style={{ color: dCol }}>{closed ? `${c2.errPct >= 0 ? '+' : ''}${c2.errPct.toFixed(2)}%` : '—'}</b></div>
+              </div>
+
+              <div style={styles.recWrap}>
+                <table style={styles.recTable}>
+                  <thead>
+                    <tr>
+                      <th style={styles.th}>#</th>
+                      <th style={styles.th}>标准</th>
+                      <th style={styles.th}>改装</th>
+                      <th style={styles.th}>δ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.length === 0 && (
+                      <tr><td style={styles.td} colSpan={4}>还没有记录：合闸后拖滑片取 4 点以上</td></tr>
+                    )}
+                    {rows.map((r, i) => (
+                      <tr key={i}>
+                        <td style={styles.td}>{i + 1}</td>
+                        <td style={styles.td}>{fv(r.std)}</td>
+                        <td style={styles.td}>{fv(r.read)}</td>
+                        <td style={{ ...styles.td, color: Math.abs(r.err) <= PASS_PCT ? '#2E7D32' : '#C62828', fontWeight: 900 }}>
+                          {r.err >= 0 ? '+' : ''}{r.err.toFixed(2)}%
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {rows.length > 0 && (
+                <svg width="100%" height="58" viewBox="0 0 240 58" style={{ display: 'block', marginTop: 4 }}>
+                  <line x1="8" y1="29" x2="232" y2="29" stroke="#B0BEC5" strokeWidth="1" />
+                  <rect x="8" y={29 - (PASS_PCT / Math.max(5, maxE)) * 25} width="224" height={2 * (PASS_PCT / Math.max(5, maxE)) * 25} fill="rgba(46,125,50,0.10)" />
+                  {rows.map((r, i) => {
+                    const x = 16 + (i * 208) / Math.max(1, rows.length - 1)
+                    const y = 29 - (Math.max(-5, Math.min(5, r.err)) / Math.max(5, maxE)) * 25
+                    return <circle key={i} cx={x} cy={y} r="3" fill={Math.abs(r.err) <= PASS_PCT ? '#2E7D32' : '#C62828'} />
+                  })}
+                  <text x="8" y="12" fontSize="9" fill="#78909C">δ / %</text>
+                  <text x="232" y="52" fontSize="9" fill="#78909C" textAnchor="end">绿带 = ±2.5%</text>
+                </svg>
+              )}
+
+              <div style={styles.msgLine}>{st.msg || (full
+                ? (closed ? '通电中：拖滑片改变读数，取 4 点以上再「记录一点」' : '器材齐了：先合闸，再把滑片从最大阻值处慢慢减小')
+                : '按住右边器材，拖到台面同名虚框里松手 —— 落下就摆好，不用等')}</div>
+
+              {!compact && (
+                <>
+                  <Section title="这台在做什么" color="#1565C0">
+                    <div style={{ fontSize: 12.4, lineHeight: 1.6, color: '#37474F' }}>
+                      {bench === 'amp'
+                        ? '表头 G（1 mA / 100 Ω）并联分流电阻 Rs，改出 0.6 A 量程的电流表；它和标准电流表串在同一回路里，滑变限流，逐点比读数。'
+                        : '表头 G 串联分压电阻 Rf（本档 2900 Ω），改出 3 V 量程的电压表；滑变接成分压器，两只电压表并联在 A—滑片之间，逐点比读数。'}
+                    </div>
+                  </Section>
+                  <Section title="怎么做" color="#2E7D32">
+                    <ol style={styles.ol}>
+                      <li><RichText text="把右边 **6 件器材**按住拖到台面同名虚框里（也可点一下装）。" /></li>
+                      <li><RichText text="选量程 → 装好分流电阻 / 电阻箱 → **合闸前滑片置最大阻值**。" /></li>
+                      <li><RichText text="拖滑片取 4 点以上（**25/50/75/100% 满偏**），每点点「记录一点」。" /></li>
+                      <li><RichText text="看 δ：**|δ| ≤ 2.5%** 判合格；想造超差，把 Rs / Rf 偏差滑到 ±10%。" /></li>
+                    </ol>
+                  </Section>
+                  <Section title="误差怎么读" color="#C62828">
+                    <ul style={styles.ul}>
+                      <li><RichText text="Rs 偏大 → 分流变弱 → 表头电流偏大 → 读数**偏大**。" /></li>
+                      <li><RichText text="Rf 偏大 → 分压过多 → 表头电压偏小 → 读数**偏小**。" /></li>
+                      <li><RichText text="δ 的分母是**真值**（标准表读数），不是改装表读数。" /></li>
+                    </ul>
+                  </Section>
+                  <Section title="本台边界（实话）" color="#6A1B9A">
+                    <div style={{ fontSize: 12, lineHeight: 1.6, color: '#455A64' }}>
+                      电流表台 3 V：0.6 A 档可校 0.148 ~ 9.47 A，滑片拧到 0 Ω 会打表；电压表台 6 V：3 V 档能校到满偏，<b>15 V 档需 15 V 电源，本台不提供</b>。
+                    </div>
+                  </Section>
+                  <div style={{ ...styles.footNote, marginTop: 8 }}>{HINT_FULL}</div>
+                </>
+              )}
+            </div>
+          </aside>
         </div>
       </SceneShell>
     )
@@ -1231,6 +1148,25 @@ const styles = {
   liveCardCompact: { gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', padding: '5px 7px', gap: 4 },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10.5, color: '#6B7A83', fontWeight: 700, minWidth: 0 },
   manualHint: { fontSize: 10.5, color: '#B26A00', background: '#FFF6E5', border: '1px solid #FFE0B2', borderRadius: 8, padding: '5px 8px', marginBottom: 8 },
+  benchRow: { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 },
+  benchBtn: { fontSize: 12, fontWeight: 800, color: '#4B6270', background: '#F1F5F8', border: '1px solid #E0E8EE', borderRadius: 8, padding: '5px 10px', cursor: 'pointer', whiteSpace: 'nowrap' },
+  benchOn: { fontSize: 12, fontWeight: 900, color: '#FFFFFF', background: '#1565C0', border: '1px solid #1565C0', borderRadius: 8, padding: '5px 10px', cursor: 'pointer', whiteSpace: 'nowrap' },
+  subTitle: { fontSize: 10.8, fontWeight: 800, color: '#78909C', margin: '4px 0 5px' },
+  palItem: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', textAlign: 'left', background: '#FFFFFF', border: '1px solid #E2EAF0', borderRadius: 9, padding: '6px 8px', marginBottom: 5, cursor: 'grab' },
+  palOn: { background: '#F1F8F2', border: '1px solid #A5D6A7' },
+  palItemCompact: { padding: '4px 6px', marginBottom: 4, gap: 6, borderRadius: 7 },
+  palNo: { width: 18, height: 18, flex: '0 0 18px', borderRadius: 9, background: '#EEF3F7', color: '#54707E', fontSize: 10.5, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' },
+  ctrlRow: { display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 6 },
+  miniBtn: { fontSize: 11.6, fontWeight: 800, color: '#37474F', background: '#F5F8FA', border: '1px solid #DCE6EC', borderRadius: 8, padding: '5px 9px', cursor: 'pointer', whiteSpace: 'nowrap' },
+  miniOn: { color: '#FFFFFF', background: '#37474F', border: '1px solid #263238' },
+  miniGo: { color: '#FFFFFF', background: '#2E7D32', border: '1px solid #2E7D32' },
+  epsRow: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.8, color: '#546E7A', fontWeight: 700, margin: '2px 0 7px' },
+  readout: { display: 'flex', flexDirection: 'column', gap: 2, background: '#F7FAFC', border: '1px solid #E3EBF2', borderRadius: 9, padding: '6px 9px', fontSize: 11.6, color: '#6B7A83', fontWeight: 700, marginBottom: 7 },
+  recWrap: { border: '1px solid #E3EBF2', borderRadius: 9, overflow: 'hidden', marginBottom: 4 },
+  recTable: { width: '100%', borderCollapse: 'collapse', fontSize: 11 },
+  th: { background: '#F4F8FB', color: '#607D8B', fontWeight: 800, fontSize: 10.6, padding: '4px 5px', textAlign: 'left', borderBottom: '1px solid #E3EBF2' },
+  td: { padding: '3px 5px', color: '#37474F', borderBottom: '1px solid #F0F4F7' },
+  msgLine: { fontSize: 11.2, lineHeight: 1.5, color: '#B26A00', background: '#FFF8EC', border: '1px solid #FFE3B8', borderRadius: 8, padding: '5px 8px', marginTop: 6 },
   section: { marginBottom: 10 },
   sectionTitle: { display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 900, marginBottom: 4 },
   sectionBar: { width: 3, height: 13, borderRadius: 2 },
