@@ -14,25 +14,35 @@ import {
   rr, txt, MONO, EFC, efLayout, efStage, efGeom,
   drawSpace, drawCard, drawBanner, drawHead, drawJunction, drawGhost, hexA,
 } from './electricFieldDeflectionRig.js'
+import {
+  OSC_INIT, ATTEN_LABELS, SCAN_LABELS, oscModel, oscPreset, oscGuideStep,
+  setKnobRatio, drawOscView, drawPrincView,
+} from './electricFieldDeflectionViews.js'
 
 /**
  * ElectricFieldDeflectionScene — 带电粒子在电场中的偏转（电学第 19 项 / 高中电磁学第 6 项）
  *
- *   旧版是三个 tab（分步板书 / 示波器机箱 / 示波器原理）。本次按电学篇 v1.x 统一成两个 tab，
- *   原来那三栏全部并进 Tab1 的四个子步（不再出现“第三个空白区”）：
+ *   两个 Tab。Tab1 里按用户要求把**老版三栏原样收成三个子项**（子项条在演示区上方，左右仍是「演示区 + 文字区」两栏）：
  *
- *   Tab1 📊 实验演示（暗场四步，示波管剖面 + 荧光屏正视）：
- *     ① 认识示波管：阴极 K → 加速极 A → Y 偏转板 → 荧光屏，四处依次高亮
- *     ② 加速：qUₐ = ½mv₀² ⇒ v₀ = √(2eUₐ/m)，Uₐ = 1.00 kV 时 v₀ = 1.88×10⁷ m/s，板内只待 2.1 ns
- *     ③ 偏转：板内类平抛 y₁ = U_d·L²/(4dUₐ) = 1.50 mm，出板 tanθ = 0.075，屏上 Y = 9.00 mm
- *     ④ 示波器：Y 板加正弦、X 板加锯齿 ⇒ 屏上 n 个波形（原「示波器机箱 + 原理」两栏的内容）
+ *   Tab1 📊 实验演示
+ *     子项① 📈 分步演示（暗场四步，示波管剖面 + 荧光屏正视）：
+ *       ① 认识示波管：阴极 K → 加速极 A → Y 偏转板 → 荧光屏，四处依次高亮
+ *       ② 加速：qUₐ = ½mv₀² ⇒ v₀ = 1.88×10⁷ m/s，板内只待 2.1 ns
+ *       ③ 偏转：板内类平抛 y₁ = 1.50 mm，出板 4.3°，屏上 Y = 9.00 mm
+ *       ④ 示波器：Y 板正弦 + X 板锯齿 ⇒ 屏上 n 个波形（n = 1/2/3）
+ *     子项② 📺 示波器（老 Tab2 原样回来）：1:1 教学型示波器面板 —— 灰度 / 聚焦 / 辅助聚焦 /
+ *       垂直·水平位移 / Y·X 增益 / 扫描微调 / 衰减 5 档（含 ∿ 机内 50 Hz）/ 扫描范围 6 档 /
+ *       同步 / DC·AC / 电源 + 放大圆屏 + 8 条气泡指南，旋钮可拖、档位可点，屏上即时变化
+ *     子项③ 🔬 示波器原理（老 Tab3 原样回来）：示波管结构 + U_Y 正弦 / U_X 锯齿（或正弦）双曲线 +
+ *       大圆屏（扫描周期 = n × 信号周期 ⇒ n 个正弦；X 也加正弦 ⇒ 利萨如）
  *
  *   Tab2 🔧 自己动手（1:1 实物台，三阶段）：
  *     ① 拖动装配 6 件：示波管 / 直流高压电源 / 偏转电压源 / 数字万用表 / 单刀开关 / 导线
  *     ② 合闸 + 换 Uₐ 档：屏心亮点、v₀ 随之变化
  *     ③ 加 U_d 看亮点上移下移、读屏上 Y，记录成表 ⇒ Y ∝ U_d、Y ∝ 1/Uₐ；U_d 超过 0.08·Uₐ 打板
  *
- *   物理口径唯一来源：electricFieldDeflectionModel.js（L 40 mm、d 8 mm、L′ 100 mm、屏 Ø60）。
+ *   物理口径唯一来源：electricFieldDeflectionModel.js（L 40 mm、d 8 mm、L′ 100 mm、屏 Ø60）；
+ *   示波器子项的口径与画法在 electricFieldDeflectionViews.js。
  */
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -122,6 +132,59 @@ const LESSON = {
   primaryDone: ['↺ 再演示：结构', '↺ 再演示：加速', '↺ 再演示：偏转', '↺ 再演示：波形'],
 }
 
+/* ==================== Tab1 三个子项（老版三栏原样） ==================== */
+const SUB_TABS = [
+  { k: 0, full: '📈 分步演示', short: '分步' },
+  { k: 1, full: '📺 示波器', short: '示波器' },
+  { k: 2, full: '🔬 示波器原理', short: '原理' },
+]
+
+const SUB_TITLE = [
+  null,
+  '📺 示波器：8 个旋钮各管什么 —— 拖旋钮、点档位，屏上立刻变',
+  '🔬 示波器原理：光点位置表示电压，锯齿把时间摊平成横轴',
+]
+
+/* 子项②示波器：右侧六栏里的操作步骤 / 注意事项 / 结论 */
+const LESSON_OSC = {
+  canvas: '左侧是教学型示波器 1:1 面板，右侧圆屏是同一台仪器的荧光屏放大 —— 拖旋钮、点档位，屏上轨迹即时变化。',
+  steps: [
+    '**开机前归位**：灰度逆时针到底、位移居中、衰减放 **×1000**、扫描范围放「**外X**」。',
+    '按下**电源**，预热约 1 s，屏中央出现一个亮点。',
+    '调「**灰度**」看清亮点，再用「**聚焦**」「**辅助聚焦**」把它收成小而圆的一点。',
+    '「**衰减**」转到 **∿** 档：接入机内 50 Hz 正弦 —— 这一档不是衰减，是信号源。',
+    '「**扫描范围**」放 **10 Hz**，慢转「**扫描微调**」，把扫描频率配到 50 Hz ÷ n。',
+    '扫描是信号频率的整数分之一 ⇒ 波形**停住**，屏上 n 个完整正弦；不成整数比就左右跑动。',
+  ],
+  notes: [
+    '⚠ 灰度别开太大：亮点长时间打在一点会把荧光粉烧出暗斑。',
+    '⚠ **∿ 档是机内信号，不是衰减**；×1…×1000 是 Y 输入衰减，本台外部没接信号 ⇒ 屏上一条水平亮线。',
+    '⚠ 位移旋钮只**平移**波形，不改形状；Y/X 增益才改幅度与宽窄。',
+    '⚠ **DC 耦合**保留直流分量（波形整体偏上）；**AC 耦合**去掉直流分量（波形回中心）。',
+    '⚠ 同步只改「从正半周还是负半周起扫」：扫描是整数倍时看不出差别，滚动时能减少跑动。',
+  ],
+  conclusion: '示波器 = **Y 板看电压 + X 板看时间**：扫描频率与信号成整数比时，屏上出现 n 个稳定波形；此时每格既是电压刻度也是时间刻度。',
+}
+
+/* 子项③示波器原理：三块面板的文字版 */
+const LESSON_PRINC = {
+  canvas: '左边是示波管结构（电子枪 → 加速极 → Y 板 → X 板 → 屏），中间两根曲线是加在两对板上的电压，右边圆屏就是屏上画出来的东西。',
+  steps: [
+    '**Y 板加正弦**：光点上下往复，位移 ∝ 电压 —— 屏上纵坐标就是电压（Y ∝ U）。',
+    '**X 板加锯齿**：光点从左匀速扫到右，横坐标变成时间（X ∝ t）。',
+    '**两者同时加**：光点一边上下、一边横扫，屏上画出的就是 U–t 曲线 = 波形。',
+    '把每屏周期数改成 **1 / 2 / 3**：扫描周期 = n × 信号周期 ⇒ 屏上 n 个正弦。',
+    '把 X 输入换成**正弦**：横轴不再是时间而是另一个正弦 ⇒ 出现**利萨如图形**（Y:X = n:1）。',
+  ],
+  notes: [
+    '⚠ 屏上画的是**电压—时间曲线**，不是电子的飞行轨迹（电子打到屏上就被吸收了）。',
+    '⚠ 锯齿回扫那一段要**消隐**，否则屏上会多一条回扫线。',
+    '⚠ X 加正弦时看的是**频率比**（利萨如），不要再当波形读。',
+    '⚠ 屏上共有两对板：Y 板管上下、X 板管左右，互不干扰（都是匀强电场、类平抛）。',
+  ],
+  conclusion: '屏上 **X 是时间、Y 是电压** —— 示波器把「电压随时间的变化」原样翻译成一条曲线，这就是它能“看见”电信号的原因。',
+}
+
 const FOOT_FULL = `L = 40 mm · d = 8 mm · L′ = 100 mm · 屏 Ø60 mm；Uₐ = 400~1200 V；灵敏度 S = L(L+2L′)/(4dUₐ) = ${sensitivity(1000).toFixed(2)} mm/V（Uₐ = 1.00 kV）。`
 const FOOT_COMPACT = '½mv₀² = eUₐ · Y = U_d·L(L+2L′)/(4dUₐ) · 扫描 T = n·T信号'
 const TAB1 = '📊 实验演示'
@@ -150,6 +213,7 @@ export default function ElectricFieldDeflectionScene() {
 
   const S = useRef({
     tab: 1,
+    sub: 0,            // Tab1 子项：0 分步演示 / 1 示波器 / 2 示波器原理
     step: 0,
     t: 0,
     run: false,
@@ -157,6 +221,15 @@ export default function ElectricFieldDeflectionScene() {
     Ua: DF.UA_DEFAULT,
     Ud: DF.UD_DEFAULT,
     scopeN: 2,
+    /* 子项②示波器 */
+    osc: { ...OSC_INIT },
+    oscT: 0,
+    /* 子项③示波器原理 */
+    p3: 0,
+    princX: 'saw',
+    /* 画布命中区（每帧重算）与当前拖动中的旋钮 */
+    areas: [],
+    dragKnob: null,
     /* Tab2 */
     stage: 1,
     inst: { tube: false, hv: false, dsrc: false, meter: false, sw: false, wire: false },
@@ -182,7 +255,7 @@ export default function ElectricFieldDeflectionScene() {
       const dt = Math.min((now - last) / 1000, 0.06)
       last = now
       if (st.tab === 1) {
-        if (st.run) {
+        if (st.sub === 0 && st.run) {
           st.t += dt
           const d = DUR[st.step]
           if (st.t >= d) {
@@ -190,6 +263,11 @@ export default function ElectricFieldDeflectionScene() {
             if (!st.dinged) st.dinged = true
           }
         }
+        if (st.sub === 1) {
+          st.oscT += dt
+          if (st.osc.power && st.osc.warm < 1) st.osc.warm = Math.min(1, st.osc.warm + dt / 1.2)
+        }
+        if (st.sub === 2) st.p3 = (st.p3 + dt / 4.2) % 1
       } else {
         st.anim += dt
       }
@@ -211,7 +289,12 @@ export default function ElectricFieldDeflectionScene() {
         try {
           if (st.tab === 1) {
             drawT1(ctx, L.W, L.H, st)
-            key = `1|${st.step}|${Math.floor(st.t * 14)}|${st.run ? 1 : 0}|${st.scopeN}`
+            const o = st.osc
+            key = st.sub === 0
+              ? `1|0|${st.step}|${Math.floor(st.t * 14)}|${st.run ? 1 : 0}|${st.scopeN}`
+              : st.sub === 1
+                ? `1|1|${o.power ? 1 : 0}|${Math.floor(o.warm * 10)}|${o.bright.toFixed(2)}|${o.focus.toFixed(2)}|${o.aux.toFixed(2)}|${o.yPos.toFixed(2)}|${o.xPos.toFixed(2)}|${o.yGain.toFixed(2)}|${o.xGain.toFixed(2)}|${o.fine.toFixed(2)}|${o.atten}|${o.scan}|${o.sync}|${o.acdc}|${o.guide}|${Math.floor(st.oscT * 6)}`
+                : `1|2|${st.scopeN}|${st.princX}|${Math.floor(st.p3 * 24)}`
           } else {
             drawT2(ctx, L.W, L.H, st)
             const cnt = Object.values(st.inst).filter(Boolean).length
@@ -235,8 +318,30 @@ export default function ElectricFieldDeflectionScene() {
     return () => cancelAnimationFrame(raf)
   }, [tab, compact])
 
-  /* ---------------- Tab1 绘制 ---------------- */
+  /* ---------------- Tab1 绘制：三个子项 ---------------- */
   function drawT1(ctx, W, H, st) {
+    st.areas = []
+    if (st.sub === 1) {
+      drawSpace(ctx, W, H)
+      const L = efLayout(W, H)
+      const stage = efStage(L, { top: 58, bot: 40, pad: 10 })
+      drawHead(ctx, stage, SUB_TITLE[1], '老版 Tab2 原样回来：8 个旋钮 + 5 档衰减 + 6 档扫描范围 + 同步 + DC/AC，屏上即时变化')
+      drawOscView(ctx, stage, st.osc, st.areas, st.oscT)
+      return
+    }
+    if (st.sub === 2) {
+      drawSpace(ctx, W, H)
+      const L = efLayout(W, H)
+      const stage = efStage(L, { top: 58, bot: 40, pad: 10 })
+      drawHead(ctx, stage, SUB_TITLE[2], '老版 Tab3 原样回来：Y 板加正弦、X 板加锯齿（或正弦），屏上就是电压—时间曲线')
+      drawPrincView(ctx, stage, { n: st.scopeN, xMode: st.princX, t01: st.p3 })
+      return
+    }
+    drawDemo(ctx, W, H, st)
+  }
+
+  /* ---------------- 子项①：分步演示 ---------------- */
+  function drawDemo(ctx, W, H, st) {
     drawSpace(ctx, W, H)
     const L = efLayout(W, H)
     const stage = efStage(L, { top: 56, bot: 34, pad: 10 })
@@ -643,6 +748,21 @@ export default function ElectricFieldDeflectionScene() {
 
   function primaryFn() {
     const st = S.current
+    /* 子项②：一键按 8 步指南开机 / 复位到开机前 */
+    if (st.tab === 1 && st.sub === 1) {
+      const o = st.osc
+      Object.assign(o, o.power && o.atten === 4 ? OSC_INIT : oscPreset())
+      lastKey.current = ''
+      bump((v) => v + 1)
+      return
+    }
+    /* 子项③：从头再扫一遍 */
+    if (st.tab === 1 && st.sub === 2) {
+      st.p3 = 0
+      lastKey.current = ''
+      bump((v) => v + 1)
+      return
+    }
     const d = DUR[st.step]
     if (!st.run || st.t >= d) {
       st.t = 0
@@ -829,13 +949,78 @@ export default function ElectricFieldDeflectionScene() {
     if (sx > SW.x0 - pad && sx < SW.x1 + pad && sy > SW.y0 - pad && sy < SW.y1 + pad) toggleSwitch()
   }
 
+  /* ---------------- Tab1 子项②：面板旋钮 / 档位 / 指南 ---------------- */
+  function t1Pos(e) {
+    const canvas = canvasRef.current
+    if (!canvas) return null
+    const rect = canvas.getBoundingClientRect()
+    const w = canvas.clientWidth
+    const h = canvas.clientHeight
+    if (!w || !h) return null
+    const L = efLayout(w, h)
+    return { x: (e.clientX - rect.left - w / 2) / L.k, y: (e.clientY - rect.top - h / 2) / L.k }
+  }
+
+  function t1Down(e) {
+    const st = S.current
+    if (st.tab !== 1 || st.sub !== 1) return
+    const p = t1Pos(e)
+    if (!p) return
+    const a = (st.areas || []).find((q) => p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h)
+    if (!a) return
+    if (e.cancelable) e.preventDefault()
+    if (e.pointerId !== undefined && e.currentTarget.setPointerCapture) {
+      try { e.currentTarget.setPointerCapture(e.pointerId) } catch (err) { /* 老浏览器无捕获 */ }
+    }
+    if (a.kind === 'knob') {
+      st.dragKnob = a
+      setKnobRatio(st.osc, a.key, clamp(1 - (p.y - a.top) / (a.bot - a.top), 0, 1))
+    } else if (a.fn) {
+      a.fn()
+    }
+    lastKey.current = ''
+    bump((v) => v + 1)
+  }
+
+  function t1Move(e) {
+    const st = S.current
+    if (!st.dragKnob) return
+    const p = t1Pos(e)
+    if (!p) return
+    const a = st.dragKnob
+    setKnobRatio(st.osc, a.key, clamp(1 - (p.y - a.top) / (a.bot - a.top), 0, 1))
+    if (e.cancelable) e.preventDefault()
+    lastKey.current = ''
+  }
+
+  function t1Up() {
+    const st = S.current
+    if (!st.dragKnob) return
+    st.dragKnob = null
+    lastKey.current = ''
+    bump((v) => v + 1)
+  }
+
+  function chooseSub(k) {
+    const st = S.current
+    st.sub = k
+    st.dragKnob = null
+    if (k === 0) {
+      st.t = st.step === 0 ? DUR[0] : st.t
+      st.run = false
+    }
+    lastKey.current = ''
+    bump((v) => v + 1)
+  }
+
   function changeTab(t) {
     const st = S.current
     st.tab = t
-    if (t === 1) {
+    if (t === 1 && st.sub === 0) {
       st.t = DUR[st.step]
       st.run = false
     }
+    st.dragKnob = null
     lastKey.current = ''
     setTabState(t)
     bump((v) => v + 1)
@@ -843,6 +1028,7 @@ export default function ElectricFieldDeflectionScene() {
 
   function resetAll() {
     const st = S.current
+    st.sub = 0
     st.step = 0
     st.t = 0
     st.run = true
@@ -850,6 +1036,11 @@ export default function ElectricFieldDeflectionScene() {
     st.Ua = DF.UA_DEFAULT
     st.Ud = DF.UD_DEFAULT
     st.scopeN = 2
+    Object.assign(st.osc, OSC_INIT)
+    st.oscT = 0
+    st.p3 = 0
+    st.princX = 'saw'
+    st.dragKnob = null
     st.stage = 1
     st.inst = { tube: false, hv: false, dsrc: false, meter: false, sw: false, wire: false }
     st.closed = false
@@ -863,42 +1054,48 @@ export default function ElectricFieldDeflectionScene() {
 
   /* ---------------- 派生 UI 值 ---------------- */
   const st = S.current
+  const sub = st.sub
   const step = st.step
   const done = st.run && st.t >= DUR[step]
-  const running = st.run && !done
+  const running = sub === 0 && st.run && !done
   const r1 = deflect(st.Ua, step <= 1 ? 0 : st.Ud)
   const cnt = Object.values(st.inst).filter(Boolean).length
   const r2 = deflect(st.t2Ua, Math.abs(st.t2Ud))
   /* 与画面同源：只有 6 件装齐 + 合闸 + 没打板，屏上才有亮点（DOM 钩子也给空串，避免脚本读到「不存在的读数」） */
   const t2Lit = st.closed && cnt === 6 && !r2.hit
+  const oscM = oscModel(st.osc)
+  const oscCur = oscGuideStep(st.osc, oscM)
 
-  const liveItems = tab === 1
-    ? (step === 0
-      ? [['Uₐ', `${(st.Ua / 1000).toFixed(2)} kV`, DFC.accel, 'ua'], ['U_d', '0 V', DFC.field, 'ud'], ['状态', '未偏转', DFC.beam, 'y']]
-      : step === 1
-        ? [['Uₐ', `${(st.Ua / 1000).toFixed(2)} kV`, DFC.accel, 'ua'], ['v₀', fmtSpeed(v0Of(st.Ua)), DFC.beam, 'v0'], ['t₁', `${(r1.t1 * 1e9).toFixed(2)} ns`, EFC.cyan, 't1']]
-        : step === 2
-          ? [['U_d', `${st.Ud} V`, DFC.field, 'ud'], ['y₁', fmtMm(r1.y1mm), DFC.phosphor, 'y1'], ['屏上 Y', fmtMm(r1.Ymm), DFC.phosphor, 'y']]
-          : [['f信号', `${DF.F_SIGNAL} Hz`, DFC.field, 'fs'], ['f扫描', `${scanFreq(st.scopeN).toFixed(1)} Hz`, DFC.beam, 'fscan'], ['每屏', `${st.scopeN} 个周期`, DFC.phosphor, 'n']])
-    : [['Uₐ', `${(st.t2Ua / 1000).toFixed(2)} kV`, DFC.accel, 'ua'], ['U_d', `${st.t2Ud} V`, DFC.field, 'ud'], ['屏上 Y', r2.hit ? '打板' : fmtMm(r2.Ymm * (st.t2Ud >= 0 ? 1 : -1)), r2.hit ? EFC.pos : DFC.phosphor, 'y']]
+  const liveItems = tab === 2
+    ? [['Uₐ', `${(st.t2Ua / 1000).toFixed(2)} kV`, DFC.accel, 'ua'], ['U_d', `${st.t2Ud} V`, DFC.field, 'ud'], ['屏上 Y', r2.hit ? '打板' : fmtMm(r2.Ymm * (st.t2Ud >= 0 ? 1 : -1)), r2.hit ? EFC.pos : DFC.phosphor, 'y']]
+    : sub === 1
+      ? [
+        ['f扫描', oscM.fScan > 0 ? `${oscM.fScan.toFixed(1)} Hz` : '外X', EFC.cyan, 'fscan'],
+        ['每屏', st.osc.atten === 4 && oscM.n > 0 ? `${oscM.n.toFixed(2)} 个` : '—', DFC.phosphor, 'n'],
+        ['状态', !st.osc.power ? '关机' : st.osc.warm < 1 ? '预热' : !oscM.internal ? '无信号' : oscM.noSeq ? '无扫描' : oscM.stable ? '稳定' : '滚动', !st.osc.power || !oscM.stable ? EFC.amber : EFC.green, 'st'],
+      ]
+      : sub === 2
+        ? [
+          ['每屏', `${st.scopeN} 个`, DFC.phosphor, 'n'],
+          ['X 输入', st.princX === 'saw' ? '锯齿' : '正弦', EFC.cyan, 'xm'],
+          ['扫描周期', `${(1 / scanFreq(st.scopeN) * 1000).toFixed(1)} ms`, EFC.green, 'tp'],
+        ]
+        : (step === 0
+          ? [['Uₐ', `${(st.Ua / 1000).toFixed(2)} kV`, DFC.accel, 'ua'], ['U_d', '0 V', DFC.field, 'ud'], ['状态', '未偏转', DFC.beam, 'y']]
+          : step === 1
+            ? [['Uₐ', `${(st.Ua / 1000).toFixed(2)} kV`, DFC.accel, 'ua'], ['v₀', fmtSpeed(v0Of(st.Ua)), DFC.beam, 'v0'], ['t₁', `${(r1.t1 * 1e9).toFixed(2)} ns`, EFC.cyan, 't1']]
+            : step === 2
+              ? [['U_d', `${st.Ud} V`, DFC.field, 'ud'], ['y₁', fmtMm(r1.y1mm), DFC.phosphor, 'y1'], ['屏上 Y', fmtMm(r1.Ymm), DFC.phosphor, 'y']]
+              : [['f信号', `${DF.F_SIGNAL} Hz`, DFC.field, 'fs'], ['f扫描', `${scanFreq(st.scopeN).toFixed(1)} Hz`, DFC.beam, 'fscan'], ['每屏', `${st.scopeN} 个周期`, DFC.phosphor, 'n']])
 
-  const ctrlRow = tab === 1
+  function oscPatch(fn) {
+    fn(S.current.osc)
+    lastKey.current = ''
+    bump((v) => v + 1)
+  }
+
+  const ctrlRow = tab === 2
     ? (
-      <div style={styles.ctrlRow}>
-        {step === 3 && (
-          <>
-            {[1, 2, 3].map((n) => (
-              <button key={n} type="button" data-ctrl="n" data-n={n} style={{ ...styles.ctrlBtn, ...(st.scopeN === n ? styles.ctrlOn : null) }} onClick={() => setScope(n)}>
-                {`每屏 ${n} 个`}
-              </button>
-            ))}
-            <span style={styles.hintInline}>扫描周期 = {st.scopeN} × 信号周期 ⇒ 屏上 {st.scopeN} 个波形</span>
-          </>
-        )}
-        {step !== 3 && <span style={styles.hintInline}>{step === 2 ? `U_d 固定在 ${DF.UD_DEFAULT} V；到 Tab2 可自己调到 ±${DF.UD_MAX} V` : '点右边橙色按钮，看这一步的分步演示'}</span>}
-      </div>
-    )
-    : (
       <div style={styles.ctrlRow}>
         <button type="button" data-act="toggle" style={{ ...styles.ctrlBtn, ...styles.ctrlGo }} onClick={toggleSwitch}>
           {st.closed ? '断开开关' : '合闸'}
@@ -911,8 +1108,64 @@ export default function ElectricFieldDeflectionScene() {
         <button type="button" data-act="clear" style={styles.ctrlBtn} onClick={clearRecords}>清空</button>
       </div>
     )
+    : sub === 1
+      ? (
+        <div style={styles.ctrlRow}>
+          <button type="button" data-act="osc-power" style={styles.ctrlBtn} onClick={() => oscPatch((o) => { o.power = !o.power; o.warm = 0 })}>
+            {st.osc.power ? '关电源' : '开电源'}
+          </button>
+          <button type="button" data-act="atten" style={styles.ctrlBtn} onClick={() => oscPatch((o) => { o.atten = (o.atten + 1) % ATTEN_LABELS.length })}>
+            衰减 {ATTEN_LABELS[st.osc.atten]} →
+          </button>
+          <button type="button" data-act="scan" style={styles.ctrlBtn} onClick={() => oscPatch((o) => { o.scan = (o.scan + 1) % SCAN_LABELS.length })}>
+            扫描 {SCAN_LABELS[st.osc.scan]} →
+          </button>
+          <button type="button" data-act="acdc" style={styles.ctrlBtn} onClick={() => oscPatch((o) => { o.acdc = o.acdc === 'DC' ? 'AC' : 'DC' })}>
+            耦合 {st.osc.acdc}
+          </button>
+        </div>
+      )
+      : sub === 2
+        ? (
+          <div style={styles.ctrlRow}>
+            {[1, 2, 3].map((n) => (
+              <button key={n} type="button" data-ctrl="n" data-n={n} style={{ ...styles.ctrlBtn, ...(st.scopeN === n ? styles.ctrlOn : null) }} onClick={() => setScope(n)}>
+                {`每屏 ${n} 个`}
+              </button>
+            ))}
+            <button type="button" data-act="xmode" style={{ ...styles.ctrlBtn, ...(st.princX === 'sin' ? styles.ctrlOn : null) }} onClick={() => { S.current.princX = st.princX === 'saw' ? 'sin' : 'saw'; lastKey.current = ''; bump((v) => v + 1) }}>
+              X 用{st.princX === 'saw' ? '正弦' : '锯齿'}
+            </button>
+          </div>
+        )
+        : (
+          <div style={styles.ctrlRow}>
+            {step === 3 && (
+              <>
+                {[1, 2, 3].map((n) => (
+                  <button key={n} type="button" data-ctrl="n" data-n={n} style={{ ...styles.ctrlBtn, ...(st.scopeN === n ? styles.ctrlOn : null) }} onClick={() => setScope(n)}>
+                    {`每屏 ${n} 个`}
+                  </button>
+                ))}
+                <span style={styles.hintInline}>扫描周期 = {st.scopeN} × 信号周期 ⇒ 屏上 {st.scopeN} 个波形</span>
+              </>
+            )}
+            {step !== 3 && <span style={styles.hintInline}>{step === 2 ? `U_d 固定在 ${DF.UD_DEFAULT} V；到 Tab2 可自己调到 ±${DF.UD_MAX} V` : '点右边橙色按钮，看这一步的分步演示'}</span>}
+          </div>
+        )
 
-  const primaryLabel = !st.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : '正在演示：看左边画布…'
+  const primaryLabel = tab === 2
+    ? '▶ 演示'
+    : sub === 1
+      ? (st.osc.power && st.osc.atten === 4 ? '↺ 复位到开机前' : '▶ 按 8 步指南开机')
+      : sub === 2
+        ? '▶ 再看一遍扫描'
+        : (!st.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : '正在演示：看左边画布…')
+
+  const subSteps = sub === 0 ? LESSON.steps[step] : sub === 1 ? LESSON_OSC.steps : LESSON_PRINC.steps
+  const subNotes = sub === 0 ? LESSON.notes[step] : sub === 1 ? LESSON_OSC.notes : LESSON_PRINC.notes
+  const subConcl = sub === 0 ? LESSON.conclusion[step] : sub === 1 ? LESSON_OSC.conclusion : LESSON_PRINC.conclusion
+  const subCanvasNote = sub === 0 ? STEP_CANVAS[step] : sub === 1 ? LESSON_OSC.canvas : LESSON_PRINC.canvas
 
   const stageBtns = ['① 组装', '② 通电调 Uₐ', '③ 加 U_d 读 Y']
 
@@ -922,7 +1175,17 @@ export default function ElectricFieldDeflectionScene() {
         <div style={styles.mainCol}>
           <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
             <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-              {compact && (
+              <div style={styles.subRow}>
+                {SUB_TABS.map((s) => (
+                  <button key={s.k} type="button" data-sub={s.k} style={{ ...styles.subBtn, ...(sub === s.k ? styles.subOn : null) }} onClick={() => chooseSub(s.k)}>
+                    {compact ? s.short : s.full}
+                  </button>
+                ))}
+                <span style={styles.subHint}>
+                  {sub === 0 ? '四步：认识 → 加速 → 偏转 → 示波器' : sub === 1 ? '拖旋钮 / 点档位，屏上即时变化' : 'n = 每屏周期数，X 可换正弦'}
+                </span>
+              </div>
+              {compact && sub === 0 && (
                 <div className="sh-step-rail" style={styles.railRow}>
                   {STEPS.map((item, i) => (
                     <button key={item.short} type="button" data-step={i} style={{ ...styles.railBtn, ...(i === step ? styles.railOn : null) }} onClick={() => chooseStep(i)}>
@@ -937,10 +1200,11 @@ export default function ElectricFieldDeflectionScene() {
               <div style={styles.canvasWrap}>
                 <canvas
                   ref={canvasRef}
-                  style={styles.canvasAbs}
+                  style={{ ...styles.canvasAbs, touchAction: sub === 1 ? 'none' : 'auto' }}
+                  data-sub={sub}
                   data-step={step}
                   data-t={st.t.toFixed(2)}
-                  data-done={done ? '1' : '0'}
+                  data-done={sub === 0 && done ? '1' : '0'}
                   data-run={st.run ? '1' : '0'}
                   data-ua={st.Ua}
                   data-ud={step <= 1 ? 0 : st.Ud}
@@ -949,6 +1213,23 @@ export default function ElectricFieldDeflectionScene() {
                   data-y={r1.Ymm.toFixed(3)}
                   data-n={st.scopeN}
                   data-fscan={scanFreq(st.scopeN).toFixed(3)}
+                  data-osc-power={st.osc.power ? '1' : '0'}
+                  data-osc-atten={st.osc.atten}
+                  data-osc-scan={st.osc.scan}
+                  data-osc-fine={st.osc.fine.toFixed(2)}
+                  data-osc-fs={oscM.fScan.toFixed(2)}
+                  data-osc-n={oscM.n.toFixed(3)}
+                  data-osc-stable={oscM.stable ? '1' : '0'}
+                  data-osc-guide={oscCur}
+                  data-bright={st.osc.bright.toFixed(2)}
+                  data-focus={st.osc.focus.toFixed(2)}
+                  data-acdc={st.osc.acdc}
+                  data-xmode={st.princX}
+                  onPointerDown={t1Down}
+                  onPointerMove={t1Move}
+                  onPointerUp={t1Up}
+                  onPointerCancel={t1Up}
+                  onPointerLeave={t1Up}
                 />
               </div>
             </div>
@@ -963,7 +1244,7 @@ export default function ElectricFieldDeflectionScene() {
                   {!compact && <span style={styles.badge}>电学 · 实验课</span>}
                 </div>
 
-                {!compact && (
+                {!compact && sub === 0 && (
                   <div style={styles.stepRow}>
                     {STEPS.map((item, i) => (
                       <button key={item.short} type="button" data-step-btn={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
@@ -989,22 +1270,22 @@ export default function ElectricFieldDeflectionScene() {
                   ))}
                 </div>
 
-                <div style={styles.canvasNote}>{STEP_CANVAS[step]}</div>
+                <div style={styles.canvasNote}>{subCanvasNote}</div>
 
                 <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
                 <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
                 <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
                 <Section title="操作步骤" color="#2E7D32">
                   <ol style={styles.ol}>
-                    {LESSON.steps[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+                    {subSteps.map((line, i) => <li key={i}><RichText text={line} /></li>)}
                   </ol>
                 </Section>
                 <Section title="注意事项" color="#C62828">
                   <ul style={styles.ul}>
-                    {LESSON.notes[step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+                    {subNotes.map((line, i) => <li key={i}><RichText text={line} /></li>)}
                   </ul>
                 </Section>
-                <Section title="实验结论" color="#E65100"><div><RichText text={LESSON.conclusion[step]} /></div></Section>
+                <Section title="实验结论" color="#E65100"><div><RichText text={subConcl} /></div></Section>
               </div>
             </aside>
           </div>
@@ -1241,6 +1522,11 @@ const styles = {
   sideStack: { flex: '1 1 54%', maxWidth: 'none', width: '100%' },
   sideScroll: { overflowY: 'auto', padding: '10px 12px 14px', minHeight: 0 },
   railRow: { display: 'flex', gap: 6, padding: '4px 2px 6px', overflowX: 'auto', flexShrink: 0 },
+  /* Tab1 三个子项（老版三栏）：演示区顶部一行，不与文字栏抢位 */
+  subRow: { display: 'flex', alignItems: 'center', gap: 5, padding: '3px 2px 6px', overflowX: 'auto', flexShrink: 0 },
+  subBtn: { flex: '0 0 auto', background: 'rgba(16,28,44,0.92)', color: '#9FB6CC', border: '1px solid rgba(120,170,215,0.34)', borderRadius: 13, padding: '4px 10px', fontSize: 11.6, fontWeight: 800, whiteSpace: 'nowrap', cursor: 'pointer' },
+  subOn: { background: 'linear-gradient(180deg,#1E88E5,#1565C0)', color: '#fff', borderColor: '#64B5F6' },
+  subHint: { marginLeft: 'auto', flex: '0 0 auto', color: 'rgba(214,232,250,0.90)', fontSize: 10.4, fontWeight: 700, whiteSpace: 'nowrap' },
   railBtn: { flex: '0 0 auto', background: '#fff', color: '#455A64', border: '1px solid #cfd8dc', borderRadius: 14, padding: '4px 9px', fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap' },
   railOn: { background: '#0D47A1', color: '#fff', borderColor: '#0D47A1' },
   railGo: { background: '#2E7D32', color: '#fff', borderColor: '#2E7D32' },
