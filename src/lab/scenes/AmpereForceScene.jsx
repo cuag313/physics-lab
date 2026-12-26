@@ -92,15 +92,21 @@ const GEO_DESK = {
   rc: { x: 620, y: 618, w: 360, h: 132 },
   fs: 1,
 }
-/* 紧凑板（手机横屏）：器材台 300×380 在左，卡片两列在右 */
-const GEO_COMPACT = {
-  bench: { x: 0, y: 0, w: 300, h: 380 },
-  rd: { x: 306, y: 6, w: 340, h: 104 },
-  tb: { x: 306, y: 116, w: 340, h: 156 },
-  btns: { x: 306, y: 278, w: 340, h: 92 },
-  ch: { x: 654, y: 6, w: 340, h: 250 },
-  rc: { x: 654, y: 262, w: 340, h: 110 },
-  fs: 1.15,
+/* 紧凑板（手机横屏）：器材台固定 300×380 在左，右侧两列卡片；板宽随画布宽高比自适应，
+   这样 844 宽与 667 窄屏都能按「高度铺满」缩放，不会因为板定死 1000 宽而整幅缩小 */
+const COMPACT_BENCH_W = 300
+const compactGeo = (BW) => {
+  const cw = (BW - COMPACT_BENCH_W - 6 - 12) / 2
+  const x2 = COMPACT_BENCH_W + 6 + cw + 12
+  return {
+    bench: { x: 0, y: 0, w: COMPACT_BENCH_W, h: 380 },
+    rd: { x: COMPACT_BENCH_W + 6, y: 6, w: cw, h: 104 },
+    tb: { x: COMPACT_BENCH_W + 6, y: 116, w: cw, h: 156 },
+    btns: { x: COMPACT_BENCH_W + 6, y: 278, w: cw, h: 92 },
+    ch: { x: x2, y: 6, w: cw, h: 250 },
+    rc: { x: x2, y: 262, w: cw, h: 110 },
+    fs: 1.15,
+  }
 }
 
 export default function AmpereForceScene() {
@@ -154,13 +160,17 @@ export default function AmpereForceScene() {
     }
     // 之前这里给手机让了 86 px 的「工具栏遮挡」，实测工具栏在画布上方、并不重叠，纯属浪费高度
     const vh = compact ? BOARD_H_COMPACT : BOARD_H
-    const ss = Math.max(0.3, Math.min(1.32, Math.min(stage.w / BOARD_W, stage.h / vh)))
-    const dw = BOARD_W * ss
+    // 紧凑档板宽随画布宽高比走（窄屏不再被固定 1000 宽拖成 0.6 倍），上下限保证卡片列宽不至于挤成一团
+    const vw = compact
+      ? Math.round(Math.max(780, Math.min(1040, (vh * stage.w) / stage.h)))
+      : BOARD_W
+    const ss = Math.max(0.3, Math.min(1.32, Math.min(stage.w / vw, stage.h / vh)))
+    const dw = vw * ss
     const dh = vh * ss
     const ox = stage.x + (stage.w - dw) / 2
     const oy = stage.y + (stage.h - dh) / 2
     return {
-      compact, panel, stage, s: ss, ox, oy, vh,
+      compact, panel, stage, s: ss, ox, oy, vw, vh,
       X: (v) => ox + v * ss,
       Y: (v) => oy + v * ss,
       R: (x, y, w, h) => ({ x: ox + x * ss, y: oy + y * ss, w: w * ss, h: h * ss }),
@@ -413,7 +423,7 @@ export default function AmpereForceScene() {
     const s = S.current
     const k = lay.s
     const m = measure(s)
-    const G = lay.compact ? GEO_COMPACT : GEO_DESK
+    const G = lay.compact ? compactGeo(lay.vw) : GEO_DESK
     const fs = (v) => v * G.fs
 
     ctx.save()
@@ -466,7 +476,23 @@ export default function AmpereForceScene() {
       })
     }
     /* ---------- 读数卡 ---------- */
+    /* 文字按卡片实际宽度自适应：紧凑档窄屏时省掉尾巴、缩一档字号，绝不让字出框 */
+    const estW = (str, size) => {
+      let w = 0
+      for (const c of str) w += c.charCodeAt(0) < 0x2000 ? size * 0.56 : size * 1.0
+      return w
+    }
+    const fitTxt = (str, maxW, size) => {
+      if (estW(str, size) <= maxW) return str
+      let out = ''
+      for (const c of str) {
+        if (estW(`${out}${c}…`, size) > maxW) break
+        out += c
+      }
+      return `${out}…`
+    }
     const rd = G.rd
+    const rdInner = rd.w - 28
     softCard(ctx, rd.x, rd.y, rd.w, rd.h, '#FFFFFF', '#DFE7EC')
     T(ctx, '⚡ 当前读数', rd.x + 14, rd.y + 20, { size: fs(11), bold: true, color: '#25313A' })
     if (lay.compact) {
@@ -480,17 +506,22 @@ export default function AmpereForceScene() {
     T(ctx, `m = ${m.reading.toFixed(2)} g`, rd.x + 14, rd.y + 54, {
       size: fs(14), color: '#1E6B3B', bold: true, mono: true,
     })
-    T(ctx, s.tare ? `F = mg = ${(m.m / 1000 * GRAV).toFixed(4)} N` : 'F = mg（先置零）', rd.x + 180, rd.y + 54, {
-      size: fs(s.tare ? 11 : 9.6), color: s.tare ? '#C2410C' : '#8A959C', bold: true, mono: true,
+    const fTxt = s.tare ? `F = mg = ${(m.m / 1000 * GRAV).toFixed(4)} N` : 'F = mg（先置零）'
+    const fSize = fs(s.tare ? 11 : 9.6)
+    T(ctx, fTxt, rd.x + rd.w * 0.5, rd.y + 54, {
+      size: estW(fTxt, fSize) > rd.w * 0.5 - 24 ? Math.max(fs(8.6), (fSize * (rd.w * 0.5 - 24)) / estW(fTxt, fSize)) : fSize,
+      color: s.tare ? '#C2410C' : '#8A959C', bold: true, mono: true,
     })
-    T(ctx, `I = ${s.I.toFixed(2)} A　l = ${LEN[s.lenIdx].cm} cm　α = ${Math.round(s.theta)}°　l sinα = ${(LEN[s.lenIdx].cm * Math.sin((s.theta * Math.PI) / 180)).toFixed(2)} cm`, rd.x + 14, rd.y + 80, {
+    const dimFull = `I = ${s.I.toFixed(2)} A　l = ${LEN[s.lenIdx].cm} cm　α = ${Math.round(s.theta)}°　l sinα = ${(LEN[s.lenIdx].cm * Math.sin((s.theta * Math.PI) / 180)).toFixed(2)} cm`
+    const dimShort = `I = ${s.I.toFixed(2)} A　l = ${LEN[s.lenIdx].cm} cm　α = ${Math.round(s.theta)}°`
+    T(ctx, estW(dimFull, fs(8.8)) <= rdInner ? dimFull : dimShort, rd.x + 14, rd.y + 80, {
       size: fs(8.8), color: '#4B5A66', mono: true,
     })
     // 手机：底部一行改成操作提示（没地方再放独立提示条）
-    const noteTxt = lay.compact && s.hintText
-      ? (s.hintText.length > 26 ? `${s.hintText.slice(0, 26)}…` : s.hintText)
+    const noteFull = lay.compact && s.hintText
+      ? s.hintText
       : (s.tare ? '读数即安培力对应的质量；画面宽度是投影 l·sinα' : '未置零：显示的是磁铁+支架自重 12.34 g')
-    T(ctx, noteTxt, rd.x + 14, rd.y + rd.h - 12, {
+    T(ctx, fitTxt(noteFull, rdInner, fs(8.4)), rd.x + 14, rd.y + rd.h - 12, {
       size: fs(8.4), color: lay.compact && s.hintText ? '#B9772E' : (s.tare ? '#6B7A83' : '#B3261E'),
     })
 
@@ -498,7 +529,8 @@ export default function AmpereForceScene() {
     const ch = G.ch
     softCard(ctx, ch.x, ch.y, ch.w, ch.h, '#FFFFFF', '#DFE7EC')
     T(ctx, '📈 m–x 图像（m 代表 F）', ch.x + 14, ch.y + 20, { size: fs(11), bold: true, color: '#25313A' })
-    T(ctx, '三个探究各画各的', ch.x + ch.w - 14, ch.y + 20, { size: fs(8.2), color: '#8A959C', align: 'right' })
+    // 紧凑档卡片窄，「三个探究各画各的」会挤到标题上，直接不画
+    if (!lay.compact) T(ctx, '三个探究各画各的', ch.x + ch.w - 14, ch.y + 20, { size: fs(8.2), color: '#8A959C', align: 'right' })
     const tabW = (ch.w - 42) / 3
     for (const key of Object.keys(MODES)) {
       const on = s.mode === key
@@ -539,7 +571,8 @@ export default function AmpereForceScene() {
     softCard(ctx, tb.x, tb.y, tb.w, tb.h, '#FFFFFF', '#DFE7EC')
     T(ctx, '📋 记录表', tb.x + 14, tb.y + 18, { size: fs(10.6), bold: true, color: '#25313A' })
     T(ctx, s.records.length > 5 ? `${s.records.length} 组 · 列最近 5` : `${s.records.length} 组`, tb.x + tb.w - 14, tb.y + 18, { size: fs(8.4), color: '#6B7A83', align: 'right' })
-    const cols = [tb.x + 16, tb.x + 92, tb.x + 152, tb.x + 214]
+    // 列位置按卡片宽度取比例（原来是绝对 16/92/152/214，窄卡片下会挤到「探究」列）
+    const cols = [tb.x + tb.w * 0.045, tb.x + tb.w * 0.255, tb.x + tb.w * 0.42, tb.x + tb.w * 0.60]
     const heads = ['I / A', 'l / cm', 'α / °', 'm / g']
     heads.forEach((h, i) => {
       T(ctx, h, cols[i], tb.y + 40, { size: fs(8.2), color: '#8A959C', bold: true })
