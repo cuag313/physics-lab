@@ -25,6 +25,7 @@ import {
 
 const W = 660   // 设计宽
 const H = 740   // 设计高
+const RH_OHM = 20   // 滑变全阻值（与 emfModel.RHEO.max 一致，台面标注也写这个数）
 
 /* 器材框（设计坐标） */
 const BOX = {
@@ -169,7 +170,17 @@ export function drawEmfBench(ctx, c, st, k, o = {}) {
   const pa = clamp(o.pa ?? (st.closed ? st.I / 0.6 : 0), -0.02, 1.06)
   drawBatteryArt(ctx, bx(BOX.bat), k)
   drawSwitchArt(ctx, bx(BOX.sw), !!st.closed)
-  drawRheostatArt(ctx, { rh: bx(BOX.rh), d: u, ratio: st.ratio }, st.ratio, !!st.closed)
+  /* 滑变是限流接法：B 柱（线圈右端）进、滑片 D 出 → 通电流的是「滑片 → 右端」那一段，
+     没接到线圈左端（A 柱空着），所以左段绝不能着金色。滑片位置与高亮段同源：
+     用实际接入电阻 R 反推，接入 R 占 20 Ω 的几分之几，高亮段就占线圈的几分之几
+     （R 最小 5 Ω，即滑片最多推到线圈 3/4 处，与场景里的拖动热区口径一致）。 */
+  const rhB = bx(BOX.rh)
+  const coilXL = rhB.x + (DEV.rh.coil[0] / DEV.rh.w) * rhB.w
+  const coilXR = rhB.x + (DEV.rh.coil[1] / DEV.rh.w) * rhB.w
+  drawRheostatArt(ctx, { rh: rhB, ratio: st.ratio }, st.ratio, !!st.closed, {
+    span: 'right',
+    wiperX: coilXL + (1 - clamp((st.R ?? RH_OHM) / RH_OHM, 0, 1)) * (coilXR - coilXL),
+  })
   drawMeter(ctx, bx(BOX.a), 'a', pa)
   drawMeter(ctx, bx(BOX.v), 'v', pv)
 

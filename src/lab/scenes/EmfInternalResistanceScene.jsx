@@ -501,7 +501,9 @@ export default function EmfInternalResistanceScene() {
     )
 
     // 滑片：先热区（覆盖在滑动变阻器上方）
-    const BODY = { x0: 326, w: 228 }
+    /* 滑片可动区间 = 线圈左端 → 3/4 处（20 Ω 的滑变要留 5 Ω 不可短接），
+       与 emfBenchPhoto 里 wiperX 的反推口径完全一致：手指拖到哪儿滑片就停在哪儿，不会滞后 */
+    const BODY = { x0: 300 + (34 / 190) * 277, w: ((158 - 34) / 190) * 277 * 0.75 }
     const pxToRatio = (x) => {
       if (!Number.isFinite(x)) return s.ratio
       return clamp((((x - lay.ox) / k) - BODY.x0) / BODY.w, 0, 1)

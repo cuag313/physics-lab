@@ -303,17 +303,31 @@ function drawBulbArt(ctx, b, bright) {
   }
 }
 
-export function drawRheostatArt(ctx, L, ratio, live) {
+/**
+ * 滑动变阻器实拍件 + 矢量滑片 + 通电段暖调。
+ * @param {object} L  { rh: 像素框 }
+ * @param {number} ratio 滑片比 0..1（0 = 线圈左端，1 = 线圈右端）
+ * @param {boolean} live 是否通电
+ * @param {{span?:'left'|'right'|'all', wiperX?:number}} [o]
+ *   span    哪一段绕线通电流（通电段才上金黄）：
+ *           'left'  左端 → 滑片（A 端进、滑片出）
+ *           'right' 滑片 → 右端（限流接法 B 端进、滑片 D 出，实测「测量电源电动势和内阻」用这条）
+ *           'all'   整根（分压三端接法：A—B 整根并在电源两端，全程有电流）
+ *   wiperX  直接给滑片像素横坐标（按实际接入电阻反推时用，比 ratio 更准）
+ */
+export function drawRheostatArt(ctx, L, ratio, live, o = {}) {
   const b = L.rh
   const sx = b.w / DEV.rh.w
   const sy = b.h / DEV.rh.h
   photo(ctx, 'rh', b.x, b.y, b.w, b.h)
   // 通电段：瓷筒上的绕线着金黄（照片是灰金属色，用 multiply 压出暖调）
-  const x0 = b.x + DEV.rh.coil[0] * sx
-  const xw = wiperXOf(L, ratio)
+  const xl = b.x + DEV.rh.coil[0] * sx
+  const xr = b.x + DEV.rh.coil[1] * sx
+  const xw = o.wiperX != null ? o.wiperX : wiperXOf(L, ratio)
   if (live) {
-    const seg0 = Math.min(x0, xw)
-    const seg1 = Math.max(x0, xw)
+    const span = o.span || 'all'
+    const seg0 = span === 'right' ? Math.min(xw, xr) : xl
+    const seg1 = span === 'left' ? Math.max(xw, xl) : xr
     const y0 = b.y + 16.5 * sy
     const y1 = b.y + 50 * sy
     ctx.save()
@@ -747,7 +761,7 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
   drawMeter(ctx, L.v, 'v', o.vFrac ?? (s.closed ? calc.U / 3 : 0))
   drawMeter(ctx, L.a, 'a', o.aFrac ?? (s.closed ? calc.I / 0.6 : 0))
   drawSwitchArt(ctx, L.sw, s.closed)
-  drawRheostatArt(ctx, L, o.ratio ?? s.ratio, !!s.closed)
+  drawRheostatArt(ctx, L, o.ratio ?? s.ratio, !!s.closed, { span: 'all' })  // 分压三端：A—B 整根通电
   drawBatteryArt(ctx, L.bat, k)
 
   /* ── 导线（全部压在器材前面画：实物上这些线就是贴着台面、从器材前沿过去的）
