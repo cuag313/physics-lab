@@ -31,6 +31,7 @@ import RichText from '../ui/RichText'
 import { eventToCanvas } from '../utils/pointerPos'
 import { useStageLayout } from '../utils/stageLayout'
 import { drawWf, stepWf, WF_W } from './wfApplet'
+import AlternatingCurrentBench from './AlternatingCurrentBench'
 
 const FONT = '"PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif'
 const C = {
@@ -323,7 +324,7 @@ export default function AlternatingCurrentScene() {
     const now = performance.now()
     const dt = lastT.current ? Math.min(0.06, (now - lastT.current) / 1000) : 0
     lastT.current = now
-    if (s.tab === 2) stepWf(s.wf, dt, s.running)
+    if (s.tab === 1 && s.sub === 1) stepWf(s.wf, dt, s.running)
     if (s.running) { s.theta += 1.10 * s.speed * dt; s.t += dt }
     if (s.theta > TAU * 1000) s.theta -= TAU * 1000
   }
@@ -828,14 +829,12 @@ export default function AlternatingCurrentScene() {
     const A = layout(W, H)
     A.areas = cvs._clickAreas
 
-    /* 旧版三个栏原样作 Tab1 三个子项（0 交流电 / 1 发电机结构 / 2 中性面与波形） */
-    if (s.tab === 1) {
-      if (s.sub === 1) drawTab2(ctx, A, s)
-      else if (s.sub === 2) drawTab3(ctx, A, s)
-      else drawTab1(ctx, A, s)
-    } else {
-      drawTab2(ctx, A, s)
-    }
+    /* 旧版三个栏原样作 Tab1 三个子项（0 交流电 / 1 发电机结构 / 2 中性面与波形）；
+       Tab2 已换成 DOM 实物搭建台（AlternatingCurrentBench），canvas 隐藏，这里不再绘制 */
+    if (s.tab === 2) return
+    if (s.sub === 1) drawTab2(ctx, A, s)
+    else if (s.sub === 2) drawTab3(ctx, A, s)
+    else drawTab1(ctx, A, s)
 
     /* 右栏知识卡 */
     if (A.panel) {
@@ -1035,7 +1034,7 @@ const lesson = LESSON_SUB[sub]
           </span>
         </>
       ) : null}
-      desc={<span>{lesson.canvas}</span>}
+      desc={<span>{tab === 2 ? '拖器材进桌面 → 接线柱连线 → 摇飞轮，读四要素' : lesson.canvas}</span>}
     >
       <div
         style={{
@@ -1061,7 +1060,9 @@ const lesson = LESSON_SUB[sub]
               {!compact && <span style={styles.subHint}>{SUBS[sub].hint}</span>}
             </div>
           )}
-          <div style={styles.canvasWrap}>
+          {/* Tab2 新台：NB 风格 1:1 实物搭建台（拖器材 + 接柱 + 摇飞轮 + 四要素读数） */}
+          {tab === 2 && <AlternatingCurrentBench compact={compact} />}
+          <div style={{ ...styles.canvasWrap, display: tab === 2 ? 'none' : 'block' }}>
             <canvas
               ref={canvasRef}
               style={styles.canvas}
@@ -1083,7 +1084,7 @@ const lesson = LESSON_SUB[sub]
               ref={panelRef}
               style={{
                 ...styles.wfPanel,
-                display: (tab === 2 || (tab === 1 && sub === 1)) ? 'block' : 'none',
+                display: (tab === 1 && sub === 1) ? 'block' : 'none',
               }}
             >
               <div style={{ position: 'absolute', top: 20 }}>

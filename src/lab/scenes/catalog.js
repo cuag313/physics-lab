@@ -1109,7 +1109,8 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'alternatingCurrent',
     name: '交流电的产生与描述',
-    description: '线圈在匀强磁场中匀速转动产生正弦交流电，理解中性面、峰值与有效值',
+    objective: '看方向怎么变、波形怎么画',
+    description: 'Tab1 三子项：什么算交流电（波形四联对照）→ 发电机结构与中性面（W.Fendt 原版动态模型）→ θ–Φ–ε 三行对比；Tab2 拖一台手摇发电机接灯泡与电流计，摇起来读 f、T、峰值与有效值',
     category: 'electric',
     subCategory: '高中电磁学',
     difficulty: 3,
