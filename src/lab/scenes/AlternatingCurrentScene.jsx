@@ -272,7 +272,11 @@ export default function AlternatingCurrentScene() {
     /* ?ac=1|2|3 选 Tab1 的第几个子项，?ac=4 直接进 Tab2 */
     return +(q.get('ac') || 1) >= 4 ? 2 : 1
   })
-  const [running, setRunningState] = useState(true)
+  const [running, setRunningState] = useState(() => {
+    if (typeof window === 'undefined') return true
+    const Q = new URLSearchParams(window.location.search)
+    return !(Q.has('pause') || Q.has('th'))
+  })
   const [speed, setSpeedState] = useState(1)
   const [sub, setSubState] = useState(() => {
     if (typeof window === 'undefined') return 0
@@ -860,12 +864,14 @@ export default function AlternatingCurrentScene() {
     const syncSize = () => {
       const w = cvs.clientWidth, h = cvs.clientHeight
       if (!w || !h) return false
+      /* 逻辑尺寸每次都写回：effect 每次重渲染都会新建 R2，若只在尺寸变化时赋值，
+         第二次之后 R2.W 恒为 0，render 会立刻 return → 动画冻在第一帧 */
+      R2.W = w; R2.H = h
       const dpr = Math.min(devicePixelRatio || 1, 2)
       const bw = Math.round(w * dpr), bh = Math.round(h * dpr)
       if (cvs.width !== bw || cvs.height !== bh) {
         cvs.width = bw; cvs.height = bh
         R2.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-        R2.W = w; R2.H = h
         return true
       }
       return false
