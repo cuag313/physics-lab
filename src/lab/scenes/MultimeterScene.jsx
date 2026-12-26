@@ -4,12 +4,10 @@ import SceneShell from '../ui/SceneShell'
 import InfoDock from '../ui/InfoDock'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
 import { rr, T, chip, softCard, hexA, clamp } from './labArtKit'
-import { MM_RANGES, RANGE_BY_ID, drawMultimeter, drawProbeLead } from './multimeterArt'
 import {
-  KEYS, SLOT, NAMES, DESC, benchGeom, benchCM, drawBenchTop, drawBatt, drawBulbStation,
-  drawDiodeStation, drawRBoard, drawBrk, drawMM, drawShortPad, drawLampWires, drawSlotGhost,
-  drawBenchChrome, drawSpace, drawSwitch, swSolid, REST,
-} from './multimeterBench'
+  MM_RANGES, RANGE_BY_ID, drawMultimeter, drawProbeLead,
+  drawResistorBoard, drawDiodeBoard, drawBulbBoard, drawProbeDock,
+} from './multimeterArt'
 
 /**
  * MultimeterScene — ⚡ 练习使用多用电表
@@ -149,19 +147,6 @@ export default function MultimeterScene() {
     hintAt: 0,
   })
 
-  /* Tab2 的台面状态：装配了哪几件、正在拖哪件、电流小点相位 */
-  const T2 = useRef({
-    inst: { mm: false, batt: false, sw: false, brk: false, bulb: false, r1: false, r2: false, diode: false },
-    drag: null,
-    phase: 0,
-    msg: '',
-  })
-  const dragInfo = useRef(null)
-  const lastDrop = useRef(0)
-  const [dragUI, setDragUI] = useState(null)
-  const [, setBenchTick] = useState(0)
-  const bump = useCallback(() => setBenchTick((n) => n + 1), [])
-
   const layout = useCallback((W, H) => {
     const compact = W < 1000 || H < 540
     const RAIL = 44
@@ -192,13 +177,9 @@ export default function MultimeterScene() {
    * ================================================================ */
   function circuit() {
     const s = S.current
-    const inst = T2.current.inst
-    /* 实物台：电源、开关、断口、灯泡四件装齐才算回路成形 */
-    const lampReady = inst.batt && inst.sw && inst.brk && inst.bulb
     const meterSeries = !s.jumperClosed
       && s.probes.red.target === 'brk1' && s.probes.black.target === 'brk2'
     let I = 0
-    if (!lampReady) return { I: 0, potL: 0, potB1: 0, potB2: 0, meterSeries, lampReady }
     if (s.switchClosed) {
       if (s.jumperClosed) I = CIRCUIT.E / (CIRCUIT.Rb + CIRCUIT.r)
       else if (meterSeries) I = CIRCUIT.E / (CIRCUIT.Rb + CIRCUIT.r + CIRCUIT.Rm)
@@ -277,10 +258,6 @@ export default function MultimeterScene() {
     }
 
     const circ = circuit()
-    if (range.kind !== 'ohm' && !circ.lampReady) {
-      out.hint = '灯泡回路还没装齐：电源、开关、断口、灯泡四件都要先装到台面上'
-      return out
-    }
     if (range.kind === 'ohm') {
       const R = resistanceBetween(a, b)
       if (Number.isNaN(R)) {
@@ -450,37 +427,25 @@ export default function MultimeterScene() {
     const ctx = R.ctx
     const { W, H } = R
     if (!W || !H) return
-    R.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
     ctx.clearRect(0, 0, W, H)
+    const bg = ctx.createLinearGradient(0, 0, W * 0.3, H)
+    bg.addColorStop(0, '#F7FAF6')
+    bg.addColorStop(0.55, '#EEF3ED')
+    bg.addColorStop(1, '#E6EDE5')
+    ctx.fillStyle = bg
+    ctx.fillRect(0, 0, W, H)
+    const glow = ctx.createRadialGradient(W * 0.28, H * 0.34, 20, W * 0.28, H * 0.34, Math.max(W, H) * 0.75)
+    glow.addColorStop(0, 'rgba(255,255,255,0.65)')
+    glow.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, W, H)
 
     R._hits = []
     R._targets = {}
     R._cardBox = null
-
-    if (S.current.tab === 1) {
-      const bg = ctx.createLinearGradient(0, 0, W * 0.3, H)
-      bg.addColorStop(0, '#F7FAF6')
-      bg.addColorStop(0.55, '#EEF3ED')
-      bg.addColorStop(1, '#E6EDE5')
-      ctx.fillStyle = bg
-      ctx.fillRect(0, 0, W, H)
-      const glow = ctx.createRadialGradient(W * 0.28, H * 0.34, 20, W * 0.28, H * 0.34, Math.max(W, H) * 0.75)
-      glow.addColorStop(0, 'rgba(255,255,255,0.65)')
-      glow.addColorStop(1, 'rgba(255,255,255,0)')
-      ctx.fillStyle = glow
-      ctx.fillRect(0, 0, W, H)
-      renderLearn(ctx, R, layout(W, H))
-    } else {
-      /* Tab2 走暗场 + 居中虚拟坐标（与电表改装／自感／偏转同一套台面坐标） */
-      const { L } = benchGeom(W, H)
-      ctx.save()
-      ctx.setTransform(devicePixelRatio * L.k, 0, 0, devicePixelRatio * L.k, (devicePixelRatio * W) / 2, (devicePixelRatio * H) / 2)
-      R._bench = { L, W, H }
-      renderPractice(ctx, R, W, H, L)
-      ctx.restore()
-      R._bench = null
-      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-    }
+    const lay = layout(W, H)
+    if (S.current.tab === 1) renderLearn(ctx, R, lay)
+    else renderPractice(ctx, R, lay)
     // 交互热区必须挂到 canvas 上，事件处理读的是 canvas._hits / _targets / _cardBox
     R.canvas._hits = R._hits
     R.canvas._targets = R._targets
@@ -636,206 +601,110 @@ export default function MultimeterScene() {
   /* ================================================================
    *  Tab 2：自己动手
    * ================================================================ */
-/* ================================================================
-   *  Tab 2：自己动手（1:1 实物台）
-   * ================================================================ */
-  function renderPractice(ctx, R, W, H, L) {
+  function renderPractice(ctx, R, lay) {
     const s = S.current
-    const t2 = T2.current
-    const inst = t2.inst
+    const k = lay.s
     const m = measure()
     const dec = decode(m)
     const circ = circuit()
     if (m.range && m.range.kind !== 'off' && (m.value !== 0 || m.frac !== 0)) s.seen.any = true
 
+    // 指针与旋钮缓动
     s.needle += (clamp(m.frac, -0.03, 1.05) - s.needle) * 0.17
     const targetAng = RANGE_BY_ID[s.range2].angle
     let d = targetAng - s.knob
     while (d > 180) d -= 360
     while (d < -180) d += 360
     s.knob += d * 0.2
-    t2.phase = (t2.phase + 0.012 + Math.min(0.02, (circ.I || 0) * 0.06)) % 1000
 
-    const { stage, g } = benchGeom(W, H)
-    const K = L.k
-    const toCss = (p) => ({ x: p.x * K + W / 2, y: p.y * K + H / 2 })
-    const toDraw = (p) => ({ x: (p.x - W / 2) / K, y: (p.y - H / 2) / K })
-    const compact = H < 430 || stage.h < 300
+    const spec = boardSpec(2, lay.compact)
+    const meter = lay.R(...spec.meter)
+    const geo = drawMultimeter(ctx, meter, {
+      rangeId: s.range2, frac: s.needle, mech: s.mech, zeroAdj: s.zeroAdj, callouts: false, knob: s.knob,
+    })
+    canvasRef.current._geo = geo
 
-    drawSpace(ctx, W, H)
-    drawBenchTop(ctx, g)
+    // 表笔架 / 短接片（先画，供表笔落点用）
+    const dock = lay.R(...spec.dock)
+    const dockGeo = drawProbeDock(ctx, dock, k)
 
-    /* ---------- 器材（一件落下立刻出实物） ---------- */
-    const S2 = {}
-    if (inst.batt) S2.batt = drawBatt(ctx, g, SLOT.batt, { caption: compact ? '' : '3 V 干电池组' })
-    if (inst.sw) {
-      S2.sw = swSolid(g, SLOT.sw)
-      drawSwitch(ctx, g, { closed: s.switchClosed, label: compact ? '' : '单刀开关', slot: SLOT.sw })
-    }
-    if (inst.brk) S2.brk = drawBrk(ctx, g, SLOT.brk, { closed: s.jumperClosed, caption: compact ? '' : '断口接线板（掀铜排串表）' })
-    if (inst.bulb) {
-      const lit = s.switchClosed && circ.I > 0.02 ? clamp(circ.I / 0.33, 0, 1) : 0
-      S2.bulb = drawBulbStation(ctx, g, SLOT.bulb, { lit, caption: compact ? '' : '小灯泡 2.5 V 0.3 A' })
-    }
-    if (inst.r1) S2.r1 = drawRBoard(ctx, g, SLOT.r1, { caption: compact ? '' : '定值电阻 R₁', value: '12 Ω', rings: ['棕', '红', '黑', '金'] })
-    if (inst.r2) S2.r2 = drawRBoard(ctx, g, SLOT.r2, { caption: compact ? '' : '定值电阻 R₂', value: '12 kΩ', rings: ['棕', '红', '黑', '橙'] })
-    if (inst.diode) S2.diode = drawDiodeStation(ctx, g, SLOT.diode, { caption: compact ? '' : '半导体二极管' })
-    const shortGeo = drawShortPad(ctx, g)
-
-    /* ---------- 多用电表（矢量 1:1） ---------- */
-    let mmGeo = null
-    if (inst.mm) {
-      mmGeo = drawMM(ctx, g, SLOT.mm, {
-        rangeId: s.range2, frac: s.needle, mech: s.mech, zeroAdj: s.zeroAdj, callouts: false, knob: s.knob,
-      })
-      R._geo = mmGeo
-      R._geoK = K
-      if (!compact) {
-        T(ctx, 'MF-47 指针式多用电表 15.5 × 10.5 cm', mmGeo.x + mmGeo.w / 2, mmGeo.y - Math.max(6, g.s * 0.5), {
-          size: Math.max(7, g.s * 0.52), color: hexA('#F3E6CE', 0.95), bold: true, align: 'center',
-        })
-      }
+    // 被测器材
+    const rb = lay.R(...spec.rb)
+    const db = lay.R(...spec.db)
+    const bb = lay.R(...spec.bb)
+    const rg = drawResistorBoard(ctx, rb, k, { hint: !lay.compact })
+    const dg = drawDiodeBoard(ctx, db, k)
+    const bg = drawBulbBoard(ctx, bb, k, {
+      jumperClosed: s.jumperClosed, closed: s.switchClosed,
+      lit: s.switchClosed ? (s.jumperClosed || circ.meterSeries ? 0.85 : 0) : 0,
+      caption: !lay.compact,
+    })
+    // 灯亮提示
+    if (s.switchClosed && circ.I > 0.05) {
+      T(ctx, `回路电流 ${(circ.I * 1000).toFixed(0)} mA · 灯两端 ${(circ.I * CIRCUIT.Rb).toFixed(2)} V`,
+        bb.x + 14 * k, bb.y + bb.h - (lay.compact ? 30 : 14) * k, { size: Math.round(9.5 * k), color: '#15803D', bold: true })
     }
 
-    /* ---------- 表笔落点登记：只认器材实体的柱位 ---------- */
-    const TGT = {}
-    if (S2.r1) { TGT.r1a = S2.r1.a; TGT.r1b = S2.r1.b }
-    if (S2.r2) { TGT.r2a = S2.r2.a; TGT.r2b = S2.r2.b }
-    if (S2.diode) { TGT.da = S2.diode.da; TGT.dk = S2.diode.dk }
-    if (S2.bulb) { TGT.bulbL = S2.bulb.L; TGT.bulbR = S2.bulb.R }
-    if (S2.brk) { TGT.brk1 = S2.brk.l; TGT.brk2 = S2.brk.r }
-    TGT.short = shortGeo.pad
+    // 汇总目标点
+    const targets = {
+      ...rg.posts, ...dg.posts, ...bg.posts,
+      short: { x: dockGeo.pad.x, y: dockGeo.pad.y, r: dockGeo.pad.r },
+    }
+    R._targets = targets
 
-    /* ---------- 导线（器材之后画，压在器材上） ---------- */
-    const flowOn = s.switchClosed && circ.I > 0.01 ? clamp(circ.I / 0.33, 0.3, 1) : 0
-    drawLampWires(ctx, g, S2, { on: flowOn, phase: t2.phase })
-
-    /* ---------- 表笔 ---------- */
+    // 表笔位置
     const tips = {}
-    if (mmGeo) {
-      for (const which of ['red', 'black']) {
-        const pr = s.probes[which]
-        let tp
-        if (pr.target === 'short') {
-          const off = (which === 'red' ? -1 : 1) * shortGeo.pad.r * 0.55
-          tp = { x: shortGeo.pad.x + off, y: shortGeo.pad.y }
-        } else if (pr.target && TGT[pr.target]) {
-          tp = { x: TGT[pr.target].x, y: TGT[pr.target].y - g.s * 0.12 }
-        } else if (pr.free) {
-          tp = toDraw(pr.free)
-        } else {
-          const rp = which === 'red' ? REST.red : REST.black
-          tp = { x: g.X(rp.x), y: g.Y(rp.y) }
-        }
-        tips[which] = tp
+    for (const which of ['red', 'black']) {
+      const pr = s.probes[which]
+      if (pr.target === 'short') {
+        // 两支笔分开一点，避免笔身叠在一起盖住短接片
+        const off = (which === 'red' ? -1 : 1) * dockGeo.pad.r * 0.62
+        tips[which] = { x: targets.short.x + off, y: targets.short.y }
+      } else if (pr.target && targets[pr.target]) {
+        tips[which] = { x: targets[pr.target].x, y: targets[pr.target].y }
+      } else if (pr.free) {
+        tips[which] = pr.free
+      } else {
+        tips[which] = which === 'red'
+          ? { x: dockGeo.rest[0].x, y: dockGeo.rest[0].y }
+          : { x: dockGeo.rest[1].x, y: dockGeo.rest[1].y }
       }
-      const pk = g.s / 4.4
-      drawProbeLead(ctx, mmGeo.jacks.pos, tips.red, '#C62828', pk, { part: 'wire' })
-      drawProbeLead(ctx, mmGeo.jacks.com, tips.black, '#16181A', pk, { part: 'wire' })
-      drawProbeLead(ctx, mmGeo.jacks.pos, tips.red, '#C62828', pk, { part: 'body', snap: !!s.probes.red.target })
-      drawProbeLead(ctx, mmGeo.jacks.com, tips.black, '#16181A', pk, { part: 'body', snap: !!s.probes.black.target })
+    }
+    // 导线先画（读数卡后画会压住横穿的线）
+    drawProbeLead(ctx, geo.jacks.pos, tips.red, '#C62828', k, { part: 'wire' })
+    drawProbeLead(ctx, geo.jacks.com, tips.black, '#16181A', k, { part: 'wire' })
+
+    // 读数卡
+    const rd = lay.R(...spec.readout)
+    drawReadout(ctx, rd, k, m, dec, circ)
+
+    // 表笔柄 / 金属尖压在最上层
+    drawProbeLead(ctx, geo.jacks.pos, tips.red, '#C62828', k, { part: 'body', snap: !!s.probes.red.target })
+    drawProbeLead(ctx, geo.jacks.com, tips.black, '#16181A', k, { part: 'body', snap: !!s.probes.black.target })
+
+    // 拖拽中的提示
+    if (s.drag && s.drag.type === 'tip') {
+      T(ctx, '松手落在接线柱上即接通（同一元件两柱测电阻/电压）', tips.red.x + 16 * k, tips.red.y - 18 * k, {
+        size: Math.round(9 * k), color: '#1565C0', bold: true,
+      })
     }
 
-    /* ---------- 虚框（还没装的器材） ---------- */
-    for (const key of KEYS) {
-      if (inst[key]) continue
-      drawSlotGhost(ctx, g, key, { hot: !!(t2.drag && t2.drag.key === key) })
+    // 交互热区：表笔优先
+    for (const which of ['red', 'black']) {
+      R._hits.unshift({
+        x: tips[which].x - 22 * k, y: tips[which].y - 22 * k, w: 44 * k, h: 44 * k,
+        cursor: 'grab',
+        onClick: () => { s.drag = { type: 'tip', which } },
+      })
     }
+    R._hits.push(
+      { ...bg.switchHit, onClick: () => { s.switchClosed = !s.switchClosed; forceUpdate((n) => n + 1) }, cursor: 'pointer' },
+      { ...bg.jumperHit, onClick: () => { s.jumperClosed = !s.jumperClosed; forceUpdate((n) => n + 1) }, cursor: 'pointer' },
+    )
+    addKnobHits(R, geo, (id) => setRange(id, 2))
+    addTrimHits(R, geo, k)
 
-    /* ---------- 顶部状态 + 底部提示 ---------- */
-    const missing = KEYS.filter((x) => !inst[x]).length
-    const doneN = TASK_DEFS.filter((x) => s.tasks[x.id]).length
-    const head = missing
-      ? `① 组装实验台　已装 ${KEYS.length - missing}/${KEYS.length}`
-      : `② 开测：${rangeTitle(RANGE_BY_ID[s.range2])} · ${dec.actual}`
-    const tip = t2.msg || (missing
-      ? `按住右侧器材，拖到台面同名虚框里松手（还差 ${missing} 件）`
-      : (s.switchClosed
-        ? `回路 ${(circ.I * 1000).toFixed(0)} mA · 灯两端 ${(circ.I * CIRCUIT.Rb).toFixed(2)} V`
-        : '机械调零 → Ω×1 短接调零 → 测 R₁ / R₂ / 二极管 → 测灯泡 U、I → 归位 OFF'))
-    if (compact) {
-      T(ctx, `已装 ${KEYS.length - missing}/${KEYS.length} · 任务 ${doneN}/8`, stage.x0 + 2, stage.top + 3, {
-        size: 9.4, color: '#F0D9B0', bold: true,
-      })
-    } else {
-      drawBenchChrome(ctx, g, stage, { head, tip, tone: t2.msg ? 'warn' : 'info', compact })
-    }
-
-    /* ---------- 热区（全部换算成画布 CSS px，事件坐标直接可用） ---------- */
-    const hits = []
-    if (mmGeo) {
-      for (const which of ['red', 'black']) {
-        const hp = toCss(tips[which])
-        hits.unshift({
-          x: hp.x - 26, y: hp.y - 26, w: 52, h: 52, cursor: 'grab',
-          onClick: () => { s.drag = { type: 'tip', which } },
-        })
-      }
-      const kn = toCss(mmGeo.knob)
-      const rOut = (mmGeo.ringR || mmGeo.knob.r * 1.44) * K
-      hits.push({
-        x: kn.x - rOut, y: kn.y - rOut, w: rOut * 2, h: rOut * 2, cursor: 'pointer',
-        pick: (x, y) => {
-          const gp = toDraw({ x, y })
-          const rad = Math.hypot(gp.x - mmGeo.knob.x, gp.y - mmGeo.knob.y)
-          const eps = mmGeo.knob.r
-          const rMax = (mmGeo.ringR || eps * 1.44) * 1.08
-          if (rad < eps * 0.95 || rad > rMax) return null
-          const ang = (Math.atan2(gp.x - mmGeo.knob.x, -(gp.y - mmGeo.knob.y)) * 180) / Math.PI
-          let best = null
-          let bestD = 99
-          for (const r of MM_RANGES) {
-            const dd = Math.abs(((ang - r.angle + 540) % 360) - 180)
-            if (dd < bestD) { bestD = dd; best = r.id }
-          }
-          return bestD <= 8 ? best : null
-        },
-        onPick: (id) => setRange(id, 2),
-      })
-      const mech = toCss(mmGeo.mech)
-      hits.push({
-        x: mech.x - 18, y: mech.y - 18, w: 36, h: 36, cursor: 'ns-resize',
-        onClick: () => {
-          const n = clamp(s.mech - 0.03, -0.09, 0.09)
-          s.mech = Math.abs(n) <= 0.042 ? 0 : n
-        },
-        onDrag: (x, y, dy) => { s.mech = clamp(s.mech - (dy || 0) / 300, -0.09, 0.09) },
-      })
-      const zk = toCss(mmGeo.zeroKnob)
-      const zr = mmGeo.zeroKnob.r * 1.15 * K
-      hits.push({
-        x: zk.x - zr, y: zk.y - zr, w: zr * 2, h: zr * 2, cursor: 'ns-resize',
-        onClick: () => { s.zeroAdj = clamp(s.zeroAdj + 0.025, 0, 1) },
-        onDrag: (x, y, dy) => { s.zeroAdj = clamp(s.zeroAdj + (dy || 0) / 100, 0, 1) },
-      })
-    }
-    if (inst.sw) {
-      const a = toCss({ x: S2.sw.x0 + 2, y: S2.sw.y0 })
-      const b = toCss({ x: S2.sw.x1 - 2, y: S2.sw.y1 })
-      hits.push({
-        x: a.x, y: a.y, w: Math.max(24, b.x - a.x), h: Math.max(18, b.y - a.y), cursor: 'pointer',
-        onClick: () => { s.switchClosed = !s.switchClosed; bump() },
-      })
-    }
-    if (inst.brk) {
-      const a = toCss({ x: S2.brk.x0, y: S2.brk.y0 - g.s * 0.3 })
-      const b = toCss({ x: S2.brk.x1, y: S2.brk.y1 })
-      hits.push({
-        x: a.x, y: a.y, w: Math.max(24, b.x - a.x), h: Math.max(18, b.y - a.y), cursor: 'pointer',
-        onClick: () => {
-          s.jumperClosed = !s.jumperClosed
-          t2.msg = s.jumperClosed
-            ? '铜排合上：电流走铜排，表串不进去，读数 0'
-            : '铜排掀开：断口两头就是串表的两个接点，把两枝表笔分别夹上去'
-          bump()
-        },
-      })
-    }
-    R._hits = hits
-
-    /* ---------- 落点（CSS px）与任务判定 ---------- */
-    for (const [id, p] of Object.entries(TGT)) R._targets[id] = toCss(p)
-
+    // 任务判定
     const done = evaluateTasks(m)
     let newly = 0
     for (const def of TASK_DEFS) {
@@ -844,8 +713,58 @@ export default function MultimeterScene() {
         newly += 1
       }
     }
-    if (newly) setTimeout(() => bump(), 0)
+    if (newly) setTimeout(() => forceUpdate((n) => n + 1), 0)
+
+    // 右侧任务卡
+    if (lay.panel) {
+      const out = drawKnowledgeCard(ctx, lay.panel, buildTaskSections(m, dec, done), {
+        title: '🔧 动手任务',
+        scroll: s.cardScroll,
+        tip: (c2, tx, ty) => {
+          c2.fillStyle = '#B08954'
+          c2.font = '11.5px "Microsoft YaHei", sans-serif'
+          c2.textAlign = 'left'
+          c2.textBaseline = 'middle'
+          c2.fillText(`${rangeTitle(RANGE_BY_ID[s.range2])} · ${dec.actual}`, tx, ty + 10)
+        },
+      })
+      R._cardBox = out ? { x: lay.panel.x, y: lay.panel.y + 2, w: lay.panel.w, h: out.cardH, maxScroll: out.maxScroll, scroll: out.scroll } : null
+    }
   }
+
+  function drawReadout(ctx, r, k, m, dec, _circ) {
+    const s = S.current
+    softCard(ctx, r.x, r.y, r.w, r.h, '#FFFFFF', '#DFE7EC')
+    T(ctx, '指针读数', r.x + 14 * k, r.y + 18 * k, { size: Math.round(10.5 * k), bold: true, color: '#25313A' })
+    chip(ctx, r.x + 74 * k, r.y + 6 * k, r.w - 88 * k, 24 * k, rangeTitle(RANGE_BY_ID[s.range2]), '#1565C0', k)
+
+    const big = r.y + 58 * k
+    const isOff = !m.range || m.range.kind === 'off'
+    T(ctx, dec.row, r.x + 14 * k, big - 16 * k, { size: Math.round(8.8 * k), color: '#8A959C' })
+    const rowTxt = isOff ? '—'
+      : dec.rowValue === Infinity ? '∞' : dec.rowValue.toFixed(1)
+    T(ctx, rowTxt, r.x + 14 * k, big + 10 * k, { size: Math.round(26 * k), color: '#B3261E', bold: true, mono: true })
+    if (!isOff) {
+      T(ctx, m.range.kind === 'ohm' ? `× ${m.range.label}` : '换算', r.x + 96 * k, big + 6 * k, {
+        size: Math.round(9.5 * k), color: '#6B7A83',
+      })
+      T(ctx, '=', r.x + 140 * k, big + 8 * k, { size: Math.round(15 * k), color: '#6B7A83' })
+      T(ctx, dec.actual, r.x + 156 * k, big + 10 * k, {
+        size: Math.round(18 * k), color: '#15803D', bold: true, mono: true,
+      })
+    }
+    T(ctx, isOff ? '表针不动：先旋到要用的档位' : dec.note, r.x + 14 * k, r.y + r.h - 28 * k, {
+      size: Math.round(8.8 * k), color: '#4B5A66',
+    })
+
+    const msg = m.warn || (isOff ? '' : m.hint)
+    if (msg) {
+      T(ctx, (m.warn ? '⚠ ' : '· ') + msg, r.x + 14 * k, r.y + r.h - 13 * k, {
+        size: Math.round(8.8 * k), color: m.warn ? '#C62828' : '#6B7A83', bold: !!m.warn,
+      })
+    }
+  }
+
   function addTrimHits(R, geo, k) {
     const s = S.current
     // 机械调零螺丝：可拖可点；拖 1px ≈ 0.3°，点一下 ≈ 3°，上下两个方向都能调
@@ -947,6 +866,45 @@ export default function MultimeterScene() {
     ]
   }
 
+  function buildTaskSections(m, dec, done) {
+    const s = S.current
+    const items = TASK_DEFS.map((d) => {
+      const ok = done[d.id]
+      return [[ok ? '✓ ' : '○ ', ok ? '#15803D' : '#B08954', 1], [d.t, ok ? '#15803D' : '#5A4636', ok]]
+    })
+    const next = TASK_DEFS.find((d) => !done[d.id])
+    return [
+      {
+        t: `任务进度 ${TASK_DEFS.filter((d) => done[d.id]).length}/${TASK_DEFS.length}`, c: '#E0761F',
+        items,
+      },
+      {
+        t: '现在该做什么', c: '#1565C0',
+        items: next
+          ? [[[`${next.t}`, '#1565C0', 1]], [[next.d]]]
+          : [[['全部完成：可以把档位旋到 OFF，整理器材。', '#15803D', 1]]],
+      },
+      {
+        t: '当前读数', c: '#1E6B3B',
+        items: [
+          [[`档位：${rangeTitle(RANGE_BY_ID[s.range2])}`]],
+          [[`指针：${dec.rowValue === Infinity ? '∞' : dec.rowValue.toFixed(1)}（${dec.row}）`]],
+          [[`实际：${dec.actual}`, '#15803D', 1]],
+          [[dec.note]],
+        ],
+      },
+      {
+        t: '容易错的点', c: '#DC2626',
+        items: [
+          [['换倍率后忘了 '], ['重新欧姆调零', '#DC2626', 1], ['，读数会整体偏。']],
+          [['二极管：黑笔接 ＋ 才导通，反接是 ∞，不是坏了。']],
+          [['电流档并在灯泡两端会把电源短路，先打开断口再串表。']],
+          [['测完不归 OFF，下次可能直接拿电阻档去测 220 V。']],
+        ],
+      },
+    ]
+  }
+
   /* ================================================================
    *  交互
    * ================================================================ */
@@ -1007,8 +965,9 @@ export default function MultimeterScene() {
         return
       }
     }
-    // 兜底：档位环（Tab2 的档位环已在热区表里，按台面坐标换算，这里只给 Tab1 兜底）
+    // 兜底：档位环
     if (S.current.tab === 1) pickRangeAt(x, y, 1)
+    else pickRangeAt(x, y, 2)
   }, [pickRangeAt])
 
   const handleMouseMove = useCallback((e) => {
@@ -1073,76 +1032,6 @@ export default function MultimeterScene() {
     const { x, y } = getPos(e)
     if (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) return
     S.current.cardScroll = Math.max(0, Math.min(box.maxScroll, S.current.cardScroll + e.deltaY))
-  }, [])
-
-  /* ================================================================
-   *  Tab2：器材区 → 台面 的拖动装配
-   * ================================================================ */
-  function benchPointAt(clientX, clientY) {
-    const canvas = canvasRef.current
-    if (!canvas) return null
-    const rect = canvas.getBoundingClientRect()
-    if (!rect.width || !rect.height) return null
-    if (clientX < rect.left - 8 || clientX > rect.right + 8 || clientY < rect.top - 8 || clientY > rect.bottom + 8) return null
-    return benchCM(rect.width, rect.height, clientX - rect.left, clientY - rect.top)
-  }
-
-  function slotAt(pt, key) {
-    if (!pt) return null
-    const sl = SLOT[key]
-    return Math.abs(pt.x - sl.cx) <= sl.w / 2 + 2.4 && Math.abs(pt.y - sl.cy) <= sl.h / 2 + 2.4 ? key : null
-  }
-
-  function install(key) {
-    const t2 = T2.current
-    if (t2.inst[key]) return
-    t2.inst[key] = true
-    t2.msg = ''
-    bump()
-  }
-
-  function startDrag(key, e) {
-    const t2 = T2.current
-    if (tab !== 2 || t2.inst[key]) return
-    dragInfo.current = { key, x0: e.clientX, y0: e.clientY, moved: false }
-    t2.drag = { key }
-    setDragUI({ key, x: e.clientX, y: e.clientY, over: null })
-  }
-
-  useEffect(() => {
-    const onMove = (ev) => {
-      const d = dragInfo.current
-      if (!d) return
-      if (Math.hypot(ev.clientX - d.x0, ev.clientY - d.y0) > 6) d.moved = true
-      const over = slotAt(benchPointAt(ev.clientX, ev.clientY), d.key)
-      setDragUI({ key: d.key, x: ev.clientX, y: ev.clientY, over })
-      if (d.moved && ev.cancelable) ev.preventDefault()
-    }
-    const onUp = (ev) => {
-      const d = dragInfo.current
-      if (!d) return
-      dragInfo.current = null
-      T2.current.drag = null
-      setDragUI(null)
-      const over = slotAt(benchPointAt(ev.clientX, ev.clientY), d.key)
-      if (!d.moved || over === d.key) {
-        /* 只有「真的落下就位」才屏蔽随后的 click，落错时点一下仍能立刻装 */
-        lastDrop.current = performance.now()
-        install(d.key)
-      } else {
-        T2.current.msg = `「${NAMES[d.key]}」要落在台面同名的虚框里 —— 看虚框在哪儿再拖一次`
-        bump()
-      }
-    }
-    window.addEventListener('pointermove', onMove, { passive: false })
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-    return () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   /* ================================================================
@@ -1212,12 +1101,7 @@ export default function MultimeterScene() {
     </>
   )
 
-/* ---- Tab2 侧栏要的实时量 ---- */
-  const inst = T2.current.inst
-  const instCount = KEYS.filter((x) => inst[x]).length
-  const mNow = measure()
-  const decNow = decode(mNow)
-return (
+  return (
     <SceneShell
       title="⚡ 练习使用多用电表"
       tab={tab}
@@ -1239,12 +1123,6 @@ return (
           probes: { red: { target: null, free: null }, black: { target: null, free: null } },
           switchClosed: false, jumperClosed: true, tasks: {}, seen: {}, cardScroll: 0,
         }
-        T2.current = {
-          inst: { mm: false, batt: false, sw: false, brk: false, bulb: false, r1: false, r2: false, diode: false },
-          drag: null, phase: 0, msg: '',
-        }
-        dragInfo.current = null
-        setDragUI(null)
         forceUpdate((n) => n + 1)
       }}
       toolbarExtra={toolbar}
@@ -1257,160 +1135,45 @@ return (
         </>
       )}
     >
-      {dragUI && (
-        <div
-          style={{
-            position: 'fixed',
-            left: Math.round(dragUI.x + 14),
-            top: Math.round(dragUI.y + 12),
-            zIndex: 999,
-            pointerEvents: 'none',
-            background: dragUI.over ? 'rgba(46,125,50,0.96)' : 'rgba(21,101,192,0.96)',
-            color: '#fff',
-            borderRadius: 9,
-            padding: '5px 10px',
-            fontSize: 11.6,
-            fontWeight: 800,
-            whiteSpace: 'nowrap',
-            boxShadow: '0 6px 16px rgba(0,0,0,0.3)',
-          }}
-        >
-          {NAMES[dragUI.key]}{dragUI.over ? '　松手就位 ✓' : '　拖到台面同名虚框'}
-        </div>
-      )}
       <div style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, width: '100%', position: 'relative' }}>
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', display: 'flex' }}>
-          <canvas
-            ref={canvasRef}
-            className="canvas-fill"
-            data-role="diy-canvas"
-            data-inst={instCount}
-            style={{ width: '100%', flex: 1, minHeight: 0, display: 'block', touchAction: 'none' }}
-            onMouseDown={handleMouseDown}
-            onMouseMove={handleMouseMove}
-            onMouseUp={handleMouseUp}
-            onMouseLeave={handleMouseUp}
-            onWheel={handleWheel}
-          />
-        </div>
-        {tab === 1 ? (
-          <InfoDock
-            purpose="认清表盘三条刻度、选择开关和两次调零，知道每档该读哪一排、读数怎么乘倍率。"
-            steps={[
-              '① 点四类被测对象，看指针落在哪条刻度',
-              '② 旋钮换档：看同一对象换档后指针和读数怎么变',
-              '③ 拧机械调零螺丝，让指针回左端 0',
-              '④ 拖 Ω ADJ：短接时看指针能否压到 0 Ω',
-            ]}
-            hint="口诀：Ω 看上排乘倍率；直流 V/A 看第二排（0–250 或 0–50）；交流 10 V 与直流 10 A 都看第三排 0–10。"
-          />
-        ) : (
-          <aside className="scene-side" data-mp-keep="1" style={narrow ? { ...styles.side, ...styles.sideCompact } : styles.side}>
-            <div style={styles.sideScroll}>
-              <div style={styles.panelHead}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ ...styles.panelTitle, fontSize: narrow ? 14 : 16.5, whiteSpace: 'nowrap' }}>🔧 自己动手 · 1:1 实物台</div>
-                  <div style={{ ...styles.panelSub, fontSize: narrow ? 9.6 : 11, whiteSpace: narrow ? 'nowrap' : 'normal' }}>
-                    台面 42 × 24 cm，器材按 NB 原厂实拍件 1:1 摆放
-                  </div>
-                </div>
-                {!narrow && <span style={styles.badge}>电学 · 多用电表</span>}
-              </div>
-
-              <div data-role="live" style={styles.liveCard}>
-                {[
-                  ['档位', rangeTitle(RANGE_BY_ID[s.range2])],
-                  ['指针读数', decNow.rowValue === Infinity ? '∞' : (mNow.range && mNow.range.kind !== 'off' ? decNow.rowValue.toFixed(1) : '—')],
-                  ['实际值', decNow.actual],
-                ].map(([k2, v]) => (
-                  <div key={k2} style={styles.liveItem}>
-                    <span>{k2}</span>
-                    <b style={{ color: k2 === '实际值' ? '#15803D' : '#B3261E' }}>{v}</b>
-                  </div>
-                ))}
-              </div>
-
-              <div style={styles.subTitle}>
-                器材区　{instCount}/{KEYS.length}　（按住拖进虚框；点一下也能装）
-              </div>
-              {KEYS.map((key, i) => (
-                <button
-                  key={key}
-                  type="button"
-                  data-install={key}
-                  style={{
-                    ...styles.palItem,
-                    ...(narrow ? styles.palItemCompact : null),
-                    ...(T2.current.inst[key] ? styles.palOn : null),
-                    touchAction: 'none',
-                    userSelect: 'none',
-                    cursor: T2.current.inst[key] ? 'pointer' : 'grab',
-                    opacity: dragUI && dragUI.key === key ? 0.45 : 1,
-                  }}
-                  onPointerDown={(e) => startDrag(key, e)}
-                  onClick={() => {
-                    if (performance.now() - lastDrop.current < 350) return
-                    install(key)
-                  }}
-                  onDragStart={(e) => e.preventDefault()}
-                >
-                  <span style={styles.palNo}>{T2.current.inst[key] ? '✓' : i + 1}</span>
-                  <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', minWidth: 0, flex: 1 }}>
-                    <b style={{ fontSize: narrow ? 11.4 : 12.4, color: T2.current.inst[key] ? '#1B5E20' : '#37474F', whiteSpace: 'nowrap' }}>{NAMES[key]}</b>
-                    {!narrow && <span style={styles.palDesc}>{DESC[key]}</span>}
-                  </span>
-                  {!narrow && <span style={{ fontSize: 10.6, color: T2.current.inst[key] ? '#2E7D32' : '#607D8B', whiteSpace: 'nowrap' }}>{T2.current.inst[key] ? '已装' : '⠿ 拖'}</span>}
-                </button>
-              ))}
-
-              <div style={styles.subTitle}>任务进度　{doneCount}/{TASK_DEFS.length}</div>
-              <div data-role="task-list" style={styles.taskList}>
-                {TASK_DEFS.map((d) => {
-                  const ok = !!s.tasks[d.id]
-                  return (
-                    <div key={d.id} style={{ ...styles.taskRow, color: ok ? '#15803D' : '#5A6B76' }}>
-                      <span style={{ flex: '0 0 14px', fontWeight: 900 }}>{ok ? '✓' : '○'}</span>
-                      <span style={{ minWidth: 0 }}>{d.t}</span>
-                    </div>
-                  )
-                })}
-              </div>
-
-              <div data-role="next" style={styles.nextBox}>
-                <b>👉 下一步：</b>
-                {(TASK_DEFS.find((d) => !s.tasks[d.id]) || { d: '全部完成：把档位旋到 OFF，表笔放回台面，器材归位。' }).d}
-              </div>
-
-              {T2.current.msg && <div data-role="msg" style={styles.msgLine}>{T2.current.msg}</div>}
-            </div>
-          </aside>
-        )}
+        <canvas
+          ref={canvasRef}
+          className="canvas-fill"
+          style={{ width: '100%', flex: 1, minHeight: 0, display: 'block', touchAction: 'none' }}
+          onMouseDown={handleMouseDown}
+          onMouseMove={handleMouseMove}
+          onMouseUp={handleMouseUp}
+          onMouseLeave={handleMouseUp}
+          onWheel={handleWheel}
+        />
+        <InfoDock
+          purpose={tab === 1
+            ? '认清表盘三条刻度、选择开关和两次调零，知道每档该读哪一排、读数怎么乘倍率。'
+            : '按真实顺序把八步做完：机械调零、欧姆调零、测两个定值电阻、判别二极管、测灯泡电压电流，最后归位 OFF。'}
+          steps={tab === 1 ? [
+            '① 点四类被测对象，看指针落在哪条刻度',
+            '② 旋钮换档：看同一对象换档后指针和读数怎么变',
+            '③ 拧机械调零螺丝，让指针回左端 0',
+            '④ 拖 Ω ADJ：短接时看指针能否压到 0 Ω',
+          ] : [
+            '先点「机械调零」把指针压到左端 0',
+            'Ω×1 → 点「短接表笔」→ 拖 Ω ADJ 到 0 Ω（指针满偏）',
+            '两笔拖到 R₁ 两柱读 12；换 ×1k 重新调零测 R₂ 读 12 kΩ',
+            'Ω×100 测二极管：黑笔接 ＋ 读数约 9（×100 ≈ 900 Ω），反接 ∞',
+            '直流 10 V 档红笔接高电位测灯泡电压；点断口铜排，500 mA 档串进去测电流',
+            '做完旋到 OFF，表笔回笔架',
+          ]}
+          hint={tab === 1
+            ? '口诀：Ω 看上排乘倍率；直流 V/A 看第二排（0–250 或 0–50）；交流 10 V 与直流 10 A 都看第三排 0–10。'
+            : 'Ω 档内部电池正极接黑表笔：黑接二极管 ＋ 导通。换倍率必重调零；测电流先打开断口，不能并在灯泡上。'}
+          taskList={narrow && tab === 2 ? {
+            done: doneCount,
+            items: TASK_DEFS.map((d) => ({ ok: !!s.tasks[d.id], t: d.t })),
+            next: (TASK_DEFS.find((d) => !s.tasks[d.id]) || {}).d,
+            note: `当前读数：${rangeTitle(RANGE_BY_ID[s.range2])}`,
+          } : null}
+        />
       </div>
     </SceneShell>
   )
-}
-
-/* ================================================================== */
-/* 样式（与其他电学台面同一套）                                           */
-/* ================================================================== */
-const styles = {
-  side: { width: 344, flex: '0 0 344px', borderLeft: '1px solid #E3EBE6', background: '#FFFFFF', display: 'flex', flexDirection: 'column', minHeight: 0 },
-  sideCompact: { width: 268, flex: '0 0 268px' },
-  sideScroll: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '9px 10px 6px' },
-  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 7 },
-  panelTitle: { fontWeight: 900, color: '#1B2A33', lineHeight: 1.25 },
-  panelSub: { color: '#7A8B95', marginTop: 3, lineHeight: 1.35 },
-  badge: { fontSize: 10.5, fontWeight: 800, color: '#1565C0', background: '#E8F1FB', borderRadius: 8, padding: '3px 8px', whiteSpace: 'nowrap' },
-  liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5, padding: '6px 8px', background: '#F7FAFC', border: '1px solid #E3EBF2', borderRadius: 10, marginBottom: 7 },
-  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10.2, color: '#6B7A83', fontWeight: 700, minWidth: 0 },
-  subTitle: { fontSize: 10.8, fontWeight: 800, color: '#78909C', margin: '3px 0 5px' },
-  palItem: { display: 'flex', alignItems: 'center', gap: 7, width: '100%', textAlign: 'left', background: '#FFFFFF', border: '1px solid #E2EAF0', borderRadius: 9, padding: '5px 7px', marginBottom: 4, cursor: 'grab' },
-  palItemCompact: { padding: '3px 6px', marginBottom: 3, gap: 5, borderRadius: 7 },
-  palOn: { background: '#F1F8F2', border: '1px solid #A5D6A7' },
-  palNo: { width: 17, height: 17, flex: '0 0 17px', borderRadius: 9, background: '#EEF3F7', color: '#54707E', fontSize: 10.2, fontWeight: 900, display: 'flex', alignItems: 'center', justifyContent: 'center' },
-  palDesc: { fontSize: 10.2, color: '#78909C', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' },
-  taskList: { display: 'flex', flexDirection: 'column', gap: 2, padding: '5px 7px', background: '#F7FAFC', border: '1px solid #E3EBF2', borderRadius: 9, fontSize: 11.2, fontWeight: 700 },
-  taskRow: { display: 'flex', gap: 5, lineHeight: 1.45, alignItems: 'flex-start' },
-  nextBox: { marginTop: 6, fontSize: 11.2, lineHeight: 1.5, color: '#B26A00', background: '#FFF8EC', border: '1px solid #FFE3B8', borderRadius: 8, padding: '5px 8px' },
-  msgLine: { marginTop: 6, fontSize: 11, lineHeight: 1.5, color: '#C62828', background: '#FFF4F2', border: '1px solid #FFCDD2', borderRadius: 8, padding: '5px 8px' },
 }
