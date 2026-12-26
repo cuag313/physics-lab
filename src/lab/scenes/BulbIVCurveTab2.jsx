@@ -267,7 +267,10 @@ export default function BulbIVCurveTab2({ state, compact }) {
     // 不再画区间条和两行提示，免得压到开关、滑变上
     const yTop = L.a.y + L.a.h
     const compactBlk = L.sw.y - yTop < 150 * k
-    const y0 = yTop + (compactBlk ? 16 * k : 40 * k)
+    // 紧凑档标题只下移 16k 时，电流表下沿那条走线（③④ 走 yAm）会压到标题字上，
+    // 这里按「电流表下沿 → 闸刀上沿」的余量把标题再往下让一截（最多 26k，仍留 8k 以上空隙）
+    const gapBlk = (L.sw.y - yTop) / k
+    const y0 = yTop + (compactBlk ? clamp(gapBlk * 0.26, 15, 26) * k : 40 * k)
     const barY = y0 + 22 * k
     const barH = 15 * k
     T(ctx, `滑变 ${RHEO} Ω · 分压输出（A→P 越长，取出的 U 越大）`, fx0, y0, {

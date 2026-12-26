@@ -104,38 +104,47 @@ export function benchLayout(c, k, dev = 1) {
   v.x = bulb.x + (DEV.bulb.t.a[0] / DEV.bulb.w) * bulb.w - (DEV.v.t.neg[0] / DEV.v.w) * v.w
   v.y = yT + 0.56 * v.h
 
-  const rh = { ...S('rh'), x: c.x + 0.56 * c.w - (DEV.rh.w * d) / 2, y: 0 }
-  rh.y = benchY - rh.h
-  // 开关单独摆在底部中间（与电池、滑变都隔开一段），照参考图那条「电池—开关—滑变」
-  const sw = { ...S('sw'), x: c.x + 0.32 * c.w - (DEV.sw.w * d) / 2, y: 0 }
-  // 照片 226×158 → 176×123（上缘比视图框高 13，柱仍落在 110 框的 y=82）
-  sw.y = benchY - sw.h
-  const bat = { ...S('bat'), x: c.x + 0.03 * c.w, y: 0 }
+  /* 底排三件「电源 → 闸刀 → 滑变」从左到右等距排开，三件底座互不压边
+     （旧版电源 x 取 0.03c.w、闸刀取 0.32c.w，两件底座叠在一起，电源 + 柱正好被
+      闸刀左柱压住，两根线的裸铜丝绕成一团——这是本节返修的根因） */
+  const sumW = (DEV.bat.w + DEV.sw.w + DEV.rh.w) * d
+  const padL = 0.03 * c.w
+  const gapB = Math.max(9 * d, (c.w - padL - sumW - 0.02 * c.w) / 3)
+  const x0 = c.x + padL - Math.max(0, padL + sumW + 2 * gapB - c.w)
+  const bat = { ...S('bat'), x: x0, y: 0 }
   bat.y = benchY - bat.h
+  // 照片 226×158 → 176×123（上缘比视图框高 13，柱仍落在 110 框的 y=82）
+  const sw = { ...S('sw'), x: bat.x + bat.w + gapB, y: 0 }
+  sw.y = benchY - sw.h
+  const rh = { ...S('rh'), x: sw.x + sw.w + gapB, y: 0 }
+  rh.y = benchY - rh.h
 
   const pt = (b, key, id) => [
     b.x + (DEV[key].t[id][0] / DEV[key].w) * b.w,
     b.y + (DEV[key].t[id][1] / DEV[key].h) * b.h,
   ]
 
-  /* 走线用的几条带（都相对器材柱位算，不写死 px）：
-     yA   = 电流表下方空档（滑片引出线在这里横穿，正好压在控件区标题之上）
-     yF1/yF2/yF3 = 台面前沿三条平行回线带（开关→B / 电源−→A / 灯脚 1→A）
-     xR1  = 滑变右缘外的竖线（滑片引出、开关→B 共用，两段不相接）
-     xP1/xP2 = 电源左侧外的两条竖线（回线成对下折，贴左边缘走） */
-  const yA = a.y + a.h + 18 * d
-  const yF1 = benchY + 12 * d
-  const yF2 = benchY + 26 * d
-  const yF3 = benchY + 40 * d
-  const xR1 = rh.x + rh.w + 16 * d
-  const xP1 = bat.x - 14 * d
-  const xP2 = bat.x - 7 * d
-  const xBack = rh.x - 40 * d                   // 回线上折（滑变筒体左侧）
-  const xBack2 = rh.x - 56 * d                  // 第二条回线上折，再靠外一点
-  const xSw = (sw.x + sw.w + rh.x) / 2          // 开关→B 在「开关右缘—滑变左缘」之间下折
+  /* 走线用的空通道（都相对器材柱位算，不写死 px）——每根线只占一条，彼此不交：
+     yAm  = 电流表下沿与控件区标题之间那条横带（③ 灯→电流表 −、④ 滑片→0.6 A 都走这里）
+     yVol = 电压表柱脚下方的横带（① 灯左柱→V−、② 灯右柱→V 3 V 在这里横穿，从柱脚下进柱，
+            不再从柱顶横过，也就不会压到 15 V 柱）
+     yF1/yF2 = 台面前沿两条平行回线带（电源−→A 走内侧 yF1，闸刀→B 走外侧 yF2）
+     xL   = 台面最左侧那条长回线（⑤ 灯左柱→电源 − 走这里）；xL2/xVr = 电压表左右外侧；
+     xR1 = 滑变右缘外；xGap = 闸刀与滑变之间的缺口 */
+  const yAm = a.y + a.h + 10 * d
+  const yVol = v.y + v.h + 10 * d
+  const xL = c.x + 0.045 * c.w
+  const xL2 = v.x - 15 * d
+  const xVr = v.x + v.w + 8 * d
+  const yF1 = benchY + 13 * d
+  const yF2 = benchY + 29 * d
+  const xR1 = rh.x + rh.w + 14 * d
+  const xGap = (sw.x + sw.w + rh.x) / 2          // 闸刀→滑变那道缺口的中线
+  const xBatL = bat.x - 12 * d                   // 电源左侧外（回线在这里上折进 − 柱）
 
   return {
-    d, yT, benchY, bulb, v, a, sw, rh, bat, yA, yF1, yF2, yF3, xR1, xP1, xP2, xBack, xBack2, xSw,
+    d, yT, benchY, bulb, v, a, sw, rh, bat, yAm, yVol,
+    xL, xL2, xVr, xR1, xGap, xBatL, yF1, yF2,
     vN: pt(v, 'v', 'neg'), vP: pt(v, 'v', 'mid'),
     bA: pt(bulb, 'bulb', 'a'), bB: pt(bulb, 'bulb', 'b'),
     aN: pt(a, 'a', 'neg'), aP: pt(a, 'a', 'mid'),
@@ -483,7 +492,11 @@ function drawSwitchArtLegacy(ctx, b, closed) {
 function drawBatteryArt(ctx, b, k) {
   const sy = b.h / DEV.bat.h
   photo(ctx, 'bat', b.x, b.y, b.w, (DEV.bat.photoH) * sy)
-  T(ctx, '3 V 学生电源', b.x + b.w * 0.5, b.y - 8 * k, { size: Math.round(9 * k), color: '#6B7A83', align: 'center' })
+  // 标注偏到电源中右段（左端贴着灯左柱那条长回线）；手机横屏时电压表底沿压到这一行，
+// 而这行正好落在电压表身上，就干脆不写（电源机身上的丝印还在）
+  if (b.h / DEV.bat.h >= 0.72) {
+    T(ctx, '3 V 学生电源', b.x + b.w * 0.72, b.y - 8 * k, { size: Math.round(9 * k), color: '#6B7A83', align: 'center' })
+  }
 }
 
 function dot(ctx, p, k) {
@@ -726,22 +739,6 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
     return L
   }
 
-  // ── 导线 · 第一遍（被器材压住的那两条：灯泡 2 → 电流表 −、灯脚 1 的左下折）──
-  // 分压三端：电源跨 A（下左）—B（下右）；输出 = 上柱 D（杆右端，随滑片）+ A 柱。
-  // 负载链单向：D → 电流表 0.6 A → 灯泡 → 回 A；电压表只并在灯两端（第二遍画，压在器材前面）。
-  const on = s.closed ? 1 : 0                   // 断开时不画黄点（真的没有电流）
-  const { rR, rBL, rBR, aP, aN, bA, bB, pN, pP, sA, sB } = L
-  const d = L.d
-  const xA1 = L.xBack                             // 灯脚 1 回线在滑变左侧上折
-  const xA2 = L.xBack2                            // 电源回线再靠外一条，两条不重叠
-
-  /* ③ 灯泡 2 → 电流表 −：同一柱线，一根直线过去 */
-  cablePoly([bB, aN], red, on * 1, 8 * d)
-  /* ⑤ 灯泡 1 → 滑变 A 柱（分压的「地」端）：左引出 → 前沿第 3 带 → 上折进 A */
-  cablePoly([
-    bA, [L.xP1, bA[1]], [L.xP1, L.yF3], [xA1, L.yF3], [xA1, rBL[1]], rBL,
-  ], dark, on * 1, 18 * d)
-
   // ── 器材 ──
   drawBulbArt(ctx, L.bulb, clamp(calc.P / (2.5 * 0.3), 0, 1))
   drawMeter(ctx, L.v, 'v', o.vFrac ?? (s.closed ? calc.U / 3 : 0))
@@ -750,31 +747,49 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
   drawRheostatArt(ctx, L, o.ratio ?? s.ratio, !!s.closed)
   drawBatteryArt(ctx, L.bat, k)
 
-  /* ── 导线 · 第二遍（压在器材前面画：实物上这些线就是贴着台面、从器材前沿过去的）── */
-  /* ① 灯脚 1 → 电压表 −：沿表左侧落下，从柱线处横进 − 柱 */
+  /* ── 导线（全部压在器材前面画：实物上这些线就是贴着台面、从器材前沿过去的）
+     走线口径 v3（2026-12-26 接线返修）——每根线各占一条空通道，线头一律落在柱脚，
+     不跨过任何接线柱、不穿过表盘、不与别的线交叉：
+       · 上排两颗表：③ 灯右柱→电流表 −、④ 滑片 D→电流表 0.6 A 都走「表下沿空档」yAm
+       · 电压表：① 灯左柱→V−（表左外侧下折）、② 灯右柱→V 3 V（表右外侧下折，再从柱脚进柱，
+         这样不再从柱顶横穿 15 V 柱）
+       · 灯左柱→电源 −（⑤）：灯左柱与滑变 A 柱本来就是同一个节点（电源 − 也接在 A 柱上），
+         所以这条回线直接落到电源 − 柱上——台面最左一条竖线下去就到位，不再横穿半个台面
+       · 电源−→A（⑥）走前沿内侧带 yF1，闸刀→B（⑧）走前沿外侧带 yF2；⑧ 从闸刀右柱垂下时
+         与 ⑥ 交一次（A 柱在两根柱之间，几何上躲不开），落点在闸刀右柱正下方，读作「红线压在黑线上」 */
+  const on = s.closed ? 1 : 0                   // 断开时不画黄点（真的没有电流）
+  const { rR, rBL, rBR, aP, aN, bA, bB, pN, pP, sA, sB, vN, vP } = L
+  const d = L.d
+
+  /* ⑤ 灯泡 1 号柱 → 电源 − 柱（= 滑变 A 柱同一节点）：台面最左一条竖线，柱脚横进 − 柱 */
   cablePoly([
-    bA, [L.v.x - 16 * d, bA[1] + 38 * d], [L.v.x - 16 * d, L.vN[1]], L.vN,
-  ], dark, on * 1, 14 * d)
-  /* ② 灯脚 2 → 电压表 3 V：沿表右侧落下，横进 3 V 柱 */
+    bA, [L.xL, bA[1] - 6 * d], [L.xL, pN[1]], pN,
+  ], dark, on * 1, 18 * d)
+  /* ⑥ 电源 − → A 柱（电流 A → 电源 −）：电源左外侧下折 → 前沿第一带 → 滑变 A 柱脚下进柱 */
   cablePoly([
-    bB, [L.v.x + L.v.w + 8 * d, bB[1] + 38 * d], [L.v.x + L.v.w + 8 * d, L.vP[1]], L.vP,
-  ], red, on * -1, 14 * d)
-  /* ④ 滑片（上柱 D）→ 电流表 0.6 A：滑变右缘引出 → 电流表下方空档 → 上柱 */
-  cablePoly([
-    rR, [L.xR1, rR[1]], [L.xR1, L.yA], [aP[0], L.yA], [aP[0], aP[1]],
-  ], red, on * 1, 16 * d)
-  /* ⑥ 电源 − → A 柱（同一节点，第二条回线走前沿第 2 带；电流 A → 电源 −）
-     pN 柱在电池正面近上沿，先向上翻出电池，再贴左边缘下折 */
-  cablePoly([
-    pN, [pN[0], L.bat.y - 10 * d], [L.xP2, L.bat.y - 10 * d], [L.xP2, L.yF2], [xA2, L.yF2],
-    [xA2, rBL[1] - 8 * d], [rBL[0] - 6 * d, rBL[1] - 8 * d], [rBL[0] - 6 * d, rBL[1]], rBL,
+    pN, [L.xBatL, pN[1]], [L.xBatL, L.yF1], [rBL[0], L.yF1], rBL,
   ], dark, on * -1, 14 * d)
-  /* ⑦ 电源 + → 开关（相邻两柱，一小段垂下来） */
-  cable(pP, sA, red, 12 * d, on * 1)
-  /* ⑧ 开关 → 滑变 B 柱（电源另一端）：开关右缘下折 → 前沿第 1 带 → 滑变右缘外上折 → 进 B */
+  /* ⑦ 电源 + → 闸刀左柱（相邻两柱，一小段垂下来） */
+  cable(pP, sA, red, 10 * d, on * 1)
+  /* ⑧ 闸刀右柱 → 滑变 B 柱：从柱脚垂下 → 前沿第二带 → 滑变 B 柱脚下进柱 */
   cablePoly([
-    sB, [L.xSw, sB[1]], [L.xSw, L.yF1], [L.xR1, L.yF1], [L.xR1, rBR[1] + 6 * d],
-    [rBR[0] + 6 * d, rBR[1] + 6 * d], [rBR[0] + 6 * d, rBR[1]], rBR,
+    sB, [sB[0], L.yF2], [rBR[0], L.yF2], rBR,
+  ], red, on * 1, 14 * d)
+  /* ① 灯泡 1 号柱 → 电压表 −：表左外侧落下，沿柱脚横进 − 柱 */
+  cablePoly([
+    bA, [L.xL2, bA[1] + 4 * d], [L.xL2, L.yVol], [vN[0], L.yVol], vN,
+  ], dark, on * -1, 14 * d)
+  /* ② 灯泡 2 号柱 → 电压表 3 V：表右外侧落下，从柱脚进 3 V 柱（不跨 15 V 柱） */
+  cablePoly([
+    bB, [L.xVr, bB[1] + 10 * d], [L.xVr, L.yVol], [vP[0], L.yVol], vP,
+  ], red, on * 1, 14 * d)
+  /* ③ 灯泡 2 号柱 → 电流表 −：贴表下沿空档横进 − 柱 */
+  cablePoly([
+    bB, [bB[0] + 12 * d, bB[1] + 12 * d], [bB[0] + 12 * d, L.yAm], [aN[0], L.yAm], aN,
+  ], red, on * -1, 12 * d)
+  /* ④ 滑片（上柱 D）→ 电流表 0.6 A：滑变右缘外上翻 → 表下沿空档 → 0.6 A 柱脚下进柱 */
+  cablePoly([
+    rR, [L.xR1, rR[1]], [L.xR1, L.yAm], [aP[0], L.yAm], aP,
   ], red, on * 1, 16 * d)
 
   // ── 柱 + 标注 ──
@@ -787,7 +802,7 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
     })
     // 手机横屏时电压表底沿紧贴电源，这行标注会压住「3 V 学生电源」，直接省掉
     if (d >= 0.72) {
-      T(ctx, `电压表（并在灯上）`, L.v.x + L.v.w / 2, L.v.y + L.v.h + 12 * k * dev, {
+      T(ctx, `电压表（并在灯上）`, L.v.x + L.v.w / 2, L.v.y + L.v.h + 30 * k * dev, {
         size: fs, color: '#4B5A66', align: 'center',
       })
     }
