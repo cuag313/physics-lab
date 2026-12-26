@@ -63,7 +63,7 @@ describe('bulbIVCurveModel 分压回路（滑变三端）', () => {
   })
 })
 
-describe('bulbIVCurveModel 限流回路（Tab2 台面口径，作对照用）', () => {
+describe('bulbIVCurveModel 限流回路（对照口径：Tab1 ② 红虚线用，台面不用）', () => {
   it('串满 20 Ω 时灯压仍 ≈ 0.203 V —— 限流测不到 0 V 附近', () => {
     expect(LIMIT_MIN.U).toBeCloseTo(0.2032, 3)
     expect(LIMIT_MIN.U).toBeGreaterThan(0.1)
@@ -133,7 +133,7 @@ describe('bulbIVCurveModel 8 个测量点（U 目标 / 反解滑片比 / I / R�
     expect(RHEO_MAX).toBe(20)
   })
 
-  it('限流接法（Tab2 台面口径）最低也有 0.20 V ⇒ 这就是「必须分压」的量化依据', () => {
+  it('限流接法（对照口径）最低也有 0.20 V ⇒ 这就是「必须分压」的量化依据', () => {
     const lo = solveLimit(1, true)
     expect(lo.U).toBeGreaterThan(0.2)
     expect(lo.U).toBeCloseTo(0.2032, 4)
