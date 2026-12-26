@@ -10,8 +10,14 @@
  *   · 开关     → switch_c.png（底座 + 黑红两柱）+ 矢量闸刀（黑柄，闭合时压到触点上）
  *   · 灯泡     → bulb_c.png + screen 混合的暖光（灯丝中心 89/176、25/83）
  *   · 电源     → battery_c.png（两节干电池横放，柱在照片上）
- * 导线一律「柱到柱」，不再用原来那种横贯全台的导轨条 —— 实拍器材的柱子是同一行的，
- * 导轨一定会压过机壳。
+ *
+ * 走线口径（v2，2026-12-26 分压改造）：
+ *   · 接法 = **分压三端**：电源跨 A（下左）—B（下右）；输出取 上柱 D（金属杆右端，随滑片）与 A 柱
+ *   · 负载链单向：滑片 D → 电流表 0.6 A → 小灯泡 → 回 A 柱；电压表只并在灯两端
+ *   · 每根线「柱到柱」直角折线（cablePoly + 圆角），不再用大弧度飞线：
+ *     上排柱线一根直连（灯脚 2 → 电流表 −），滑片引出走「电流表下方空档」,
+ *     两路回线（灯脚 1 → A、电源 − → A）走台面前沿两条平行带，互不交叉
+ *   · 红＝正（+ 侧电流路径）、黑＝负（回 A 柱那条），黄点方向按真实电流方向
  */
 import { rr, T, clamp } from './labArtKit.js'
 import { shade } from '../render/wire.js'
@@ -83,26 +89,28 @@ export function benchPhotosReady() {
 export function benchLayout(c, k, dev = 1) {
   const d = k * dev
   const S = (key) => ({ w: DEV[key].w * d, h: DEV[key].h * d })
-  const yT = c.y + 0.30 * c.h
-  const benchY = c.y + c.h - 0.185 * c.h
+  // 两排整体上提 20d：给台面前沿留出回线带（分压台有两条长回线，必须走前沿，
+  // 否则一定会横穿中间那块「滑变/区间条」控件区）
+  const yT = c.y + 0.30 * c.h - 20 * d
+  const benchY = c.y + c.h - 0.185 * c.h - 20 * d
 
   const bulb = { ...S('bulb'), x: c.x + 0.115 * c.w, y: 0 }
   bulb.y = yT - (DEV.bulb.t.a[1] / DEV.bulb.h) * bulb.h
   // 电流表不贴右边缘，留在右上、离边框一截，右边留给「电流表 → 滑变」那条大弧
-  const a = { ...S('a'), x: c.x + 0.63 * c.w - (DEV.a.w * d) / 2, y: 0 }
+  const a = { ...S('a'), x: c.x + 0.50 * c.w - (DEV.a.w * d) / 2, y: 0 }
   a.y = yT - (DEV.a.t.neg[1] / DEV.a.h) * a.h
   const v = { ...S('v'), x: 0, y: 0 }
   // 电压表压在灯泡下方：让它的「−」柱与灯泡 1 号柱同一根竖线，两根引线都不会拐弯
   v.x = bulb.x + (DEV.bulb.t.a[0] / DEV.bulb.w) * bulb.w - (DEV.v.t.neg[0] / DEV.v.w) * v.w
   v.y = yT + 0.56 * v.h
 
-  const rh = { ...S('rh'), x: c.x + 0.78 * c.w - (DEV.rh.w * d) / 2, y: 0 }
+  const rh = { ...S('rh'), x: c.x + 0.56 * c.w - (DEV.rh.w * d) / 2, y: 0 }
   rh.y = benchY - rh.h
   // 开关单独摆在底部中间（与电池、滑变都隔开一段），照参考图那条「电池—开关—滑变」
-  const sw = { ...S('sw'), x: c.x + 0.42 * c.w - (DEV.sw.w * d) / 2, y: 0 }
+  const sw = { ...S('sw'), x: c.x + 0.32 * c.w - (DEV.sw.w * d) / 2, y: 0 }
   // 照片 226×158 → 176×123（上缘比视图框高 13，柱仍落在 110 框的 y=82）
   sw.y = benchY - sw.h
-  const bat = { ...S('bat'), x: c.x + 0.05 * c.w, y: 0 }
+  const bat = { ...S('bat'), x: c.x + 0.03 * c.w, y: 0 }
   bat.y = benchY - bat.h
 
   const pt = (b, key, id) => [
@@ -110,8 +118,24 @@ export function benchLayout(c, k, dev = 1) {
     b.y + (DEV[key].t[id][1] / DEV[key].h) * b.h,
   ]
 
+  /* 走线用的几条带（都相对器材柱位算，不写死 px）：
+     yA   = 电流表下方空档（滑片引出线在这里横穿，正好压在控件区标题之上）
+     yF1/yF2/yF3 = 台面前沿三条平行回线带（开关→B / 电源−→A / 灯脚 1→A）
+     xR1  = 滑变右缘外的竖线（滑片引出、开关→B 共用，两段不相接）
+     xP1/xP2 = 电源左侧外的两条竖线（回线成对下折，贴左边缘走） */
+  const yA = a.y + a.h + 18 * d
+  const yF1 = benchY + 12 * d
+  const yF2 = benchY + 26 * d
+  const yF3 = benchY + 40 * d
+  const xR1 = rh.x + rh.w + 16 * d
+  const xP1 = bat.x - 14 * d
+  const xP2 = bat.x - 7 * d
+  const xBack = rh.x - 40 * d                   // 回线上折（滑变筒体左侧）
+  const xBack2 = rh.x - 56 * d                  // 第二条回线上折，再靠外一点
+  const xSw = (sw.x + sw.w + rh.x) / 2          // 开关→B 在「开关右缘—滑变左缘」之间下折
+
   return {
-    d, yT, benchY, bulb, v, a, sw, rh, bat,
+    d, yT, benchY, bulb, v, a, sw, rh, bat, yA, yF1, yF2, yF3, xR1, xP1, xP2, xBack, xBack2, xSw,
     vN: pt(v, 'v', 'neg'), vP: pt(v, 'v', 'mid'),
     bA: pt(bulb, 'bulb', 'a'), bB: pt(bulb, 'bulb', 'b'),
     aN: pt(a, 'a', 'neg'), aP: pt(a, 'a', 'mid'),
@@ -459,7 +483,7 @@ function drawSwitchArtLegacy(ctx, b, closed) {
 function drawBatteryArt(ctx, b, k) {
   const sy = b.h / DEV.bat.h
   photo(ctx, 'bat', b.x, b.y, b.w, (DEV.bat.photoH) * sy)
-  T(ctx, `${3} V 学生电源`, b.x, b.y - 7 * k, { size: Math.round(9 * k), color: '#6B7A83' })
+  T(ctx, '3 V 学生电源', b.x + b.w * 0.5, b.y - 8 * k, { size: Math.round(9 * k), color: '#6B7A83', align: 'center' })
 }
 
 function dot(ctx, p, k) {
@@ -545,6 +569,25 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
     ctx.restore()
   }
 
+  /* 一个流动黄点（电流方向指示）：外晕 + 亮芯 + 内圈，与「自己动手」同一套 */
+  const flowDot = (p) => {
+    ctx.fillStyle = 'rgba(255,213,74,0.34)'
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, lw * 0.78, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#FFD54A'
+    ctx.strokeStyle = '#8A6A00'
+    ctx.lineWidth = 0.9
+    ctx.beginPath()
+    ctx.arc(p.x, p.y, lw * 0.50, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#5F4700'
+    ctx.beginPath()
+    ctx.ellipse(p.x, p.y, lw * 0.34, lw * 0.14, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
   /* 一根电缆：落影 → 外皮 → 本色 → 上偏高光 → 两端裸铜丝 → 黄点
      flow: +1 电流从 p 流向 q，-1 反过来，0 不通电（不画黄点） */
   const cable = (p, q, color, bow, flow = 0) => {
@@ -589,23 +632,86 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
     const step = g.len / n
     ctx.save()
     for (let i = 0; i < n; i++) {
-      const pos = tNow * spd * flow + i * step
-      const pt = atArc(g, pos)
-      ctx.fillStyle = 'rgba(255,213,74,0.34)'
+      flowDot(atArc(g, tNow * spd * flow + i * step))
+    }
+    ctx.restore()
+  }
+
+  /* 一根直角折线电缆（圆角拐弯）：pts = [[x,y], …]，外观与 cable 完全同一套
+     —— 分压台线多（8 根），大弧度飞线必然互相穿插，所以回线一律走「柱—柱」直角通道 */
+  const cablePoly = (pts, color, flow = 0, rad = 13 * k * dev) => {
+    const segs = []
+    let total = 0
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      const a0 = pts[i]
+      const b0 = pts[i + 1]
+      const L0 = Math.hypot(b0[0] - a0[0], b0[1] - a0[1])
+      segs.push({ a: a0, b: b0, len: L0, s0: total })
+      total += L0
+    }
+    if (total < 2) return
+    const trace = (off) => {
       ctx.beginPath()
-      ctx.arc(pt.x, pt.y, lw * 0.78, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = '#FFD54A'
-      ctx.strokeStyle = '#8A6A00'
-      ctx.lineWidth = 0.9
-      ctx.beginPath()
-      ctx.arc(pt.x, pt.y, lw * 0.50, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.stroke()
-      ctx.fillStyle = '#5F4700'
-      ctx.beginPath()
-      ctx.ellipse(pt.x, pt.y, lw * 0.34, lw * 0.14, 0, 0, Math.PI * 2)
-      ctx.fill()
+      ctx.moveTo(pts[0][0], pts[0][1] + off)
+      for (let i = 1; i < pts.length - 1; i += 1) {
+        const p = pts[i - 1]
+        const m = pts[i]
+        const q = pts[i + 1]
+        const l1 = Math.hypot(m[0] - p[0], m[1] - p[1]) || 1
+        const l2 = Math.hypot(q[0] - m[0], q[1] - m[1]) || 1
+        const r1 = Math.min(rad, l1 / 2)
+        const r2 = Math.min(rad, l2 / 2)
+        ctx.lineTo(m[0] - ((m[0] - p[0]) / l1) * r1, m[1] - ((m[1] - p[1]) / l1) * r1 + off)
+        ctx.quadraticCurveTo(
+          m[0], m[1] + off,
+          m[0] + ((q[0] - m[0]) / l2) * r2, m[1] + ((q[1] - m[1]) / l2) * r2 + off,
+        )
+      }
+      const e = pts[pts.length - 1]
+      ctx.lineTo(e[0], e[1] + off)
+    }
+    ctx.save()
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = 'rgba(15,23,42,0.20)'
+    ctx.lineWidth = lw + 3.0
+    trace(2.6)
+    ctx.stroke()
+    ctx.strokeStyle = shade(color, -0.5)
+    ctx.lineWidth = lw + 1.9
+    trace(0)
+    ctx.stroke()
+    ctx.strokeStyle = color
+    ctx.lineWidth = lw
+    trace(0)
+    ctx.stroke()
+    ctx.strokeStyle = shade(color, 0.85)
+    ctx.lineWidth = Math.max(1, lw * 0.32)
+    ctx.globalAlpha = 0.62
+    trace(-lw * 0.26)
+    ctx.stroke()
+    ctx.globalAlpha = 1
+    ctx.restore()
+    const p0 = pts[0]
+    const p1 = pts[1]
+    const q0 = pts[pts.length - 1]
+    const q1 = pts[pts.length - 2]
+    wrapCopper(p0, Math.sign(p0[0] - p1[0]) || 1)
+    wrapCopper(q0, Math.sign(q0[0] - q1[0]) || 1)
+    if (!flow || total < 34) return
+    const at = (dist) => {
+      const dd = ((dist % total) + total) % total
+      let sg = segs[segs.length - 1]
+      for (let i = 0; i < segs.length; i += 1) {
+        if (dd <= segs[i].s0 + segs[i].len) { sg = segs[i]; break }
+      }
+      const t = sg.len > 0 ? (dd - sg.s0) / sg.len : 0
+      return { x: sg.a[0] + (sg.b[0] - sg.a[0]) * t, y: sg.a[1] + (sg.b[1] - sg.a[1]) * t }
+    }
+    const n = Math.max(1, Math.round(total / gap))
+    const step = total / n
+    ctx.save()
+    for (let i = 0; i < n; i += 1) {
+      flowDot(at(tNow * spd * flow + i * step))
     }
     ctx.restore()
   }
@@ -620,15 +726,21 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
     return L
   }
 
-  // ── 导线：柱到柱（先画线，器材压住线的中段，等于线走在器材后面） ──
+  // ── 导线 · 第一遍（被器材压住的那两条：灯泡 2 → 电流表 −、灯脚 1 的左下折）──
+  // 分压三端：电源跨 A（下左）—B（下右）；输出 = 上柱 D（杆右端，随滑片）+ A 柱。
+  // 负载链单向：D → 电流表 0.6 A → 灯泡 → 回 A；电压表只并在灯两端（第二遍画，压在器材前面）。
   const on = s.closed ? 1 : 0                   // 断开时不画黄点（真的没有电流）
-  cable(L.vN, L.bA, dark, 0, on * 1)            // 电压表 − ↔ 灯泡 1（电流 vN → bA）
-  cable(L.vP, L.bB, red, 14, on * -1)           // 电压表 3V ↔ 灯泡 2（短弧回到灯脚）
-  cable(L.bB, L.aN, red, -36, on * 1)           // 灯泡 2 ↔ 电流表 −（顶部小拱）
-  cable(L.aP, L.rR, red, -76, on * -1)          // 电流表 0.6A ↔ 滑变上右（滑片端）：贴着右缘的大弧
-  cable(L.bA, L.pN, dark, 60, on * 1)           // 灯泡 1 ↔ 电源 −：沿左缘包一大圈
-  cable(L.pP, L.sA, red, 0, on * 1)             // 电源 + ↔ 开关
-  cable(L.sB, L.rBL, red, 26, on * 1)           // 开关 ↔ 滑变下左：限流接法只接两端（下左 + 滑片上右）
+  const { rR, rBL, rBR, aP, aN, bA, bB, pN, pP, sA, sB } = L
+  const d = L.d
+  const xA1 = L.xBack                             // 灯脚 1 回线在滑变左侧上折
+  const xA2 = L.xBack2                            // 电源回线再靠外一条，两条不重叠
+
+  /* ③ 灯泡 2 → 电流表 −：同一柱线，一根直线过去 */
+  cablePoly([bB, aN], red, on * 1, 8 * d)
+  /* ⑤ 灯泡 1 → 滑变 A 柱（分压的「地」端）：左引出 → 前沿第 3 带 → 上折进 A */
+  cablePoly([
+    bA, [L.xP1, bA[1]], [L.xP1, L.yF3], [xA1, L.yF3], [xA1, rBL[1]], rBL,
+  ], dark, on * 1, 18 * d)
 
   // ── 器材 ──
   drawBulbArt(ctx, L.bulb, clamp(calc.P / (2.5 * 0.3), 0, 1))
@@ -638,6 +750,33 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
   drawRheostatArt(ctx, L, o.ratio ?? s.ratio, !!s.closed)
   drawBatteryArt(ctx, L.bat, k)
 
+  /* ── 导线 · 第二遍（压在器材前面画：实物上这些线就是贴着台面、从器材前沿过去的）── */
+  /* ① 灯脚 1 → 电压表 −：沿表左侧落下，从柱线处横进 − 柱 */
+  cablePoly([
+    bA, [L.v.x - 16 * d, bA[1] + 38 * d], [L.v.x - 16 * d, L.vN[1]], L.vN,
+  ], dark, on * 1, 14 * d)
+  /* ② 灯脚 2 → 电压表 3 V：沿表右侧落下，横进 3 V 柱 */
+  cablePoly([
+    bB, [L.v.x + L.v.w + 8 * d, bB[1] + 38 * d], [L.v.x + L.v.w + 8 * d, L.vP[1]], L.vP,
+  ], red, on * -1, 14 * d)
+  /* ④ 滑片（上柱 D）→ 电流表 0.6 A：滑变右缘引出 → 电流表下方空档 → 上柱 */
+  cablePoly([
+    rR, [L.xR1, rR[1]], [L.xR1, L.yA], [aP[0], L.yA], [aP[0], aP[1]],
+  ], red, on * 1, 16 * d)
+  /* ⑥ 电源 − → A 柱（同一节点，第二条回线走前沿第 2 带；电流 A → 电源 −）
+     pN 柱在电池正面近上沿，先向上翻出电池，再贴左边缘下折 */
+  cablePoly([
+    pN, [pN[0], L.bat.y - 10 * d], [L.xP2, L.bat.y - 10 * d], [L.xP2, L.yF2], [xA2, L.yF2],
+    [xA2, rBL[1] - 8 * d], [rBL[0] - 6 * d, rBL[1] - 8 * d], [rBL[0] - 6 * d, rBL[1]], rBL,
+  ], dark, on * -1, 14 * d)
+  /* ⑦ 电源 + → 开关（相邻两柱，一小段垂下来） */
+  cable(pP, sA, red, 12 * d, on * 1)
+  /* ⑧ 开关 → 滑变 B 柱（电源另一端）：开关右缘下折 → 前沿第 1 带 → 滑变右缘外上折 → 进 B */
+  cablePoly([
+    sB, [L.xSw, sB[1]], [L.xSw, L.yF1], [L.xR1, L.yF1], [L.xR1, rBR[1] + 6 * d],
+    [rBR[0] + 6 * d, rBR[1] + 6 * d], [rBR[0] + 6 * d, rBR[1]], rBR,
+  ], red, on * 1, 16 * d)
+
   // ── 柱 + 标注 ──
   for (const p of [L.vN, L.vP, L.bA, L.bB, L.aN, L.aP, L.sA, L.sB, L.rL, L.rR, L.rBL, L.rBR, L.pN, L.pP]) dot(ctx, p, k * dev)
   const fs = Math.round(9 * k * Math.max(0.82, dev))
@@ -646,9 +785,12 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
     T(ctx, `小灯泡 2.5 V 0.3 A`, L.bulb.x + L.bulb.w / 2, L.bulb.y - 9 * k * dev, {
       size: Math.round(9.5 * k * Math.max(0.82, dev)), color: '#25313A', align: 'center', bold: true,
     })
-    T(ctx, `电压表（并在灯上）`, L.v.x + L.v.w / 2, L.v.y + L.v.h + 12 * k * dev, {
-      size: fs, color: '#4B5A66', align: 'center',
-    })
+    // 手机横屏时电压表底沿紧贴电源，这行标注会压住「3 V 学生电源」，直接省掉
+    if (d >= 0.72) {
+      T(ctx, `电压表（并在灯上）`, L.v.x + L.v.w / 2, L.v.y + L.v.h + 12 * k * dev, {
+        size: fs, color: '#4B5A66', align: 'center',
+      })
+    }
     T(ctx, `电流表 0~0.6 A（外接）`, L.a.x + L.a.w / 2, L.a.y - 9 * k * dev, {
       size: fs, color: '#B3261E', align: 'center', bold: true,
     })
@@ -657,14 +799,7 @@ export function drawPhotoBench(ctx, c, s, calc, k, o = {}) {
     })
   }
 
-  // 滑片位置读数（小幅贴在滑变下方）：限流接法里这个位置就是串进回路的电阻
-  if (cap) {
-    const pos = o.ratio ?? s.ratio
-    T(ctx, `滑片 ${(pos * 100).toFixed(0)}%　R = ${(20 * pos).toFixed(1)} Ω`,
-      L.rh.x + L.rh.w, L.rh.y + L.rh.h + 12 * k * dev, {
-        size: fs, color: s.closed ? '#1565C0' : '#8A9AA4', align: 'right', bold: !!s.closed,
-      })
-  }
+  // 滑片位置读数挪到台面右下的控件区（区间条那行），这里不再压一条线在台面前沿
   return L
 }
 

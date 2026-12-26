@@ -4,23 +4,20 @@ import { eventToCanvas } from '../utils/pointerPos'
 import { rr, line, hexA, T, clamp, ease, chip, drawButton, softCard } from './labArtKit'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
 import { drawPhotoBench, loadBenchPhotos } from './bulbBenchPhoto'
-import { BULB, RHEO_MAX as RHEO, A_FS, V_FS, MAX_POINTS, TARGETS, solveLimit, ratioForULimit } from './bulbIVCurveModel.js'
+import { BULB, RHEO_MAX as RHEO, A_FS, V_FS, MAX_POINTS, TARGETS, solveDivider, ratioForU, DIV_MAX } from './bulbIVCurveModel.js'
 
 /**
- * BulbIVCurveTab2 — 「自己动手」限流接法实验台（1:1 实拍器材，本课**只做验收、不重画**）
+ * BulbIVCurveTab2 — 「自己动手」分压接法实验台（1:1 实拍器材）
  *
- * 台面：学生电源 3 V → 开关 → 滑动变阻器（限流，一上一下，只用两端）→ 电流表 0.6 A →
- *       小灯泡 2.5 V 0.3 A → 回电源；电压表只并在灯两端（外接）。
+ * 台面：学生电源 3 V 跨在滑动变阻器 A（下左）—B（下右）两端 → 分压输出取 上柱 D（杆右端，随滑片）
+ *       与 A 柱：D → 电流表 0.6 A → 小灯泡 2.5 V 0.3 A → 回 A；电压表只并在灯两端（外接）。
  * 交互：点开关、拖滑片、📋 记录一点 / ⚡ 一键描八点 / 🧹 清空，右侧数据表 + I–U / R–U 图。
- * 口径（限流）：最低灯压 0.203 V（串满 20 Ω），最高 2.939 V（串 0 Ω）—— 0 V 这一段**测不到**，
- * 这正是第①页强调「必须用分压接法」的原因（两处口径各自自洽，见 tab2.md）。
- *
- * 本组件从原 BulbIVCurveScene 原样抽出，绘图与交互代码逐行保留（Tab2 冻结）。
+ * 口径（分压）：滑片在 A 端 U = 0.00 V 严格 0；推到 B 端 2.925 V。0 V 起调，与第①页口径一致。
  */
 
 export function defaultTab2State() {
   return {
-    rat2: 1,            // 滑片位置：1 = 最右（串入 20 Ω，灯最暗）
+    rat2: 0,            // 滑片位置：0 = A 端（输出 0 V，合闸前就放这儿）
     closed: false,
     points: [],
     chart: 'iv',        // 'iv' | 'ru'
@@ -200,11 +197,11 @@ export default function BulbIVCurveTab2({ state, compact }) {
     ctx.stroke()
 
     const pad = 14
-    T(ctx, '限流接法 · 电流表外接', b.x + pad, b.y + 16 * k, {
+    T(ctx, '分压接法 · 电流表外接', b.x + pad, b.y + 16 * k, {
       size: Math.round(12 * k), bold: true, color: '#25313A',
     })
-    T(ctx, `滑变 ${RHEO} Ω 只用两头（下左柱 + 滑片柱）：滑片往右 → 串入电阻变大 → 灯变暗`,
-      b.x + pad + 136 * k, b.y + 16 * k, { size: Math.round(10 * k), color: '#6B7A83' })
+    T(ctx, `滑变 ${RHEO} Ω 三端：A·B 两下柱接电源，输出取上柱 D + A 柱；滑片往右 → 取出电压变大 → 灯变亮`,
+      b.x + pad + 150 * k, b.y + 16 * k, { size: Math.round(10 * k), color: '#6B7A83' })
 
     const dpw = lay.compact ? 0 : Math.min(330, b.w * 0.31)
     const dp = dpw
@@ -217,7 +214,7 @@ export default function BulbIVCurveTab2({ state, compact }) {
       h: b.h - 42 * k,
     }
 
-    const calc = solveLimit(s.rat2, s.closed)
+    const calc = solveDivider(s.rat2, s.closed)
     drawBench(ctx, circ, s, calc, k)
 
     if (dp) drawDataPanel(ctx, dp, s, calc, k)
@@ -262,65 +259,81 @@ export default function BulbIVCurveTab2({ state, compact }) {
       aFrac: ease(s, 'a', s.closed ? calc.I / A_FS : 0),
     })
 
-    const fx1 = Math.min(c.x + 0.62 * c.w, L.rh.x - 26 * k)
-    const fx0 = Math.max(L.v.x + L.v.w + 20 * k, fx1 - Math.min(240 * k, c.w * 0.33))
-    const y0 = L.a.y + L.a.h + 26 * k
+    // 控件区压在电流表正下方（滑变上方那条空档），宽度固定，别顶到右边的开关
+    const fxw = Math.min(300 * k, c.w * 0.36)
+    const fx0 = clamp(L.a.x + L.a.w / 2 - fxw / 2, L.v.x + L.v.w + 22 * k, c.x + c.w - fxw - 24 * k)
+    const fx1 = fx0 + fxw
+    // 手机横屏时电流表到开关之间只有一条窄缝：控件区缩成「标题 + 一行状态 + 步骤」，
+    // 不再画区间条和两行提示，免得压到开关、滑变上
+    const yTop = L.a.y + L.a.h
+    const compactBlk = L.sw.y - yTop < 150 * k
+    const y0 = yTop + (compactBlk ? 16 * k : 40 * k)
     const barY = y0 + 22 * k
     const barH = 15 * k
-    const Rr = RHEO * clamp(s.rat2, 0, 1)
-    T(ctx, `滑变 ${RHEO} Ω · 限流串联（往右 R 变大）`, fx0, y0, {
+    T(ctx, `滑变 ${RHEO} Ω · 分压输出（A→P 越长，取出的 U 越大）`, fx0, y0, {
       size: Math.round(10.5 * k), bold: true, color: '#25313A',
     })
-    ctx.fillStyle = '#E9EFF2'
-    rr(ctx, fx0, barY, fx1 - fx0, barH, 7)
-    ctx.fill()
-    const xi = fx0 + clamp(s.rat2, 0, 1) * (fx1 - fx0)
-    ctx.fillStyle = hexA('#15803D', 0.3)
-    rr(ctx, fx0, barY, Math.max(8 * k, xi - fx0), barH, 7)
-    ctx.fill()
-    ctx.fillStyle = '#1565C0'
-    ctx.beginPath()
-    ctx.moveTo(xi, barY - 3 * k)
-    ctx.lineTo(xi - 5 * k, barY - 10 * k)
-    ctx.lineTo(xi + 5 * k, barY - 10 * k)
-    ctx.closePath()
-    ctx.fill()
-    line(ctx, xi, barY - 2 * k, xi, barY + barH + 2 * k, '#1565C0', 2 * k)
-    T(ctx, 'R = 0 Ω　灯最亮', fx0, barY + barH + 12 * k, { size: Math.round(8.5 * k), color: '#6B7A83' })
-    T(ctx, `R = ${RHEO} Ω　灯最暗`, fx1, barY + barH + 12 * k, {
-      size: Math.round(8.5 * k), color: '#6B7A83', align: 'right',
-    })
+    if (!compactBlk) {
+      ctx.fillStyle = '#E9EFF2'
+      rr(ctx, fx0, barY, fx1 - fx0, barH, 7)
+      ctx.fill()
+      const xi = fx0 + clamp(s.rat2, 0, 1) * (fx1 - fx0)
+      ctx.fillStyle = hexA('#15803D', 0.3)
+      rr(ctx, fx0, barY, Math.max(8 * k, xi - fx0), barH, 7)
+      ctx.fill()
+      ctx.fillStyle = '#1565C0'
+      ctx.beginPath()
+      ctx.moveTo(xi, barY - 3 * k)
+      ctx.lineTo(xi - 5 * k, barY - 10 * k)
+      ctx.lineTo(xi + 5 * k, barY - 10 * k)
+      ctx.closePath()
+      ctx.fill()
+      line(ctx, xi, barY - 2 * k, xi, barY + barH + 2 * k, '#1565C0', 2 * k)
+      T(ctx, 'A 端　U = 0 V', fx0, barY + barH + 12 * k, { size: Math.round(8.5 * k), color: '#6B7A83' })
+      T(ctx, `B 端　U = ${DIV_MAX.U.toFixed(2)} V`, fx1, barY + barH + 12 * k, {
+        size: Math.round(8.5 * k), color: '#6B7A83', align: 'right',
+      })
+    }
     const coldRisk = s.closed && s.points.length === 0 && calc.U > 1.6
-    if (s.closed && Rr > RHEO * 0.94) {
-      T(ctx, '滑片在最右端：R 最大、灯最暗（合开关前就该放这儿）', fx0, barY + barH + 30 * k, {
+    const yLine = compactBlk ? y0 + 14 * k : barY + barH + 30 * k
+    const yLine2 = compactBlk ? 0 : barY + barH + 44 * k
+    if (s.closed && s.rat2 < 0.02) {
+      T(ctx, compactBlk ? '滑片在 A 端：灯端 0.00 V，拖滑片 0 V 起调' : '滑片在 A 端：灯端 0.00 V（合闸前就该放这儿，最安全）', fx0, yLine, {
         size: Math.round(9 * k), color: '#1565C0', bold: true,
       })
-      T(ctx, '确认接线无误，再往左慢慢拖：R 变小、灯渐亮', fx0, barY + barH + 44 * k, {
-        size: Math.round(9 * k), color: '#4B5A66',
-      })
+      if (!compactBlk) {
+        T(ctx, '慢慢往右拖：A→P 段变长，取出的电压一点点升高', fx0, yLine2, {
+          size: Math.round(9 * k), color: '#4B5A66',
+        })
+      }
     } else if (s.closed && calc.U > BULB.Ur * 1.1) {
-      T(ctx, `⚠ 灯端 ${calc.U.toFixed(2)} V：已超额定 ${BULB.Ur} V`, fx0, barY + barH + 30 * k,
+      T(ctx, `⚠ 灯端 ${calc.U.toFixed(2)} V：已超额定 ${BULB.Ur} V`, fx0, yLine,
         { size: Math.round(9 * k), color: '#C62828', bold: true })
-      T(ctx, '往右退一点（串入 R 变大），别把灯丝烧了', fx0, barY + barH + 44 * k,
-        { size: Math.round(9 * k), color: '#C62828' })
+      if (!compactBlk) {
+        T(ctx, '往左退一点（A→P 变短），别把灯丝烧了', fx0, yLine2,
+          { size: Math.round(9 * k), color: '#C62828' })
+      }
     } else {
-      T(ctx, `串入 R = ${Rr.toFixed(1)} Ω → 灯端 ${calc.U.toFixed(2)} V`,
-        fx0, barY + barH + 30 * k, { size: Math.round(9 * k), color: '#4B5A66', bold: s.closed })
-      T(ctx, s.closed ? '灯丝一热电阻就变大，电压以表读数为准' : '开关断开：先接线，再闭合',
-        fx0, barY + barH + 44 * k, { size: Math.round(9 * k), color: '#6B7A83' })
+      T(ctx, `A→P 段 ${(clamp(s.rat2, 0, 1) * 100).toFixed(0)}% → 灯端 ${calc.U.toFixed(2)} V`,
+        fx0, yLine, { size: Math.round(9 * k), color: '#4B5A66', bold: s.closed })
+      if (!compactBlk) {
+        T(ctx, s.closed ? '灯丝一热电阻就变大，电压以表读数为准' : '开关断开：先接线，再闭合',
+          fx0, yLine2, { size: Math.round(9 * k), color: '#6B7A83' })
+      }
     }
     const pills = ['① 合开关', '② 拖滑片', '③ 记录一点']
     const pillW = (fx1 - fx0 - 12 * k) / 3
+    const pillY = compactBlk ? yLine + 8 * k : barY + barH + 58 * k
     pills.forEach((t, i) => {
-      chip(ctx, fx0 + i * (pillW + 6 * k), barY + barH + 58 * k, pillW, 22 * k, t, '#1565C0', k)
+      chip(ctx, fx0 + i * (pillW + 6 * k), pillY, pillW, 22 * k, t, '#1565C0', k)
     })
 
-    const stY = Math.min(L.benchY + 30 * k, c.y + c.h - 74 * k)
+    const stY = c.y + c.h - 56 * k
     const stW = Math.min(124 * k, c.w * 0.20)
     const stText = calc.U > BULB.Ur * 1.1
       ? '已超额定 2.5 V'
       : coldRisk ? '⚠ 冷态上高压'
-        : s.closed ? (Rr > RHEO * 0.94 ? 'R 最大·灯最暗' : '正在测量') : '开关断开'
+        : s.closed ? (s.rat2 < 0.02 ? '0 V 起点' : '正在测量') : '开关断开'
     const sts = [
       { t: `U ${calc.U.toFixed(2)} V`, c: '#4B5A66' },
       { t: `I ${calc.I.toFixed(3)} A`, c: '#B3261E' },
@@ -353,7 +366,7 @@ export default function BulbIVCurveTab2({ state, compact }) {
   function recordPoint() {
     const s = S.current
     if (!s.closed) return
-    const c = solveLimit(s.rat2, true)
+    const c = solveDivider(s.rat2, true)
     if (c.U < 0.03) return
     const keep = s.points.filter((p) => Math.abs(p.U - c.U) > 0.02)
     s.points = [...keep, { U: c.U, I: c.I, R: c.R }].sort((p, q) => p.U - q.U).slice(-MAX_POINTS)
@@ -366,8 +379,8 @@ export default function BulbIVCurveTab2({ state, compact }) {
     const pts = []
     let lastPos = s.rat2
     for (const target of TARGETS) {
-      const r = ratioForULimit(target)
-      const c = solveLimit(r, true)
+      const r = ratioForU(target)
+      const c = solveDivider(r, true)
       if (c.U > 0.03) pts.push({ U: c.U, I: c.I, R: c.R })
       lastPos = r
     }
@@ -412,11 +425,11 @@ export default function BulbIVCurveTab2({ state, compact }) {
     const pw = r.w - 28
     let y = r.y + 22
     T(ctx, '📋 数据记录', px, y, { size: Math.round(12.5 * k), bold: true, color: '#25313A' })
-    T(ctx, `${s.points.length} / ${MAX_POINTS} 组`, px + pw, y, {
+    T(ctx, `${s.points.length} 点 · 目标 ${TARGETS.length} 点`, px + pw, y, {
       size: Math.round(10 * k), color: '#7A8790', align: 'right',
     })
     y += 20
-    T(ctx, `小灯泡 ${BULB.Ur} V ${BULB.Ir} A · 限流接法 · 电流表外接`, px, y, {
+    T(ctx, `小灯泡 ${BULB.Ur} V ${BULB.Ir} A · 分压接法 · 电流表外接`, px, y, {
       size: Math.round(9.5 * k), color: '#6B7A83',
     })
     y += 22
@@ -573,23 +586,24 @@ export default function BulbIVCurveTab2({ state, compact }) {
         items: [
           [['电压表 U = '], [`${calc.U.toFixed(2)} V`, '#C2410C', 1], ['（并在灯两端），电流表 I = '], [`${calc.I.toFixed(3)} A`, '#C2410C', 1], ['。']],
           [['灯泡功率 P = UI = '], [`${calc.P.toFixed(2)} W`, '#15803D', 1], ['，实测 '], [`R = ${fmtOhm(calc.R)}`, '#15803D', 1], ['。']],
-          [['串入电阻 '], [`R = ${(RHEO * clamp(s.rat2, 0, 1)).toFixed(1)} Ω`, '#4B5A66', 1], ['（滑片在 '], [`${(clamp(s.rat2, 0, 1) * 100).toFixed(0)}%`, '#4B5A66', 1], [' 处）：越往右串入越多，灯越暗。']],
+          [['滑片在 '], [`${(clamp(s.rat2, 0, 1) * 100).toFixed(0)}%`, '#4B5A66', 1], [' 处：A→P 段取出 '], [`${calc.U.toFixed(2)} V`, '#4B5A66', 1], ['，越往右取出的电压越高、灯越亮。']],
         ],
       },
       {
-        t: '接线（限流 + 外接）', c: '#15803D',
+        t: '接线（分压 + 外接）', c: '#15803D',
         items: [
-          [['滑变'], ['只用两头', '#15803D', 1], ['：下左柱串进回路（电源 + → 开关 → 下左柱），'], ['滑片柱', '#15803D', 1], ['引出一根接电流表 3 A 柱。']],
-          [['灯泡串电流表后回到电源 −；电压表'], ['直接并在灯泡两端', '#15803D', 1], ['。']],
-          [['滑片先拧到'], ['阻值最大处（最右）', '#DC2626', 1], ['再闭合开关，测完先断开再改线。']],
+          [['电源跨在滑变的'], ['两个下柱 A、B', '#15803D', 1], ['上（A 下左、B 下右，串开关），整根电阻丝通流。']],
+          [['输出取'], ['上柱 D + A 柱', '#15803D', 1], ['：D 经滑片接到电流表 0.6 A 柱，灯串好后回 A 柱。']],
+          [['灯泡串电流表后回到 A 柱；电压表'], ['直接并在灯泡两端', '#15803D', 1], ['。']],
+          [['滑片先拧到'], ['A 端（输出 0 V）', '#DC2626', 1], ['再闭合开关——分压接法合闸瞬间最安全。']],
         ],
       },
       {
         t: '怎么测、怎么记', c: '#C98A12',
         items: [
-          [['滑片先放最右（R 最大、灯最暗）再闭合开关，然后'], ['往左拖：R 变小、电压往上加', '#C2410C', 1], ['。']],
+          [['滑片放 A 端（0 V）合闸，然后'], ['往右慢慢拖：取出电压从 0 往上加', '#C2410C', 1], ['。']],
           [['课本做法：电压每升 '], ['0.5 V', '#DC2626', 1], [' 读一次（0.5 / 1.0 / … / 2.5 V），低压段再补 0.2、0.3 V 两点。']],
-          [['本台子取 8 点：0.2 / 0.5 / … / 2.3 V（滑变串到底 R = 20 Ω 时最低约 0.2 V，所以 0 V 这一段这台子测不到）。']],
+          [['本台子取 8 点：0.2 / 0.5 / … / 2.3 V（分压能从 0 V 起调，0.2 V 以下是灯几乎不亮，不必记）。']],
           [['电压读 0.01 V、电流读 0.001 A，R = U/I 一并写下；接近额定时动作要快。']],
         ],
       },
@@ -698,13 +712,13 @@ export default function BulbIVCurveTab2({ state, compact }) {
         onWheel={handleWheel}
       />
       <InfoDock
-        purpose="按限流接法（滑变只用两端）接好台子，拖动滑片逐点读出 (U, I)，记录 8 组数据，描出小灯泡的 I–U 曲线并解释它为什么向下弯。"
+        purpose="按分压接法（滑变 A·B 两下柱接电源，输出取上柱 D 与 A）接好台子，从 0 V 起拖动滑片逐点读出 (U, I)，记录 8 组数据，描出小灯泡的 I–U 曲线并解释它为什么向下弯。"
         steps={[
-          '合开关前把滑片放到最右（R 最大、灯最暗），再拖滑片往左加电压',
+          '合开关前把滑片放到 A 端（输出 0 V），再往右拖滑片逐步加压',
           '读电压表、电流表，点「记录一点」；或点「一键描八点」',
           '在右侧看 I–U 曲线与 R–U 曲线，说明 R 为什么越来越大',
         ]}
-        hint={`限流台：滑片越往右 R 越大、灯越暗（最低约 ${compact ? '0.20' : '0.203'} V）；电流表外接误差约 0.3%，内接要 1.2%，所以选外接。`}
+        hint={`分压台：滑片从 A 端 0.00 V 拖到 B 端 ${DIV_MAX.U.toFixed(2)} V；${compact ? '电流表外接误差约 0.3%' : '电流表外接误差约 0.3%（内接要 1.2%），所以选外接。'}`}
       />
     </div>
   )
