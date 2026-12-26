@@ -222,27 +222,33 @@ export default function AmpereForceScene() {
     const canvas = canvasRef.current
     if (!canvas) return
     const R = { canvas, ctx: canvas.getContext('2d'), W: 0, H: 0 }
-    const resize = () => {
-      canvas.width = canvas.clientWidth * devicePixelRatio
-      canvas.height = canvas.clientHeight * devicePixelRatio
-      R.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-      R.W = canvas.clientWidth
-      R.H = canvas.clientHeight
+    /* 位图尺寸每帧按真实显示尺寸同步：两个 Tab 的可用宽度不同（Tab1 有右栏），
+       切 Tab 不会触发 window resize，只在挂载时量一次会把画面横向拉伸 */
+    const syncSize = () => {
+      const w = canvas.clientWidth
+      const h = canvas.clientHeight
+      if (!w || !h) return false
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      const cw = Math.round(w * dpr)
+      const ch = Math.round(h * dpr)
+      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
+      R.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      R.W = w
+      R.H = h
+      return true
     }
-    resize()
+    syncSize()
     canvas._R = R
-    window.addEventListener('resize', resize)
     let last = performance.now()
     const loop = (now) => {
       const dt = Math.min(Math.max(0, (now - last) / 1000), 0.05)
       last = now
       tickTab1(dt)
-      render(R)
+      if (syncSize()) render(R)
       animRef.current = requestAnimationFrame(loop)
     }
     animRef.current = requestAnimationFrame(loop)
     return () => {
-      window.removeEventListener('resize', resize)
       if (animRef.current) cancelAnimationFrame(animRef.current)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
