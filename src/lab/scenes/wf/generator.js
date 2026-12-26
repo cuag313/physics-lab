@@ -98,7 +98,7 @@ var vArrows;                                               // Flag: Pfeile für 
 var bArrows;                                               // Flag: Pfeile für Magnetfeld
 var iArrows;                                               // Flag: Pfeile für induzierten Strom
 
-var a1, a2, b1, b2, b3, c1, _c2, c3;                        // Koeffizienten für Parallelprojektion
+var a1, a2, b1, b2, b3, c1, c3;                             // Koeffizienten für Parallelprojektion
 
 // Die Lage im Raum wird durch ein kartesisches Koordinatensystem (x, y, z) beschrieben.
 // (Ursprung im Mittelpunkt des Kommutators, x-y-Ebene waagrecht (Drehachse als y-Achse), z-Achse nach oben)
@@ -341,7 +341,7 @@ function calcCoeff () {
   a1 = -Math.sin(PHI); a2 = Math.cos(PHI);                 // Vektor (a1, a2, 0) für waagrechte Bildschirmkoordinate
   b1 = Math.sin(THETA)*a2; b2 = -Math.sin(THETA)*a1;       // Vektor (b1, b2, b3) für senkrechte Bildschirmkoordinate
   b3 = -Math.cos(THETA);
-  c1 = a2*b3; c2 = -a1*b3; c3 = a1*b2-a2*b1;               // Vektor (c1, c2, c3) zum Betrachter (Kreuzprodukt)
+  c1 = a2*b3; c3 = a1*b2-a2*b1;                           // Vektor (c1, c2, c3) zum Betrachter (Kreuzprodukt); c2 = -a1*b3 原版未参与绘制
   }
     
 // Waagrechte Bildschirmkoordinate:
@@ -1187,3 +1187,4 @@ function paint () {
     },
   }
 }
+

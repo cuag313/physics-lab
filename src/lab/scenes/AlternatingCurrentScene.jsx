@@ -27,8 +27,9 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
+import RichText from '../ui/RichText'
 import { eventToCanvas } from '../utils/pointerPos'
-import { drawKnowledgeCard } from '../ui/knowledgeCard'
+import { useStageLayout } from '../utils/stageLayout'
 import { drawWf, stepWf, WF_W } from './wfApplet'
 
 const FONT = '"PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif'
@@ -185,106 +186,77 @@ const WAVES = [
 ]
 const waveOf = (k) => WAVES.find((w) => w.k === k) || WAVES[0]
 
-/* ───────────── 右栏知识卡 ───────────── */
-const KNOW = [
-  {
-    t: '① 什么是交流电', c: '#B3261E',
-    items: [
-      [['方向随时间', ], ['周期性变化', '#B3261E', 1], ['的电流叫交变电流，简称交流电。']],
-      [['判断只看方向：', ], ['跟电流大小怎么变无关', '#B3261E', 1], ['。方向不变的一律是直流电。']],
-      [['最常见的是', ], ['正弦交流电', '#0E4B86', 1], ['（家里用的 220 V），此外还有锯齿波、方波交流电。']],
-      [['直流电里方向、大小都不变的叫', ], ['恒定电流', '#1E6B3B', 1], ['；大小变、方向不变的是脉动直流。']],
-    ],
-  },
-  {
-    t: '② 发电机的结构：滑环与电刷', c: '#0E4B86',
-    items: [
-      [['线圈 abcd 放在 N、S 极之间，绕垂直于磁场的轴转动，两端各接一个', ], ['完整滑环', '#0E4B86', 1], ['。']],
-      [['滑环随线圈转、彼此绝缘；', ], ['电刷', '#8A5A2B', 1], ['固定不动，压在环上把电流引到外电路。']],
-      [['与直流发电机的差别只在尾端：直流机用', ], ['换向器（两个半环）', '#B3261E', 1], ['整流，交流机用', ], ['两个完整滑环', '#0E4B86', 1], ['，不换向。']],
-    ],
-  },
-  {
-    t: '③ 为什么产生的是交流电', c: '#8A5A2B',
-    items: [
-      [['线圈每转过一次', ], ['中性面', '#B3261E', 1], ['，ab、cd 的切割方向就反过来，电动势、电流方向随之反向。']],
-      [['转一圈经过中性面两次，所以', ], ['电流方向一周期改变两次', '#B3261E', 1], ['。']],
-      [['线圈与中性面垂直时，ab、cd 垂直切割磁感线，电动势最大。']],
-    ],
-  },
-  {
-    t: '④ 磁通量与电动势', c: '#1E6B3B',
-    items: [
-      [['设线圈平面与磁场夹角 ', ], ['θ = ωt', '#0E4B86', 1], ['，则 ', ], ['Φ = BS·sinωt', '#0E4B86', 1], ['。']],
-      [['由法拉第定律 ', ], ['e = n·ΔΦ/Δt = nΦ′', '#B3261E', 1], ['，得 ', ], ['e = nBSω·cosωt', '#B3261E', 1], ['。']],
-      [['峰值 ', ], ['εm = nBSω', '#B3261E', 1], ['。']],
-      [['结论与线圈', ], ['形状无关、与转轴位置无关', '#1E6B3B', 1], ['。']],
-    ],
-  },
-  {
-    t: '⑤ 中性面 与 垂直面', c: '#7A4A22',
-    items: [
-      [['中性面（与 B 垂直）：', ], ['Φ 最大、ΔΦ/Δt = 0、e = 0', '#B3261E', 1], ['，此刻电流方向改变。']],
-      [['与中性面垂直：', ], ['Φ = 0、ΔΦ/Δt 最大 = BSω、e 最大 = nBSω', '#0E4B86', 1], ['。']],
-      [['别把“Φ 大”当成“e 大”：e 看的是 Φ 变得快不快。']],
-    ],
-  },
-  {
-    t: '⑥ 描述交流电的四个量', c: '#0E4B86',
-    items: [
-      [['周期 T、频率 f = 1/T：民用 50 Hz，T = 0.02 s，1 s 内换向 100 次。']],
-      [['有效值 ', ], ['ε = εm/√2 ≈ 0.707εm', '#B3261E', 1], ['（按发热等效）；220 V 是有效值，峰值约 311 V。']],
-    ],
-  },
-  {
-    t: '⚠ 易错点', c: '#DC2626',
-    items: [
-      [['算电热、电功率、电表示数用', ], ['有效值', '#DC2626', 1], ['；电容器耐压看', ], ['峰值', '#DC2626', 1], ['。']],
-      [['线圈平行于磁场时 Φ = 0，e 却最大，最爱在这里设坑。']],
-    ],
-  },
+/* ───────────── Tab1 三个子项（旧版三个栏原样收进来）───────────── */
+const SUBS = [
+  { k: 0, full: '⚡ 什么是交流电', short: '⚡ 交流电', hint: '三种波形对照：只看方向变不变' },
+  { k: 1, full: '🔧 发电机结构', short: '🔧 结构', hint: '拖线圈 / 点特殊位置，看哪两条边在切割' },
+  { k: 2, full: '📈 中性面与波形', short: '📈 中性面', hint: 'θ = ωt 联动 Φ–t 与 ε–t' },
 ]
 
-/* Tab2「发电机结构」专用知识卡（对标《正弦交流电的产生方式》） */
-const KNOW_M = [
+const TAB1 = '📊 实验演示'
+const TAB2 = '🔧 自己动手'
+
+/* Tab1 右栏六栏文案（按子项切换；目的 ≤40 字、原理 ≤150 字、每条 ≤60 字） */
+const LESSON_SUB = [
   {
-    t: '① 交流发电机的结构', c: '#0E4B86',
-    items: [
-      [['定子：', ], ['N、S 磁极', '#B3261E', 1], ['提供匀强磁场，磁感线由 N 指向 S。']],
-      [['转子：矩形线圈 abcd 绕', ], ['垂直于磁场的转轴', '#0E4B86', 1], ['匀速转动。']],
-      [['线圈两端各接一个', ], ['完整滑环', '#0E4B86', 1], ['，滑环随线圈一起转、彼此绝缘。']],
+    title: '⚡ 什么是交流电',
+    purpose: '分清交流电与直流电：判断只看方向是否周期性变化。',
+    principle: '**方向随时间周期性变化**的电流叫交变电流，简称交流电。\n正弦、锯齿、方波都是交流；**大小、方向都不变**的才叫恒定电流。',
+    apparatus: '交流电源、小灯泡、示波器（看 i–t 图像）、四联波形对照。',
+    steps: [
+      '选一种电源：**正弦 / 锯齿 / 方波**，看灯泡亮暗与箭头方向。',
+      '在 i–t 图上找零点：**过零就是换向**，数一周期换几次。',
+      '对照底部四条曲线：谁在换向。方波**大小不变**、只有方向变。',
+      '三种交流与恒定电流并排比：**方向不翻的就不是交流**。',
     ],
+    notes: [
+      '⚠ 方波电压大小不变，仍然是交流，别拿幅值判断。',
+      '⚠ 换向的时刻在曲线过零处，一周期换向两次。',
+      '⚠ 恒定电流方向、大小都不变；脉动直流只变大小。',
+      '⚠ 家用 220 V 是有效值，峰值约 311 V，别混。',
+    ],
+    conclusion: '判断交流只看**方向是否周期性变化**——与大小无关。',
+    canvas: '选电源 → 看箭头翻向 → 在 i–t 图上找过零点：曲线过零就是换向，一周期两次',
   },
   {
-    t: '② 滑环与电刷', c: '#B3261E',
-    items: [
-      [['电刷', '#8A5A2B', 1], ['固定不动，压在滑环上，把感应电流引出到外电路。']],
-      [['与直流发电机的差别只在尾端：直流机用', ], ['换向器（两个半环）', '#B3261E', 1], ['整流，交流机用', ], ['两个完整滑环', '#0E4B86', 1], ['，不换向。']],
-      [['电流方向周期性改变，外电路电流大小按 |e| 变化。']],
+    title: '🔧 发电机结构',
+    purpose: '认清磁极、线圈 abcd、滑环与电刷怎么把电流引出来。',
+    principle: '线圈绕**垂直于磁场**的轴匀速转动，只有与转轴平行的 **ab、cd 边**切割磁感线。\n两端各接**一个完整滑环**，电刷固定压在环上，不换向 ⇒ 输出交流电。',
+    apparatus: 'N/S 磁极、矩形线圈 abcd、转轴、两个滑环 K/L、两个电刷 E/F、外电路小灯泡。',
+    steps: [
+      '认器材：磁极、线圈、转轴、滑环。**bc、ad 边**始终沿磁场方向运动。',
+      '点四个特殊位置 0° / 90° / 180° / 270°，看 ab、cd 边何时反向。',
+      '按住线圈拖动，自己转一圈：**每过中性面一次就换向一次**。',
+      '对比直流机：尾部换成**换向器**，两个半环把交流整成脉动直流。',
     ],
+    notes: [
+      '⚠ 只有 ab、cd 边切割磁感线，别把 bc、ad 算进去。',
+      '⚠ 滑环随线圈转、电刷不动，交流机不换向。',
+      '⚠ 一转经过中性面两次，所以一周期换向两次。',
+      '⚠ 换向器只改方向、不增能量，输出仍是脉动。',
+    ],
+    conclusion: '交流发电机 = 磁极 + 线圈 + **两个完整滑环** + 电刷，滑环不换向 ⇒ 输出交流。',
+    canvas: '只有 ab、cd 边切割磁感线；经过中性面 → 切割方向反向 → 电流换向；一转换向两次',
   },
   {
-    t: '③ 哪些边在切割磁感线', c: '#8A5A2B',
-    items: [
-      [['只有与转轴平行的 ', ], ['ab、cd 边', '#B3261E', 1], ['切割磁感线；bc、ad 边始终沿磁场方向运动，不产生电动势。']],
-      [['线圈每转过一次', ], ['中性面', '#B3261E', 1], ['，ab、cd 的切割方向反向 → 电动势、电流方向随之反向。']],
-      [['转一圈经过中性面两次，所以', ], ['电流方向一周期改变两次', '#B3261E', 1], ['。']],
+    title: '📈 中性面与波形',
+    purpose: '把 θ = ωt 与 Φ–t、ε–t 对上号，记住两个面的四个极值。',
+    principle: '**Φ = BS·sinθ，e = nBSω·cosθ，εm = nBSω**。\n中性面：Φ 最大、ΔΦ/Δt = 0、**e = 0**；与中性面垂直：Φ = 0、**e 最大**。',
+    apparatus: '沿转轴的正视图（线圈压成一条线）+ Φ–t / ε–t 双图 + 三行对比表。',
+    steps: [
+      '认正视图：线圈压成一条线，只剩 a、d。**θ = ωt** 是平面与磁场的夹角。',
+      '拖 θ 从 0° 转到 360°，看两条曲线上的游标怎么走。',
+      '停在中性面：**Φ 最大、e = 0**，此刻电流方向正在改变。',
+      '停在垂直面：**Φ = 0、e 最大**——Φ 变化最快的地方 e 才最大。',
     ],
-  },
-  {
-    t: '④ 磁通量与电动势', c: '#1E6B3B',
-    items: [
-      [['θ = 线圈平面与磁场的夹角：', ], ['Φ = BS·sinθ', '#0E4B86', 1], ['，', ], ['e = nBSω·cosθ', '#B3261E', 1], ['。']],
-      [['峰值 ', ], ['εm = nBSω', '#B3261E', 1], ['；有效值 ε = εm/√2 ≈ 0.707εm。']],
-      [['结论与线圈', ], ['形状无关、与转轴位置无关', '#1E6B3B', 1], ['。']],
+    notes: [
+      '⚠ Φ 大 ≠ e 大，e 看 Φ 变得快不快。',
+      '⚠ 中性面处 ΔΦ/Δt = 0，所以 e = 0 而不是最大。',
+      '⚠ 一周期过中性面两次，电流方向改两次。',
+      '⚠ 有效值 ε = εm/√2 ≈ 0.707εm，电表示数按它。',
     ],
-  },
-  {
-    t: '⚠ 易错点', c: '#DC2626',
-    items: [
-      [['中性面：Φ 最大但 e = 0；与中性面垂直：Φ = 0 但 e 最大——别把“Φ 大”当成“e 大”。']],
-      [['算电热、电功率、电表示数用', ], ['有效值', '#DC2626', 1], ['；电容器耐压看', ], ['峰值', '#DC2626', 1], ['。']],
-    ],
+    conclusion: '**Φ 与 e 相位差 90°**：Φ 最大处 e = 0，Φ = 0 处 e = εm 最大。',
+    canvas: '正视图里 θ = ωt；拖 θ 看 Φ–t 走正弦、ε–t 走余弦；中性面 e = 0，垂直面 e 最大',
   },
 ]
 
@@ -296,17 +268,23 @@ export default function AlternatingCurrentScene() {
   const [tab, setTabState] = useState(() => {
     if (typeof window === 'undefined') return 1
     const q = new URLSearchParams(window.location.search)
-    const t = +(q.get('ac') || 1)
-    return t >= 1 && t <= 3 ? t : 1
+    /* ?ac=1|2|3 选 Tab1 的第几个子项，?ac=4 直接进 Tab2 */
+    return +(q.get('ac') || 1) >= 4 ? 2 : 1
   })
-  const [conclusionOpen, setConclusionOpen] = useState(false)
   const [running, setRunningState] = useState(true)
   const [speed, setSpeedState] = useState(1)
+  const [sub, setSubState] = useState(() => {
+    if (typeof window === 'undefined') return 0
+    const t = +(new URLSearchParams(window.location.search).get('ac') || 1)
+    return t >= 1 && t <= 3 ? t - 1 : 0
+  })
+  const { compact, portrait } = useStageLayout()
   const panelRef = useRef(null)
   const wfCtl = useRef({})
 
   const S = useRef({
     tab: 1,
+    sub: 0,             // Tab1 子项：0 什么是交流电 / 1 发电机结构 / 2 中性面与波形
     theta: Math.PI / 2, // 线圈转角（rad），θ = 线圈平面与磁场的夹角；默认停在中性面
     t: 0,              // 动画时钟（电流光点流动相位）
     running: true,
@@ -319,17 +297,19 @@ export default function AlternatingCurrentScene() {
     cardDrag: null,
   })
 
-  /* 调试 / 截图用参数：?ac=2&th=90&pause=1 */
+  /* 调试 / 截图用参数：?ac=1|2|3 选 Tab1 子项，?ac=4 进 Tab2；&th=90&pause=1 */
   const boot = useRef(null)
   if (!boot.current && typeof window !== 'undefined') {
     const Q = new URLSearchParams(window.location.search)
     const t = +(Q.get('ac') || 1)
     boot.current = {
-      tab: t >= 1 && t <= 3 ? t : 1,
+      tab: t >= 4 ? 2 : 1,
+      sub: t >= 1 && t <= 3 ? t - 1 : 0,
       theta: Q.has('th') ? (+Q.get('th') || 0) / DEG : Math.PI / 2,
       pause: Q.has('pause') || Q.has('th'),
     }
     S.current.tab = boot.current.tab
+    S.current.sub = boot.current.sub
     S.current.theta = boot.current.theta
     S.current.running = !boot.current.pause
   }
@@ -348,14 +328,12 @@ export default function AlternatingCurrentScene() {
     if (s.theta > TAU * 1000) s.theta -= TAU * 1000
   }
 
-  /* ── 布局：左舞台 + 右知识卡 ── */
+  /* ── 布局：子项条与右栏都在 DOM 里，canvas 就是整块演示区 ── */
   function layout(W, H) {
     const PAD = 10
     const compact = W < 1020 || H < 560
-    const panelW = compact ? 0 : Math.max(310, Math.min(W * 0.335, 436))
-    const panel = compact ? null : { x: W - PAD - panelW, y: 10, w: panelW, h: H - 20 }
-    const stage = { x: PAD, y: 10, w: compact ? W - PAD * 2 : panel.x - PAD - 12, h: H - 20 }
-    return { W, H, stage, panel, compact }
+    const stage = { x: PAD, y: 10, w: W - PAD * 2, h: H - 20 }
+    return { W, H, stage, panel: null, compact }
   }
 
   /* ══════════════ Tab 1：什么是交流电 ══════════════ */
@@ -377,14 +355,20 @@ export default function AlternatingCurrentScene() {
       A.areas.push({ x: cx0, y: by, w: cw, h: 28, onClick: () => { s.wave = w.k } })
       cx0 += cw + 8
     })
-    txt(ctx, '选一种电源，看灯泡与电流方向怎么变', bx + bw, by + 15, C.faint, 11.5, '', 'right')
+    /* 画布偏窄（手机横屏）时：竖排（回路在上、波形在下）并省掉底部四联，避免卡片互相压字 */
+    const narrow = bh < 400
+    if (!narrow) txt(ctx, '选一种电源，看灯泡与电流方向怎么变', bx + bw, by + 15, C.faint, 11.5, '', 'right')
 
     const topY = by + 40
-    const stripH = 104
-    const workH = bh - 40 - stripH - 12
+    const stripH = narrow ? 0 : 104
+    const workH = bh - 40 - stripH - (narrow ? 0 : 12)
     const leftW = Math.max(230, (bw - 22) * 0.46)
-    const circuit = { x: bx, y: topY, w: leftW, h: workH }
-    const waveBox = { x: bx + leftW + 22, y: topY, w: bw - leftW - 22, h: workH }
+    const circuit = narrow
+      ? { x: bx, y: topY, w: bw, h: Math.round(workH * 0.54) }
+      : { x: bx, y: topY, w: leftW, h: workH }
+    const waveBox = narrow
+      ? { x: bx, y: circuit.y + circuit.h + 8, w: bw, h: workH - circuit.h - 8 }
+      : { x: bx + leftW + 22, y: topY, w: bw - leftW - 22, h: workH }
     const strip = { x: bx, y: topY + workH + 12, w: bw, h: stripH }
 
     const wv = waveOf(s.wave)
@@ -394,7 +378,7 @@ export default function AlternatingCurrentScene() {
       fn: wv.fn, theta: s.theta, color: C.blue, yLabel: 'i', xLabel: 't',
       title: `${wv.name}的 i–t 图像`, sub: wv.note, iNow,
     })
-    drawWaveStrip(ctx, strip, s, A.areas)
+    if (!narrow) drawWaveStrip(ctx, strip, s, A.areas)
   }
 
   /* 闭合回路：交流电源 ~ + 小灯泡 + 方向箭头 */
@@ -403,7 +387,7 @@ export default function AlternatingCurrentScene() {
     ctx.fillStyle = C.card; ctx.fill()
     ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
 
-    const padT = 56, padB = 74
+    const padT = box.h < 180 ? 30 : 56, padB = box.h < 180 ? 26 : 74
     const availH = box.h - padT - padB
     const lh = Math.max(48, Math.min(availH, 330))
     const lw = Math.min(box.w - 104, lh * 1.42)
@@ -433,7 +417,7 @@ export default function AlternatingCurrentScene() {
       if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
     }
     ctx.strokeStyle = iNow >= 0 ? C.red : C.blue; ctx.lineWidth = 2.2; ctx.stroke()
-    txt(ctx, '交流电源', Lx, gCy + rG + 16, C.sub, 11.5, 'bold', 'center')
+    if (box.h >= 180) txt(ctx, '交流电源', Lx, gCy + rG + 16, C.sub, 11.5, 'bold', 'center')
 
     /* 灯泡 */
     ctx.save()
@@ -473,11 +457,12 @@ export default function AlternatingCurrentScene() {
     /* 底部方向读数 */
     const dirY = box.y + box.h - 26
     const near0 = Math.abs(iNow) < 0.06
+    const short = box.h < 180          // 画布窄时用短文案，避让居中回路
     txt(ctx, '电流方向', box.x + 20, dirY, C.sub, 12, 'bold')
     txt(ctx,
-      near0 ? '此刻 i = 0，回路中没有电流'
-        : (iNow > 0 ? '→ 正方向（沿回路顺时针）' : '← 负方向（沿回路逆时针）'),
-      box.x + 86, dirY, near0 ? C.faint : (iNow > 0 ? C.red : C.blue), 13, 'bold')
+      near0 ? 'i = 0，无电流'
+        : (iNow > 0 ? (short ? '→ 正方向' : '→ 正方向（沿回路顺时针）') : (short ? '← 负方向' : '← 负方向（沿回路逆时针）')),
+      box.x + (short ? 82 : 86), dirY, near0 ? C.faint : (iNow > 0 ? C.red : C.blue), short ? 12 : 13, 'bold')
     txt(ctx, `i = ${iNow.toFixed(2)} Im`, box.x + box.w - 20, dirY, C.sub, 12, 'bold', 'right')
   }
 
@@ -487,11 +472,12 @@ export default function AlternatingCurrentScene() {
     ctx.fillStyle = C.card; ctx.fill()
     ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
 
-    txt(ctx, o.title, box.x + 16, box.y + 20, C.ink, 12.5, 'bold')
-    txt(ctx, o.sub, box.x + 16, box.y + 39, C.faint, 11)
+    const tight = box.h < 150
+    txt(ctx, o.title, box.x + 16, box.y + (tight ? 17 : 20), C.ink, tight ? 12 : 12.5, 'bold')
+    if (!tight) txt(ctx, o.sub, box.x + 16, box.y + 39, C.faint, 11)
 
-    const gx = box.x + 44, gy = box.y + 54
-    const gw = box.w - 66, gh = box.h - 92
+    const gx = box.x + 44, gy = box.y + (tight ? 28 : 54)
+    const gw = box.w - 66, gh = box.h - (tight ? 40 : 92)
     const yMid = gy + gh / 2, amp = gh * 0.40
     const SPAN = TAU * 2
 
@@ -499,7 +485,7 @@ export default function AlternatingCurrentScene() {
     arrow(ctx, gx, yMid, gx + gw + 8, yMid, '#9AA9B2', 1.4, 7)
     arrow(ctx, gx, yMid + amp + 10, gx, yMid - amp - 14, '#9AA9B2', 1.4, 7)
     txt(ctx, o.xLabel, gx + gw + 12, yMid + 12, C.sub, 11.5, 'bold')
-    txt(ctx, o.yLabel, gx - 14, yMid - amp - 12, C.sub, 11.5, 'bold')
+    txt(ctx, o.yLabel, gx - 14, tight ? yMid - amp - 2 : yMid - amp - 12, C.sub, 11.5, 'bold')
     txt(ctx, '0', gx - 10, yMid + 11, C.faint, 10.5)
 
     /* 周期刻度 */
@@ -546,7 +532,7 @@ export default function AlternatingCurrentScene() {
     ctx.fillStyle = o.color; ctx.fill()
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke()
 
-    txt(ctx, 't 轴上方 = 正方向，下方 = 负方向', box.x + 16, box.y + box.h - 14, C.faint, 11)
+    if (!tight) txt(ctx, 't 轴上方 = 正方向，下方 = 负方向', box.x + 16, box.y + box.h - 14, C.faint, 11)
   }
 
   /* 底部四联对照 */
@@ -842,12 +828,13 @@ export default function AlternatingCurrentScene() {
     const A = layout(W, H)
     A.areas = cvs._clickAreas
 
+    /* 旧版三个栏原样作 Tab1 三个子项（0 交流电 / 1 发电机结构 / 2 中性面与波形） */
     if (s.tab === 1) {
-      drawTab1(ctx, A, s)
-    } else if (s.tab === 2) {
-      drawTab2(ctx, A, s)
+      if (s.sub === 1) drawTab2(ctx, A, s)
+      else if (s.sub === 2) drawTab3(ctx, A, s)
+      else drawTab1(ctx, A, s)
     } else {
-      drawTab3(ctx, A, s)
+      drawTab2(ctx, A, s)
     }
 
     /* 右栏知识卡 */
@@ -877,20 +864,27 @@ export default function AlternatingCurrentScene() {
     const cvs = canvasRef.current
     if (!cvs) return
     const R2 = { canvas: cvs, ctx: cvs.getContext('2d'), W: 0, H: 0 }
-    const resize = () => {
-      cvs.width = cvs.clientWidth * devicePixelRatio
-      cvs.height = cvs.clientHeight * devicePixelRatio
-      R2.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
-      R2.W = cvs.clientWidth; R2.H = cvs.clientHeight
+    /* 位图尺寸每帧按 clientWidth 同步：切 Tab 时画布宽度会变（右栏出现/消失），
+       只听 window.resize 会留下旧位图 → 画面被横向拉伸 */
+    const syncSize = () => {
+      const w = cvs.clientWidth, h = cvs.clientHeight
+      if (!w || !h) return false
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      const bw = Math.round(w * dpr), bh = Math.round(h * dpr)
+      if (cvs.width !== bw || cvs.height !== bh) {
+        cvs.width = bw; cvs.height = bh
+        R2.ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+        R2.W = w; R2.H = h
+        return true
+      }
+      return false
     }
-    resize(); cvs._R = R2
+    syncSize(); cvs._R = R2
     renderRef.current(R2)
     let raf = 0
-    const loop = () => { renderRef.current(R2); raf = requestAnimationFrame(loop) }
+    const loop = () => { syncSize(); renderRef.current(R2); raf = requestAnimationFrame(loop) }
     raf = requestAnimationFrame(loop)
-    const ro = new ResizeObserver(() => { resize(); renderRef.current(R2) })
-    ro.observe(cvs)
-    return () => { cancelAnimationFrame(raf); ro.disconnect() }
+    return () => { cancelAnimationFrame(raf) }
   })
 
   /* 调试钩子 */
@@ -898,6 +892,7 @@ export default function AlternatingCurrentScene() {
     window.__acScene = {
       getState: () => ({
         tab: S.current.tab,
+        sub: S.current.sub,
         theta: +S.current.theta.toFixed(4),
         deg: +((((S.current.theta % TAU) + TAU) % TAU) * DEG).toFixed(1),
         running: S.current.running,
@@ -968,10 +963,46 @@ export default function AlternatingCurrentScene() {
 
   function reset() {
     Object.assign(S.current, {
-      theta: Math.PI / 2, running: true, speed: 1, wave: 'sine', cardScroll: 0, drag: null, cardDrag: null,
+      sub: 0, theta: Math.PI / 2, running: true, speed: 1, wave: 'sine', cardScroll: 0, drag: null, cardDrag: null,
       wf: { t: 0, n: 10, dc: false, dir: 1, arrows: { v: true, b: true, i: true } },
     })
+    setSubState(0)
     syncRun(); syncSpeed(); rerender()
+  }
+
+const lesson = LESSON_SUB[sub]
+  const degNow = ((((S.current.theta % TAU) + TAU) % TAU) * DEG)
+  const eNow = -EM * Math.cos(S.current.theta)
+  const phiNow = PHI_M * Math.sin(S.current.theta) * 1000
+  const wvNow = waveOf(S.current.wave)
+  const iRel = wvNow.fn(S.current.theta)
+  /* live 卡按子项换口径：①看波形与方向 ②看 applet 的转速/连接 ③看 θ–Φ–e */
+  const liveRows = sub === 1
+    ? [
+      ['转速', `${(S.current.wf.n * 0.6).toFixed(1)} r/min`, '#0E4B86'],
+      ['连接', S.current.wf.dc ? '换向器' : '滑环', S.current.wf.dc ? '#B3261E' : '#1E6B3B'],
+      ['转向', S.current.wf.dir > 0 ? '正转' : '反转', '#D97706'],
+      ['状态', running ? '转动中' : '暂停', running ? '#15803D' : '#8A959C'],
+    ]
+    : sub === 0
+      ? [
+        ['i / Im', iRel.toFixed(2), '#0E4B86'],
+        ['方向', Math.abs(iRel) < 0.05 ? '换向瞬间' : (iRel > 0 ? '正方向' : '负方向'), '#B3261E'],
+        ['波形', wvNow.short, '#1E6B3B'],
+        ['θ', `${degNow.toFixed(0)}°`, '#D97706'],
+      ]
+      : [
+        ['θ', `${degNow.toFixed(0)}°`, '#D97706'],
+        ['Φ / mWb', phiNow.toFixed(2), '#0E4B86'],
+        ['e / V', eNow.toFixed(0), '#B3261E'],
+        ['f / Hz', '50', '#1E6B3B'],
+      ]
+
+  function chooseSub(k) {
+    S.current.sub = k
+    S.current.cardScroll = 0
+    setSubState(k)
+    rerender()
   }
 
   return (
@@ -979,11 +1010,10 @@ export default function AlternatingCurrentScene() {
       title="交流电的产生与描述"
       tab={tab}
       onTabChange={(t) => { S.current.tab = t; setTabState(t); rerender() }}
-      tab1Label="⚡ 什么是交流电"
-      tab2Label="🔧 发电机结构"
-      tab3Label="📈 中性面与波形"
+      tab1Label={TAB1}
+      tab2Label={TAB2}
       onReset={reset}
-      toolbarExtra={tab === 2 ? null : (
+      toolbarExtra={tab === 1 && sub !== 1 ? (
         <>
           <button
             type="button"
@@ -1001,129 +1031,195 @@ export default function AlternatingCurrentScene() {
             <span style={val}>{speed.toFixed(1)}×</span>
           </label>
           <span style={{ fontSize: 11.5, color: '#8A98A1' }}>
-            画面为慢放，实际 50 Hz（1 s 转 50 圈）
+            {compact ? '慢放 · 实际 50 Hz' : '画面为慢放，实际 50 Hz（1 s 转 50 圈）'}
           </span>
         </>
-      )}
-      desc={<span>{tab === 2
-        ? '线圈在匀强磁场中匀速转动，只有与转轴平行的 ab、cd 边切割磁感线 → 产生正弦交流电；转到中性面时 e = 0，电流方向改变。'
-        : '线圈在匀强磁场中匀速转动 → 磁通量按正弦规律变化 → 感应电动势按余弦规律变化，方向每个周期改变两次。'}</span>}
-      conclusionOpen={conclusionOpen}
-      onConclusionToggle={() => setConclusionOpen((o) => !o)}
-      conclusion={tab === 2 ? {
-        phenomenon: '线圈每经过一次中性面，ab、cd 边的切割方向就反向一次，电流方向随之改变；转到与中性面垂直时，ab、cd 垂直切割磁感线，电动势最大。',
-        formula: 'Φ = BS·sinθ，  e = nBSω·cosθ，  εm = nBSω，  ε = εm/√2',
-        summary: '交流发电机 = N/S 磁极 + 线圈 + 两个完整滑环 + 电刷；滑环不换向，电流方向在经过中性面时自然改变，一周期改变两次。',
-      } : {
-        phenomenon: '线圈每经过一次中性面，电流方向就反向一次；转到与中性面垂直时，ab、cd 垂直切割磁感线，电动势最大。',
-        formula: 'Φ = BS·sinωt，  e = nBSω·cosωt，  εm = nBSω',
-        summary: '中性面：Φ 最大、ΔΦ/Δt = 0、e = 0；与中性面垂直：Φ = 0、e 最大。交流电只看方向是否周期变化，与大小无关。',
-      }}
-    >      <div style={{ position: 'relative', width: '100%', height: '100%' }}>
-        <canvas
-          ref={canvasRef}
-          style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
-          onPointerDown={handleDown}
-          onPointerMove={handleMove}
-          onPointerUp={handleUp}
-          onPointerLeave={handleUp}
-          onWheel={handleWheel}
-        />
-        {/* 原版右侧控制面板：真 HTML 表单，整体按 applet 缩放 */}
-        <div
-          ref={panelRef}
-          style={{
-            position: 'absolute', left: 0, top: 0, width: 240, height: 400,
-            background: '#00ff00', border: '1px solid #000',
-            font: 'bold 12px sans-serif', transformOrigin: '0 0',
-            display: tab === 2 ? 'block' : 'none',
-          }}
-        >
-          <div style={{ position: 'absolute', top: 20 }}>
-            <input
-              ref={(e) => { wfCtl.current.rb1 = e }}
-              type="radio" name="wf-bg" style={{ marginLeft: 10 }}
-              onChange={() => { S.current.wf.dc = false; rerender() }}
+      ) : null}
+      desc={<span>{lesson.canvas}</span>}
+    >
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: tab === 1 && !(compact && portrait) ? 'row' : 'column',
+          flex: 1, minHeight: 0, width: '100%', position: 'relative',
+        }}
+      >
+        <div style={styles.demoCol}>
+          {tab === 1 && (
+            <div style={{ ...styles.subRow, ...(compact ? styles.subRowCompact : null) }}>
+              {SUBS.map((sb) => (
+                <button
+                  key={sb.k}
+                  type="button"
+                  data-sub={sb.k}
+                  style={{ ...(sub === sb.k ? styles.subOn : styles.subBtn), ...(compact ? styles.subBtnCompact : null) }}
+                  onClick={() => chooseSub(sb.k)}
+                >
+                  {compact ? sb.short : sb.full}
+                </button>
+              ))}
+              {!compact && <span style={styles.subHint}>{SUBS[sub].hint}</span>}
+            </div>
+          )}
+          <div style={styles.canvasWrap}>
+            <canvas
+              ref={canvasRef}
+              style={styles.canvas}
+              data-tab={tab}
+              data-sub={tab === 1 ? sub : 3}
+              data-deg={degNow.toFixed(1)}
+              data-phi={phiNow.toFixed(3)}
+              data-emf={eNow.toFixed(1)}
+              data-wave={S.current.wave}
+              data-run={S.current.running ? '1' : '0'}
+              onPointerDown={handleDown}
+              onPointerMove={handleMove}
+              onPointerUp={handleUp}
+              onPointerLeave={handleUp}
+              onWheel={handleWheel}
             />
-            <label style={{ marginLeft: 5, verticalAlign: 2 }}>Without commutator</label>
-          </div>
-          <div style={{ position: 'absolute', top: 50 }}>
-            <input
-              ref={(e) => { wfCtl.current.rb2 = e }}
-              type="radio" name="wf-bg" style={{ marginLeft: 10 }}
-              onChange={() => { S.current.wf.dc = true; rerender() }}
-            />
-            <label style={{ marginLeft: 5, verticalAlign: 2 }}>With commutator</label>
-          </div>
-          <div style={{ position: 'absolute', top: 90 }}>
-            <button
-              type="button"
-              onClick={() => { S.current.wf.dir = -S.current.wf.dir; rerender() }}
+            {/* 原版右侧控制面板：真 HTML 表单，整体按 applet 缩放（子项②与 Tab2 共用） */}
+            <div
+              ref={panelRef}
               style={{
-                width: 220, height: 30, marginLeft: 10, borderRadius: 0,
-                borderStyle: 'outset', borderWidth: 2, background: '#ff6060',
-                font: 'bold 12px sans-serif', color: '#000', cursor: 'pointer',
+                ...styles.wfPanel,
+                display: (tab === 2 || (tab === 1 && sub === 1)) ? 'block' : 'none',
               }}
-            >Change direction</button>
+            >
+              <div style={{ position: 'absolute', top: 20 }}>
+                <input
+                  ref={(e) => { wfCtl.current.rb1 = e }}
+                  type="radio" name="wf-bg" style={{ marginLeft: 10 }}
+                  onChange={() => { S.current.wf.dc = false; rerender() }}
+                />
+                <label style={{ marginLeft: 5, verticalAlign: 2 }}>Without commutator</label>
+              </div>
+              <div style={{ position: 'absolute', top: 50 }}>
+                <input
+                  ref={(e) => { wfCtl.current.rb2 = e }}
+                  type="radio" name="wf-bg" style={{ marginLeft: 10 }}
+                  onChange={() => { S.current.wf.dc = true; rerender() }}
+                />
+                <label style={{ marginLeft: 5, verticalAlign: 2 }}>With commutator</label>
+              </div>
+              <div style={{ position: 'absolute', top: 90 }}>
+                <button
+                  type="button"
+                  onClick={() => { S.current.wf.dir = -S.current.wf.dir; rerender() }}
+                  style={{
+                    width: 220, height: 30, marginLeft: 10, borderRadius: 0,
+                    borderStyle: 'outset', borderWidth: 2, background: '#ff6060',
+                    font: 'bold 12px sans-serif', color: '#000', cursor: 'pointer',
+                  }}
+                >Change direction</button>
+              </div>
+              <div style={{ position: 'absolute', top: 140 }}>
+                <input
+                  ref={(e) => { wfCtl.current.sl = e }}
+                  type="range" min="0" max="20" step="1" defaultValue="10"
+                  style={{ width: 220, left: 10 }}
+                  onInput={(e) => { S.current.wf.n = +e.target.value; rerender() }}
+                />
+              </div>
+              <div style={{ position: 'absolute', top: 170 }}>
+                <span
+                  ref={(e) => { wfCtl.current.op = e }}
+                  style={{ position: 'absolute', left: 10, whiteSpace: 'nowrap', font: 'bold 12px sans-serif' }}
+                >6.0 rot/min</span>
+              </div>
+              <div style={{ position: 'absolute', top: 200 }}>
+                <button
+                  ref={(e) => { wfCtl.current.bu2 = e }}
+                  type="button"
+                  onClick={() => { S.current.running = !S.current.running; syncRun(); rerender() }}
+                  style={{
+                    width: 220, height: 30, marginLeft: 10, borderRadius: 0,
+                    borderStyle: 'outset', borderWidth: 2, background: '#ffff00',
+                    font: 'bold 12px sans-serif', color: '#000', cursor: 'pointer',
+                  }}
+                >Pause</button>
+              </div>
+              <div style={{ position: 'absolute', top: 250 }}>
+                <input
+                  ref={(e) => { wfCtl.current.cb1 = e }}
+                  type="checkbox" defaultChecked style={{ marginLeft: 10 }}
+                  onChange={() => { S.current.wf.arrows.v = !S.current.wf.arrows.v; rerender() }}
+                />
+                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#000000' }}>Direction of movement</label>
+              </div>
+              <div style={{ position: 'absolute', top: 280 }}>
+                <input
+                  ref={(e) => { wfCtl.current.cb2 = e }}
+                  type="checkbox" defaultChecked style={{ marginLeft: 10 }}
+                  onChange={() => { S.current.wf.arrows.b = !S.current.wf.arrows.b; rerender() }}
+                />
+                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#0000ff' }}>Magnetic field</label>
+              </div>
+              <div style={{ position: 'absolute', top: 310 }}>
+                <input
+                  ref={(e) => { wfCtl.current.cb3 = e }}
+                  type="checkbox" defaultChecked style={{ marginLeft: 10 }}
+                  onChange={() => { S.current.wf.arrows.i = !S.current.wf.arrows.i; rerender() }}
+                />
+                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#ff0000' }}>Induced current</label>
+              </div>
+              <span style={{ position: 'absolute', top: 365, left: 8, font: 'bold 12px sans-serif' }}>
+                W. Fendt 1998
+              </span>
+            </div>
           </div>
-          <div style={{ position: 'absolute', top: 140 }}>
-            <input
-              ref={(e) => { wfCtl.current.sl = e }}
-              type="range" min="0" max="20" step="1" defaultValue="10"
-              style={{ width: 220, left: 10 }}
-              onInput={(e) => { S.current.wf.n = +e.target.value; rerender() }}
-            />
-          </div>
-          <div style={{ position: 'absolute', top: 170 }}>
-            <span
-              ref={(e) => { wfCtl.current.op = e }}
-              style={{ position: 'absolute', left: 10, whiteSpace: 'nowrap', font: 'bold 12px sans-serif' }}
-            >6.0 rot/min</span>
-          </div>
-          <div style={{ position: 'absolute', top: 200 }}>
-            <button
-              ref={(e) => { wfCtl.current.bu2 = e }}
-              type="button"
-              onClick={() => { S.current.running = !S.current.running; syncRun(); rerender() }}
-              style={{
-                width: 220, height: 30, marginLeft: 10, borderRadius: 0,
-                borderStyle: 'outset', borderWidth: 2, background: '#ffff00',
-                font: 'bold 12px sans-serif', color: '#000', cursor: 'pointer',
-              }}
-            >Pause</button>
-          </div>
-          <div style={{ position: 'absolute', top: 250 }}>
-            <input
-              ref={(e) => { wfCtl.current.cb1 = e }}
-              type="checkbox" defaultChecked style={{ marginLeft: 10 }}
-              onChange={() => { S.current.wf.arrows.v = !S.current.wf.arrows.v; rerender() }}
-            />
-            <label style={{ marginLeft: 5, verticalAlign: 2, color: '#000000' }}>Direction of movement</label>
-          </div>
-          <div style={{ position: 'absolute', top: 280 }}>
-            <input
-              ref={(e) => { wfCtl.current.cb2 = e }}
-              type="checkbox" defaultChecked style={{ marginLeft: 10 }}
-              onChange={() => { S.current.wf.arrows.b = !S.current.wf.arrows.b; rerender() }}
-            />
-            <label style={{ marginLeft: 5, verticalAlign: 2, color: '#0000ff' }}>Magnetic field</label>
-          </div>
-          <div style={{ position: 'absolute', top: 310 }}>
-            <input
-              ref={(e) => { wfCtl.current.cb3 = e }}
-              type="checkbox" defaultChecked style={{ marginLeft: 10 }}
-              onChange={() => { S.current.wf.arrows.i = !S.current.wf.arrows.i; rerender() }}
-            />
-            <label style={{ marginLeft: 5, verticalAlign: 2, color: '#ff0000' }}>Induced current</label>
-          </div>
-          <span style={{ position: 'absolute', top: 365, left: 8, font: 'bold 12px sans-serif' }}>
-            W. Fendt 1998
-          </span>
         </div>
+
+        {tab === 1 && (
+          <aside
+            className="scene-side"
+            data-mp-keep="1"
+            style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}
+          >
+            <div style={styles.sideScroll}>
+              <div style={styles.panelHead}>
+                <div style={styles.panelTitle}>{lesson.title}</div>
+                {!compact && <span style={styles.badge}>电学 · 交变电流</span>}
+              </div>
+              <div data-role="live" style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+                {liveRows.map(([k, v, color]) => (
+                  <div key={k} style={styles.liveItem}>
+                    <span>{k}</span>
+                    <b style={{ ...styles.liveVal, color }}>{v}</b>
+                  </div>
+                ))}
+              </div>
+              {!compact && (
+                <>
+                  <Section title="实验目的" color="#1565C0"><RichText text={lesson.purpose} /></Section>
+                  <Section title="实验原理" color="#6A1B9A"><RichText text={lesson.principle} /></Section>
+                  <Section title="实验器材" color="#0277BD"><RichText text={lesson.apparatus} /></Section>
+                </>
+              )}
+              <Section title="操作步骤" color="#2E7D32">
+                <ol style={styles.ol}>
+                  {lesson.steps.map((line, i) => <li key={i}><RichText text={line} /></li>)}
+                </ol>
+              </Section>
+              <Section title="注意事项" color="#C62828">
+                <ul style={styles.ul}>
+                  {lesson.notes.map((line, i) => <li key={i}><RichText text={line} /></li>)}
+                </ul>
+              </Section>
+              <Section title="实验结论" color="#E65100"><RichText text={lesson.conclusion} /></Section>
+              <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 54px' } : null) }}>
+                <div style={{ fontSize: 12, color: '#8A959C', textAlign: 'center', lineHeight: 1.5 }}>
+                  三个子项讲完「是什么 → 怎么产生 → 怎么描述」，到「🔧 自己动手」摇一台真机
+                </div>
+              </div>
+            </div>
+          </aside>
+        )}
       </div>
     </SceneShell>
   )
 }
+
 
 /* ── 3D → 2D 正交投影 ── */
 function _makeProj(cx, cy, sc, yaw, pitch, roll) {
@@ -1146,26 +1242,54 @@ const btn = (bg, fg) => ({
 })
 const lab = { display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#5A6A74' }
 const val = { color: '#4A90D9', fontWeight: 700, minWidth: 34 }
+/* Tab1 / Tab2 版式（与电学暗场模板同一套：左演示区 + 右栏，手机横屏窄栏、竖屏上下叠） */
+const styles = {
+  demoCol: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' },
+  subRow: { display: 'flex', alignItems: 'center', gap: 6, padding: '6px 10px 4px', flexWrap: 'wrap', flexShrink: 0 },
+  subRowCompact: { gap: 4, padding: '4px 6px 3px' },
+  subBtn: { border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 9, padding: '6px 11px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  subOn: { border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 9, padding: '6px 11px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  subBtnCompact: { padding: '4px 7px', fontSize: 11, borderRadius: 7 },
+  subHint: { fontSize: 11.5, color: '#8A959C', marginLeft: 4 },
+  canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0, minWidth: 0 },
+  canvas: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', touchAction: 'none' },
+  wfPanel: {
+    position: 'absolute', left: 0, top: 0, width: 240, height: 400,
+    background: '#00ff00', border: '1px solid #000',
+    font: 'bold 12px sans-serif', transformOrigin: '0 0',
+  },
+  side: {
+    width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
+    background: 'linear-gradient(180deg, #FFFFFF 0%, #FAFCFE 100%)', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-8px 0 24px rgba(38,50,56,0.06)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '14px 18px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 18px 12px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 12 },
+  panelTitle: { fontSize: 17, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  badge: { fontSize: 11, fontWeight: 700, color: '#6A1B9A', background: '#F3E5F5', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '10px 0 6px' },
+  sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 800, letterSpacing: 0.3, marginBottom: 5 },
+  sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
+  sectionBody: { fontSize: 13, lineHeight: 1.75, color: '#37474F', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 19 },
+  ul: { margin: 0, paddingLeft: 18 },
+  liveCard: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '10px 12px', marginBottom: 4 },
+  liveCardCompact: { gridTemplateColumns: 'repeat(2, 1fr)', padding: '6px 8px', gap: 5 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, color: '#78909C', minWidth: 0 },
+  liveVal: { fontSize: 13, fontWeight: 800, lineHeight: 1.3 },
+}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={styles.sectionTitle}>
+        <span style={{ ...styles.sectionBar, background: color }} />
+        <span style={{ color }}>{title}</span>
+      </div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
