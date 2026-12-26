@@ -16,10 +16,16 @@ import { rr, txt, hexA } from './shmRig.js'
  *   左引线必须从 D 那一侧之外绕回：xL → jog（bxL 左侧 10s）→ 下落到筒体高度 → 接 A 柱；
  *   右引线直接落在 D 柱（bxR, yT）。B、C 空置（画成灰色空心柱，不接任何线）。
  *
+ *   分压接法 mode='divider'（2026-12-26 bulbIVCurve 起）：两下柱 A、B 接电源两端（整根丝跨在
+ *   电源上），从**上柱 D（金属杆，与滑片同一电位）**取输出。此时 A、B、D 三个柱都接线，C 空置；
+ *   整根丝都在通流，其中 A → P 那一段就是「被取出来的电压 U_AP」。
+ *   ⚠ 只接两下柱 = 滑片不起作用；只接一上一下 = 那是限流；分压必须**两下 + 一上**。
+ *
  * 场景用法：
- *   const { ax } = drawDarkRheostat(ctx, LG, { r: ui.r, on: ui.on, hl, clock })
+ *   const { ax, posts } = drawDarkRheostat(ctx, LG, { r: ui.r, on: ui.on, hl, clock, mode })
  *   导线：ctx.moveTo(xL, yT); 沿 darkRheoLeadLeft(LG) 折到 A 柱；右引线 bxR,yT → xR,yT
  *   流动点：darkRheoFlow(LG, ax) 拼进回路点序列（杆 → 滑片 → 丝 → A 柱 → jog → 回 xL）
+ *   分压：darkRheoDividerFlow(LG, ax) 给「丝 A→P → 杆 P→D」这一段（外部回路自己接）
  *
  * LG 需提供：{ s, yT, bxL, bxR, RW, boxH, jog }，另可选 yBox / yBoxTop / yBoxBot / pMin / pMax。
  */
@@ -74,14 +80,27 @@ export function darkRheoFlow(LG, ax) {
   ]
 }
 
+/** 分压接法内部电流路径：丝 A → 滑片 P（向上）→ 金属杆 → D 柱 */
+export function darkRheoDividerFlow(LG, ax) {
+  const g = geom(LG)
+  return [
+    { x: g.postA.x, y: g.yBox },
+    { x: ax, y: g.yBox },
+    { x: ax, y: g.yT },
+    { x: g.postD.x, y: g.yT },
+  ]
+}
+
 /**
  * @param {CanvasRenderingContext2D} ctx
  * @param {object} LG 见文件头
- * @param {object} o { r:0..1, on:boolean, hl:0..1（接线柱高亮）, clock:number（高亮呼吸） }
+ * @param {object} o { r:0..1, on:boolean, hl:0..1（接线柱高亮）, clock:number（高亮呼吸）,
+ *                      mode:'limit'|'divider'（限流 A+D / 分压 A+B+D） }
  * @returns {{ ax:number, posts:{A:{x,y},B:{x,y},C:{x,y},D:{x,y}} }}
  */
 export function drawDarkRheostat(ctx, LG, o = {}) {
-  const { r = 1, on = true, hl = 0, clock = 0 } = o
+  const { r = 1, on = true, hl = 0, clock = 0, mode = 'limit' } = o
+  const div = mode === 'divider'
   const g = geom(LG)
   const { s, yT, bxL, bxR, RW, boxH, yBoxTop, yBoxBot, yBox, postA, postB, postC, postD } = g
   const ink = on ? '#E6EEF5' : '#90A4AE'
@@ -112,10 +131,16 @@ export function drawDarkRheostat(ctx, LG, o = {}) {
   ctx.stroke()
   ctx.restore()
 
-  /* 有效电阻丝段：A → 滑片（这一段才是接入电路的电阻） */
+  /* 电阻丝：分压时整根都通流（A→B 都在电路里），限流时只有 A→滑片 这一段接入 */
   ctx.save()
+  ctx.lineCap = 'round'
+  if (div) {
+    ctx.strokeStyle = on ? '#E59A3C' : '#8D6E63'
+    ctx.lineWidth = 3.2 * s
+    ctx.beginPath(); ctx.moveTo(bxL + 1.5 * s, yBox); ctx.lineTo(bxR - 1.5 * s, yBox); ctx.stroke()
+  }
   ctx.strokeStyle = on ? '#FFB74D' : '#8D6E63'
-  ctx.lineWidth = 3.2 * s; ctx.lineCap = 'round'
+  ctx.lineWidth = 3.2 * s
   if (on) { ctx.shadowColor = 'rgba(255,183,77,0.6)'; ctx.shadowBlur = 6 }
   ctx.beginPath(); ctx.moveTo(bxL + 1.5 * s, yBox); ctx.lineTo(ax, yBox); ctx.stroke()
   ctx.restore()
@@ -155,7 +180,7 @@ export function drawDarkRheostat(ctx, LG, o = {}) {
   ctx.restore()
   txt(ctx, 'P', ax, yT - 11 * s, { color: '#FFD54F', fs: 8.4 * s, weight: 900, align: 'center' })
 
-  /* 四个接线柱：A（下左）、D（上右）接入；B（下右）、C（上左）空置 */
+  /* 四个接线柱：限流 A（下左）+ D（上右）接入；分压 A + B（两下）+ D（上右）接入，C 空置 */
   const post = (p, active) => {
     ctx.save()
     if (p === postA || p === postB) {
@@ -183,7 +208,7 @@ export function drawDarkRheostat(ctx, LG, o = {}) {
   }
   const letters = [
     ['A', postA, true, -1, 1],
-    ['B', postB, false, 1, 1],
+    ['B', postB, div, 1, 1],
     ['C', postC, false, -1, -1],
     ['D', postD, true, 1, -1],
   ]
