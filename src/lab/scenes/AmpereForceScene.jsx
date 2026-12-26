@@ -4,9 +4,11 @@ import SceneShell from '../ui/SceneShell'
 import InfoDock from '../ui/InfoDock'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
 import {
-  rr, T, chip, softCard, clamp, line, drawBoard, drawButton,
+  rr, T, chip, softCard, clamp, line, drawButton,
 } from './labArtKit'
-import { drawSupply, drawBalance, drawRig, drawChart, drawAngleTopView } from './ampereArt'
+import { drawChart, drawAngleTopView } from './ampereArt'
+import { drawAmpereBench } from './ampereBenchPhoto'
+import { CFG, WIRES, MODES as AMP_MODES, readAt, fitLine } from './ampereModel.js'
 
 /**
  * AmpereForceScene — ⚡ 探究安培力影响因素
@@ -24,22 +26,13 @@ import { drawSupply, drawBalance, drawRig, drawChart, drawAngleTopView } from '.
  *           例：I=1.0 A、L=3 cm、α=90° → F=3.0×10⁻² N → m=3.06 g（与视频 2.93 g 同量级）。
  */
 
-const B = 1.0
-const GRAV = 9.8
-const LEN = [
-  { id: 'l1', cm: 1 },
-  { id: 'l2', cm: 2 },
-  { id: 'l3', cm: 3 },
-]
-const I_MIN = 0.2
-const I_MAX = 1.2
-const BASE = 12.34 // 磁铁 + 支架自重（g）：不置零时天平显示的就是它
-
-const MODES = {
-  I: { t: 'F–I', label: '研究电流 I', xLabel: 'I / A', xMax: 1.2, dec: 1, unit: 'A', x: (p) => p.I },
-  L: { t: 'F–l', label: '研究长度 l', xLabel: 'l / cm', xMax: 3, dec: 0, unit: 'cm', x: (p) => p.Lcm, xTicks: 3 },
-  A: { t: 'F–sinα', label: '研究角度 α', xLabel: 'sin α', xMax: 1, dec: 1, unit: '', x: (p) => Math.sin((p.theta * Math.PI) / 180) },
-}
+/* 物理口径唯一来源：src/lab/scenes/ampereModel.js（改数值只改那边，并同步文案与单测） */
+const B = CFG.B
+const GRAV = CFG.G
+const I_MIN = CFG.I_MIN
+const I_MAX = CFG.I_MAX
+const LEN = WIRES
+const MODES = AMP_MODES
 
 const TASK_DEFS = [
   { id: 'tare', t: '通电前给天平置零', d: '先开天平、点「置零」去皮：把磁铁和支架的自重扣掉，读数才是安培力' },
@@ -53,26 +46,6 @@ const TASK_DEFS = [
 function jitter(seed, amp) {
   const v = ((seed * 9301 + 49297) % 233280) / 233280
   return (v - 0.5) * 2 * amp
-}
-
-function fitLine(pts) {
-  if (!pts || pts.length < 2) return null
-  const n = pts.length
-  let sx = 0
-  let sy = 0
-  let sxx = 0
-  let sxy = 0
-  for (const p of pts) {
-    sx += p.x
-    sy += p.y
-    sxx += p.x * p.x
-    sxy += p.x * p.y
-  }
-  const den = n * sxx - sx * sx
-  if (Math.abs(den) < 1e-9) return null
-  const b = (n * sxy - sx * sy) / den
-  const a = (sy - b * sx) / n
-  return { a, b }
 }
 
 export default function AmpereForceScene() {
@@ -107,11 +80,14 @@ export default function AmpereForceScene() {
     const panelW = compact ? 0 : Math.max(306, Math.min(W * 0.285, 420))
     const panel = compact ? null : { x: W - 10 - RAIL - panelW, y: 10, w: panelW, h: H - 20 }
     const stage = { x: 8, y: 8, w: compact ? W - 16 : panel.x - 18, h: H - 16 }
-    const ss = Math.max(0.58, Math.min(1.32, Math.min(stage.w / 1000, stage.h / 760)))
+    // 手机横屏时工具栏叠在画布上，顶部要让开它的高度，否则电流表被「合上电源/记录/清空」压住
+    const cover = compact ? (H < 480 ? 86 : 30) : 0
+    const availH = Math.max(120, stage.h - cover)
+    const ss = Math.max(0.3, Math.min(1.32, Math.min(stage.w / 1000, availH / 760)))
     const dw = 1000 * ss
     const dh = 760 * ss
     const ox = stage.x + (stage.w - dw) / 2
-    const oy = stage.y + (stage.h - dh) / 2
+    const oy = stage.y + cover + (availH - dh) / 2
     return {
       compact, panel, stage, s: ss, ox, oy,
       X: (v) => ox + v * ss,
@@ -125,14 +101,9 @@ export default function AmpereForceScene() {
    *  物理读数
    * ================================================================ */
   function measure(s) {
-    const Lcm = LEN[s.lenIdx].cm
-    const L = Lcm / 100
-    const th = (s.theta * Math.PI) / 180
-    const closed = s.closed
-    const F = closed ? B * s.I * L * Math.sin(th) : 0
-    const m = (F / GRAV) * 1000
-    const reading = s.tare ? m : BASE + m
-    return { Lcm, L, theta: s.theta, I: s.I, F, m, reading, closed, tared: s.tare }
+    const w = LEN[s.lenIdx]
+    const r = readAt({ I: s.I, Lcm: w.cm, theta: s.theta, closed: s.closed, tare: s.tare })
+    return { ...r, Lcm: w.cm, L: w.cm / 100, theta: s.theta, I: s.I }
   }
 
   function modePoints(s, mode) {
@@ -598,129 +569,51 @@ export default function AmpereForceScene() {
     ctx.translate(lay.ox, lay.oy)
     ctx.scale(k, k)
 
-    drawBoard(ctx, { x: 8, y: 8, w: 984, h: 744 })
-
-    /* ---------- 电源 ---------- */
-    const sup = drawSupply(ctx, { x: 24, y: 24, w: 190, h: 190 }, k, { I: s.I, closed: s.closed })
-    R._hits.push({
-      ...lay.R(sup.switchHit.x, sup.switchHit.y, sup.switchHit.w, sup.switchHit.h),
-      cursor: 'pointer',
-      onClick: () => {
+/* ---------- NB 风格 1:1 实物台（ampereBenchPhoto.js）----------
+       电流表 / 闸刀用 NB 原厂实拍件；可调电源、支架+角度盘+U 形磁铁、
+       0.01 g 电子天平、三根单匝导线按 1:1 矢量复刻；走线全部顺接、零交叉。 */
+    const benchHits = []
+    const act = {
+      toggleSwitch: () => {
         s.closed = !s.closed
-        s.hintText = s.closed ? '电源接通：注意天平读数开始代表安培力' : '已断电：导线不再受安培力'
+        s.hintText = s.closed
+          ? '已合闸：导线通电，天平读数开始代表安培力'
+          : '已断电：导线不再受安培力，读数回自重'
         forceUpdate((n) => n + 1)
       },
-    })
-    R._hits.push({
-      ...lay.R(sup.knob.cx - 26, sup.knob.cy - 26, 52, 52),
-      cursor: 'ns-resize',
-      onDrag: (x, y, dy) => {
+      setIByDrag: (dI) => {
         if (s.mode !== 'I') doMode(s, 'I')
-        s.I = clamp(Math.round((s.I - (dy / k) * 0.012) * 50) / 50, I_MIN, I_MAX)
+        s.I = clamp(Math.round((s.I + dI) * 50) / 50, I_MIN, I_MAX)
       },
-      onClick: () => {
-        if (s.mode !== 'I') { doMode(s, 'I'); forceUpdate((n) => n + 1) }
-      },
-    })
-
-    /* ---------- 单匝导线架 ---------- */
-    const rack = { x: 24, y: 240, w: 190, h: 204 }
-    softCard(ctx, rack.x, rack.y, rack.w, rack.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '单匝导线（换长度）', rack.x + 12, rack.y + 20, { size: 10.5, bold: true, color: '#25313A' })
-    for (let i = 0; i < 3; i++) {
-      const active = s.lenIdx === i
-      const enabled = s.mode === 'L'
-      const bx = rack.x + 14
-      const by = rack.y + 36 + i * 54
-      ctx.fillStyle = active ? '#FFF6E8' : '#F4F7F9'
-      rr(ctx, bx, by, rack.w - 28, 46, 7)
-      ctx.fill()
-      ctx.strokeStyle = active ? '#E0A25C' : '#DFE7EC'
-      ctx.lineWidth = active ? 1.6 : 1
-      rr(ctx, bx, by, rack.w - 28, 46, 7)
-      ctx.stroke()
-      // 线圈示意（宽度随长度变）
-      const wPx = 14 + LEN[i].cm * 8
-      const cx0 = bx + 34
-      ctx.strokeStyle = enabled ? (active ? '#C0763C' : '#A98A6E') : '#C2CBD2'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.moveTo(cx0, by + 10)
-      ctx.lineTo(cx0, by + 34)
-      ctx.lineTo(cx0 + wPx, by + 34)
-      ctx.lineTo(cx0 + wPx, by + 10)
-      ctx.stroke()
-      T(ctx, `${LEN[i].id} = ${LEN[i].cm} cm`, bx + 92, by + 16, {
-        size: 9.4, color: enabled ? '#4B5A66' : '#A6B2BA', bold: active,
-      })
-      T(ctx, active ? '正在使用' : '点击换上（会自动断电）', bx + 92, by + 32, {
-        size: 8, color: active ? '#B9772E' : '#A6B2BA',
-      })
-      R._hits.push({
-        ...lay.R(bx, by, rack.w - 28, 46),
-        cursor: 'pointer',
-        onClick: () => {
-          doLen(s, i)
-          forceUpdate((n) => n + 1)
-        },
-      })
-    }
-
-    /* ---------- 天平 + 支架 ---------- */
-    const bal = { x: 190, y: 585, w: 300, h: 150 }
-    const b = drawBalance(ctx, bal, k, { reading: m.reading, tare: s.tare })
-    R._hits.push({
-      ...lay.R(b.tare.x, b.tare.y, b.tare.w, b.tare.h),
-      cursor: 'pointer',
-      onClick: () => {
-        doTare(s)
-        forceUpdate((n) => n + 1)
-      },
-    })
-
-    // 电源到顶板接线柱的引线：先画，让角度盘压在线上（线从盘后绕过）
-    const lw = Math.max(2, 2.6 * k)
-    const TERM_A = { x: 340 - 58, y: 216 }
-    const TERM_B = { x: 340 + 58, y: 216 }
-    const wire = (x1, y1, runY, x2, y2, col) => {
-      ctx.beginPath()
-      ctx.moveTo(x1, y1)
-      ctx.lineTo(x1, runY - 9)
-      ctx.quadraticCurveTo(x1, runY, x1 + 9, runY)
-      ctx.lineTo(x2 - 9, runY)
-      ctx.quadraticCurveTo(x2, runY, x2, runY - 9)
-      ctx.lineTo(x2, y2)
-      ctx.strokeStyle = col
-      ctx.lineWidth = lw
-      ctx.lineCap = 'round'
-      ctx.stroke()
-    }
-    wire(sup.termPos.x, sup.termPos.y, 210, TERM_A.x, TERM_A.y, '#C0392B')
-    wire(sup.termNeg.x, sup.termNeg.y, 228, TERM_B.x, TERM_B.y, '#16232B')
-
-    // 支架 + 磁铁 + 导线
-    const rig = drawRig(ctx, {
-      cx: 340, topY: 196, panY: 566,
-      theta: s.theta, lenCm: LEN[s.lenIdx].cm, closed: s.closed,
-    })
-
-    // 角度盘热区（拖动）
-    R._hits.push({
-      ...lay.R(rig.dial.cx - rig.dial.r - 6, rig.dial.cy - rig.dial.r - 6, (rig.dial.r + 6) * 2, (rig.dial.r + 6) * 2),
-      cursor: 'grab',
-      onDrag: (x, y) => {
+      focusI: () => { if (s.mode !== 'I') { doMode(s, 'I'); forceUpdate((n) => n + 1) } },
+      tare: () => { doTare(s); forceUpdate((n) => n + 1) },
+      setLen: (i) => { doLen(s, i); forceUpdate((n) => n + 1) },
+      setAngle: (a) => {
         if (s.mode !== 'A') doMode(s, 'A')
-        if (dropPower(s) && s.mode === 'A') s.hintText = '已自动断电再转线圈，转到位后重新合闸'
-        const sx = (x - lay.ox) / k
-        const sy = (y - lay.oy) / k
-        let ang = (Math.atan2(rig.dial.cy - sy, sx - rig.dial.cx) * 180) / Math.PI
-        ang = clamp(ang, 0, 90)
-        s.theta = Math.round(ang / 5) * 5
+        if (dropPower(s) && s.mode === 'A') s.hintText = '已自动断电再转导线，转到位后重新合闸'
+        s.theta = Math.round(a / 5) * 5
       },
-      onClick: () => {
-        if (s.mode !== 'A') { doMode(s, 'A'); forceUpdate((n) => n + 1) }
-      },
-    })
+      focusA: () => { if (s.mode !== 'A') { doMode(s, 'A'); forceUpdate((n) => n + 1) } },
+    }
+    drawAmpereBench(ctx, { x: 0, y: 0, w: 600, h: 760 }, {
+      closed: s.closed,
+      I: s.I,
+      theta: s.theta,
+      lenIdx: s.lenIdx,
+      lenCm: LEN[s.lenIdx].cm,
+      tare: s.tare,
+      reading: m.reading,
+    }, k, { act, hits: benchHits })
+    for (const h of benchHits) {
+      R._hits.push({
+        ...lay.R(h.x, h.y, h.w, h.h),
+        cursor: h.cursor,
+        onClick: h.onClick,
+        onDrag: h.onDrag
+          ? (x, y, dy) => h.onDrag((x - lay.ox) / k, (y - lay.oy) / k, dy / k)
+          : undefined,
+      })
+    }
     /* ---------- 读数卡 ---------- */
     const rd = { x: 620, y: 16, w: 360, h: 116 }
     softCard(ctx, rd.x, rd.y, rd.w, rd.h, '#FFFFFF', '#DFE7EC')

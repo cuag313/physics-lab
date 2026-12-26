@@ -1060,12 +1060,13 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'ampereForce',
     name: '探究安培力影响因素',
-    description: '探究电流大小、导线长度、磁场强弱对安培力的影响',
+    objective: '用天平称安培力，验证 F=BIL',
+    description: '可调电源 + 电流表 + 闸刀给单匝导线通电，U 形磁铁压在 0.01 g 电子天平上，用天平读数的变化量称出安培力，分别改电流、导线长度、导线与磁场的夹角，找出 F∝I、F∝l、F∝sinα',
     category: 'electric',
     subCategory: '高中电磁学',
     difficulty: 2,
     grade: '高二',
-    tags: ['安培力', 'F=BIL', '左手定则'],
+    tags: ['安培力', 'F=BIL', '左手定则', '电子天平'],
     examLevel: '★',
   },
   {

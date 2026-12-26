@@ -99,7 +99,7 @@ export function drawSupply(ctx, box, k, o = {}) {
     ctx.fill()
     T(ctx, txt, t.x + (col === '#C0392B' ? 13 : -13), t.y + 1, { size: 9, color: col === '#C0392B' ? '#B3261E' : '#4B5A66', align: 'center', bold: true })
   }
-  T(ctx, '直流电源 0–1.5 A', x + w - 12, y + h - 8, { size: 8, color: '#8A959C', align: 'right' })
+  if (o.rangeLabel) T(ctx, o.rangeLabel, x + w - 12, y + h - 8, { size: 8, color: '#8A959C', align: 'right' })
   return { knob, switchHit: { x: sw.x - 4, y: sw.y - 4, w: sw.w + 8, h: sw.h + 8 }, termPos, termNeg }
 }
 
@@ -223,7 +223,8 @@ export function drawRig(ctx, o = {}) {
 
   // 导线在水平面上的投影宽度：线框绕竖直轴转过 α，底边投影 = l·sinα
   const wPx = clamp(lenCm * 18 * Math.sin((theta * Math.PI) / 180), 0, 56)
-  const socketY = 332
+  // 插孔高度：默认取顶板下方 136（原台面口径），换台面机位时由调用方传入
+  const socketY = o.socketY ?? topY + 136
   const sockA = { x: cx - wPx / 2, y: socketY }
   const sockB = { x: cx + wPx / 2, y: socketY }
 
@@ -450,14 +451,17 @@ export function drawRig(ctx, o = {}) {
     T(ctx, 'F′', cx - 24, loopBot + 18, { size: 8, color: '#8A5A2B', bold: true, align: 'right' })
   }
 
-  /* ---------- 伪 3D：俯视导线与磁场的夹角（局部放大） ---------- */
-  drawAngle3D(ctx, { x: 424, y: 332, w: 186, h: 178 }, { theta, lenCm })
+  /* ---------- 伪 3D：俯视导线与磁场的夹角（局部放大）----------
+     600 宽的 NB 实物台上没有空位，由调用方传 angleCard 决定画在哪儿 */
+  if (o.angleCard) drawAngle3D(ctx, o.angleCard, { theta, lenCm })
 
-  // 长度标注：金色一段才是磁场中的 l
-  line(ctx, cx + 96, loopBot + 1, cx + 108, loopBot + 1, ACTIVE, 3)
-  T(ctx, `l = ${lenCm.toFixed(0)} cm（金段）`, cx + 113, loopBot + 3, {
-    size: 8, color: '#8A5A2B', bold: true,
-  })
+  // 长度标注：金色一段才是磁场中的 l（台面窄时由调用方关掉，读数卡里有 l）
+  if (o.showLenLabel !== false) {
+    line(ctx, cx + 96, loopBot + 1, cx + 108, loopBot + 1, ACTIVE, 3)
+    T(ctx, `l = ${lenCm.toFixed(0)} cm（金段）`, cx + 113, loopBot + 3, {
+      size: 8, color: '#8A5A2B', bold: true,
+    })
+  }
 
   return { dial, termA, termB, sockA, sockB }
 }
