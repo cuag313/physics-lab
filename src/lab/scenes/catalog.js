@@ -1035,6 +1035,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'multimeter',
     name: '练习使用多用电表',
+    objective: '学会用多用电表测电阻、电压和电流',
     description: '机械调零、欧姆调零与换档读数、二极管正反、灯泡电压电流',
     category: 'electric',
     subCategory: '高中电磁学',

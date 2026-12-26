@@ -46,6 +46,8 @@ export default function InfoDock({
   stepsTitle = '操作手册',
   hint,
   hintTitle = '提示',
+  taskList = null,
+  taskTitle = '任务清单',
   align = 'right',
   offset = null,
   children,
@@ -77,6 +79,27 @@ export default function InfoDock({
       icon: '💡',
       title: hintTitle,
       body: typeof extra === 'string' ? <p style={styles.p}>{extra}</p> : extra,
+    })
+  }
+  // 紧凑界面（手机横屏）用：把实时任务清单挂成独立气泡，替代画布内那栏任务卡
+  if (taskList && taskList.items && taskList.items.length) {
+    items.push({
+      id: 'tasks',
+      icon: '✅',
+      title: `${taskTitle} ${taskList.done}/${taskList.items.length}`,
+      body: (
+        <>
+          {taskList.next && <p style={styles.next}>👉 {taskList.next}</p>}
+          <ol style={styles.ol}>
+            {taskList.items.map((it, i) => (
+              <li key={i} style={{ ...styles.li, color: it.ok ? '#15803D' : '#444', fontWeight: it.ok ? 600 : 400 }}>
+                {it.ok ? '✓ ' : '○ '}{it.t}
+              </li>
+            ))}
+          </ol>
+          {taskList.note && <p style={styles.note}>{taskList.note}</p>}
+        </>
+      ),
     })
   }
   if (!items.length) return null
@@ -166,6 +189,8 @@ const styles = {
   },
   cardBody: { padding: '4px 12px 12px', fontSize: 12, color: '#444', lineHeight: 1.55 },
   p: { margin: 0 },
+  next: { margin: '0 0 6px', color: '#1565C0', fontWeight: 600 },
+  note: { margin: '6px 0 0', color: '#6B7A83' },
   ol: { margin: 0, paddingLeft: 18 },
   li: { marginBottom: 5 },
 }

@@ -234,6 +234,31 @@ canvas {
   text-align: left;
 }
 
+/* 手机横屏：右栏 4 个气泡竖排 + 展开卡片容易顶出屏幕底（844×390 时底边会被切），
+   这里压缩胶囊高度、给卡片限高，保证整张卡点开就完整可见 */
+html.mode-landscape .info-bubbles,
+html.force-landscape .info-bubbles {
+  gap: 4px !important;
+  top: 2px !important;
+}
+
+html.mode-landscape .info-bubble-chip,
+html.force-landscape .info-bubble-chip {
+  min-height: 26px !important;
+  padding: 2px 5px !important;
+}
+
+html.mode-landscape .info-bubble.is-open .info-bubble-chip,
+html.force-landscape .info-bubble.is-open .info-bubble-chip {
+  min-width: 74px !important;
+}
+
+html.mode-landscape .info-bubble-card,
+html.force-landscape .info-bubble-card {
+  /* 气泡行从画布顶端（≈86px）往下排，4 个胶囊占 ~116px，卡片只能拿到剩下的高度 */
+  max-height: min(220px, calc(100vh - 220px)) !important;
+}
+
 /* 横屏短边（手机宽度）尽量留给操作区：压缩一切上下 chrome */
 html.force-landscape .lab-header,
 html.mode-landscape .lab-header {

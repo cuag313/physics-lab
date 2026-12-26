@@ -711,7 +711,7 @@ export function drawProbeLead(ctx, from, tip, color, k, o = {}) {
  * ================================================================== */
 
 /** 定值电阻板：R₁ 12 Ω / R₂ 12 kΩ，各带两个接线柱 */
-export function drawResistorBoard(ctx, p, k) {
+export function drawResistorBoard(ctx, p, k, o = {}) {
   drawBoard(ctx, p)
   T(ctx, '定值电阻（先估再选档）', p.x + 14 * k, p.y + 16 * k, {
     size: Math.round(11 * k), bold: true, color: '#25313A',
@@ -740,18 +740,20 @@ export function drawResistorBoard(ctx, p, k) {
   row(r1y, '标称 12 Ω · 色环 棕红黑金', ['#6B4423', '#C62828', '#1D1D1D', '#D4AF37'], 'R₁ · 12 Ω', ['r1a', 'r1b'])
   row(r2y, '标称 12 kΩ · 色环 棕红橙金', ['#6B4423', '#C62828', '#E8791E', '#D4AF37'], 'R₂ · 12 kΩ', ['r2a', 'r2b'])
 
-  // 右侧提示
-  const hx = p.x + p.w * 0.58
-  T(ctx, '选档口诀', hx, p.y + p.h * 0.34, { size: Math.round(10.5 * k), bold: true, color: '#1565C0' })
-  T(ctx, '指针落在刻度中段 → 读数最准', hx, p.y + p.h * 0.34 + 18 * k, {
-    size: Math.round(9 * k), color: '#4B5A66',
-  })
-  T(ctx, '12 Ω 用 ×1 档；12 kΩ 用 ×1k 档', hx, p.y + p.h * 0.34 + 34 * k, {
-    size: Math.round(9 * k), color: '#4B5A66',
-  })
-  T(ctx, '换档后必须重新短接调零', hx, p.y + p.h * 0.34 + 50 * k, {
-    size: Math.round(9 * k), color: '#C2410C', bold: true,
-  })
+  // 右侧提示（紧凑板上板子太窄，会和 R₁/R₂ 的「标称…」文字叠在一起，由调用方关掉）
+  if (o.hint !== false) {
+    const hx = p.x + p.w * 0.58
+    T(ctx, '选档口诀', hx, p.y + p.h * 0.34, { size: Math.round(10.5 * k), bold: true, color: '#1565C0' })
+    T(ctx, '指针落在刻度中段 → 读数最准', hx, p.y + p.h * 0.34 + 18 * k, {
+      size: Math.round(9 * k), color: '#4B5A66',
+    })
+    T(ctx, '12 Ω 用 ×1 档；12 kΩ 用 ×1k 档', hx, p.y + p.h * 0.34 + 34 * k, {
+      size: Math.round(9 * k), color: '#4B5A66',
+    })
+    T(ctx, '换档后必须重新短接调零', hx, p.y + p.h * 0.34 + 50 * k, {
+      size: Math.round(9 * k), color: '#C2410C', bold: true,
+    })
+  }
 
   return { posts, board: p }
 }
@@ -924,13 +926,17 @@ export function drawBulbBoard(ctx, p, k, st = {}) {
   drawPost(ctx, brk.x, brk.y1, Math.max(4, 5 * k), '#C62828')
   drawPost(ctx, brk.x, brk.y2, Math.max(4, 5 * k), '#1A1A1A')
 
-  T(ctx, '灯泡两端（测电压并联）', bulb.cx, bulb.cy - bulb.r * 2.1, {
-    size: Math.round(9 * k), color: '#4B5A66', align: 'center',
-  })
-  T(ctx, jumper ? '测流断口：点铜排打开' : '断口已打开：表笔串进去测电流', brk.x, brk.y2 + 22 * k, {
-    size: Math.round(8.8 * k), color: jumper ? '#4B5A66' : '#C2410C', align: 'center',
-  })
-  T(ctx, '闸刀：点一下合 / 断', sw.cx, sw.cy + 22 * k, {
+  // 紧凑板上灯泡贴着板子上沿，这行字会压到灯泡，由调用方关掉
+  if (st.caption !== false) {
+    T(ctx, '灯泡两端（测电压并联）', bulb.cx, Math.max(p.y + 30 * k, bulb.cy - bulb.r * 2.1), {
+      size: Math.round(9 * k), color: '#4B5A66', align: 'center',
+    })
+  }
+  T(ctx, jumper ? '测流断口：点铜排打开' : '断口已打开：表笔串进去测电流', brk.x,
+    Math.min(p.y + p.h - 14 * k, brk.y2 + 22 * k), {
+      size: Math.round(8.8 * k), color: jumper ? '#4B5A66' : '#C2410C', align: 'center',
+    })
+  T(ctx, '闸刀：点一下合 / 断', sw.cx, Math.min(p.y + p.h - 14 * k, sw.cy + 22 * k), {
     size: Math.round(8.8 * k), color: '#6B7A83', align: 'center',
   })
 
@@ -1139,7 +1145,7 @@ export function drawProbeDock(ctx, p, k) {
   ctx.strokeStyle = '#7C868E'
   ctx.lineWidth = 1
   ctx.stroke()
-  T(ctx, 'Ω 调零：两笔都放这儿', p.x + p.w - 12 * k, p.y + p.h - 10 * k, {
+  T(ctx, 'Ω 调零：两笔都放这儿', p.x + p.w - 12 * k, p.y + p.h - 16 * k, {
     size: Math.round(8.5 * k), color: '#6B7A83', align: 'right',
   })
   return {

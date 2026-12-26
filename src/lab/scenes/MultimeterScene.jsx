@@ -26,11 +26,52 @@ import {
 const CIRCUIT = { E: 3.0, r: 0.6, Rb: 8.0, Rm: 1.0 }
 const OHM_MID = 15
 
+/* 虚拟画板：桌面用 1000×760 的三列板；手机横屏换 1000×380 的紧凑三列板（宽高比≈2.6，贴合 844×304 的画布） */
+const BOARD_W = 1000
+const BOARD_H = 760
+const BOARD_H_COMPACT = 380
+
+/** 每个 Tab 在两种板上的元件矩形（虚拟単位，靠 lay.R 换算成屏幕像素） */
+function boardSpec(tab, compact) {
+  if (tab === 1) {
+    return compact
+      ? {
+        meter: [10, 6, 268, 368],
+        readout: [288, 6, 258, 160],
+        scales: [288, 174, 258, 200],
+        tips: [556, 6, 434, 366],
+      }
+      : {
+        meter: [24, 30, 438, 600],
+        readout: [486, 30, 494, 196],
+        scales: [486, 244, 494, 246],
+        tips: [486, 496, 494, 202],
+      }
+  }
+  return compact
+    ? {
+      meter: [10, 6, 268, 368],
+      readout: [288, 6, 258, 160],
+      dock: [288, 176, 258, 132],
+      rb: [556, 6, 434, 114],
+      db: [556, 126, 434, 90],
+      bb: [556, 222, 434, 152],
+    }
+    : {
+      meter: [14, 14, 338, 464],
+      readout: [14, 492, 338, 116],
+      dock: [14, 618, 338, 128],
+      rb: [374, 14, 612, 166],
+      db: [374, 190, 612, 118],
+      bb: [374, 318, 612, 470],
+    }
+}
+
 const DEMO_OBJECTS = [
-  { id: 'r12k', name: '12 kΩ 电阻', range: 'ohm1k', kind: 'ohm', value: 12000 },
-  { id: 'cell', name: '1.5 V 干电池', range: 'dcv2p5', kind: 'dcv', value: 1.52 },
-  { id: 'bulbU', name: '灯泡两端 2.8 V', range: 'dcv10', kind: 'dcv', value: 2.79 },
-  { id: 'diode', name: '二极管（×100 档，黑笔接＋）', range: 'ohm100', kind: 'ohm', value: 900 },
+  { id: 'r12k', name: '12 kΩ 电阻', short: '12 kΩ', range: 'ohm1k', kind: 'ohm', value: 12000 },
+  { id: 'cell', name: '1.5 V 干电池', short: '1.5 V', range: 'dcv2p5', kind: 'dcv', value: 1.52 },
+  { id: 'bulbU', name: '灯泡两端 2.8 V', short: '2.8 V', range: 'dcv10', kind: 'dcv', value: 2.79 },
+  { id: 'diode', name: '二极管（×100 档，黑笔接＋）', short: '二极管', range: 'ohm100', kind: 'ohm', value: 900 },
 ]
 
 const TASK_DEFS = [
@@ -74,6 +115,17 @@ export default function MultimeterScene() {
   const animRef = useRef(null)
   const [, forceUpdate] = useState(0)
   const [tab, setTab] = useState(1)
+  // 紧凑界面（手机横屏）判定：画布太矮时画布内的任务卡不画，改由右侧 ✅ 气泡承担
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 1000 || window.innerHeight < 620)
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth < 1000 || window.innerHeight < 620)
+    window.addEventListener('resize', onResize)
+    window.addEventListener('orientationchange', onResize)
+    return () => {
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('orientationchange', onResize)
+    }
+  }, [])
 
   const S = useRef({
     tab: 1,
@@ -100,14 +152,19 @@ export default function MultimeterScene() {
     const RAIL = 44
     const panelW = compact ? 0 : Math.max(306, Math.min(W * 0.285, 420))
     const panel = compact ? null : { x: W - 10 - RAIL - panelW, y: 10, w: panelW, h: H - 20 }
-    const stage = { x: 8, y: 8, w: compact ? W - 16 : panel.x - 18, h: H - 16 }
-    const ss = Math.max(0.58, Math.min(1.32, Math.min(stage.w / 1000, stage.h / 760)))
-    const dw = 1000 * ss
-    const dh = 760 * ss
+    // 紧凑界面右侧留 56px 给 InfoDock 的图标气泡，别让气泡压住器材板
+    const stage = { x: 8, y: 8, w: compact ? W - 16 - 56 : panel.x - 18, h: H - 16 }
+    // 手机横屏（844×390 时画布只有 844×304）横向长、纵向极矮：
+    // 原来固定按 1000×760 缩放又卡了 0.58 下限，内容必然上下被裁。
+    // 这里改成「虚拟板尺寸随档位变」——紧凑界面换 1000×380 的三列板，并按高度自适应缩放，绝不裁切。
+    const vh = compact ? BOARD_H_COMPACT : BOARD_H
+    const ss = Math.min(1.32, Math.min(stage.w / BOARD_W, stage.h / vh))
+    const dw = BOARD_W * ss
+    const dh = vh * ss
     const ox = stage.x + (stage.w - dw) / 2
     const oy = stage.y + (stage.h - dh) / 2
     return {
-      compact, panel, stage, s: ss, ox, oy,
+      compact, panel, stage, s: ss, ox, oy, vh,
       X: (v) => ox + v * ss,
       Y: (v) => oy + v * ss,
       R: (x, y, w, h) => ({ x: ox + x * ss, y: oy + y * ss, w: w * ss, h: h * ss }),
@@ -419,20 +476,23 @@ export default function MultimeterScene() {
     while (d < -180) d += 360
     s.knob += d * 0.18
 
-    const meter = lay.R(24, 30, 438, 600)
+    const spec = boardSpec(1, lay.compact)
+    const meter = lay.R(...spec.meter)
     const geo = drawMultimeter(ctx, meter, {
       rangeId: s.range1, frac: s.needle, mech: s.mech, zeroAdj: 0.625, callouts: true, knob: s.knob,
     })
     canvasRef.current._geo = geo
-    T(ctx, 'MF-47 型指针式多用电表（点档位切档 · 点/上下拖螺丝机械调零 · 拖 Ω ADJ 调零）', meter.x, meter.y + meter.h + 16 * k, {
-      size: Math.round(10 * k), color: '#6B7A83',
-    })
+    if (lay.compact) {
+      // 紧凑板里表身已经贴满高度，不再画图注（会压在壳底沿上）
+    } else {
+      T(ctx, 'MF-47 型指针式多用电表（点档位切档 · 点/上下拖螺丝机械调零 · 拖 Ω ADJ 调零）', meter.x, meter.y + meter.h + 16 * k, {
+        size: Math.round(10 * k), color: '#6B7A83',
+      })
+    }
 
     // 右侧：读数演示
-    const px = lay.X(486)
-    const pw = lay.V(494)
     const dec = decode(m)
-    const card = { x: px, y: lay.Y(30), w: pw, h: lay.V(196) }
+    const card = lay.R(...spec.readout)
     softCard(ctx, card.x, card.y, card.w, card.h, '#FFFFFF', '#DFE7EC')
     T(ctx, '📖 当前读数怎么来的', card.x + 14 * k, card.y + 20 * k, {
       size: Math.round(11.5 * k), bold: true, color: '#25313A',
@@ -464,33 +524,39 @@ export default function MultimeterScene() {
     })
 
     // 三条刻度速记
-    const g2 = { x: px, y: lay.Y(244), w: pw, h: lay.V(246) }
+    const g2 = lay.R(...spec.scales)
     softCard(ctx, g2.x, g2.y, g2.w, g2.h, '#FFFCF6', '#F2DCC0')
     T(ctx, '三条刻度，各读各的', g2.x + 14 * k, g2.y + 20 * k, {
       size: Math.round(11.5 * k), bold: true, color: '#C2410C',
     })
     const rows = [
-      { c: '#1E6B3B', t: '最上排 Ω', d: '左 ∞、右 0，刻度不均匀；读数 × 倍率' },
-      { c: '#A8281F', t: '第二排 0–250 / 0–50', d: '直流电压、直流电流共用；按量程换算' },
-      { c: '#8A3229', t: '第三排 0–10', d: '交流 10 V 与直流 10 A 共用；10 A 档读它，示数即安培数' },
+      { c: '#1E6B3B', t: '最上排 Ω', d: '左 ∞、右 0，刻度不均匀；读数 × 倍率', ds: '左 ∞ 右 0，刻度不均匀；读数 × 倍率' },
+      { c: '#A8281F', t: '第二排 0–250 / 0–50', d: '直流电压、直流电流共用；按量程换算', ds: '直流 V / mA 共用；按量程换算' },
+      { c: '#8A3229', t: '第三排 0–10', d: '交流 10 V 与直流 10 A 共用；10 A 档读它，示数即安培数', ds: '交流 10 V 与 10 A 共用；示数即安培' },
     ]
+    // 三行均分卡片剩余高度：紧凑板卡片矮，固定 54k 行距会顶出卡底
+    const rowsTop = g2.y + 44 * k
+    const rowGap = (g2.h - 44 * k - 30 * k) / 3
+    const rowBox = Math.max(26 * k, rowGap - 6 * k)
     rows.forEach((r, i) => {
-      const yy = g2.y + 48 * k + i * 54 * k
+      const yy = rowsTop + i * rowGap
       ctx.fillStyle = hexA(r.c, 0.10)
-      rr(ctx, g2.x + 12 * k, yy - 12 * k, g2.w - 24 * k, 42 * k, 8)
+      rr(ctx, g2.x + 12 * k, yy, g2.w - 24 * k, rowBox, 8)
       ctx.fill()
-      T(ctx, r.t, g2.x + 20 * k, yy - 2 * k, { size: Math.round(11.5 * k), bold: true, color: r.c })
-      T(ctx, r.d, g2.x + 20 * k, yy + 18 * k, { size: Math.round(10.5 * k), color: '#4B5A66' })
+      T(ctx, r.t, g2.x + 20 * k, yy + rowBox * 0.34, {
+        size: Math.round((lay.compact ? 11 : 11.5) * k), bold: true, color: r.c,
+      })
+      T(ctx, lay.compact ? r.ds : r.d, g2.x + 20 * k, yy + rowBox * 0.72, {
+        size: Math.round((lay.compact ? 9.5 : 10.5) * k), color: '#4B5A66',
+      })
     })
-    T(ctx, '读数三步：先看档位 → 再看该读哪排 → 读格 × 倍率', g2.x + 14 * k, g2.y + g2.h - 16 * k, {
-      size: Math.round(10.5 * k), color: '#A5762F',
-    })
+    T(ctx, lay.compact ? '读数三步：档位 → 哪排 → 读格 × 倍率' : '读数三步：先看档位 → 再看该读哪排 → 读格 × 倍率',
+      g2.x + 14 * k, g2.y + g2.h - 12 * k, {
+        size: Math.round((lay.compact ? 9.5 : 10.5) * k), color: '#A5762F',
+      })
 
     // 操作要点
-    const g3 = {
-      x: px, y: lay.Y(496), w: pw,
-      h: lay.V(202),
-    }
+    const g3 = lay.R(...spec.tips)
     softCard(ctx, g3.x, g3.y, g3.w, g3.h, '#FFFFFF', '#DFE7EC')
     T(ctx, '上手前记住这几条', g3.x + 14 * k, g3.y + 20 * k, {
       size: Math.round(11.5 * k), bold: true, color: '#1565C0',
@@ -503,8 +569,14 @@ export default function MultimeterScene() {
       '⑤ 估读：分度值 1 / 0.1 / 0.01 读到下一位；5 / 2 / 0.5 / 0.2 读到本位',
       '⑥ 图注：①刻度 ②指针 ③开关 ④Ω ADJ ⑤插孔 ⑥机械螺丝',
     ]
+    // 紧凑板上这张卡高度占满，行距跟着卡高摊开，别都挤在顶上
+    const tipGap = lay.compact
+      ? Math.max(24 * k, Math.min(56 * k, (g3.h - 56 * k) / 5))
+      : 23 * k
     tips.forEach((t, i) => {
-      T(ctx, t, g3.x + 14 * k, g3.y + 46 * k + i * 23 * k, { size: Math.round(10.5 * k), color: '#4B5A66' })
+      T(ctx, t, g3.x + 14 * k, g3.y + 46 * k + i * tipGap, {
+        size: Math.round((lay.compact ? 12 : 10.5) * k), color: '#4B5A66',
+      })
     })
 
     // 点击热区
@@ -545,31 +617,32 @@ export default function MultimeterScene() {
     while (d < -180) d += 360
     s.knob += d * 0.2
 
-    const meter = lay.R(14, 14, 338, 464)
+    const spec = boardSpec(2, lay.compact)
+    const meter = lay.R(...spec.meter)
     const geo = drawMultimeter(ctx, meter, {
       rangeId: s.range2, frac: s.needle, mech: s.mech, zeroAdj: s.zeroAdj, callouts: false, knob: s.knob,
     })
     canvasRef.current._geo = geo
 
     // 表笔架 / 短接片（先画，供表笔落点用）
-    const dock = lay.R(14, 618, 338, 128)
+    const dock = lay.R(...spec.dock)
     const dockGeo = drawProbeDock(ctx, dock, k)
 
     // 被测器材
-    const rb = lay.R(374, 14, 612, 166)
-    const db = lay.R(374, 190, 612, 118)
-    const bbBottom = (lay.stage.y + lay.stage.h - lay.oy) / lay.s - 8
-    const bb = lay.R(374, 318, 612, clamp(bbBottom - 318, 300, 470))
-    const rg = drawResistorBoard(ctx, rb, k)
+    const rb = lay.R(...spec.rb)
+    const db = lay.R(...spec.db)
+    const bb = lay.R(...spec.bb)
+    const rg = drawResistorBoard(ctx, rb, k, { hint: !lay.compact })
     const dg = drawDiodeBoard(ctx, db, k)
     const bg = drawBulbBoard(ctx, bb, k, {
       jumperClosed: s.jumperClosed, closed: s.switchClosed,
       lit: s.switchClosed ? (s.jumperClosed || circ.meterSeries ? 0.85 : 0) : 0,
+      caption: !lay.compact,
     })
     // 灯亮提示
     if (s.switchClosed && circ.I > 0.05) {
       T(ctx, `回路电流 ${(circ.I * 1000).toFixed(0)} mA · 灯两端 ${(circ.I * CIRCUIT.Rb).toFixed(2)} V`,
-        bb.x + 14 * k, bb.y + bb.h - 14 * k, { size: Math.round(9.5 * k), color: '#15803D', bold: true })
+        bb.x + 14 * k, bb.y + bb.h - (lay.compact ? 30 : 14) * k, { size: Math.round(9.5 * k), color: '#15803D', bold: true })
     }
 
     // 汇总目标点
@@ -602,7 +675,7 @@ export default function MultimeterScene() {
     drawProbeLead(ctx, geo.jacks.com, tips.black, '#16181A', k, { part: 'wire' })
 
     // 读数卡
-    const rd = lay.R(14, 492, 338, 116)
+    const rd = lay.R(...spec.readout)
     drawReadout(ctx, rd, k, m, dec, circ)
 
     // 表笔柄 / 金属尖压在最上层
@@ -754,14 +827,14 @@ export default function MultimeterScene() {
           [['Ω 刻度（上）：左 ∞ 右 0，'], ['不均匀', '#1E6B3B', 1], ['；读出数乘倍率才是电阻。']],
           [['第二排印了两套数 '], ['0–250 与 0–50', '#A8281F', 1], ['，直流 V 和 mA 共用，按量程选一套读。']],
           [['第三排 '], ['0–10', '#8A3229', 1], [' 是交流 10 V 与直流 10 A 共用行：10 A 档直接读示数，不必换算；dB、hFE 附加刻度不用。']],
-          [['表盘正中的 Ω 读数 '], ['15', '#1E6B3B', 1], [' 就是 ×1 档的内阻；×10 档中值变 150 Ω，所以换档必须重新调零。']],
+          [['表盘正中的 Ω 读数 '], ['15', '#1E6B3B', 1], [' 就是 ×1 档的内阻（教学表按 15 Ω 简化，实物 MF-47 中值为 16.5 Ω）；×10 档中值变 150 Ω，所以换档必须重新调零。']],
         ],
       },
       {
         t: '选择开关', c: '#1565C0',
         items: [
           [['左上 '], ['DCV', '#A8281F', 1], [' 七档：0.25 / 1 / 2.5 / 10 / 50 / 250 / 500 V。']],
-          [['右上 '], ['ACV', '#A8281F', 1], [' 四档：10 / 50 / 250 / 500 V。']],
+          [['右上 '], ['ACV', '#A8281F', 1], [' 四档：10 / 50 / 250 / 500 V；更高交流电压要从 2500 V 专用插孔进（本模型不接）。']],
           [['右侧 '], ['Ω', '#1E6B3B', 1], [' 五档：×1 / ×10 / ×100 / ×1k / ×10k。']],
           [['下方 '], ['DCmA', '#A8281F', 1], ['：500 / 50 / 5 / 0.5 mA；另设 10 A 专用孔。']],
           [['收表一定旋到 '], ['OFF 或交流最高档', '#C2410C', 1], ['，防下次误测烧表。']],
@@ -974,7 +1047,7 @@ export default function MultimeterScene() {
       <select
         value={rangeNow}
         onChange={(ev) => setRange(ev.target.value, tab === 1 ? 1 : 2)}
-        style={{ fontSize: 12, padding: '3px 4px', borderRadius: 6, border: '1px solid #c9d6e2', maxWidth: 130 }}
+        style={{ fontSize: 12, padding: '3px 4px', borderRadius: 6, border: '1px solid #c9d6e2', maxWidth: narrow ? 108 : 130 }}
       >
         {['dcv', 'acv', 'ohm', 'dca', 'off'].map((g) => (
           <optgroup key={g} label={{ dcv: '直流电压 V', acv: '交流电压 V', ohm: '电阻 Ω', dca: '直流电流 mA/A', off: '关机' }[g]}>
@@ -996,26 +1069,33 @@ export default function MultimeterScene() {
             color: s.demo === o.id ? '#fff' : '#33526e',
           }}
         >
-          {o.name}
+          {narrow ? o.short : o.name}
         </button>
       ))}
       {tab === 2 && (
         <>
-          <button type="button" onClick={() => { s.mech = clamp(s.mech - 0.03, -0.09, 0.09); forceUpdate((n) => n + 1) }}
+          <button type="button" onClick={() => {
+            // 一次点击就落到位：剩下不到 0.042 时直接归零，不用学生连点两下还不达标
+            const n = clamp(s.mech - 0.03, -0.09, 0.09)
+            s.mech = Math.abs(n) <= 0.042 ? 0 : n
+            forceUpdate((x) => x + 1)
+          }}
             style={{ fontSize: 12, padding: '4px 9px', borderRadius: 8, border: '1px solid #c9d6e2', background: '#fff', cursor: 'pointer' }}>
-            🔧 机械调零
+            🔧 {narrow ? '调零' : '机械调零'}
           </button>
           <button type="button" onClick={() => { s.probes.red = { target: 'short', free: null }; s.probes.black = { target: 'short', free: null }; forceUpdate((n) => n + 1) }}
             style={{ fontSize: 12, padding: '4px 9px', borderRadius: 8, border: '1px solid #c9d6e2', background: '#fff', cursor: 'pointer' }}>
-            🔗 短接表笔
+            🔗 {narrow ? '短接' : '短接表笔'}
           </button>
           <button type="button" onClick={() => { s.probes.red = { target: null, free: null }; s.probes.black = { target: null, free: null }; forceUpdate((n) => n + 1) }}
             style={{ fontSize: 12, padding: '4px 9px', borderRadius: 8, border: '1px solid #c9d6e2', background: '#fff', cursor: 'pointer' }}>
-            ↩ 表笔归位
+            ↩ {narrow ? '归位' : '表笔归位'}
           </button>
-          <span style={{ fontSize: 12, color: doneCount === TASK_DEFS.length ? '#15803D' : '#8a6d3b', fontWeight: 600 }}>
-            任务 {doneCount}/{TASK_DEFS.length}
-          </span>
+          {!narrow && (
+            <span style={{ fontSize: 12, color: doneCount === TASK_DEFS.length ? '#15803D' : '#8a6d3b', fontWeight: 600 }}>
+              任务 {doneCount}/{TASK_DEFS.length}
+            </span>
+          )}
         </>
       )}
     </>
@@ -1086,6 +1166,12 @@ export default function MultimeterScene() {
           hint={tab === 1
             ? '口诀：Ω 看上排乘倍率；直流 V/A 看第二排（0–250 或 0–50）；交流 10 V 与直流 10 A 都看第三排 0–10。'
             : 'Ω 档内部电池正极接黑表笔：黑接二极管 ＋ 导通。换倍率必重调零；测电流先打开断口，不能并在灯泡上。'}
+          taskList={narrow && tab === 2 ? {
+            done: doneCount,
+            items: TASK_DEFS.map((d) => ({ ok: !!s.tasks[d.id], t: d.t })),
+            next: (TASK_DEFS.find((d) => !s.tasks[d.id]) || {}).d,
+            note: `当前读数：${rangeTitle(RANGE_BY_ID[s.range2])}`,
+          } : null}
         />
       </div>
     </SceneShell>
