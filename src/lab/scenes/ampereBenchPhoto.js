@@ -264,8 +264,11 @@ export function drawAmpereBench(ctx, c, st, k, o = {}) {
   })
 
   // ── 标注（只留器材没有自述的那几处，统一放在台面顶行）──
-  const lbl = { size: fs(8.6), color: '#5B7182', align: 'center' }
-  T(ctx, '电流表 0–3 A（串在回路中）', X(82), Y(18), { ...lbl, color: '#B3261E', bold: true })
-  T(ctx, '可调直流电源 0–1.2 A', X(284), Y(18), { ...lbl, color: '#1565C0', bold: true })
+  // 紧凑界面（手机横屏）台面只有 300×380，顶行两条标注会压到电流表与电源上，且字号已缩到 3 px 看不清，直接不画
+  if (!o.compact) {
+    const lbl = { size: fs(8.6), color: '#5B7182', align: 'center' }
+    T(ctx, '电流表 0–3 A（串在回路中）', X(82), Y(18), { ...lbl, color: '#B3261E', bold: true })
+    T(ctx, '可调直流电源 0–1.2 A', X(284), Y(18), { ...lbl, color: '#1565C0', bold: true })
+  }
   return { rig, bal }
 }

@@ -80,6 +80,29 @@ const LESSON = {
 const TAB1 = '📊 实验演示'
 const TAB2 = '🔧 自己动手'
 
+/* Tab2 虚拟板尺寸与版式（设计坐标，最终整板按 stage 自适应缩放） */
+const BOARD_W = 1000
+const BOARD_H = 760
+const BOARD_H_COMPACT = 380
+const GEO_DESK = {
+  bench: { x: 0, y: 0, w: 600, h: 760 },
+  rd: { x: 620, y: 16, w: 360, h: 116 },
+  ch: { x: 620, y: 146, w: 360, h: 300 },
+  tb: { x: 620, y: 458, w: 360, h: 150 },
+  rc: { x: 620, y: 618, w: 360, h: 132 },
+  fs: 1,
+}
+/* 紧凑板（手机横屏）：器材台 300×380 在左，卡片两列在右 */
+const GEO_COMPACT = {
+  bench: { x: 0, y: 0, w: 300, h: 380 },
+  rd: { x: 306, y: 6, w: 340, h: 104 },
+  tb: { x: 306, y: 116, w: 340, h: 156 },
+  btns: { x: 306, y: 278, w: 340, h: 92 },
+  ch: { x: 654, y: 6, w: 340, h: 250 },
+  rc: { x: 654, y: 262, w: 340, h: 110 },
+  fs: 1.15,
+}
+
 export default function AmpereForceScene() {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
@@ -114,22 +137,30 @@ export default function AmpereForceScene() {
     clock: 0,
   })
 
+  /* 虚拟板：桌面用 1000×760（竖排实物台 + 一列卡片）；
+     手机横屏（画布 844×304）换 1000×380 的紧凑板，器材台缩到左侧 300×380、卡片拆成两列，
+     否则按 760 高缩放只剩 0.266 倍，实物台缩成中间一小块、读数卡窄到看不清。 */
   const layout = useCallback((W, H) => {
     const compact = W < 1000 || H < 540
     const RAIL = 44
     const panelW = compact ? 0 : Math.max(306, Math.min(W * 0.285, 420))
     const panel = compact ? null : { x: W - 10 - RAIL - panelW, y: 10, w: panelW, h: H - 20 }
-    const stage = { x: 8, y: 8, w: compact ? W - 16 : panel.x - 18, h: H - 16 }
-    // 手机横屏时工具栏叠在画布上，顶部要让开它的高度，否则电流表被「合上电源/记录/清空」压住
-    const cover = compact ? (H < 480 ? 86 : 30) : 0
-    const availH = Math.max(120, stage.h - cover)
-    const ss = Math.max(0.3, Math.min(1.32, Math.min(stage.w / 1000, availH / 760)))
-    const dw = 1000 * ss
-    const dh = 760 * ss
+    // 紧凑界面右侧留 56 px 给 InfoDock 的实/操/提气泡，别让气泡压住卡片
+    const stage = {
+      x: 8,
+      y: 8,
+      w: compact ? W - 16 - 56 : panel.x - 18,
+      h: H - 16,
+    }
+    // 之前这里给手机让了 86 px 的「工具栏遮挡」，实测工具栏在画布上方、并不重叠，纯属浪费高度
+    const vh = compact ? BOARD_H_COMPACT : BOARD_H
+    const ss = Math.max(0.3, Math.min(1.32, Math.min(stage.w / BOARD_W, stage.h / vh)))
+    const dw = BOARD_W * ss
+    const dh = vh * ss
     const ox = stage.x + (stage.w - dw) / 2
-    const oy = stage.y + cover + (availH - dh) / 2
+    const oy = stage.y + (stage.h - dh) / 2
     return {
-      compact, panel, stage, s: ss, ox, oy,
+      compact, panel, stage, s: ss, ox, oy, vh,
       X: (v) => ox + v * ss,
       Y: (v) => oy + v * ss,
       R: (x, y, w, h) => ({ x: ox + x * ss, y: oy + y * ss, w: w * ss, h: h * ss }),
@@ -382,6 +413,8 @@ export default function AmpereForceScene() {
     const s = S.current
     const k = lay.s
     const m = measure(s)
+    const G = lay.compact ? GEO_COMPACT : GEO_DESK
+    const fs = (v) => v * G.fs
 
     ctx.save()
     ctx.translate(lay.ox, lay.oy)
@@ -413,7 +446,7 @@ export default function AmpereForceScene() {
       },
       focusA: () => { if (s.mode !== 'A') { doMode(s, 'A'); forceUpdate((n) => n + 1) } },
     }
-    drawAmpereBench(ctx, { x: 0, y: 0, w: 600, h: 760 }, {
+    drawAmpereBench(ctx, G.bench, {
       closed: s.closed,
       I: s.I,
       theta: s.theta,
@@ -421,7 +454,7 @@ export default function AmpereForceScene() {
       lenCm: LEN[s.lenIdx].cm,
       tare: s.tare,
       reading: m.reading,
-    }, k, { act, hits: benchHits })
+    }, k, { act, hits: benchHits, compact: !!lay.compact })
     for (const h of benchHits) {
       R._hits.push({
         ...lay.R(h.x, h.y, h.w, h.h),
@@ -433,29 +466,39 @@ export default function AmpereForceScene() {
       })
     }
     /* ---------- 读数卡 ---------- */
-    const rd = { x: 620, y: 16, w: 360, h: 116 }
+    const rd = G.rd
     softCard(ctx, rd.x, rd.y, rd.w, rd.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '⚡ 当前读数', rd.x + 14, rd.y + 20, { size: 11, bold: true, color: '#25313A' })
-    chip(ctx, rd.x + 104, rd.y + 8, 84, 24, s.closed ? '已通电' : '断电', s.closed ? '#15803D' : '#8A9AA4', 1)
-    chip(ctx, rd.x + 196, rd.y + 8, 100, 24, s.tare ? '天平已置零' : '天平未置零', s.tare ? '#15803D' : '#B3261E', 1)
+    T(ctx, '⚡ 当前读数', rd.x + 14, rd.y + 20, { size: fs(11), bold: true, color: '#25313A' })
+    if (lay.compact) {
+      // 手机：任务进度只能放这里（动手任务卡在紧凑界面不画）
+      const doneN = TASK_DEFS.filter((d) => s.tasks[d.id]).length
+      chip(ctx, rd.x + rd.w - 96, rd.y + 7, 84, 26, `任务 ${doneN}/6`, doneN === TASK_DEFS.length ? '#15803D' : '#8A6D3B', fs(1))
+    } else {
+      chip(ctx, rd.x + 104, rd.y + 8, 84, 24, s.closed ? '已通电' : '断电', s.closed ? '#15803D' : '#8A9AA4', 1)
+      chip(ctx, rd.x + 196, rd.y + 8, 100, 24, s.tare ? '天平已置零' : '天平未置零', s.tare ? '#15803D' : '#B3261E', 1)
+    }
     T(ctx, `m = ${m.reading.toFixed(2)} g`, rd.x + 14, rd.y + 54, {
-      size: 14, color: '#1E6B3B', bold: true, mono: true,
+      size: fs(14), color: '#1E6B3B', bold: true, mono: true,
     })
     T(ctx, s.tare ? `F = mg = ${(m.m / 1000 * GRAV).toFixed(4)} N` : 'F = mg（先置零）', rd.x + 180, rd.y + 54, {
-      size: s.tare ? 11 : 9.6, color: s.tare ? '#C2410C' : '#8A959C', bold: true, mono: true,
+      size: fs(s.tare ? 11 : 9.6), color: s.tare ? '#C2410C' : '#8A959C', bold: true, mono: true,
     })
     T(ctx, `I = ${s.I.toFixed(2)} A　l = ${LEN[s.lenIdx].cm} cm　α = ${Math.round(s.theta)}°　l sinα = ${(LEN[s.lenIdx].cm * Math.sin((s.theta * Math.PI) / 180)).toFixed(2)} cm`, rd.x + 14, rd.y + 80, {
-      size: 8.8, color: '#4B5A66', mono: true,
+      size: fs(8.8), color: '#4B5A66', mono: true,
     })
-    T(ctx, s.tare ? '读数即安培力对应的质量；画面宽度是投影 l·sinα' : '未置零：显示的是磁铁+支架自重 12.34 g', rd.x + 14, rd.y + rd.h - 12, {
-      size: 8.4, color: s.tare ? '#6B7A83' : '#B3261E',
+    // 手机：底部一行改成操作提示（没地方再放独立提示条）
+    const noteTxt = lay.compact && s.hintText
+      ? (s.hintText.length > 26 ? `${s.hintText.slice(0, 26)}…` : s.hintText)
+      : (s.tare ? '读数即安培力对应的质量；画面宽度是投影 l·sinα' : '未置零：显示的是磁铁+支架自重 12.34 g')
+    T(ctx, noteTxt, rd.x + 14, rd.y + rd.h - 12, {
+      size: fs(8.4), color: lay.compact && s.hintText ? '#B9772E' : (s.tare ? '#6B7A83' : '#B3261E'),
     })
 
     /* ---------- 图表卡 ---------- */
-    const ch = { x: 620, y: 146, w: 360, h: 300 }
+    const ch = G.ch
     softCard(ctx, ch.x, ch.y, ch.w, ch.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '📈 m–x 图像（m 代表 F）', ch.x + 14, ch.y + 20, { size: 11, bold: true, color: '#25313A' })
-    T(ctx, '三个探究各画各的', ch.x + ch.w - 14, ch.y + 20, { size: 8.2, color: '#8A959C', align: 'right' })
+    T(ctx, '📈 m–x 图像（m 代表 F）', ch.x + 14, ch.y + 20, { size: fs(11), bold: true, color: '#25313A' })
+    T(ctx, '三个探究各画各的', ch.x + ch.w - 14, ch.y + 20, { size: fs(8.2), color: '#8A959C', align: 'right' })
     const tabW = (ch.w - 42) / 3
     for (const key of Object.keys(MODES)) {
       const on = s.mode === key
@@ -464,7 +507,7 @@ export default function AmpereForceScene() {
       rr(ctx, bx, ch.y + 34, tabW, 24, 5)
       ctx.fill()
       T(ctx, MODES[key].t, bx + tabW / 2, ch.y + 46, {
-        size: 9.4, color: on ? '#fff' : '#5B7182', align: 'center', bold: on,
+        size: fs(9.4), color: on ? '#fff' : '#5B7182', align: 'center', bold: on,
       })
       R._hits.push({
         ...lay.R(bx, ch.y + 34, tabW, 24),
@@ -478,62 +521,73 @@ export default function AmpereForceScene() {
     const pts = modePoints(s, s.mode)
     const fit = modeFit(s, s.mode)
     const M = MODES[s.mode]
-    drawChart(ctx, { x: ch.x + 4, y: ch.y + 66, w: ch.w - 8, h: 208 }, k, {
+    drawChart(ctx, { x: ch.x + 4, y: ch.y + 66, w: ch.w - 8, h: ch.h - 96 }, k, {
       points: pts, fit, xMax: M.xMax, yMax: 4, xTicks: M.xTicks, xLabel: M.xLabel, xUnit: M.unit, xDec: M.dec,
     })
     T(ctx, `「${M.label}」已记 ${pts.length}/4 组`, ch.x + 14, ch.y + ch.h - 10, {
-      size: 8.4, color: '#6B7A83',
+      size: fs(8.4), color: '#6B7A83',
     })
     if (fit) {
       const concl = s.mode === 'I' ? 'F ∝ I' : s.mode === 'L' ? 'F ∝ l' : 'F ∝ sinα'
       T(ctx, `直线拟合 → ${concl}`, ch.x + ch.w - 14, ch.y + ch.h - 10, {
-        size: 8.6, color: '#1E6B3B', align: 'right', bold: true,
+        size: fs(8.6), color: '#1E6B3B', align: 'right', bold: true,
       })
     }
 
     /* ---------- 记录表 ---------- */
-    const tb = { x: 620, y: 458, w: 360, h: 150 }
+    const tb = G.tb
     softCard(ctx, tb.x, tb.y, tb.w, tb.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '📋 记录表', tb.x + 14, tb.y + 18, { size: 10.6, bold: true, color: '#25313A' })
-    T(ctx, s.records.length > 5 ? `${s.records.length} 组 · 列最近 5` : `${s.records.length} 组`, tb.x + tb.w - 14, tb.y + 18, { size: 8.4, color: '#6B7A83', align: 'right' })
+    T(ctx, '📋 记录表', tb.x + 14, tb.y + 18, { size: fs(10.6), bold: true, color: '#25313A' })
+    T(ctx, s.records.length > 5 ? `${s.records.length} 组 · 列最近 5` : `${s.records.length} 组`, tb.x + tb.w - 14, tb.y + 18, { size: fs(8.4), color: '#6B7A83', align: 'right' })
     const cols = [tb.x + 16, tb.x + 92, tb.x + 152, tb.x + 214]
     const heads = ['I / A', 'l / cm', 'α / °', 'm / g']
     heads.forEach((h, i) => {
-      T(ctx, h, cols[i], tb.y + 40, { size: 8.2, color: '#8A959C', bold: true })
+      T(ctx, h, cols[i], tb.y + 40, { size: fs(8.2), color: '#8A959C', bold: true })
     })
-    T(ctx, '探究', tb.x + tb.w - 16, tb.y + 40, { size: 8.2, color: '#8A959C', align: 'right', bold: true })
+    T(ctx, '探究', tb.x + tb.w - 16, tb.y + 40, { size: fs(8.2), color: '#8A959C', align: 'right', bold: true })
     const rows = s.records.slice(-5)
     if (!rows.length) {
-      T(ctx, '通电、置零、点「记录这一组」', tb.x + 16, tb.y + 68, { size: 9, color: '#B9C4CB' })
+      T(ctx, '通电、置零、点「记录这一组」', tb.x + 16, tb.y + 68, { size: fs(9), color: '#B9C4CB' })
     }
     rows.forEach((p, i) => {
       const yy = tb.y + 60 + i * 18
       line(ctx, tb.x + 12, yy - 9, tb.x + tb.w - 12, yy - 9, 'rgba(120,150,170,0.16)', 1)
-      T(ctx, p.I.toFixed(2), cols[0], yy, { size: 8.6, color: '#4B5A66', mono: true })
-      T(ctx, String(p.Lcm), cols[1], yy, { size: 8.6, color: '#4B5A66', mono: true })
-      T(ctx, String(p.theta), cols[2], yy, { size: 8.6, color: '#4B5A66', mono: true })
-      T(ctx, p.m.toFixed(2), cols[3], yy, { size: 8.6, color: '#1E6B3B', mono: true, bold: true })
-      T(ctx, MODES[p.mode].t, tb.x + tb.w - 16, yy, { size: 8, color: '#8A959C', align: 'right' })
+      T(ctx, p.I.toFixed(2), cols[0], yy, { size: fs(8.6), color: '#4B5A66', mono: true })
+      T(ctx, String(p.Lcm), cols[1], yy, { size: fs(8.6), color: '#4B5A66', mono: true })
+      T(ctx, String(p.theta), cols[2], yy, { size: fs(8.6), color: '#4B5A66', mono: true })
+      T(ctx, p.m.toFixed(2), cols[3], yy, { size: fs(8.6), color: '#1E6B3B', mono: true, bold: true })
+      T(ctx, MODES[p.mode].t, tb.x + tb.w - 16, yy, { size: fs(8), color: '#8A959C', align: 'right' })
     })
 
     /* ---------- 结果卡 + 按钮 ---------- */
-    const rc = { x: 620, y: 618, w: 360, h: 132 }
+    const rc = G.rc
     softCard(ctx, rc.x, rc.y, rc.w, rc.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '🔍 三条关系', rc.x + 14, rc.y + 20, { size: 10.6, bold: true, color: '#25313A' })
+    T(ctx, '🔍 三条关系', rc.x + 14, rc.y + 20, { size: fs(10.6), bold: true, color: '#25313A' })
     const fI = modeFit(s, 'I')
     const fL = modeFit(s, 'L')
     const fA = modeFit(s, 'A')
     const lineTxt = (lab, f, ok) => `${lab}  ${f ? (ok ? '✅ 过原点直线' : '⚠ 点太散') : '—'}`
-    T(ctx, lineTxt('F ∝ I ', fI, fI && fI.b > 0), rc.x + 14, rc.y + 44, { size: 9, color: fI ? '#1E6B3B' : '#8A959C' })
-    T(ctx, lineTxt('F ∝ l ', fL, fL && fL.b > 0), rc.x + 14, rc.y + 61, { size: 9, color: fL ? '#1E6B3B' : '#8A959C' })
-    T(ctx, lineTxt('F ∝ sinα', fA, fA && fA.b > 0), rc.x + 14, rc.y + 78, { size: 9, color: fA ? '#1E6B3B' : '#8A959C' })
+    T(ctx, lineTxt('F ∝ I ', fI, fI && fI.b > 0), rc.x + 14, rc.y + 44, { size: fs(9), color: fI ? '#1E6B3B' : '#8A959C' })
+    T(ctx, lineTxt('F ∝ l ', fL, fL && fL.b > 0), rc.x + 14, rc.y + 62, { size: fs(9), color: fL ? '#1E6B3B' : '#8A959C' })
+    T(ctx, lineTxt('F ∝ sinα', fA, fA && fA.b > 0), rc.x + 14, rc.y + 80, { size: fs(9), color: fA ? '#1E6B3B' : '#8A959C' })
 
-    const bw = (rc.w - 40) / 2
-    const by = rc.y + rc.h - 34
-    drawButton(ctx, rc.x + 14, by, bw, 26, '📌 记录这一组', '#15803D', s.closed && s.tare, 1)
-    drawButton(ctx, rc.x + 26 + bw, by, bw, 26, '🧹 清空数据', '#94A3B8', s.records.length > 0, 1)
+    /* 按钮：桌面在结果卡内一行；手机另起一张卡、两行通栏（手指好按） */
+    const btnPos = []
+    if (lay.compact) {
+      const bt = G.btns
+      btnPos.push({ x: bt.x, y: bt.y, w: bt.w, h: 40 })
+      btnPos.push({ x: bt.x, y: bt.y + 50, w: bt.w, h: 40 })
+    } else {
+      const bw = (rc.w - 40) / 2
+      const by = rc.y + rc.h - 34
+      btnPos.push({ x: rc.x + 14, y: by, w: bw, h: 26 })
+      btnPos.push({ x: rc.x + 26 + bw, y: by, w: bw, h: 26 })
+    }
+    const [bOk, bClr] = btnPos
+    drawButton(ctx, bOk.x, bOk.y, bOk.w, bOk.h, '📌 记录这一组', '#15803D', s.closed && s.tare, 1)
+    drawButton(ctx, bClr.x, bClr.y, bClr.w, bClr.h, '🧹 清空数据', '#94A3B8', s.records.length > 0, 1)
     R._hits.push({
-      ...lay.R(rc.x + 14, by, bw, 26),
+      ...lay.R(bOk.x, bOk.y, bOk.w, bOk.h),
       cursor: 'pointer',
       onClick: () => {
         const err = recordPoint(s)
@@ -542,7 +596,7 @@ export default function AmpereForceScene() {
       },
     })
     R._hits.push({
-      ...lay.R(rc.x + 26 + bw, by, bw, 26),
+      ...lay.R(bClr.x, bClr.y, bClr.w, bClr.h),
       cursor: 'pointer',
       onClick: () => {
         s.records = []
@@ -563,8 +617,8 @@ export default function AmpereForceScene() {
     }
     if (newly) setTimeout(() => forceUpdate((n) => n + 1), 0)
 
-    // 操作提示条：任何“点不动”都会在这里给出可见反馈
-    if (s.hintText) {
+    // 操作提示条：任何“点不动”都会在这里给出可见反馈（紧凑界面已并入读数卡底部，不再占一条）
+    if (s.hintText && !lay.compact) {
       const t = { x: 232, y: 18, w: 366, h: 34 }
       ctx.fillStyle = 'rgba(255,250,238,0.97)'
       rr(ctx, t.x, t.y, t.w, t.h, 8)
