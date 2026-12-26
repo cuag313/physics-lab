@@ -2,13 +2,18 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { eventToCanvas } from '../utils/pointerPos'
 import SceneShell from '../ui/SceneShell'
 import InfoDock from '../ui/InfoDock'
+import RichText from '../ui/RichText'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
+import { useStageLayout } from '../utils/stageLayout'
 import {
   rr, T, chip, softCard, clamp, line, drawButton,
 } from './labArtKit'
-import { drawChart, drawAngleTopView } from './ampereArt'
+import { drawChart } from './ampereArt'
 import { drawAmpereBench } from './ampereBenchPhoto'
-import { CFG, WIRES, MODES as AMP_MODES, readAt, fitLine } from './ampereModel.js'
+import { drawAmpScene, afLayout, AF_DUR, AF_STEPS } from './ampereTab1Rig.js'
+import {
+  CFG, WIRES, MODES as AMP_MODES, readAt, fitLine, DEMO_I, DEMO_A,
+} from './ampereModel.js'
 
 /**
  * AmpereForceScene — ⚡ 探究安培力影响因素
@@ -27,7 +32,6 @@ import { CFG, WIRES, MODES as AMP_MODES, readAt, fitLine } from './ampereModel.j
  */
 
 /* 物理口径唯一来源：src/lab/scenes/ampereModel.js（改数值只改那边，并同步文案与单测） */
-const B = CFG.B
 const GRAV = CFG.G
 const I_MIN = CFG.I_MIN
 const I_MAX = CFG.I_MAX
@@ -48,11 +52,41 @@ function jitter(seed, amp) {
   return (v - 0.5) * 2 * amp
 }
 
+/* Tab1 右栏六栏文案（精炼版：目的 ≤40 字、原理 ≤150 字、每步 ≤60 字） */
+const LESSON = {
+  purpose: '会用天平称安培力，探究 F 与 I、l、α 的关系。',
+  principle: '**F = BIl sinα**。导线受向上 F，磁铁受向下 F′，天平读数 m 即安培力。\n**F = mg**，g = 9.8 N/kg。',
+  apparatus: '可调电源、闸刀、电流表 0–3 A、支架 + U 形磁铁、单匝导线 l₁/l₂/l₃、**0.01 g 电子天平**。',
+  steps: [
+    ['按 ①–⑥ 认全六件器材。', '导线插支架，底边落在磁铁缝里，**开关断开**。'],
+    ['先置零，扣掉磁铁自重 **12.34 g**。', '合闸，读 m 再换算 **F = mg**。'],
+    ['只改 I 记 6 组；只改 l，换三根线。', '只改 α，看 m 与 **sinα** 成正比。'],
+    ['三条都过原点 → 成正比。', '得 **F = BIl sinα**。'],
+  ],
+  notes: [
+    ['⚠ 天平量程 5 g，最大读数 3.67 g。'],
+    ['⚠ 不置零，读数混着磁铁自重。'],
+    ['⚠ 换 l、改 α 前先断电。'],
+    ['⚠ m 是质量不是力，**F = mg**。'],
+  ],
+  conclusion: [
+    '天平读数的变化量，就是安培力的「秤」。',
+    '**F = mg**。I=0.60 A、l=3 cm、α=90° → 1.80×10⁻² N。',
+    '**m ∝ I、m ∝ l、m ∝ sinα**，三图都过原点。',
+    '**F = BIl sinα**；α=90° 时 F = BIl。',
+  ],
+}
+
+const TAB1 = '📊 实验演示'
+const TAB2 = '🔧 自己动手'
+
 export default function AmpereForceScene() {
   const canvasRef = useRef(null)
   const animRef = useRef(null)
+  const lastKey = useRef('')
   const [, forceUpdate] = useState(0)
   const [tab, setTab] = useState(1)
+  const { compact, portrait } = useStageLayout()
 
   const S = useRef({
     tab: 1,
@@ -72,6 +106,12 @@ export default function AmpereForceScene() {
     cardDrag: null,
     tasks: {},
     seen: {},
+    /* Tab1 四步 */
+    step: 0,
+    t: 0,
+    run: false,
+    manual: false,
+    clock: 0,
   })
 
   const layout = useCallback((W, H) => {
@@ -192,7 +232,11 @@ export default function AmpereForceScene() {
     resize()
     canvas._R = R
     window.addEventListener('resize', resize)
-    const loop = () => {
+    let last = performance.now()
+    const loop = (now) => {
+      const dt = Math.min(Math.max(0, (now - last) / 1000), 0.05)
+      last = now
+      tickTab1(dt)
       render(R)
       animRef.current = requestAnimationFrame(loop)
     }
@@ -223,338 +267,106 @@ export default function AmpereForceScene() {
 
     R._hits = []
     R._cardBox = null
-    const lay = layout(W, H)
-    if (S.current.tab === 1) renderLearn(ctx, R, lay)
-    else renderPractice(ctx, R, lay)
+    if (S.current.tab === 1) {
+      const isCompact = W < 700 || H < 460
+      const L = afLayout(W, H, isCompact)
+      ctx.save()
+      ctx.translate(W / 2, H / 2)
+      ctx.scale(L.k, L.k)
+      const ui = learnUi(S.current)
+      const hits = drawAmpScene(ctx, L, S.current.step, S.current.t, ui)
+      ctx.restore()
+      R._hits = hits.map((h) => ({
+        x: W / 2 + h.x * L.k,
+        y: H / 2 + h.y * L.k,
+        w: h.w * L.k,
+        h: h.h * L.k,
+        cursor: 'pointer',
+        onClick: () => onHit(h.id),
+      }))
+    } else {
+      const lay = layout(W, H)
+      renderPractice(ctx, R, lay)
+    }
     R.canvas._hits = R._hits
     R.canvas._cardBox = R._cardBox
     R.canvas._st = S.current
   }
 
   /* ================================================================
-   *  Tab 1：认识这套装置（器材 → 原理 → 为什么单匝 → 三个探究 → 操作）
+   *  Tab 1：四步暗场（仪表读数一律走 ampereModel）
    * ================================================================ */
-  function renderLearn(ctx, R, lay) {
+  function learnUi(s) {
+    const r = readAt({ I: s.I, Lcm: LEN[s.lenIdx].cm, theta: s.theta, closed: s.closed, tare: s.tare })
+    return { I: s.I, lenCm: LEN[s.lenIdx].cm, theta: s.theta, closed: s.closed, tare: s.tare, F: r.F, m: r.m, reading: r.reading }
+  }
+
+  function tickTab1(dt) {
     const s = S.current
-    const k = lay.s
-
-    ctx.save()
-    ctx.translate(lay.ox, lay.oy)
-    ctx.scale(k, k)
-
-    /* ---------- ① 器材与装置 ---------- */
-    const c1 = { x: 16, y: 16, w: 600, h: 330 }
-    softCard(ctx, c1.x, c1.y, c1.w, c1.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '① 这套器材（视频同款）', c1.x + 18, c1.y + 26, { size: 12.5, bold: true, color: '#25313A' })
-    chip(ctx, c1.x + c1.w - 118, c1.y + 12, 106, 22, '0.01 g 天平', '#1E6B3B', 1)
-
-    const sinA = Math.sin((s.learnAlpha * Math.PI) / 180)
-    const demoM = s.learnClosed ? (B * 0.45 * 0.03 * sinA / GRAV) * 1000 : 0
-
-    const badge = (n, bx, by) => {
-      ctx.fillStyle = '#1E6B3B'
-      ctx.beginPath()
-      ctx.arc(bx, by, 8, 0, Math.PI * 2)
-      ctx.fill()
-      T(ctx, String(n), bx, by, { size: 8.4, color: '#fff', align: 'center', bold: true })
+    if (s.tab !== 1) return
+    s.clock += dt
+    if (s.run) {
+      const dur = AF_DUR[s.step]
+      s.t = Math.min(dur, s.t + dt)
+      const tt = s.t
+      if (s.step === 0) { s.tare = false; s.closed = false }
+      if (s.step === 1) { s.tare = tt > 2.6; s.closed = tt > 5.0 }
+      if (s.step === 2) {
+        s.tare = true
+        s.closed = true
+        const s3 = dur / 3
+        if (tt < s3) {
+          s.I = DEMO_I[Math.min(DEMO_I.length - 1, Math.floor((tt / s3) * DEMO_I.length))]
+          s.lenIdx = 2
+          s.theta = 90
+        } else if (tt < s3 * 2) {
+          s.I = 1.0
+          s.lenIdx = Math.min(2, Math.floor(((tt - s3) / s3) * 3))
+          s.theta = 90
+        } else {
+          s.I = 1.0
+          s.lenIdx = 2
+          s.theta = DEMO_A[Math.min(DEMO_A.length - 1, Math.floor(((tt - s3 * 2) / s3) * DEMO_A.length))]
+        }
+      }
+      if (s.step === 3) { s.tare = true; s.closed = true; s.I = 1.0; s.lenIdx = 2; s.theta = 90 }
     }
-
-    // ① 可调直流电源（简化实物）
-    const sp = { x: c1.x + 18, y: c1.y + 44, w: 128, h: 110 }
-    ctx.fillStyle = '#E9EEF2'
-    rr(ctx, sp.x, sp.y, sp.w, sp.h, 8)
-    ctx.fill()
-    ctx.strokeStyle = '#B7C5CE'
-    ctx.lineWidth = 1
-    rr(ctx, sp.x, sp.y, sp.w, sp.h, 8)
-    ctx.stroke()
-    ctx.fillStyle = '#FBFDFE'
-    rr(ctx, sp.x + 10, sp.y + 10, sp.w - 20, sp.h - 20, 6)
-    ctx.fill()
-    ctx.fillStyle = '#0C2A22'
-    rr(ctx, sp.x + 18, sp.y + 16, sp.w - 36, 30, 4)
-    ctx.fill()
-    T(ctx, '0.45 A', sp.x + sp.w - 24, sp.y + 31, { size: 12, color: '#7BF3A6', align: 'right', mono: true, bold: true })
-    ctx.fillStyle = '#DCE4E9'
-    ctx.beginPath()
-    ctx.arc(sp.x + 38, sp.y + 78, 16, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = '#8C9BA6'
-    ctx.lineWidth = 1.6
-    ctx.beginPath()
-    ctx.moveTo(sp.x + 38, sp.y + 78)
-    ctx.lineTo(sp.x + 38, sp.y + 64)
-    ctx.stroke()
-    ctx.fillStyle = '#2E9E5B'
-    rr(ctx, sp.x + 78, sp.y + 62, 32, 26, 4)
-    ctx.fill()
-    T(ctx, 'ON', sp.x + 94, sp.y + 75, { size: 7.6, color: '#fff', align: 'center', bold: true })
-    badge(1, sp.x - 8, sp.y - 6)
-    T(ctx, '① 可调直流电源', c1.x + 18, c1.y + 172, { size: 8.8, color: '#4B5A66' })
-
-    // ⑤ 三根单匝导线
-    for (let i = 0; i < 3; i++) {
-      const bx = c1.x + 22 + i * 42
-      const wy = c1.y + 190
-      ctx.strokeStyle = '#C0763C'
-      ctx.lineWidth = 2.2
-      ctx.beginPath()
-      ctx.moveTo(bx, wy)
-      ctx.lineTo(bx, wy + 24)
-      ctx.lineTo(bx + 26, wy + 24)
-      ctx.lineTo(bx + 26, wy)
-      ctx.closePath()
-      ctx.stroke()
-      T(ctx, `${LEN[i].id} = ${LEN[i].cm}cm`, bx + 13, wy + 38, { size: 7.8, color: '#8A5A2B', align: 'center' })
+    const key = `${s.step}|${s.t.toFixed(1)}|${s.closed ? 1 : 0}|${s.tare ? 1 : 0}|${s.I}|${s.lenIdx}|${s.theta}`
+    if (key !== lastKey.current) {
+      lastKey.current = key
+      forceUpdate((n) => n + 1)
     }
-    badge(5, c1.x + 12, c1.y + 198)
-    T(ctx, '⑤ 单匝导线（三根换长度）', c1.x + 18, c1.y + 244, { size: 8.8, color: '#4B5A66' })
+  }
 
-    // ②③ 支架 + 角度盘 + U 形磁铁
-    const cx0 = c1.x + 268
-    const top0 = c1.y + 44
-    ctx.fillStyle = 'rgba(208,226,234,0.62)'
-    rr(ctx, cx0 - 74, top0, 148, 10, 4)
-    ctx.fill()
-    ctx.strokeStyle = '#A9C2CF'
-    ctx.lineWidth = 1
-    rr(ctx, cx0 - 74, top0, 148, 10, 4)
-    ctx.stroke()
-    for (const dx of [-70, 70]) {
-      ctx.fillStyle = 'rgba(208,226,234,0.5)'
-      rr(ctx, cx0 + dx - 3, top0 + 8, 6, 186, 3)
-      ctx.fill()
-      ctx.strokeStyle = '#A9C2CF'
-      rr(ctx, cx0 + dx - 3, top0 + 8, 6, 186, 3)
-      ctx.stroke()
-    }
-    // 单匝导线：插在角度盘下面的两个插座里，垂到磁铁缝隙中
-    const sockY0 = c1.y + 110
-    for (const dx of [-18, 18]) {
-      ctx.fillStyle = '#8794A0'
-      rr(ctx, cx0 + dx - 3.5, sockY0 - 4, 7, 9, 2)
-      ctx.fill()
-    }
-    ctx.strokeStyle = '#C0763C'
-    ctx.lineWidth = 2.4
-    ctx.beginPath()
-    ctx.moveTo(cx0 - 18, sockY0 + 5)
-    ctx.lineTo(cx0 - 18, c1.y + 196)
-    ctx.lineTo(cx0 + 18, c1.y + 196)
-    ctx.lineTo(cx0 + 18, sockY0 + 5)
-    ctx.stroke()
-    // 角度盘
-    const dcy = top0 + 42
-    ctx.fillStyle = 'rgba(245,250,252,0.95)'
-    ctx.beginPath()
-    ctx.arc(cx0, dcy, 24, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = '#B9CDD8'
-    ctx.stroke()
-    for (let a = 0; a <= 90; a += 30) {
-      const rad = (a * Math.PI) / 180
-      T(ctx, String(a), cx0 + Math.cos(rad) * 15, dcy - Math.sin(rad) * 15, { size: 6.4, color: '#7F97A3', align: 'center' })
-    }
-    line(ctx, cx0, dcy, cx0, dcy - 20, '#C2410C', 1.6)
-    // 磁铁（两极一前一后）
-    const poleTop0 = c1.y + 160
-    ctx.fillStyle = '#2E5C97'
-    rr(ctx, cx0 - 46, poleTop0 - 6, 12, 64, 2)
-    ctx.fill()
-    ctx.fillStyle = '#B02B1F'
-    rr(ctx, cx0 + 34, poleTop0 + 6, 12, 64, 2)
-    ctx.fill()
-    ctx.fillStyle = '#9AA6AE'
-    rr(ctx, cx0 - 46, poleTop0 + 66, 92, 8, 2)
-    ctx.fill()
-    // 磁感线垂直纸面向里 ⊗
-    for (const [mx, my] of [[cx0 - 8, poleTop0 + 26], [cx0 + 8, poleTop0 + 26], [cx0 - 8, poleTop0 + 52], [cx0 + 8, poleTop0 + 52]]) {
-      ctx.strokeStyle = 'rgba(45,110,185,0.8)'
-      ctx.lineWidth = 0.9
-      ctx.beginPath()
-      ctx.arc(mx, my, 3.4, 0, Math.PI * 2)
-      ctx.stroke()
-      line(ctx, mx - 2.2, my - 2.2, mx + 2.2, my + 2.2, 'rgba(45,110,185,0.8)', 0.9)
-      line(ctx, mx + 2.2, my - 2.2, mx - 2.2, my + 2.2, 'rgba(45,110,185,0.8)', 0.9)
-    }
-    // 安培力
-    line(ctx, cx0, c1.y + 190, cx0, c1.y + 148, '#C62828', 2)
-    ctx.fillStyle = '#C62828'
-    ctx.beginPath()
-    ctx.moveTo(cx0, c1.y + 142)
-    ctx.lineTo(cx0 - 4, c1.y + 152)
-    ctx.lineTo(cx0 + 4, c1.y + 152)
-    ctx.closePath()
-    ctx.fill()
-    T(ctx, 'F', cx0 + 8, c1.y + 152, { size: 8.4, color: '#B3261E', bold: true })
-    badge(2, cx0 - 82, top0 + 4)
-    badge(3, cx0 + 52, poleTop0 + 6)
-    T(ctx, '② 支架 + 角度盘　③ U 形磁铁', c1.x + 190, c1.y + 318, { size: 8.6, color: '#4B5A66' })
+  function onHit(id) {
+    const s = S.current
+    s.run = false
+    s.manual = true
+    if (id === 'switch') s.closed = !s.closed
+    if (id === 'dial') s.theta = s.theta >= 90 ? 0 : s.theta + 30
+    if (id === 'wire') s.lenIdx = (s.lenIdx + 1) % LEN.length
+    lastKey.current = ''
+    forceUpdate((n) => n + 1)
+  }
 
-    // ④ 电子天平（磁铁压在秤盘上）
-    const panY0 = c1.y + 236
-    ctx.fillStyle = '#C9D4DB'
-    ctx.beginPath()
-    ctx.ellipse(cx0, panY0, 62, 9, 0, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.fillStyle = '#F4F7F9'
-    rr(ctx, cx0 - 110, panY0 + 10, 220, 64, 8)
-    ctx.fill()
-    ctx.strokeStyle = '#B7C5CE'
-    rr(ctx, cx0 - 110, panY0 + 10, 220, 64, 8)
-    ctx.stroke()
-    ctx.fillStyle = '#0C2A22'
-    rr(ctx, cx0 - 52, panY0 + 24, 104, 36, 4)
-    ctx.fill()
-    T(ctx, `${demoM.toFixed(2)} g`, cx0 + 44, panY0 + 42, { size: 12, color: '#7BF3A6', align: 'right', mono: true, bold: true })
-    badge(4, cx0 - 122, panY0 + 16)
-    T(ctx, '④ 0.01 g 电子天平', c1.x + 392, c1.y + 318, { size: 8.6, color: '#4B5A66' })
+  function chooseStep(i) {
+    const s = S.current
+    s.step = i
+    s.t = 0
+    s.run = false
+    s.manual = false
+    if (i === 0) { s.closed = false; s.tare = false }
+    if (i >= 2) { s.closed = true; s.tare = true; s.I = 1.0; s.lenIdx = 2; s.theta = 90 }
+    lastKey.current = ''
+    forceUpdate((n) => n + 1)
+  }
 
-    /* ---------- ② 原理 ---------- */
-    const c2 = { x: 16, y: 356, w: 600, h: 196 }
-    softCard(ctx, c2.x, c2.y, c2.w, c2.h, '#FFFDF8', '#E8DCC8')
-    T(ctx, '② 原理：牛顿第三定律把 F「搬到」天平上', c2.x + 18, c2.y + 24, { size: 12, bold: true, color: '#8A5A2B' })
-
-    // 左：俯视图（与 Tab2 同一套逻辑）—— 导体与磁力线的夹角 α，有效长度 l sinα
-    const gx = c2.x + 120
-    const gy = c2.y + 100
-    drawAngleTopView(ctx, { cx: gx, cy: gy, R: 44, theta: s.learnAlpha, labels: true })
-
-    // α 三档快选
-    for (const [i, ang] of [0, 45, 90].entries()) {
-      const on = Math.abs(s.learnAlpha - ang) < 1
-      const bx = c2.x + 16 + i * 62
-      const by = c2.y + 150
-      chip(ctx, bx, by, 56, 20, `α=${ang}°`, on ? '#C2410C' : '#8A9AA4', on ? 1 : 0)
-      R._hits.push({
-        x: lay.X(bx), y: lay.Y(by), w: lay.V(56), h: lay.V(20),
-        cursor: 'pointer',
-        onClick: () => {
-          s.learnAlpha = ang
-          s.hintText = ang === 90
-            ? 'α=90°：导体与磁力线垂直，有效长度取满 l，安培力最大'
-            : ang === 0
-              ? 'α=0°：导体与磁力线平行，有效长度 l sinα=0，安培力为零'
-              : 'α=45°：有效长度只有 l sin45°≈0.71l，力也跟着变小'
-          forceUpdate((n) => n + 1)
-        },
-      })
-    }
-
-    // 右：磁铁压天平
-    const mx = c2.x + 300
-    ctx.fillStyle = '#2E5C97'
-    rr(ctx, mx, gy - 66, 22, 46, 3)
-    ctx.fill()
-    ctx.fillStyle = '#B02B1F'
-    rr(ctx, mx + 52, gy - 66, 22, 46, 3)
-    ctx.fill()
-    ctx.fillStyle = '#9AA6AE'
-    rr(ctx, mx, gy - 20, 74, 12, 3)
-    ctx.fill()
-    if (s.learnClosed && sinA > 0.05) {
-      line(ctx, mx + 37, gy - 76, mx + 37, gy - 24, '#C62828', 2.2)
-      ctx.fillStyle = '#C62828'
-      ctx.beginPath()
-      ctx.moveTo(mx + 37, gy - 18)
-      ctx.lineTo(mx + 32, gy - 30)
-      ctx.lineTo(mx + 42, gy - 30)
-      ctx.closePath()
-      ctx.fill()
-      T(ctx, 'F′ 向下压磁铁', mx + 80, gy - 44, { size: 8.4, color: '#B3261E', bold: true })
-    }
-    ctx.fillStyle = '#E3EAEF'
-    ctx.beginPath()
-    ctx.ellipse(mx + 37, gy + 4, 54, 8, 0, 0, Math.PI * 2)
-    ctx.fill()
-    T(ctx, `天平读数 m = ${s.learnClosed ? demoM.toFixed(2) : '0.00'} g${s.learnClosed && sinA < 0.05 ? '（α=0，F=0）' : ''}`, mx + 37, gy + 26, {
-      size: 8.6, color: '#1E6B3B', align: 'center', bold: true, mono: true,
-    })
-    T(ctx, '读数 m 代表的正是安培力 F = mg', mx + 37, gy + 44, {
-      size: 8.2, color: '#5B7182', align: 'center',
-    })
-
-    T(ctx, 'α 是导体与磁力线的夹角；α=90° 时导体⊥B，有效长度取满 l', c2.x + 18, c2.y + 184, {
-      size: 8.4, color: '#2D6EB9',
-    })
-    T(ctx, 'F = BIL sinα（只有 l sinα 这段受力）', c2.x + c2.w - 18, c2.y + 184, {
-      size: 9, color: '#B3261E', align: 'right', bold: true, mono: true,
-    })
-
-    const btn = { x: c2.x + c2.w - 116, y: c2.y + 12, w: 100, h: 22 }
-    drawButton(ctx, btn.x, btn.y, btn.w, btn.h, s.learnClosed ? '断电' : '通电演示', '#1E6B3B', true, 1)
-    R._hits.push({
-      x: lay.X(btn.x), y: lay.Y(btn.y), w: lay.V(btn.w), h: lay.V(btn.h),
-      cursor: 'pointer',
-      onClick: () => { s.learnClosed = !s.learnClosed; forceUpdate((n) => n + 1) },
-    })
-
-    /* ---------- ③ 为什么单匝 + 0.01 g ---------- */
-    const c3 = { x: 16, y: 562, w: 600, h: 182 }
-    softCard(ctx, c3.x, c3.y, c3.w, c3.h, '#F6FAFF', '#D6E4F2')
-    T(ctx, '③ 为什么偏要用单匝导线 + 0.01 g 天平', c3.x + 18, c3.y + 24, { size: 12, bold: true, color: '#0E4B86' })
-    T(ctx, '其它公司的做法：多匝线圈', c3.x + 18, c3.y + 52, { size: 10, bold: true, color: '#B3261E' })
-    T(ctx, '匝数多 → 安培力大、好测；但线圈是一整块，学生看不见「长度在变」，', c3.x + 18, c3.y + 70, { size: 9.2, color: '#4B5A66' })
-    T(ctx, '只能记住 F ∝ n，做不出 F ∝ L 的直观。', c3.x + 18, c3.y + 86, { size: 9.2, color: '#4B5A66' })
-    T(ctx, '这个实验的做法：单匝 + 高精度天平', c3.x + 18, c3.y + 112, { size: 10, bold: true, color: '#1E6B3B' })
-    T(ctx, '单匝安培力只有零点几克，必须用 0.01 g、可无线上报的电子天平；', c3.x + 18, c3.y + 130, { size: 9.2, color: '#4B5A66' })
-    T(ctx, '换来的是：换 l1/l2/l3 时长度变化肉眼可见，F ∝ L 一眼看出来。', c3.x + 18, c3.y + 146, { size: 9.2, color: '#4B5A66' })
-    chip(ctx, c3.x + c3.w - 196, c3.y + 118, 180, 24, '取舍：看得见 > 测得大', '#0E4B86', 1)
-
-    /* ---------- 右侧四张卡 ---------- */
-    const r1 = { x: 636, y: 16, w: 348, h: 190 }
-    softCard(ctx, r1.x, r1.y, r1.w, r1.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '④ 三个探究（控制变量）', r1.x + 14, r1.y + 22, { size: 11.5, bold: true, color: '#25313A' })
-    T(ctx, 'Ⅰ  F 与电流 I', r1.x + 14, r1.y + 50, { size: 10, bold: true, color: '#B3261E' })
-    T(ctx, '固定 l、α=90°，只改 I → 画 m–I 图', r1.x + 14, r1.y + 66, { size: 9, color: '#5B6B5F' })
-    T(ctx, 'Ⅱ  F 与导线长度 l', r1.x + 14, r1.y + 92, { size: 10, bold: true, color: '#1E6B3B' })
-    T(ctx, '固定 I、α=90°，换 l1/l2/l3 → 画 m–l 图', r1.x + 14, r1.y + 108, { size: 9, color: '#5B6B5F' })
-    T(ctx, 'Ⅲ  F 与夹角 α', r1.x + 14, r1.y + 134, { size: 10, bold: true, color: '#0E4B86' })
-    T(ctx, '固定 I、l，改 α = 0°→90°（每 5° 吸附）→ 画 m–sinα 图', r1.x + 14, r1.y + 150, { size: 8.6, color: '#5B6B5F' })
-    T(ctx, '→ 横轴必须换成 sinα，才是过原点的直线', r1.x + 14, r1.y + 168, { size: 9, color: '#B3261E', bold: true })
-
-    const r2 = { x: 636, y: 216, w: 348, h: 190 }
-    softCard(ctx, r2.x, r2.y, r2.w, r2.h, '#FFFDF8', '#E8DCC8')
-    T(ctx, '⑤ 三条结论', r2.x + 14, r2.y + 22, { size: 11.5, bold: true, color: '#8A5A2B' })
-    T(ctx, 'm ∝ I　→　F ∝ I', r2.x + 14, r2.y + 52, { size: 12.5, bold: true, color: '#B3261E', mono: true })
-    T(ctx, '电流翻倍，天平读数翻倍（过原点直线）', r2.x + 14, r2.y + 70, { size: 9, color: '#5B6B5F' })
-    T(ctx, 'm ∝ l　→　F ∝ l', r2.x + 14, r2.y + 98, { size: 12.5, bold: true, color: '#1E6B3B', mono: true })
-    T(ctx, '3 cm 导线的力是 1 cm 的 3 倍', r2.x + 14, r2.y + 116, { size: 9, color: '#5B6B5F' })
-    T(ctx, 'm ∝ sinα　→　F ∝ sinα', r2.x + 14, r2.y + 144, { size: 12.5, bold: true, color: '#0E4B86', mono: true })
-    T(ctx, 'α=0 时导线与 B 平行，F=0；α=90° 时最大', r2.x + 14, r2.y + 162, { size: 9, color: '#5B6B5F' })
-
-    const r3 = { x: 636, y: 416, w: 348, h: 160 }
-    softCard(ctx, r3.x, r3.y, r3.w, r3.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '⑥ 操作顺序（照视频）', r3.x + 14, r3.y + 22, { size: 11.5, bold: true, color: '#25313A' })
-    const ops = [
-      '磁铁放在天平秤盘上，导线插进支架',
-      '电源—导线—电流表串接，开天平与电源',
-      '通电之前一定先给天平「置零」去皮',
-      '调电流逐点采集；换 l、改 α 之前先断电',
-    ]
-    ops.forEach((t, i) => {
-      T(ctx, `${i + 1}. ${t}`, r3.x + 14, r3.y + 48 + i * 20, { size: 9, color: '#4B5A66' })
-    })
-
-    const r4 = { x: 636, y: 586, w: 348, h: 158 }
-    softCard(ctx, r4.x, r4.y, r4.w, r4.h, '#F6FAFF', '#D6E4F2')
-    T(ctx, '⑦ 视频里的示例数据', r4.x + 14, r4.y + 22, { size: 11.5, bold: true, color: '#0E4B86' })
-    T(ctx, 'I 组：0.45 A→1.29 g，1.01 A→2.93 g', r4.x + 14, r4.y + 48, { size: 9, color: '#4B5A66', mono: true })
-    T(ctx, 'l 组：1/2/3 cm → 0.48/0.94/1.31 g', r4.x + 14, r4.y + 68, { size: 9, color: '#4B5A66', mono: true })
-    T(ctx, 'α 组：0/10/20/30/40°，sinα 0→0.643', r4.x + 14, r4.y + 88, { size: 9, color: '#4B5A66', mono: true })
-    T(ctx, '软件拟合 y = a + bx，斜率 b ≈ 0.998', r4.x + 14, r4.y + 110, { size: 9, color: '#4B5A66', mono: true })
-    T(ctx, '相关系数 ≈ 0.999 → 三条都成正比', r4.x + 14, r4.y + 132, { size: 9, color: '#1E6B3B', bold: true })
-
-    ctx.restore()
-    const done = evaluateTasks(s)
-    if (lay.panel) {
-      const out = drawKnowledgeCard(ctx, lay.panel, buildLearnSections(), {
-        title: '📖 认识这套装置',
-        scroll: s.cardScroll,
-      })
-      R._cardBox = out ? { x: lay.panel.x, y: lay.panel.y + 2, w: lay.panel.w, h: out.cardH, maxScroll: out.maxScroll, scroll: out.scroll } : null
-    }
-    void done
+  function primaryFn() {
+    const s = S.current
+    const d = AF_DUR[s.step]
+    if (!s.run || s.t >= d) { s.t = 0; s.run = true; s.manual = false } else { s.t = d; s.run = true }
+    lastKey.current = ''
+    forceUpdate((n) => n + 1)
   }
 
   /* ================================================================
@@ -801,58 +613,8 @@ export default function AmpereForceScene() {
   }
 
   /* ================================================================
-   *  知识卡
+   *  Tab 2 知识卡
    * ================================================================ */
-  function buildLearnSections() {
-    return [
-      {
-        t: '实验目的', c: '#B3261E',
-        items: [
-          [['① 安培力与 ', ], ['电流 I', '#0E4B86', 1], [' 的关系；']],
-          [['② 与 ', ], ['导线长度 l', '#1E6B3B', 1], [' 的关系；']],
-          [['③ 与 ', ], ['导线和磁场夹角 α', '#8A5A2B', 1], [' 的关系。']],
-        ],
-      },
-      {
-        t: '为什么天平能测安培力', c: '#8A5A2B',
-        items: [
-          [['U 形磁铁两极一前一后，磁场方向', ], ['垂直纸面向里 ⊗', '#2D6EB9', 1], ['；电流自左向右时，左手定则给出 F 竖直向上。']],
-          [['通电导线在磁场里受竖直向上的 ', ], ['F = BIL sinα', '#B3261E', 1], ['。']],
-          [['由牛顿第三定律，导线给磁铁一个等大反向、竖直向下的反作用力 F′。']],
-          [['磁铁压在电子天平上，所以 ', ], ['天平读数 m 就代表 F', '#1E6B3B', 1], ['：F = mg。']],
-          [['读数单位是 g，但物理意义是力——这是本实验最容易读错的地方。']],
-        ],
-      },
-      {
-        t: '单匝 vs 多匝：一个取舍', c: '#0E4B86',
-        items: [
-          [['多匝线圈：安培力大、好测，但线圈是整体，', ], ['看不见长度变化', '#B3261E', 1], ['。']],
-          [['单匝导线：力只有零点几克，', ], ['必须配 0.01 g 电子天平', '#1E6B3B', 1], ['；']],
-          [['但换 l1/l2/l3 时长度变化肉眼可见，F ∝ l 直接看出来。']],
-        ],
-      },
-      {
-        t: '三个探究怎么控制变量', c: '#1E6B3B',
-        items: [
-          [['F–I：固定 l、α=90°，只改电流；横轴 I。']],
-          [['F–l：固定 I、α=90°，换 1/2/3 cm 导线；横轴 l。']],
-          [['F–α：固定 I、l，改 0/10/20/30/40°；横轴必须用 ', ], ['sinα', '#B3261E', 1], ['。']],
-          [['软件里自定义公式算 sinα 时，α 的单位是度、正弦函数要弧度——视频特意提醒的坑。']],
-        ],
-      },
-      {
-        t: '操作要点', c: '#7A4A22',
-        items: [
-          [['磁铁放天平秤盘上，导线插入支架；电源—导线—电流表串联。']],
-          [['开天平、开电源，', ], ['通电之前先给天平置零（去皮）', '#B3261E', 1], ['。']],
-          [['先置零再通电，读数才是纯安培力；忘了置零，读数里混着磁铁自重。']],
-          [['通电状态下点「置零」会被拦下——那会把已经出现的 F 一起清零。']],
-          [['换导线、改角度都要断电操作，避免导线被磁铁吸偏。']],
-        ],
-      },
-    ]
-  }
-
   function buildTaskSections(s, m, done) {
     return [
       {
@@ -1008,7 +770,7 @@ export default function AmpereForceScene() {
       )}
       {tab === 1 && (
         <>
-          <span style={{ fontSize: 12, color: '#555' }}>视频里的做法：单匝导线 + 0.01 g 电子天平，用天平读数代替安培力</span>
+          <span style={{ fontSize: 12, color: '#555' }}>单匝导线 + 0.01 g 天平：用读数代替安培力</span>
           <span style={{ fontSize: 12, color: '#8a6d3b' }}>B = 1.0 T · g = 9.8</span>
         </>
       )}
@@ -1025,14 +787,16 @@ export default function AmpereForceScene() {
         S.current.cardDrag = null
         setTab(t)
       }}
-      tab1Label="📖 实验方法"
-      tab2Label="🔧 自己动手"
+      tab1Label={TAB1}
+      tab2Label={TAB2}
       onReset={() => {
         S.current = {
           ...S.current, tab,
           mode: 'I', I: 0.8, lenIdx: 2, theta: 90, closed: false, tare: false,
           records: [], seed: 5, learnClosed: true, learnAlpha: 90, tasks: {}, seen: {}, cardScroll: 0, hintText: '',
+          step: tab === 1 ? 0 : S.current.step, t: 0, run: false, manual: false,
         }
+        lastKey.current = ''
         forceUpdate((n) => n + 1)
       }}
       toolbarExtra={toolbar}
@@ -1040,44 +804,140 @@ export default function AmpereForceScene() {
         <>
           <b>探究安培力影响因素</b>
           <span style={{ marginLeft: 12, color: '#555', fontSize: 13 }}>
-            天平置零 → 合闸 → 改电流记 4 组 → 换 l1/l2/l3 → 改角度看 sinα → 三条正比关系
+            置零 → 合闸 → 改 I → 换 l → 改 α → 三条正比
           </span>
         </>
       )}
     >
       <div style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, width: '100%', position: 'relative' }}>
-        <canvas
-          ref={canvasRef}
-          className="canvas-fill"
-          style={{ width: '100%', flex: 1, minHeight: 0, display: 'block', touchAction: 'none' }}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
-          onWheel={handleWheel}
-        />
-        <InfoDock
-          purpose={tab === 1
-            ? '先认全这套器材（支架角度盘、U 形磁铁、单匝导线、0.01 g 天平），再弄清为什么天平读数能代表安培力、为什么偏要用单匝。'
-            : '照着视频做三个探究：先置零，再用天平读数 m 代替安培力，分别改电流、换导线长度、改角度，各记 3–4 组看是否成正比。'}
-          steps={tab === 2 ? [
-            '开天平，点「置零」去皮（不置零读数里混着 12.34 g 自重）',
-            '合上电源开关；确认天平读数变成零点几克（= 安培力）',
-            '模式「F–I」：转电源旋钮把电流拉开，记 4 组',
-            '模式「F–l」：换 l1/l2/l3 各记一组，看 m 随 l 成倍变化',
-            '模式「F–sinα」：拖角度盘 0/30/60/90°，记 4 组',
-            '断开电源收尾：天平回零，任务全部打勾',
-          ] : [
-            '① 器材：支架（带角度盘）、U 形磁铁、单匝导线 l1/l2/l3、可调电源、0.01 g 电子天平、电流传感器',
-            '② 原理：导线受向上 F，磁铁受向下 F′，天平读数 m 代表 F（F = mg）',
-            '③ 单匝 + 高精度天平：力小但长度变化看得见；多匝力大却看不出长度',
-            '④ 三个探究都是控制变量；F–α 的横轴必须换成 sinα 才是直线',
-          ]}
-          hint={tab === 1
-            ? '两个坑：① 忘了先置零，读数里带着磁铁自重；② α 用度、sin 要弧度，直接 sin(30) 会得到错误值。'
-            : '操作要点：磁铁放秤盘、导线插支架、电源—导线—电流表串联；通电前必须置零；换线、改角度先断电。'}
-        />
+        <div style={{ position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <canvas
+            ref={canvasRef}
+            className="canvas-fill"
+            style={{ width: '100%', flex: 1, minHeight: 0, display: 'block', touchAction: 'none' }}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+            onWheel={handleWheel}
+          />
+          {tab === 2 && (
+            <InfoDock
+              purpose="照着视频做三个探究：先置零，再用天平读数 m 代替安培力，分别改电流、换导线长度、改角度，各记 3–4 组看是否成正比。"
+              steps={[
+                '开天平，点「置零」去皮（不置零读数里混着 12.34 g 自重）',
+                '合上电源开关；确认天平读数变成零点几克（= 安培力）',
+                '模式「F–I」：转电源旋钮把电流拉开，记 4 组',
+                '模式「F–l」：换 l1/l2/l3 各记一组，看 m 随 l 成倍变化',
+                '模式「F–sinα」：拖角度盘 0/30/60/90°，记 4 组',
+                '断开电源收尾：天平回零，任务全部打勾',
+              ]}
+              hint="操作要点：磁铁放秤盘、导线插支架、电源—导线—电流表串联；通电前必须置零；换线、改角度先断电。"
+            />
+          )}
+        </div>
+        {tab === 1 && (
+          <aside
+            className="scene-side"
+            data-mp-keep="1"
+            style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}
+          >
+            <div style={styles.sideScroll}>
+              <div style={styles.panelHead}>
+                <div style={styles.panelTitle}>{compact ? '安培力 · 天平称力' : '⚡ 探究安培力 · 天平称力'}</div>
+                {!compact && <span style={styles.badge}>电学 · 控制变量</span>}
+              </div>
+              <div style={{ ...styles.stepRow, ...(compact ? styles.stepRowCompact : null) }}>
+                {AF_STEPS.map((item, i) => (
+                  <button key={item.short} type="button" data-step={i} style={{ ...(i === s.step ? styles.stepOn : styles.stepBtn), ...(compact ? styles.stepBtnCompact : null) }} onClick={() => chooseStep(i)}>
+                    {item.short}
+                  </button>
+                ))}
+              </div>
+              <div data-role="live" style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+                {[
+                  ['I / A', s.I.toFixed(2), '#B3261E'],
+                  ['m / g', (s.tare ? _m.m : _m.reading).toFixed(2), '#1E6B3B'],
+                  ['F / N', _m.F.toFixed(4), '#0E4B86'],
+                  ['开关', s.closed ? '闭合' : '断开', s.closed ? '#15803D' : '#8A959C'],
+                ].map(([k, v, color]) => (
+                  <div key={k} style={styles.liveItem}>
+                    <span>{k}</span>
+                    <b style={{ ...styles.liveVal, color }}>{v}</b>
+                  </div>
+                ))}
+              </div>
+              {!compact && (
+                <>
+                  <Section title="实验目的" color="#1565C0"><RichText text={LESSON.purpose} /></Section>
+                  <Section title="实验原理" color="#6A1B9A"><RichText text={LESSON.principle} /></Section>
+                  <Section title="实验器材" color="#0277BD"><RichText text={LESSON.apparatus} /></Section>
+                </>
+              )}
+              <Section title="操作步骤" color="#2E7D32">
+                <ol style={styles.ol}>
+                  {LESSON.steps[s.step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+                </ol>
+              </Section>
+              <Section title="注意事项" color="#C62828">
+                <ul style={styles.ul}>
+                  {LESSON.notes[s.step].map((line, i) => <li key={i}><RichText text={line} /></li>)}
+                </ul>
+              </Section>
+              <Section title="实验结论" color="#E65100"><RichText text={LESSON.conclusion[s.step]} /></Section>
+            </div>
+            <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 54px' } : null) }}>
+              <button type="button" data-act="primary" style={styles.primary} onClick={primaryFn}>
+                {s.run && s.t < AF_DUR[s.step] ? '演示中…' : s.t >= AF_DUR[s.step] && s.run ? '↺ 再演示' : '▶ 演示本步'}
+              </button>
+            </div>
+          </aside>
+        )}
       </div>
     </SceneShell>
   )
+}
+
+function Section({ title, color, children }) {
+  return (
+    <section style={styles.section}>
+      <div style={{ ...styles.sectionTitle, color }}>
+        <span style={{ ...styles.sectionBar, background: color }} />
+        {title}
+      </div>
+      <div style={styles.sectionBody}>{children}</div>
+    </section>
+  )
+}
+
+/* 与电学暗场模板同一套样式（voltAmpereMethodHS / emf 一致） */
+const styles = {
+  side: {
+    width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
+    background: 'linear-gradient(180deg, #FFFFFF 0%, #FAFCFE 100%)', borderLeft: '1px solid #DDE5ED',
+    boxShadow: '-8px 0 24px rgba(38,50,56,0.06)', display: 'flex', flexDirection: 'column',
+  },
+  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
+  sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '14px 18px 10px', boxSizing: 'border-box' },
+  sideFooter: { flex: '0 0 auto', padding: '8px 18px 12px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
+  panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 12 },
+  panelTitle: { fontSize: 17, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  badge: { fontSize: 11, fontWeight: 700, color: '#6A1B9A', background: '#F3E5F5', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
+  stepRow: { display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' },
+  stepRowCompact: { gap: 3, marginBottom: 5 },
+  stepBtnCompact: { fontSize: 9.5, padding: '4px 1px', borderRadius: 7, flex: '1 1 0' },
+  stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '8px 4px', fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '8px 4px', fontSize: 12, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  section: { borderTop: '1px solid #EEF2F6', padding: '10px 0 6px' },
+  sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, fontWeight: 800, letterSpacing: 0.3, marginBottom: 5 },
+  sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
+  sectionBody: { fontSize: 13, lineHeight: 1.75, color: '#37474F', whiteSpace: 'pre-wrap' },
+  ol: { margin: 0, paddingLeft: 19 },
+  ul: { margin: 0, paddingLeft: 18 },
+  liveCard: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '10px 12px', marginBottom: 4 },
+  liveCardCompact: { gridTemplateColumns: 'repeat(2, 1fr)', padding: '6px 8px', gap: 5 },
+  liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, color: '#78909C', minWidth: 0 },
+  liveVal: { fontSize: 13, fontWeight: 800, lineHeight: 1.3 },
+  primary: { width: '100%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EC,#FFEFD6)', color: '#E65100', borderRadius: 11, padding: '11px 10px', fontSize: 14, fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 10px rgba(251,140,0,0.16)', lineHeight: 1.4 },
 }
