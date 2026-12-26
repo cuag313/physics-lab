@@ -35,7 +35,7 @@ const SRC = {
 }
 
 /* TYPES 里的实测几何（单位＝各器材自己的视图框） */
-const DEV = {
+export const DEV = {
   v: { w: 130, h: 130, t: { neg: [29, 104], mid: [65, 104], full: [100, 104] }, hub: [128 / 256, 164 / 256], len: 104 / 256, ang0: -26.5, span: 78.7 },
   a: { w: 150, h: 150, t: { neg: [33, 120], mid: [75, 120], full: [115, 120] }, hub: [128 / 256, 164 / 256], len: 104 / 256, ang0: -26.5, span: 78.7 },
   bulb: { w: 176, h: 83, t: { a: [26, 52], b: [146, 52] }, fil: [89, 41], glass: [89, 31, 27] },
@@ -162,8 +162,11 @@ export function wiperXOf(L, ratio) {
   return L.rh.x + (a + clamp(ratio, 0, 1) * (b - a)) * L.rh.w
 }
 
-/* ── 单件器材 ── */
-function photo(ctx, key, x, y, w, h) {
+/* ── 单件器材 ──
+ * 以下 photo / drawMeter / drawRheostatArt / drawSwitchArt / drawBatteryArt 同时供
+ * emfBenchPhoto.js（测电源电动势与内阻的 NB 实拍件台）复用：同一套实拍件、同一套柱心，
+ * 两处必须保持同一画法，改这里等于两个场景一起改。 */
+export function photo(ctx, key, x, y, w, h) {
   const e = CACHE.get(key)
   if (e && e.ok) {
     ctx.drawImage(e.img, x, y, w, h)
@@ -242,7 +245,7 @@ function drawNeedle(ctx, b, key, frac) {
   ctx.restore()
 }
 
-function drawMeter(ctx, b, key, frac) {
+export function drawMeter(ctx, b, key, frac) {
   photo(ctx, key, b.x, b.y, b.w, b.h)
   drawNeedle(ctx, b, key, frac)
 }
@@ -300,7 +303,7 @@ function drawBulbArt(ctx, b, bright) {
   }
 }
 
-function drawRheostatArt(ctx, L, ratio, live) {
+export function drawRheostatArt(ctx, L, ratio, live) {
   const b = L.rh
   const sx = b.w / DEV.rh.w
   const sy = b.h / DEV.rh.h
@@ -387,7 +390,7 @@ function drawRheostatArt(ctx, L, ratio, live) {
 
 /* 开关 = 「自己动手」台面上那把（TYPES.switch 矢量，开/合两帧光栅化）；
  * 矢量图还没解码完就退回上一版「照片 + 自绘闸刀」，不闪空。 */
-function drawSwitchArt(ctx, b, closed) {
+export function drawSwitchArt(ctx, b, closed) {
   const e = SW_ART[closed ? 'closed' : 'open']
   if (e && e.ok) {
     ctx.drawImage(e.img, b.x, b.y, b.w, b.h)
@@ -489,7 +492,7 @@ function drawSwitchArtLegacy(ctx, b, closed) {
   }
 }
 
-function drawBatteryArt(ctx, b, k) {
+export function drawBatteryArt(ctx, b, k) {
   const sy = b.h / DEV.bat.h
   photo(ctx, 'bat', b.x, b.y, b.w, (DEV.bat.photoH) * sy)
   // 标注偏到电源中右段（左端贴着灯左柱那条长回线）；手机横屏时电压表底沿压到这一行，

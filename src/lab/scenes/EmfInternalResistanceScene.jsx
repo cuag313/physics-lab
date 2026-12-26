@@ -3,8 +3,10 @@ import { eventToCanvas } from '../utils/pointerPos'
 import SceneShell from '../ui/SceneShell'
 import InfoDock from '../ui/InfoDock'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
-import { rr, T, chip, softCard, clamp, drawBoard, drawLead, drawButton, drawMeterArt, drawBatteryArt, drawSwitchArt, drawRheostatArt, rangeTicks } from './labArtKit'
+import { rr, T, chip, softCard, clamp, drawButton } from './labArtKit'
 import { drawSchematic, drawMethodChart, drawDataTable, drawUIChart, fitLine } from './emfArt'
+import { drawEmfBench } from './emfBenchPhoto'
+import { CELL, readAt, ratioToR } from './emfModel.js'
 
 /**
  * EmfInternalResistanceScene — ⚡ 测量电源的电动势和内阻
@@ -22,8 +24,6 @@ import { drawSchematic, drawMethodChart, drawDataTable, drawUIChart, fitLine } f
  *   外阻 R 由滑动变阻器滑片控制，5 Ω…20 Ω。
  */
 
-const CELL = { E: 2.9, r: 1.0, RA: 0.1 }
-const RH = { min: 5, max: 20 }
 
 const TASK_DEFS = [
   { id: 'maxR', t: '合闸前先把外阻调到最大', d: '点闸刀合上，再把滑片拖到最左端（R 最大 20 Ω），这时 U 最大、I 最小' },
@@ -47,7 +47,8 @@ export default function EmfInternalResistanceScene() {
 
   const S = useRef({
     tab: 1,
-    ratio: 0,            // 滑片位置 0=最左(R 最大) → 1=最右(R 最小)
+    mode: 'jia',          // 接法：jia（甲，V 跨电源）/ yi（乙，V 跨外电路）
+    ratio: 0,            // 滑片位置 0=最左(R 最大 20 Ω) → 1=最右(R 最小 5 Ω)
     switchClosed: false,
     points: [],
     seed: 3,
@@ -69,11 +70,14 @@ export default function EmfInternalResistanceScene() {
     const panelW = compact ? 0 : Math.max(306, Math.min(W * 0.285, 420))
     const panel = compact ? null : { x: W - 10 - RAIL - panelW, y: 10, w: panelW, h: H - 20 }
     const stage = { x: 8, y: 8, w: compact ? W - 16 : panel.x - 18, h: H - 16 }
-    const ss = Math.max(0.58, Math.min(1.32, Math.min(stage.w / 1000, stage.h / 760)))
+    // 手机横屏时工具栏是叠在画布上的一层，顶部要让开它的高度，否则电压表被「合闸/记录/清空」压住
+    const cover = compact ? (H < 480 ? 86 : 30) : 0
+    const availH = Math.max(120, stage.h - cover)
+    const ss = Math.max(0.34, Math.min(1.32, Math.min(stage.w / 1000, availH / 760)))
     const dw = 1000 * ss
     const dh = 760 * ss
     const ox = stage.x + (stage.w - dw) / 2
-    const oy = stage.y + (stage.h - dh) / 2
+    const oy = stage.y + cover + (availH - dh) / 2
     return {
       compact, panel, stage, s: ss, ox, oy,
       X: (v) => ox + v * ss,
@@ -87,12 +91,9 @@ export default function EmfInternalResistanceScene() {
    *  电路与读数
    * ================================================================ */
   function measure(s) {
-    const rr0 = Number.isFinite(s.ratio) ? clamp(s.ratio, 0, 1) : 0
-    const R = RH.max - (RH.max - RH.min) * rr0
-    const closed = s.switchClosed
-    const I = closed ? CELL.E / (R + CELL.r + CELL.RA) : 0
-    const U = closed ? CELL.E - I * CELL.r : CELL.E
-    return { R, I, U, closed }
+    const R = ratioToR(s.ratio)
+    const m = readAt(s.mode || 'jia', R, !!s.switchClosed)
+    return { R, I: m.I, U: m.U, closed: !!s.switchClosed, mode: s.mode || 'jia' }
   }
 
   /** Tab1 演示用：按当前滑片位置算外阻（合闸才算电流） */
@@ -392,85 +393,31 @@ export default function EmfInternalResistanceScene() {
     s.nv += (clamp(m.U / 3, -0.02, 1.06) - s.nv) * 0.2
     s.na += (clamp(m.I / 0.6, -0.02, 1.06) - s.na) * 0.2
 
-    // 台垫
-    drawBoard(ctx, lay.R(10, 10, 980, 742))
-
-    const P = {
-      rheo: { cx: 300, cy: 200, w: 230 },
-      amp: { x: 450, y: 240, w: 150, h: 190 },
-      volt: { x: 60, y: 300, w: 150, h: 200 },
-      batt: { cx: 150, cy: 640, w: 150, h: 110 },
-      sw: { cx: 430, cy: 640, w: 110 },
-    }
-    const post = {
-      rheoL: { x: P.rheo.cx - P.rheo.w * 0.42, y: P.rheo.cy },
-      rheoR: { x: P.rheo.cx + P.rheo.w * 0.42, y: P.rheo.cy },
-      ampN: { x: P.amp.x + P.amp.w * 0.26, y: P.amp.y + P.amp.h * 0.845 },
-      ampP: { x: P.amp.x + P.amp.w * 0.74, y: P.amp.y + P.amp.h * 0.845 },
-      voltN: { x: P.volt.x + P.volt.w * 0.26, y: P.volt.y + P.volt.h * 0.845 },
-      voltP: { x: P.volt.x + P.volt.w * 0.74, y: P.volt.y + P.volt.h * 0.845 },
-      battN: { x: P.batt.cx - P.batt.w * 0.30, y: P.batt.cy },
-      battP: { x: P.batt.cx + P.batt.w * 0.30, y: P.batt.cy },
-      swL: { x: P.sw.cx - P.sw.w * 0.30, y: P.sw.cy },
-      swR: { x: P.sw.cx + P.sw.w * 0.30, y: P.sw.cy },
-    }
-
-    // 导线（先画，接线柱压在上面）
-    const lw = Math.max(2.2, 3 * k)
-    const lead = (a, b, color) => drawLead(ctx, lay.X(a.x), lay.Y(a.y), lay.X(b.x), lay.Y(b.y), color, lw, false)
-    lead(post.battP, post.swL, '#C0392B')
-    lead(post.swR, post.rheoR, '#C0392B')
-    lead(post.rheoL, post.ampP, '#C0392B')
-    lead(post.ampN, post.battN, '#16232B')
-    lead(post.battP, post.voltP, '#C0392B')
-    lead(post.battN, post.voltN, '#16232B')
-
-    // 滑动变阻器
-    drawRheostatArt(ctx, lay.X(P.rheo.cx), lay.Y(P.rheo.cy), lay.V(P.rheo.w), s.ratio, k, {
-      label: false,
-    })
-    const rlTxt = `滑动变阻器 20 Ω　R = ${m.R.toFixed(1)} Ω`
-    const rlX = lay.X(P.rheo.cx - P.rheo.w * 0.44)
-    const rlY = lay.Y(P.rheo.cy + 30)
-    const rlFs = Math.max(8, Math.round(9 * k))
-    ctx.font = `${rlFs}px "Microsoft YaHei", sans-serif`
-    const rlW = ctx.measureText(rlTxt).width + 14 * k
-    ctx.fillStyle = 'rgba(255,255,255,0.9)'
-    rr(ctx, rlX - rlW, rlY - 9 * k, rlW, 18 * k, 6)
-    ctx.fill()
-    T(ctx, rlTxt, rlX - 7 * k, rlY, { size: rlFs, color: '#6B7A83', align: 'right' })
-
-    // 两只表
-    const amp = lay.R(P.amp.x, P.amp.y, P.amp.w, P.amp.h)
-    drawMeterArt(ctx, amp.x, amp.y, amp.w, amp.h, {
-      theme: 'wine', letter: 'A', unit: 'A', frac: s.na, rangeText: '0 – 0.6 A', ticks: rangeTicks(0.6), k,
-    })
-    const volt = lay.R(P.volt.x, P.volt.y, P.volt.w, P.volt.h)
-    drawMeterArt(ctx, volt.x, volt.y, volt.w, volt.h, {
-      theme: 'blue', letter: 'V', unit: 'V', frac: s.nv, rangeText: '0 – 3 V', ticks: rangeTicks(3), k,
-    })
-
-    // 电池组 + 闸刀
-    drawBatteryArt(ctx, lay.X(P.batt.cx), lay.Y(P.batt.cy), lay.V(P.batt.w), lay.V(P.batt.h), k, '', '电池组 2.9 V')
-    drawSwitchArt(ctx, lay.X(P.sw.cx), lay.Y(P.sw.cy), lay.V(P.sw.w), s.switchClosed, k)
-    T(ctx, s.switchClosed ? '闸刀已合·电路接通' : '闸刀断开·I=0，电压表量的是 ε', lay.X(80), lay.Y(690), {
-      size: Math.max(8, Math.round(9.4 * k)), color: s.switchClosed ? '#15803D' : '#8A6D3B', bold: true,
-    })
-
-    // 读数卡
-    drawReadout(ctx, lay.R(20, 20, 320, 116), k, m)
+    // ---------- NB 原厂实拍件实验台（电压表 / 电流表 / 滑动变阻器 / 闸刀 / 干电池组）----------
+    drawEmfBench(ctx, lay.R(0, 0, 660, 740), {
+      closed: m.closed, ratio: s.ratio, U: m.U, I: m.I, R: m.R,
+    }, k, { compact: !!lay.compact })
 
     // 图像卡
-    drawUIChart(ctx, lay.R(620, 16, 360, 470), k, {
+    drawUIChart(ctx, lay.R(672, 16, 308, 470), k, {
       points: s.points, E: CELL.E, r: CELL.r, fit, op: { I: m.I, U: m.U },
       title: 'U-I 图像', subtitle: `${s.points.length} 组 · 跨度 ${spreadOf(s.points).toFixed(2)} A`,
     })
 
     // 拟合结果卡 + 按钮
-    const rc = lay.R(620, 500, 360, 240)
+    const rc = lay.R(672, 500, 308, 240)
     softCard(ctx, rc.x, rc.y, rc.w, rc.h, '#FFFFFF', '#DFE7EC')
+    const tiny = k < 0.5
     T(ctx, '🔍 拟合结果', rc.x + 14 * k, rc.y + 20 * k, { size: Math.max(8, Math.round(11.4 * k)), bold: true, color: '#25313A' })
-    if (fit) {
+    if (tiny) {
+      // 手机横屏：卡片只有 ~90 px 高，压成一行结论，避免多行文字互相叠压
+      const line = fit
+        ? `ε测 ${fit.a.toFixed(2)} V　r测 ${fit.r.toFixed(2)} Ω`
+        : `还差 ${Math.max(0, 5 - s.points.length)} 组数据才能连直线`
+      T(ctx, line, rc.x + 14 * k, rc.y + 52 * k, {
+        size: 8.5, bold: true, color: fit ? '#1E6B3B' : '#8A6D3B',
+      })
+    } else if (fit) {
       T(ctx, 'ε 测 =', rc.x + 14 * k, rc.y + 52 * k, { size: Math.max(8, Math.round(9.4 * k)), color: '#6B7A83' })
       T(ctx, `${fit.a.toFixed(2)} V`, rc.x + 74 * k, rc.y + 52 * k, { size: Math.max(9, Math.round(16 * k)), bold: true, color: '#1E6B3B', mono: true })
       T(ctx, 'r 测 =', rc.x + 14 * k, rc.y + 82 * k, { size: Math.max(8, Math.round(9.4 * k)), color: '#6B7A83' })
@@ -488,34 +435,45 @@ export default function EmfInternalResistanceScene() {
         size: Math.max(8, Math.round(9 * k)), color: '#6B7A83',
       })
     }
-    T(ctx, '纵轴截距 → ε　斜率 |ΔU/ΔI| → r', rc.x + 14 * k, rc.y + 132 * k, {
-      size: Math.max(8, Math.round(9 * k)), color: '#4B5A66',
-    })
-    if (!fit) {
-      T(ctx, '流程：描点 → 连成直线 → 截距 ε、斜率 r', rc.x + 14 * k, rc.y + 108 * k, {
-        size: Math.max(8, Math.round(8.8 * k)), color: '#94A3B8',
+    if (!tiny) {
+      T(ctx, '纵轴截距 → ε　斜率 |ΔU/ΔI| → r', rc.x + 14 * k, rc.y + 132 * k, {
+        size: Math.max(8, Math.round(9 * k)), color: '#4B5A66',
       })
+      if (!fit) {
+        T(ctx, '流程：描点 → 连成直线 → 截距 ε、斜率 r', rc.x + 14 * k, rc.y + 108 * k, {
+          size: Math.max(8, Math.round(8.8 * k)), color: '#94A3B8',
+        })
+      }
     }
-    if (s.hintText) {
+    if (s.hintText && !tiny) {
       T(ctx, s.hintText, rc.x + 14 * k, rc.y + 162 * k, { size: Math.max(8, Math.round(8.8 * k)), color: '#15803D', bold: true })
     }
 
+    // 手机横屏（k 很小）时卡片只有 ~90 px 高：只留标题和拟合值，按钮交给顶部工具行
     const bw = (rc.w - 38 * k) / 2
     const by = rc.y + rc.h - 46 * k
     const bh = 30 * k
-    drawButton(ctx, rc.x + 14 * k, by, bw, bh, '📌 记录这一组', '#15803D', s.switchClosed && s.points.length < 8, k)
-    drawButton(ctx, rc.x + 24 * k + bw, by, bw, bh, '🧹 清空数据', '#94A3B8', s.points.length > 0, k)
+    if (k >= 0.5) {
+      drawButton(ctx, rc.x + 14 * k, by, bw, bh, '📌 记录这一组', '#15803D', s.switchClosed && s.points.length < 8, k)
+      drawButton(ctx, rc.x + 24 * k + bw, by, bw, bh, '🧹 清空数据', '#94A3B8', s.points.length > 0, k)
+    }
 
     // 热区
     R._hits.push(
       {
-        x: lay.X(P.sw.cx - P.sw.w * 0.55), y: lay.Y(P.sw.cy - 52), w: lay.V(P.sw.w * 1.1), h: lay.V(66),
+        x: lay.X(322), y: lay.Y(556), w: lay.V(188), h: lay.V(144),
         cursor: 'pointer',
         onClick: () => {
           s.switchClosed = !s.switchClosed
           s.hintText = ''
           forceUpdate((n) => n + 1)
         },
+      },
+      {
+        x: lay.X(300), y: lay.Y(268), w: lay.V(277), h: lay.V(150),
+        cursor: 'ew-resize',
+        onDrag: (x) => { s.ratio = pxToRatio(x) },
+        onClick: (x) => { s.ratio = pxToRatio(x) },
       },
       {
         x: lay.X(rc.x + 14 * k), y: by, w: bw, h: bh,
@@ -542,26 +500,20 @@ export default function EmfInternalResistanceScene() {
       },
     )
 
-    // 滑片：先热区（覆盖在变阻器体上）
-    const bodyW = P.rheo.w * 0.84
-    const rodY = (P.rheo.cy - 30) - 16
-    const sxAt = (r) => P.rheo.cx - bodyW * 0.42 + clamp(r, 0, 1) * bodyW * 0.84
+    // 滑片：先热区（覆盖在滑动变阻器上方）
+    const BODY = { x0: 326, w: 228 }
     const pxToRatio = (x) => {
       if (!Number.isFinite(x)) return s.ratio
-      return clamp((((x - lay.ox) / k) - (P.rheo.cx - bodyW * 0.42)) / (bodyW * 0.84), 0, 1)
+      return clamp((((x - lay.ox) / k) - BODY.x0) / BODY.w, 0, 1)
     }
-    const sx = sxAt(s.ratio)
-    R._hits.unshift({
-      x: lay.X(sx - 18), y: lay.Y(rodY - 20), w: lay.V(36), h: lay.V(42),
-      cursor: 'ew-resize',
-      onDrag: (x) => { s.ratio = pxToRatio(x) },
-    })
-    R._hits.push({
-      x: lay.X(P.rheo.cx - bodyW / 2), y: lay.Y(P.rheo.cy - 54), w: lay.V(bodyW), h: lay.V(58),
-      cursor: 'ew-resize',
-      onDrag: (x) => { s.ratio = pxToRatio(x) },
-      onClick: (x) => { s.ratio = pxToRatio(x) },
-    })
+    R._hits.unshift(
+      {
+        x: lay.X(BODY.x0 - 14), y: lay.Y(266), w: lay.V(BODY.w + 28), h: lay.V(150),
+        cursor: 'ew-resize',
+        onDrag: (x) => { s.ratio = pxToRatio(x) },
+        onClick: (x) => { s.ratio = pxToRatio(x) },
+      },
+    )
 
     // 任务判定
     const done = evaluateTasks(s, m, fit)
@@ -588,24 +540,6 @@ export default function EmfInternalResistanceScene() {
       })
       R._cardBox = out ? { x: lay.panel.x, y: lay.panel.y + 2, w: lay.panel.w, h: out.cardH, maxScroll: out.maxScroll, scroll: out.scroll } : null
     }
-  }
-
-  function drawReadout(ctx, r, k, m) {
-    softCard(ctx, r.x, r.y, r.w, r.h, '#FFFFFF', '#DFE7EC')
-    T(ctx, '⚡ 电路读数', r.x + 14 * k, r.y + 18 * k, { size: Math.max(8, Math.round(10.5 * k)), bold: true, color: '#25313A' })
-    chip(ctx, r.x + 96 * k, r.y + 6 * k, 76 * k, 22 * k, m.closed ? '闸刀 合' : '闸刀 断', m.closed ? '#15803D' : '#8A9AA4', k)
-    T(ctx, `I = ${m.I.toFixed(3)} A`, r.x + 14 * k, r.y + 52 * k, {
-      size: Math.max(9, Math.round(13 * k)), color: '#B3261E', bold: true, mono: true,
-    })
-    T(ctx, `U = ${m.U.toFixed(2)} V`, r.x + 170 * k, r.y + 52 * k, {
-      size: Math.max(9, Math.round(13 * k)), color: '#1565C0', bold: true, mono: true,
-    })
-    T(ctx, `R外 = ${m.R.toFixed(1)} Ω`, r.x + 14 * k, r.y + 76 * k, {
-      size: Math.max(8, Math.round(9.4 * k)), color: '#4B5A66',
-    })
-    T(ctx, m.closed ? '滑片左移 R↑U↑　右移 I↑U↓（U = ε − I r）' : '断开时电压表直接量电池两端 = ε', r.x + 14 * k, r.y + r.h - 14 * k, {
-      size: Math.max(8, Math.round(8.8 * k)), color: '#6B7A83',
-    })
   }
 
   function evaluateTasks(s, m, fit) {
