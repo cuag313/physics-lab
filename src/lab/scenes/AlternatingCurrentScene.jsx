@@ -585,27 +585,19 @@ export default function AlternatingCurrentScene() {
     if (!c.rb1) return
     c.rb1.checked = !st.dc
     c.rb2.checked = st.dc
-    c.bu2.textContent = st.paused ? 'Resume' : 'Pause'
+    c.bu2.textContent = st.paused ? '继续' : '暂停'
     if (document.activeElement !== c.sl) c.sl.value = String(st.n)
-    c.op.textContent = `${(st.n * 0.6).toFixed(1)} rot/min`
+    c.op.textContent = `转速 ${(st.n * 0.6).toFixed(1)} 转/分`
     c.cb1.checked = st.arrows.v
     c.cb2.checked = st.arrows.b
     c.cb3.checked = st.arrows.i
   }
 
   function drawTab2(ctx, A, s) {
-    const bx = A.stage.x + 12, by = A.stage.y + 12
-    const bw = A.stage.w - 24, bh = A.stage.h - 24
-
     s.wf.paused = !s.running
-    const g = drawWf(ctx, { x: bx + 10, y: by + 10, w: bw - 20, h: bh - 20 }, s.wf)
+    /* 原版配色按整块演示区铺满，applet 等比居中，四周不再留白 */
+    const g = drawWf(ctx, A.stage, s.wf, { fill: true })
     positionWfPanel(g, s.wf)
-
-    // 原版 div#canvas 有 1px 黑边
-    ctx.save()
-    ctx.strokeStyle = '#000'; ctx.lineWidth = 1
-    ctx.strokeRect(g.x - 0.5, g.y - 0.5, 600 * g.s + 1, 400 * g.s + 1)
-    ctx.restore()
   }
 
 /* ══════════════ Tab 3：中性面与波形 ══════════════ */
@@ -978,7 +970,7 @@ const lesson = LESSON_SUB[sub]
   /* live 卡按子项换口径：①看波形与方向 ②看 applet 的转速/连接 ③看 θ–Φ–e */
   const liveRows = sub === 1
     ? [
-      ['转速', `${(S.current.wf.n * 0.6).toFixed(1)} r/min`, '#0E4B86'],
+      ['转速', `${(S.current.wf.n * 0.6).toFixed(1)} 转/分`, '#0E4B86'],
       ['连接', S.current.wf.dc ? '换向器' : '滑环', S.current.wf.dc ? '#B3261E' : '#1E6B3B'],
       ['转向', S.current.wf.dir > 0 ? '正转' : '反转', '#D97706'],
       ['状态', running ? '转动中' : '暂停', running ? '#15803D' : '#8A959C'],
@@ -1093,7 +1085,7 @@ const lesson = LESSON_SUB[sub]
                   type="radio" name="wf-bg" style={{ marginLeft: 10 }}
                   onChange={() => { S.current.wf.dc = false; rerender() }}
                 />
-                <label style={{ marginLeft: 5, verticalAlign: 2 }}>Without commutator</label>
+                <label style={{ marginLeft: 5, verticalAlign: 2 }}>无换向器（滑环）</label>
               </div>
               <div style={{ position: 'absolute', top: 50 }}>
                 <input
@@ -1101,7 +1093,7 @@ const lesson = LESSON_SUB[sub]
                   type="radio" name="wf-bg" style={{ marginLeft: 10 }}
                   onChange={() => { S.current.wf.dc = true; rerender() }}
                 />
-                <label style={{ marginLeft: 5, verticalAlign: 2 }}>With commutator</label>
+                <label style={{ marginLeft: 5, verticalAlign: 2 }}>有换向器（换向片）</label>
               </div>
               <div style={{ position: 'absolute', top: 90 }}>
                 <button
@@ -1112,7 +1104,7 @@ const lesson = LESSON_SUB[sub]
                     borderStyle: 'outset', borderWidth: 2, background: '#ff6060',
                     font: 'bold 12px sans-serif', color: '#000', cursor: 'pointer',
                   }}
-                >Change direction</button>
+                >改变转向</button>
               </div>
               <div style={{ position: 'absolute', top: 140 }}>
                 <input
@@ -1126,7 +1118,7 @@ const lesson = LESSON_SUB[sub]
                 <span
                   ref={(e) => { wfCtl.current.op = e }}
                   style={{ position: 'absolute', left: 10, whiteSpace: 'nowrap', font: 'bold 12px sans-serif' }}
-                >6.0 rot/min</span>
+                >转速 6.0 转/分</span>
               </div>
               <div style={{ position: 'absolute', top: 200 }}>
                 <button
@@ -1138,7 +1130,7 @@ const lesson = LESSON_SUB[sub]
                     borderStyle: 'outset', borderWidth: 2, background: '#ffff00',
                     font: 'bold 12px sans-serif', color: '#000', cursor: 'pointer',
                   }}
-                >Pause</button>
+                >暂停</button>
               </div>
               <div style={{ position: 'absolute', top: 250 }}>
                 <input
@@ -1146,7 +1138,7 @@ const lesson = LESSON_SUB[sub]
                   type="checkbox" defaultChecked style={{ marginLeft: 10 }}
                   onChange={() => { S.current.wf.arrows.v = !S.current.wf.arrows.v; rerender() }}
                 />
-                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#000000' }}>Direction of movement</label>
+                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#000000' }}>运动方向 v</label>
               </div>
               <div style={{ position: 'absolute', top: 280 }}>
                 <input
@@ -1154,7 +1146,7 @@ const lesson = LESSON_SUB[sub]
                   type="checkbox" defaultChecked style={{ marginLeft: 10 }}
                   onChange={() => { S.current.wf.arrows.b = !S.current.wf.arrows.b; rerender() }}
                 />
-                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#0000ff' }}>Magnetic field</label>
+                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#0000ff' }}>磁场方向 B</label>
               </div>
               <div style={{ position: 'absolute', top: 310 }}>
                 <input
@@ -1162,10 +1154,10 @@ const lesson = LESSON_SUB[sub]
                   type="checkbox" defaultChecked style={{ marginLeft: 10 }}
                   onChange={() => { S.current.wf.arrows.i = !S.current.wf.arrows.i; rerender() }}
                 />
-                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#ff0000' }}>Induced current</label>
+                <label style={{ marginLeft: 5, verticalAlign: 2, color: '#ff0000' }}>感应电流 i</label>
               </div>
               <span style={{ position: 'absolute', top: 365, left: 8, font: 'bold 12px sans-serif' }}>
-                W. Fendt 1998
+                W. Fendt 1998（汉化）
               </span>
             </div>
           </div>
@@ -1256,7 +1248,7 @@ const styles = {
   canvas: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block', touchAction: 'none' },
   wfPanel: {
     position: 'absolute', left: 0, top: 0, width: 240, height: 400,
-    background: '#00ff00', border: '1px solid #000',
+    background: '#00ff00', border: 'none',
     font: 'bold 12px sans-serif', transformOrigin: '0 0',
   },
   side: {

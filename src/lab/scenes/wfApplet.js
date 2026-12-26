@@ -39,8 +39,9 @@ export function stepWf(st, dt, running) {
   }
 }
 
-/* 一帧：返回画布左上角与缩放，供右侧 HTML 面板定位 */
-export function drawWf(ctx, box, st) {
+/* 一帧：返回画布左上角与缩放，供右侧 HTML 面板定位
+   fill=true 时把原版配色（左黄右绿）铺满整个 box，消除演示区四周留白 */
+export function drawWf(ctx, box, st, opts = {}) {
   const base = ctx.getTransform().a || 1
   const omega = (Math.PI * 2 * st.n) / 100
   const alpha = st.t * omega * st.dir
@@ -49,6 +50,18 @@ export function drawWf(ctx, box, st) {
   const scale = Math.min(box.w / totalW, box.h / WF_H)
   const ox = box.x + (box.w - totalW * scale) / 2
   const oy = box.y + (box.h - WF_H * scale) / 2
+
+  if (opts.fill) {
+    const px = ox + WF_W * scale
+    ctx.save()
+    ctx.fillStyle = '#ffff00'
+    ctx.fillRect(box.x, box.y, Math.max(0, px - box.x), box.h)
+    ctx.fillStyle = '#00ff00'
+    ctx.fillRect(px, box.y, Math.max(0, box.x + box.w - px), box.h)
+    ctx.fillStyle = '#000'
+    ctx.fillRect(px - 0.5, box.y, 1, box.h)
+    ctx.restore()
+  }
 
   ensure(scale * base)
   gen.setOmega(omega || 0.0001)
