@@ -5,9 +5,9 @@ import InfoDock from '../ui/InfoDock'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
 import { rr, T, chip, softCard, hexA, clamp } from './labArtKit'
 import {
-  MM_RANGES, RANGE_BY_ID, drawMultimeter, drawProbeLead,
-  drawResistorBoard, drawDiodeBoard, drawBulbBoard, drawProbeDock,
+  MM_RANGES, RANGE_BY_ID, drawMultimeter, drawProbeLead, drawProbeDock,
 } from './multimeterArt'
+import { drawRCard, drawDiodeCard, drawBulbCard } from './multimeterParts'
 
 /**
  * MultimeterScene — ⚡ 练习使用多用电表
@@ -81,7 +81,7 @@ const TASK_DEFS = [
   { id: 'r2', t: '换 ×1k 重新调零，测 R₂：12 kΩ', d: '换档必须重新短接调零，再测 R₂，读数 12 ×1k = 12 kΩ' },
   { id: 'diode', t: '二极管：正接读数小、反接 ∞', d: 'Ω×100 档：Ω 档内部电池正极接黑表笔，黑笔接 ＋（阳极）读数约 9×100 Ω，反接 ∞' },
   { id: 'bulbU', t: '测灯泡电压：约 2.8 V', d: '直流 10 V 档，红笔接高电位，并联在灯泡两端' },
-  { id: 'bulbI', t: '测灯泡电流：约 0.31 A', d: '点断口铜排打开，把表串进去（500 mA 档）' },
+  { id: 'bulbI', t: '测灯泡电流：约 0.31 A', d: '先点闸刀断开，两表笔跨在两个接线柱上（500 mA 档）' },
   { id: 'off', t: '收表：旋到 OFF，表笔归位', d: '做完把档位旋到 OFF（或交流最高档），表笔放回笔架' },
 ]
 
@@ -139,7 +139,6 @@ export default function MultimeterScene() {
     probes: { red: { target: null, free: null }, black: { target: null, free: null } },
     drag: null,
     switchClosed: false,
-    jumperClosed: true,
     tasks: {},
     seen: {},
     cardScroll: 0,
@@ -177,29 +176,22 @@ export default function MultimeterScene() {
    * ================================================================ */
   function circuit() {
     const s = S.current
-    const meterSeries = !s.jumperClosed
-      && s.probes.red.target === 'brk1' && s.probes.black.target === 'brk2'
-    let I = 0
-    if (s.switchClosed) {
-      if (s.jumperClosed) I = CIRCUIT.E / (CIRCUIT.Rb + CIRCUIT.r)
-      else if (meterSeries) I = CIRCUIT.E / (CIRCUIT.Rb + CIRCUIT.r + CIRCUIT.Rm)
-    }
+    /* 只有一只闸刀：开关断开后把两根表笔跨在两个接线柱上，电流表就替代了开关；
+       开关合着时电流全走开关（灯最亮），串表后多一个 1 Ω 内阻，读数 0.313 A。 */
+    const meterSeries = !s.switchClosed
+      && ((s.probes.red.target === 'brk1' && s.probes.black.target === 'brk2')
+        || (s.probes.red.target === 'brk2' && s.probes.black.target === 'brk1'))
     const potB2 = 0.05
-    let potB1 = potB2
-    let potL = potB2
-    if (!s.switchClosed) {
-      potB1 = 3.0; potL = 3.0
-    } else if (s.jumperClosed) {
-      potB1 = potB2
-      potL = potB2 + I * CIRCUIT.Rb
-    } else if (meterSeries) {
-      potB1 = potB2 + I * CIRCUIT.Rm
-      potL = potB1 + I * CIRCUIT.Rb
-    } else {
-      potB1 = 3.0; potL = 3.0
-      I = 0
+    if (meterSeries) {
+      const I = CIRCUIT.E / (CIRCUIT.Rb + CIRCUIT.r + CIRCUIT.Rm)
+      const potB1 = potB2 + I * CIRCUIT.Rm
+      return { I, potL: potB1 + I * CIRCUIT.Rb, potB1, potB2, meterSeries }
     }
-    return { I, potL, potB1, potB2, meterSeries }
+    if (s.switchClosed) {
+      const I = CIRCUIT.E / (CIRCUIT.Rb + CIRCUIT.r)
+      return { I, potL: potB2 + I * CIRCUIT.Rb, potB1: potB2, potB2, meterSeries }
+    }
+    return { I: 0, potL: 3.0, potB1: 3.0, potB2, meterSeries }
   }
 
   function resistanceBetween(a, b) {
@@ -304,8 +296,8 @@ export default function MultimeterScene() {
 
     if (range.kind === 'dca') {
       if (a === 'brk1' && b === 'brk2') {
-        if (s.jumperClosed) {
-          out.hint = '铜排还短接着，电流走了铜排：先点铜排打开断口'
+        if (s.switchClosed) {
+          out.hint = '开关还合着，电流全走闸刀：先点一下断开，让电流表顶替它'
           return out
         }
         out.value = circ.I
@@ -378,7 +370,7 @@ export default function MultimeterScene() {
     const circ = circuit()
     if (s.range2 === 'dcv10' && both('bulbL', 'bulbR') && s.switchClosed && s.probes.red.target === 'bulbL'
       && Math.abs(m.value - 2.79) < 0.15) s.seen.bulbU = true
-    if (s.range2 === 'dca500' && both('brk1', 'brk2') && !s.jumperClosed && s.switchClosed
+    if (s.range2 === 'dca500' && both('brk1', 'brk2') && !s.switchClosed
       && Math.abs(circ.I - 0.313) < 0.03) s.seen.bulbI = true
 
     const done = {
@@ -628,19 +620,20 @@ export default function MultimeterScene() {
     const dock = lay.R(...spec.dock)
     const dockGeo = drawProbeDock(ctx, dock, k)
 
-    // 被测器材
+    // 被测器材（卡片内的器材图用 NB 1:1 器件，版式与交互不变）
     const rb = lay.R(...spec.rb)
     const db = lay.R(...spec.db)
     const bb = lay.R(...spec.bb)
-    const rg = drawResistorBoard(ctx, rb, k, { hint: !lay.compact })
-    const dg = drawDiodeBoard(ctx, db, k)
-    const bg = drawBulbBoard(ctx, bb, k, {
-      jumperClosed: s.jumperClosed, closed: s.switchClosed,
-      lit: s.switchClosed ? (s.jumperClosed || circ.meterSeries ? 0.85 : 0) : 0,
+    const rg = drawRCard(ctx, rb, k, { hint: !lay.compact })
+    const dg = drawDiodeCard(ctx, db, k)
+    const bg = drawBulbCard(ctx, bb, k, {
+      closed: s.switchClosed,
+      series: circ.meterSeries,
+      lit: circ.meterSeries ? 0.6 : s.switchClosed ? 0.9 : 0,
       caption: !lay.compact,
     })
     // 灯亮提示
-    if (s.switchClosed && circ.I > 0.05) {
+    if (circ.I > 0.05) {
       T(ctx, `回路电流 ${(circ.I * 1000).toFixed(0)} mA · 灯两端 ${(circ.I * CIRCUIT.Rb).toFixed(2)} V`,
         bb.x + 14 * k, bb.y + bb.h - (lay.compact ? 30 : 14) * k, { size: Math.round(9.5 * k), color: '#15803D', bold: true })
     }
@@ -699,7 +692,6 @@ export default function MultimeterScene() {
     }
     R._hits.push(
       { ...bg.switchHit, onClick: () => { s.switchClosed = !s.switchClosed; forceUpdate((n) => n + 1) }, cursor: 'pointer' },
-      { ...bg.jumperHit, onClick: () => { s.jumperClosed = !s.jumperClosed; forceUpdate((n) => n + 1) }, cursor: 'pointer' },
     )
     addKnobHits(R, geo, (id) => setRange(id, 2))
     addTrimHits(R, geo, k)
@@ -898,7 +890,7 @@ export default function MultimeterScene() {
         items: [
           [['换倍率后忘了 '], ['重新欧姆调零', '#DC2626', 1], ['，读数会整体偏。']],
           [['二极管：黑笔接 ＋ 才导通，反接是 ∞，不是坏了。']],
-          [['电流档并在灯泡两端会把电源短路，先打开断口再串表。']],
+          [['电流档并在灯泡两端会把电源短路：先断开闸刀，再把表跨在两柱上串进回路。']],
           [['测完不归 OFF，下次可能直接拿电阻档去测 220 V。']],
         ],
       },
@@ -1121,7 +1113,7 @@ export default function MultimeterScene() {
           range2: 'off', mech: 0.055, zeroAdj: 0.22,
           knob: RANGE_BY_ID.off.angle, needle: 0,
           probes: { red: { target: null, free: null }, black: { target: null, free: null } },
-          switchClosed: false, jumperClosed: true, tasks: {}, seen: {}, cardScroll: 0,
+          switchClosed: false, tasks: {}, seen: {}, cardScroll: 0,
         }
         forceUpdate((n) => n + 1)
       }}
@@ -1160,12 +1152,12 @@ export default function MultimeterScene() {
             'Ω×1 → 点「短接表笔」→ 拖 Ω ADJ 到 0 Ω（指针满偏）',
             '两笔拖到 R₁ 两柱读 12；换 ×1k 重新调零测 R₂ 读 12 kΩ',
             'Ω×100 测二极管：黑笔接 ＋ 读数约 9（×100 ≈ 900 Ω），反接 ∞',
-            '直流 10 V 档红笔接高电位测灯泡电压；点断口铜排，500 mA 档串进去测电流',
+            '直流 10 V 档红笔接高电位测灯泡电压；点闸刀断开，500 mA 档跨在两柱上串进去测电流',
             '做完旋到 OFF，表笔回笔架',
           ]}
           hint={tab === 1
             ? '口诀：Ω 看上排乘倍率；直流 V/A 看第二排（0–250 或 0–50）；交流 10 V 与直流 10 A 都看第三排 0–10。'
-            : 'Ω 档内部电池正极接黑表笔：黑接二极管 ＋ 导通。换倍率必重调零；测电流先打开断口，不能并在灯泡上。'}
+            : 'Ω 档内部电池正极接黑表笔：黑接二极管 ＋ 导通。换倍率必重调零；测电流先断开闸刀，把表串在两柱上，不能并在灯泡上。'}
           taskList={narrow && tab === 2 ? {
             done: doneCount,
             items: TASK_DEFS.map((d) => ({ ok: !!s.tasks[d.id], t: d.t })),
@@ -1177,3 +1169,4 @@ export default function MultimeterScene() {
     </SceneShell>
   )
 }
+
