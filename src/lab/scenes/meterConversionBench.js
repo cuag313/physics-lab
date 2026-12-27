@@ -383,8 +383,15 @@ export function rheoSolid(g, slot) {
   }
 }
 
+/**
+ * 滑动变阻器（NB 实拍）
+ * @param {object} o rodTo  滑杆通电段的外端：'D'（滑片→滑杆右端，本台两处都用 D）| 'C' | 'none'
+ * @param {object} o coilFrom 线圈通电段的内端：'A' | 'B' | 'all' | 'none'
+ *   限流（A + D）：线圈只通「滑片→A」那一段，长度按接入电阻占全阻的比例；
+ *   分压（A、B 接电源）：整根线圈都通，滑杆只有「滑片→D」。
+ */
 export function drawRheo(ctx, g, slot, o = {}) {
-  const { ratio = 0, on = false, caption = '', sub = '' } = o
+  const { ratio = 0, on = false, caption = '', sub = '', rodTo = 'D', coilFrom = 'A' } = o
   const R = rheoSolid(g, slot)
   const im = ART.rheo
   ctx.save()
@@ -403,6 +410,53 @@ export function drawRheo(ctx, g, slot, o = {}) {
   const sx = R.rodX0 + Math.max(0, Math.min(1, ratio)) * (R.rodX1 - R.rodX0)
   const bw = Math.max(6, g.s * 0.95)
   const bh = Math.max(7, g.s * 1.25)
+
+  /* 通电段：先铺在贴图上、后画滑片，避免盖住滑片与旋钮。
+     滑杆只通「滑片→进线那端」；线圈限流只通「滑片→A」，分压整根。亮段端点取滑片位置，
+     与接入电阻同一套映射（rr = 20·ratio），不会出现「亮段和滑片对不上」。 */
+  if (on) {
+    const coilL = R.x + RHEO.A[0] * R.w
+    const coilR = R.x + RHEO.B[0] * R.w
+    const yT = R.coilTop
+    const yB = R.y + R.h * 0.62
+    let a1 = coilFrom === 'all' ? coilL : R.x
+    let a2 = coilFrom === 'all' ? coilR : R.x
+    if (coilFrom === 'A') { a1 = coilL; a2 = Math.min(coilR, Math.max(coilL, sx)) }
+    else if (coilFrom === 'B') { a1 = Math.max(coilL, Math.min(coilR, sx)); a2 = coilR }
+    if (a2 - a1 > 0.6) {
+      const live = ctx.createLinearGradient(0, yT, 0, yB)
+      live.addColorStop(0, 'rgba(255,178,44,0.30)')
+      live.addColorStop(1, 'rgba(255,122,20,0.10)')
+      ctx.fillStyle = live
+      ctx.fillRect(a1, yT, a2 - a1, yB - yT)
+      ctx.strokeStyle = 'rgba(255,204,102,0.85)'
+      ctx.lineWidth = Math.max(1, g.s * 0.10)
+      ctx.beginPath()
+      ctx.moveTo(a1, yT)
+      ctx.lineTo(a2, yT)
+      ctx.stroke()
+    }
+    if (rodTo === 'D' || rodTo === 'C') {
+      const ex = rodTo === 'D' ? R.D.x : R.C.x
+      const x0 = Math.min(sx, ex)
+      const x1 = Math.max(sx, ex)
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = 'rgba(255,193,77,0.24)'
+      ctx.lineWidth = Math.max(2.6, bh * 0.66)
+      ctx.beginPath()
+      ctx.moveTo(x0, R.rodY)
+      ctx.lineTo(x1, R.rodY)
+      ctx.stroke()
+      ctx.strokeStyle = 'rgba(255,206,112,0.92)'
+      ctx.lineWidth = Math.max(1, bh * 0.20)
+      ctx.beginPath()
+      ctx.moveTo(x0, R.rodY)
+      ctx.lineTo(x1, R.rodY)
+      ctx.stroke()
+      ctx.lineCap = 'butt'
+    }
+  }
+
   ctx.save()
   /* 触点片：从滑杆一直压到线圈顶 */
   const strip = ctx.createLinearGradient(sx - bw * 0.16, 0, sx + bw * 0.16, 0)
@@ -436,13 +490,6 @@ export function drawRheo(ctx, g, slot, o = {}) {
 
   /* 四柱高光（导线落点） */
   for (const p of [R.A, R.B, R.C, R.D]) postMark(ctx, p, { r: Math.max(1.6, g.s * 0.16) })
-
-  if (on) {
-    ctx.strokeStyle = 'rgba(255,193,77,0.55)'
-    ctx.lineWidth = Math.max(1, g.s * 0.09)
-    rr(ctx, R.rodX0, R.rodY - bh * 0.2, R.rodX1 - R.rodX0, bh * 0.4, 4)
-    ctx.stroke()
-  }
 
   if (caption) {
     txt(ctx, caption, R.cx, R.y1 + Math.max(2, g.s * 0.14), { color: hexA('#F3E6CE', 0.95), fs: Math.max(6.8, g.s * 0.62), weight: 900, align: 'center' })
@@ -742,7 +789,7 @@ export function drawT2(ctx, W, H, st, view) {
     if (inst.sw) drawSwitch(ctx, g, { closed, label: compact ? '' : '单刀开关', slot: SLOT_A.sw })
     if (inst.rheo) {
       drawRheo(ctx, g, SLOT_A.rheo, {
-        ratio, on: closed,
+        ratio, on: closed, rodTo: 'D', coilFrom: 'A',
         caption: compact ? '' : `滑动变阻器 20 Ω（限流 · A + D）· 接入 ${(c.rr || 0).toFixed(1)} Ω`,
         sub: '',
       })
@@ -776,7 +823,7 @@ export function drawT2(ctx, W, H, st, view) {
     if (inst.sw2) drawSwitch(ctx, g, { closed, label: compact ? '' : '单刀开关', slot: SLOT_V.sw2 })
     if (inst.rheo2) {
       drawRheo(ctx, g, SLOT_V.rheo2, {
-        ratio, on: closed,
+        ratio, on: closed, rodTo: 'D', coilFrom: 'all',
         caption: compact ? '' : `滑动变阻器 20 Ω（分压：A、B + 滑杆 D）· 分压段 ${(c.rr || 0).toFixed(1)} Ω`,
         sub: '',
       })
