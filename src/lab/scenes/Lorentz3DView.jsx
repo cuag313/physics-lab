@@ -1106,6 +1106,7 @@ function EnvSetup() {
 
 function SceneContent({ st, sel, setSel, flight, setFlight, onArrive, onToggleDir, onTogglePol }) {
   const controlsRef = useRef(null)
+  const { size } = useThree()
   const pick = (id) => setSel(id)
   const focus = (id) => {
     const p = PART_INFO[id]
@@ -1120,9 +1121,15 @@ function SceneContent({ st, sel, setSel, flight, setFlight, onArrive, onToggleDi
   // θ 一变就换视角：斜射时自动侧过身，才看得见螺旋的螺距；加偏转电压时正面平视，才看得清板间抛物线
   const tilt = (st.theta ?? 90) < 88
   const eView = (st.Ud ?? 0) > 0 && (st.pol ?? 1) !== 0 && !(st.I > I_ON)
+  /* 手机横屏的舞台是 2.4–2.6:1 的扁条，竖直方向只剩两百来像素：相机按容器纵横比等比靠近，
+     仪器上下才能贴满。仪器是竖长的，横向留白根除不了，只能把竖直那点余量吃干净。 */
+  const aspect = size.height > 0 ? size.width / size.height : 0
+  const zoomIn = aspect > 2.15 ? Math.max(0.88, 1 - (aspect - 2.15) * 0.2) : 1
   useEffect(() => {
-    setFlight(eView ? EVIEW : tilt ? SIDE : HOME)
-  }, [tilt, eView])
+    const base = eView ? EVIEW : tilt ? SIDE : HOME
+    // cam 与 look 一起缩，构图比例不变，只是整体拉近
+    setFlight({ cam: base.cam.map((c) => c * zoomIn), look: base.look.map((c) => c * zoomIn) })
+  }, [tilt, eView, zoomIn])
   return (
     <>
       <EnvSetup />

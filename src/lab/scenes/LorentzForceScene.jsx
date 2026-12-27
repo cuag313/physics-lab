@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, lazy, Suspense } from 'react'
+import { createPortal } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import { beamPhysicsT, I_ON, U_ON, maxFitRadius, plateDeflect, PLATE, UD_MAX } from '../physics/lorentz'
 
@@ -207,6 +208,7 @@ export default function LorentzForceScene() {
   })
   const [snap, setSnap] = useState({ closed: false, warm: 0, U: 200, Ud: 0, pol: 1, I: 0.8, theta: 90, dir: 'in' })
   const [frame, setFrame] = useState({ compact: false, palW: 240 })
+  const [portraitTip, setPortraitTip] = useState(false)
   const lastPush = useRef(0)
 
   function push() {
@@ -250,7 +252,8 @@ export default function LorentzForceScene() {
   function layout(W, H) {
     const PAD = 10
     const compact = H < 360 || W < 900 // 手机横屏 / 强制横屏：面板与画布都换紧凑姿态
-    const palW = compact ? clamp(Math.round(W * 0.285), 232, 276) : clamp(W * 0.19, 220, 260)
+    // 手机上面板要放得下「一行一控件」的大热区，宽一点：244–272（原 232–276 时按钮只有 20px 高）
+    const palW = compact ? clamp(Math.round(W * 0.30), 244, 272) : clamp(W * 0.19, 220, 260)
     const top = 50
     const stage = { x: PAD, y: top, w: W - palW - PAD * 3, h: H - top - 14 }
     const pal = { x: W - palW - PAD, y: top, w: palW, h: H - top - 14 }
@@ -745,30 +748,32 @@ export default function LorentzForceScene() {
     ]
   }
 
-  /** 手机紧凑面板：电源 + 四滑块 + 两行方向键 + 压缩读数，全部塞进 ~215px 高 */
+  /** 手机紧凑面板：电源 + 四滑块 + 两行方向键 + 提示，一行一控件、热区撑满行高 */
   function drawDevicePanelCompact(ctx, A, s) {
     const px = A.pal.x, pw = A.pal.w, py = A.pal.y, ph = A.pal.h
     ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 10)
     ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
 
     const x = px + 10, w = pw - 20
-    let ky = py + 7
-    drawBtn(ctx, x, ky, w, 24, s.closed ? '⏻ 断开电源' : '⏻ 合上电源', s.closed ? 'plain' : 'primary', () => {
+    let ky = py + 5
+    // 电源：26 高（原 24）——手机上手指目标越大越好
+    drawBtn(ctx, x, ky, w, 26, s.closed ? '⏻ 断开电源' : '⏻ 合上电源', s.closed ? 'plain' : 'primary', () => {
       s.closed = !s.closed
       if (!s.closed) s.warm = 0
       say(s.closed ? '电源接通，预热后电子束射出' : '电源断开，束熄灭')
       push()
-    }, 'diyPower', 11.5)
-    ky += 27
+    }, 'diyPower', 12)
+    ky += 28
 
+    // 四行滑块：行距 30（原 26）、滑块热区 24（原 21），标签与数值同行
     sliderRows(s).forEach((r) => {
-      setFont(ctx, 10.4, 'bold'); ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-      ctx.fillText(fitText(ctx, r.label, w - 58), x + 1, ky + 5)
-      setFont(ctx, 10.6, 'bold'); ctx.fillStyle = r.tone === C.orange ? C.orange : C.tealDark
+      setFont(ctx, 10.8, 'bold'); ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText(fitText(ctx, r.label, w - 62), x + 1, ky + 8)
+      setFont(ctx, 11, 'bold'); ctx.fillStyle = r.tone === C.orange ? C.orange : C.tealDark
       ctx.textAlign = 'right'
-      ctx.fillText(r.fmt(r.val), x + w - 1, ky + 5); ctx.textAlign = 'left'
+      ctx.fillText(r.fmt(r.val), x + w - 1, ky + 8); ctx.textAlign = 'left'
       drawSlider(ctx, {
-        x: x + 6, y: ky + 17, w: w - 12, ratio: (r.val - r.min) / (r.max - r.min), name: r.name, hitH: 21, knob: 5.5,
+        x: x + 7, y: ky + 20, w: w - 14, ratio: (r.val - r.min) / (r.max - r.min), name: r.name, hitH: 24, knob: 6,
         onChange: (ratio) => {
           const raw = r.min + ratio * (r.max - r.min)
           const v = Math.round(raw / r.step) * r.step
@@ -777,51 +782,51 @@ export default function LorentzForceScene() {
           pushSoon()
         },
       })
-      ky += 26
+      ky += 30
     })
 
-    // 极性一行 + 磁场方向一行（标签左置，按钮跟在后面）
-    const labW = 24
+    // 极性一行 + 磁场方向一行：按钮 26 高（原 20），标签左置
+    const labW = 26
     const setPol = (v) => {
-      if (s.pol === v) return
+      if (s.pol === v) { say(`极性已经是「${v === 0 ? '断路' : v > 0 ? '上正 +' : '下正 −'}」`); return }
       s.pol = v
       say(v === 0 ? '偏转极断路：板间无电场' : v > 0 ? '上板为正：E 向下，电子向上偏' : '下板为正：E 向上，电子向下偏')
       push()
     }
-    setFont(ctx, 9.6); ctx.fillStyle = C.sub; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.fillText('极性', x + 1, ky + 10)
+    setFont(ctx, 10); ctx.fillStyle = C.sub; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+    ctx.fillText('极性', x + 1, ky + 13)
     const b3 = (w - labW - 6) / 3
     ;[
       { v: 1, label: '上正 +', name: 'diyPolUp' },
       { v: 0, label: '断路', name: 'diyPolOff' },
       { v: -1, label: '下正 −', name: 'diyPolDown' },
     ].forEach((o, i) => {
-      drawBtn(ctx, x + labW + i * (b3 + 3), ky, b3, 20, o.label, s.pol === o.v ? 'primary' : 'plain', () => setPol(o.v), o.name, 10)
+      drawBtn(ctx, x + labW + i * (b3 + 3), ky, b3, 26, o.label, s.pol === o.v ? 'primary' : 'plain', () => setPol(o.v), o.name, 10.6)
     })
-    ky += 22
+    ky += 28
 
     const setDir = (d) => {
-      if (s.dir === d) return
+      if (s.dir === d) { say(`磁场已经是「${d === 'in' ? '顺时 ⊗ 向里' : '逆时 ⊙ 向外'}」`); return }
       s.dir = d
       say(d === 'in' ? '顺时：B 向里，电子向上偏' : '逆时：B 向外，电子向下偏')
       push()
     }
-    setFont(ctx, 9.6); ctx.fillStyle = C.sub
-    ctx.fillText('磁场', x + 1, ky + 10)
-    const b2 = (w - labW - 6) / 2
-    drawBtn(ctx, x + labW, ky, b2, 20, '顺时 ⊗ 向里', s.dir === 'in' ? 'primary' : 'plain', () => setDir('in'), 'diyDirIn', 10)
-    drawBtn(ctx, x + labW + b2 + 4, ky, b2, 20, '逆时 ⊙ 向外', s.dir === 'out' ? 'primary' : 'plain', () => setDir('out'), 'diyDirOut', 10)
-    ky += 24
+    setFont(ctx, 10); ctx.fillStyle = C.sub
+    ctx.fillText('磁场', x + 1, ky + 13)
+    const b2 = (w - labW - 4) / 2
+    drawBtn(ctx, x + labW, ky, b2, 26, '顺时 ⊗ 向里', s.dir === 'in' ? 'primary' : 'plain', () => setDir('in'), 'diyDirIn', 10.6)
+    drawBtn(ctx, x + labW + b2 + 4, ky, b2, 26, '逆时 ⊙ 向外', s.dir === 'out' ? 'primary' : 'plain', () => setDir('out'), 'diyDirOut', 10.6)
+    ky += 28
 
-    // 读数搬到 3D 区右上角的 DOM 卡（这里只补一行操作提示，读数不重复占地方）
+    // 读数搬到 3D 区左侧的 DOM 卡（这里只补一行操作提示，读数不重复占地方）
     const st = beamState(s)
     const tip = st === 'off'
       ? '合上电源 → 预热 2 s → 出束'
       : st === 'warm' ? '灯丝预热中，束还没出来…'
-        : s.Ud > 0 && s.pol !== 0 ? '电子带负电：受力与 E 反向，极性一翻偏转上下互换'
+        : s.Ud > 0 && s.pol !== 0 ? '电子带负电：受力与 E 反向，极性翻则上下互换'
           : 'θ 调小成螺旋；I↑ 环变小；U↑ 环变大'
-    if (py + ph - 6 - ky >= 14) {
-      setFont(ctx, 9.2); ctx.fillStyle = C.faint; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+    if (py + ph - 4 - ky >= 12) {
+      setFont(ctx, 9.4); ctx.fillStyle = C.faint; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
       ctx.fillText(fitText(ctx, tip, w - 4), x, ky + 2)
     }
   }
@@ -1229,7 +1234,16 @@ export default function LorentzForceScene() {
     raf = requestAnimationFrame(loop)
     const ro = new ResizeObserver(() => { resize(); renderRef.current(R2) })
     ro.observe(cvs)
-    return () => { cancelAnimationFrame(raf); ro.disconnect() }
+    // 竖持时页面已把画面旋转成横的（#root rotate 90°），手指容易点偏、方向错乱：
+    // 用 portal 挂到 body（在旋转树之外）正着提示一次「把手机横过来」
+    let tipT = 0
+    if (window.innerHeight > window.innerWidth) {
+      tipT = setTimeout(() => {
+        setPortraitTip(true)
+        setTimeout(() => setPortraitTip(false), 3200)
+      }, 700)
+    }
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(tipT) }
   }, [])
 
   function getPos(e) {
@@ -1266,6 +1280,7 @@ export default function LorentzForceScene() {
     : '合电源 → 预热 → 加 U 出束：方向开关打「顺」B 向里、束向上偏，打「逆」偏转反向；U↑ 环变大、I↑ 环变小，θ 变小成螺旋；U_d↑ 板间 E 变强，电子在板间走类平抛，极性一翻偏转上下互换。'
 
   return (
+    <>
     <SceneShell
       title="洛伦兹力与带电粒子偏转"
       tab={S.current.tab}
@@ -1285,6 +1300,11 @@ export default function LorentzForceScene() {
         compact: frame.compact,
       }}
     >
+      {/* 手机：全览按钮压在「查看结论」上（重叠 1800px²）、提示条横在公式条上。
+          本场景画布本来就整屏，全览没有意义；双指缩放与放大后的「复位」保留。 */}
+      {frame.compact && (
+        <style>{'.mz-fit{display:none!important}.mz-hint{display:none!important}'}</style>
+      )}
       <canvas
         ref={canvasRef}
         style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
@@ -1329,15 +1349,15 @@ export default function LorentzForceScene() {
             const info = readoutInfo(st, snap)
             return (
               <div style={{
-                position: 'absolute', left: 8, top: 42, width: 228, zIndex: 3,
+                position: 'absolute', left: 6, top: 40, width: 190, zIndex: 3,
                 background: 'rgba(12,18,23,0.88)', border: '1px solid rgba(110,205,220,0.28)',
                 borderRadius: 10, padding: '6px 9px 7px', pointerEvents: 'none',
                 boxShadow: '0 6px 18px rgba(0,0,0,0.45)',
               }}>
                 <div style={{ fontSize: 9.8, fontWeight: 800, color: '#6FD3C8', letterSpacing: 0.3 }}>{info.title}</div>
-                <div style={{ fontSize: 10.8, color: '#E6F3F7', marginTop: 3 }}>{info.l1}</div>
+                <div style={{ fontSize: 10.6, color: '#E6F3F7', marginTop: 3 }}>{info.l1}</div>
                 {info.l2 && (
-                  <div style={{ fontSize: 10.2, color: info.bad ? '#F0A35E' : '#A9C2CD', marginTop: 2 }}>{info.l2}</div>
+                  <div style={{ fontSize: 10, color: info.bad ? '#F0A35E' : '#A9C2CD', marginTop: 2 }}>{info.l2}</div>
                 )}
               </div>
             )
@@ -1345,6 +1365,26 @@ export default function LorentzForceScene() {
         </div>
       )}
     </SceneShell>
+    {portraitTip && createPortal(
+      <div style={{
+        position: 'fixed', inset: 0, zIndex: 9999, display: 'flex',
+        alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+      }}>
+        <div style={{
+          background: 'rgba(13,22,28,0.94)', color: '#EAF6FA',
+          border: '1px solid rgba(110,205,220,0.45)', borderRadius: 14,
+          padding: '16px 20px', textAlign: 'center', lineHeight: 1.6,
+          boxShadow: '0 12px 34px rgba(0,0,0,0.6)', fontSize: 15, fontWeight: 800,
+        }}>
+          📱 请把手机横过来
+          <div style={{ fontSize: 12, fontWeight: 400, color: '#A9C2CD', marginTop: 4 }}>
+            画面已转成横版，所有控件都在右侧面板
+          </div>
+        </div>
+      </div>,
+      document.body,
+    )}
+    </>
   )
 }
 

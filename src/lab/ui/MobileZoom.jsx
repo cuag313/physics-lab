@@ -330,7 +330,7 @@ function ZoomHost({ children }) {
     <div ref={hostRef} className="mz-host">
       {children}
       <div className="mz-tools">
-        <button type="button" className="mz-btn" onClick={fitAll} title="把整张场景缩进屏内">⤢ 全览</button>
+        <button type="button" className="mz-btn mz-fit" onClick={fitAll} title="把整张场景缩进屏内">⤢ 全览</button>
         {zoomed && (
           <button type="button" className="mz-btn" onClick={reset} title="回到 1:1，恢复操作">
             {view.s.toFixed(1)}× · 复位
