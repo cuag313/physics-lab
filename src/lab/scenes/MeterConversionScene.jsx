@@ -226,6 +226,21 @@ function stateOf(step, t, user) {
 /* ==================== 组件 ==================== */
 export default function MeterConversionScene() {
   const { compact, portrait } = useStageLayout()
+  /* 竖持手机时整页被 rotate(90deg)（html.force-landscape），右下角「⤢ 全览」会压住面板内容，
+     这时面板右侧要让出它的宽度。portrait 在旋转舞台下恒为 false，只能读 class。 */
+  const [rotStage, setRotStage] = useState(false)
+  useEffect(() => {
+    const read = () => setRotStage(document.documentElement.classList.contains('force-landscape'))
+    read()
+    const t1 = setTimeout(read, 260)
+    window.addEventListener('resize', read)
+    window.addEventListener('orientationchange', read)
+    return () => {
+      clearTimeout(t1)
+      window.removeEventListener('resize', read)
+      window.removeEventListener('orientationchange', read)
+    }
+  }, [])
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
   const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false, clock: 0, flow: 0, sw: null, r: null })
@@ -835,7 +850,7 @@ export default function MeterConversionScene() {
           </div>
           <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? styles.sideCompact : null) }}>
             <div
-              style={{ ...styles.sideScroll, ...(compact ? styles.sideScrollCompact : null) }}
+              style={{ ...styles.sideScroll, ...(compact ? styles.sideScrollCompact : null), ...(rotStage ? styles.sideScrollStack : null) }}
               onScroll={() => { lastScrollAt.current = performance.now() }}
             >
               <div style={styles.panelHead}>
@@ -1163,6 +1178,8 @@ const styles = {
   sideScroll: { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '10px 12px 6px' },
   /* 手机横屏：右下角浮着「↗ 全览」，最后一条提示要能滚到它上面 */
   sideScrollCompact: { paddingBottom: 46 },
+  /* 竖持手机：面板在下半屏，「全览」还压在同一角落，右侧再让出它的宽度 */
+  sideScrollStack: { paddingRight: 78 },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
   panelTitle: { fontSize: 16.5, fontWeight: 900, color: '#1B2A33', lineHeight: 1.25 },
   panelSub: { fontSize: 11, color: '#7A8B95', marginTop: 3 },
