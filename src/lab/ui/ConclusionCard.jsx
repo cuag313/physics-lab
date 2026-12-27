@@ -17,6 +17,7 @@ export default function ConclusionCard({
   extra = null,
   anchor = 'br', // br 右下（默认）/ bl 左下：手机横屏右侧是设备面板，浮钮让到左下
   compact = false,
+  maxHeight = '55vh',
 }) {
   const wrap = anchor === 'bl'
     ? { ...styles.wrap, right: 'auto', left: 12 }
@@ -29,7 +30,7 @@ export default function ConclusionCard({
       </button>
 
       {open && (
-        <div style={styles.card}>
+        <div style={{ ...styles.card, maxHeight }}>
           {phenomenon && (
             <section style={styles.block}>
               <div style={styles.label}>现象</div>

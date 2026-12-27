@@ -1085,6 +1085,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'lenzLaw',
     name: '楞次定律探究',
+    objective: '用磁铁与悬挂铝环验证来拒去留',
     description: '探究感应电流的方向：来拒去留',
     category: 'electric',
     subCategory: '高中电磁学',

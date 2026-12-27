@@ -84,12 +84,14 @@ export function drawKnowledgeCard(ctx, rect, SECTIONS, opts = {}) {
   ctx.translate(0, -scroll)
 
   let cy = y + headH
+  const sectionYs = []
   /* 只画「完整可见」的行：滚到边界时不会露出半截字 */
   const isVis = (yy, hh) => {
     const t = yy - scroll, b = yy - scroll + hh
     return t >= clipTop && b <= clipTop + viewH
   }
   for (const sec of SECTIONS) {
+    sectionYs.push({ t: sec.t, y: Math.round(cy - (y + headH)) })
     // 小节标题：左侧色条 + 同色淡药丸
     if (isVis(cy, 21)) {
       ctx.fillStyle = sec.c
@@ -141,7 +143,9 @@ export function drawKnowledgeCard(ctx, rect, SECTIONS, opts = {}) {
 
     ctx.font = '10px "Microsoft YaHei", sans-serif'
     ctx.fillStyle = '#B08954'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    const tipTxt = maxScroll - scroll <= 2 ? '↕ 滚轮回看上' : '↕ 内容较多，滚轮上下看'
+    const tipTxt = maxScroll - scroll <= 2
+      ? (opts.touch ? '↕ 上下滑动回看' : '↕ 滚轮回看上')
+      : (opts.touch ? '↕ 内容较多，上下滑动看' : '↕ 内容较多，滚轮上下看')
     const tx0 = x + pad + tW + 10
     if (tx0 + ctx.measureText(tipTxt).width + 10 < x + w) ctx.fillText(tipTxt, tx0, y + 12 + 17)
   }
@@ -157,7 +161,7 @@ export function drawKnowledgeCard(ctx, rect, SECTIONS, opts = {}) {
   }
   ctx.restore()
 
-  return { contentH, viewH, maxScroll, scroll, fs: fsUsed, cardH }
+  return { contentH, viewH, maxScroll, scroll, fs: fsUsed, cardH, sectionYs, clipTop }
 }
 
 /** 富文本按宽度折行：返回 {s, c, b}[] 的行数组 */
