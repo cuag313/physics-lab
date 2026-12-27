@@ -1135,6 +1135,7 @@ export const EXPERIMENT_CATALOG = [
   {
     key: 'hallEffect',
     name: '霍尔效应',
+    objective: '观察霍尔效应，理解霍尔电压的来源',
     description: '载流导体在磁场中产生横向电势差，理解霍尔电压 UH=IB/nqd',
     category: 'electric',
     subCategory: '高中电磁学',
