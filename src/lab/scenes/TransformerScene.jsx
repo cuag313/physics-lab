@@ -20,12 +20,24 @@
  *   线阻、变压器均为理想模型，只讨论「电压升高、电流减小、损耗按平方下降」这一条主线。
  */
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
-import { eventToCanvas } from '../utils/pointerPos'
+import { canvasLocal, eventToCanvas } from '../utils/pointerPos'
 import { drawKnowledgeCard } from '../ui/knowledgeCard'
 import { C, txt, poly, polyWalk, rrp, softCard, pill, readout, sceneLayout } from '../ui/canvasKit'
 
 const TAU = Math.PI * 2
+
+/** 损耗率统一格式化：全站柱标、结论、浮层都用这一套，避免 0.80% / 0.800% 打架 */
+function fmtRate(rate) {
+  if (!Number.isFinite(rate)) return '—'
+  if (rate > 1) return '> 100%'
+  const pct = rate * 100
+  if (pct >= 10) return `${pct.toFixed(1)}%`
+  if (pct >= 1) return `${pct.toFixed(2)}%`
+  if (pct >= 0.01) return `${pct.toFixed(2)}%`
+  return `${pct.toFixed(3)}%`
+}
 
 /* ───────────── 共用：变压器（Tab1 实物 / Tab2 符号） ───────────── */
 
@@ -327,6 +339,11 @@ export default function TransformerScene() {
     return t >= 1 && t <= 3 ? t : 1
   })
   const [conclusionOpen, setConclusionOpen] = useState(false)
+  // 手机窄屏：桌面右栏知识卡在画布外抛一个「📖 知识」浮层
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1020)
+  const [knowOpen, setKnowOpen] = useState(false)
+  // 竖持时整页被旋转成横版，用 portal 正着提示一次「把手机横过来」
+  const [portraitTip, setPortraitTip] = useState(false)
   const [_running, setRunningState] = useState(true)
 
   const S = useRef({
@@ -384,9 +401,9 @@ export default function TransformerScene() {
     cvs._areas = []
     const A = sceneLayout(W, H)
     A.areas = cvs._areas
-    if (s.tab === 1) drawTab1(ctx, A, s)
-    else if (s.tab === 2) drawTab2(ctx, A, s)
-    else drawTab3(ctx, A, s)
+    if (s.tab === 1) (A.compact ? drawTab1C : drawTab1)(ctx, A, s)
+    else if (s.tab === 2) (A.compact ? drawTab2C : drawTab2)(ctx, A, s)
+    else (A.compact ? drawTab3C : drawTab3)(ctx, A, s)
 
     if (A.panel) {
       const know = s.tab === 1 ? KNOW1 : s.tab === 2 ? KNOW2 : KNOW3
@@ -437,7 +454,22 @@ export default function TransformerScene() {
     raf = requestAnimationFrame(loop)
     const ro = new ResizeObserver(() => { resize(); renderRef.current(R2) })
     ro.observe(cvs)
-    return () => { cancelAnimationFrame(raf); ro.disconnect() }
+    let tipT = 0
+    if (window.innerHeight > window.innerWidth) {
+      tipT = setTimeout(() => {
+        setPortraitTip(true)
+        setTimeout(() => setPortraitTip(false), 3200)
+      }, 700)
+    }
+    const onWinResize = () => {
+      setNarrow(window.innerWidth < 1020)
+      if (window.innerWidth >= 1020) setKnowOpen(false)
+    }
+    window.addEventListener('resize', onWinResize)
+    return () => {
+      cancelAnimationFrame(raf); ro.disconnect(); clearTimeout(tipT)
+      window.removeEventListener('resize', onWinResize)
+    }
   }, [])
 
   /* 调试钩子 */
@@ -449,10 +481,10 @@ export default function TransformerScene() {
   }, [])
 
   /* 交互 */
-  function handleDown(e) {
-    if (e.button !== 0) return
+  /** 统一的命中测试：point 是 canvas 本地坐标 */
+  function hitAt(x, y) {
     const cvs = canvasRef.current
-    const { x, y } = eventToCanvas(cvs, e)
+    if (!cvs) return
     const box = cvs._cardBox
     if (box && box.maxScroll > 0 && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
       S.current.cardDrag = { y0: y, s0: S.current.cardScroll }
@@ -464,6 +496,35 @@ export default function TransformerScene() {
       }
     }
   }
+
+  function handleDown(e) {
+    // 触摸统一走下面的 touch 通道：强制横屏（整页 rotate 90°）时 pointer 事件的
+    // 本地坐标不可靠，而 touch 的 clientX/Y 可以用 canvasLocal 正确逆变换
+    if (e.pointerType === 'touch') return
+    if (e.button !== 0) return
+    const { x, y } = eventToCanvas(canvasRef.current, e)
+    hitAt(x, y)
+  }
+
+  function handleTouchStart(e) {
+    if (!e.touches || e.touches.length !== 1) return
+    const cvs = canvasRef.current
+    if (!cvs) return
+    const t = e.touches[0]
+    const p = canvasLocal(cvs, t.clientX, t.clientY)
+    hitAt(p.x, p.y)
+  }
+
+  function handleTouchMove(e) {
+    const cvs = canvasRef.current
+    if (!cvs || !S.current.cardDrag) return
+    const t = e.touches && e.touches[0]
+    if (!t) return
+    const p = canvasLocal(cvs, t.clientX, t.clientY)
+    S.current.cardScroll = Math.max(0, S.current.cardDrag.s0 - (p.y - S.current.cardDrag.y0))
+  }
+
+  function handleTouchEnd() { S.current.cardDrag = null }
   function handleMove(e) {
     const { y } = eventToCanvas(canvasRef.current, e)
     const s = S.current
@@ -489,13 +550,308 @@ export default function TransformerScene() {
     syncRun(); rerender()
   }
 
+  /* ═══════════ 手机紧凑版：三个 Tab 各一套重排（桌面版完全不动） ═══════════ */
+
+  /** Tab1 紧凑：公式条 + 电源 → 变压器 → 电压表 横排 */
+  function drawTab1C(ctx, A, s) {
+    const bx = A.stage.x + 4, by = A.stage.y + 28
+    const bw = A.stage.w - 8, bh = A.stage.h - 32
+    softCard(ctx, bx, by, bw, bh, { r: 12 })
+    const { U2 } = calc1(s)
+    const ratio = s.n1 / s.n2
+    const up = s.n2 > s.n1
+
+    /* 顶部公式条 */
+    txt(ctx, 'U₁ / U₂ = n₁ / n₂', bx + 14, by + 18, C.ink, 12.5, 'bold')
+    txt(ctx, s.sw1
+      ? `${s.U1.toFixed(1)} V / ${U2.toFixed(1)} V = ${s.n1} / ${s.n2} = ${ratio.toFixed(2)}`
+      : '开关断开 → 无交变磁通 → U₂ = 0',
+    bx + 146, by + 18, s.sw1 ? C.sub : C.amber, 11.5)
+    txt(ctx, up ? '↑ 升压变压器' : '↓ 降压变压器', bx + bw - 14, by + 18,
+      up ? C.redD : C.blueD, 11.5, 'bold', 'right')
+
+    const topY = by + 30
+    const botY = by + bh - 26
+    const midY = (topY + botY) / 2
+    const hh = Math.min(122, botY - topY - 8)
+
+    /* 电源 */
+    const pw = Math.min(158, bw * 0.2), ph = Math.min(hh, 118)
+    const pb = drawPowerBox(ctx, bx + 14, midY - ph / 2, pw, ph, { u: s.U1, phase: s.t * TAU * 0.5 })
+    /* 变压器 */
+    const tc = bx + bw * 0.42
+    const ts = Math.min(hh * 0.86, 96)
+    const tr = drawTransformer(ctx, tc, midY, ts, { n1: s.n1, n2: s.n2, phase: s.t * TAU * 0.5, live: s.sw1 })
+    /* 电压表 */
+    const vmw = Math.min(196, bw * 0.24), vmh = Math.min(hh, 124)
+    const vmx = bx + bw - vmw - 14, vmy = midY - vmh / 2
+    const vm = drawVoltmeter(ctx, vmx, vmy, vmw, vmh, { value: U2, postSide: 'left' })
+
+    /* 绕组标注 */
+    txt(ctx, '原线圈 n₁', tc - tr.limbX, midY - ts * 0.99, C.blue, 10.5, 'bold', 'center')
+    txt(ctx, '副线圈 n₂', tc + tr.limbX, midY - ts * 0.99, C.red, 10.5, 'bold', 'center')
+    txt(ctx, `${s.n1} 匝`, tc - tr.limbX, midY + ts * 1.02, C.blue, 10.5, 'bold', 'center')
+    txt(ctx, `${s.n2} 匝`, tc + tr.limbX, midY + ts * 1.02, C.red, 10.5, 'bold', 'center')
+
+    /* 导线：电源 → 开关 → 原线圈 */
+    const p1 = [pb.topPost.x, pb.topPost.y]
+    const p2 = [pb.botPost.x, pb.botPost.y]
+    const lTop = [tr.L.topX, tr.L.topY], lBot = [tr.L.botX, tr.L.botY]
+    const yTop = Math.max(topY + 6, midY - ts * 1.06)
+    const yBot = Math.min(botY - 6, midY + ts * 1.08)
+    const swLen = 54
+    const swX = Math.max(p1[0] + 34, (p1[0] + lTop[0]) / 2 - swLen / 2 - 10)
+    poly(ctx, [p1, [p1[0], yTop], [swX, yTop]], C.blueD, 2.2)
+    poly(ctx, [[swX + swLen, yTop], [lTop[0] - 12, yTop], [lTop[0] - 12, lTop[1]], lTop], C.blueD, 2.2)
+    poly(ctx, [p2, [p2[0], yBot], [lBot[0] - 12, yBot], [lBot[0] - 12, lBot[1]], lBot], C.blueD, 2.2)
+    drawKnifeSwitch(ctx, swX, yTop, swLen, s.sw1)
+    A.areas.push({ x: swX - 18, y: yTop - 22, w: swLen + 36, h: 64, onClick: () => { s.sw1 = !s.sw1 } })
+    txt(ctx, s.sw1 ? '开关：闭合' : '开关：断开（点我）', swX + swLen / 2, yTop + 36,
+      s.sw1 ? C.green : C.redD, 10, 'bold', 'center')
+
+    /* 副线圈 → 电压表 */
+    const rTop = [tr.R.topX, tr.R.topY]
+    const rBot = [tr.R.botX, tr.R.botY]
+    const vTop = [vm.topPost.x, vm.topPost.y], vBot = [vm.botPost.x, vm.botPost.y]
+    const jx = vmx - 18
+    poly(ctx, [rTop, [jx, rTop[1]], [jx, vTop[1]], vTop], C.redD, 2.2)
+    poly(ctx, [rBot, [jx, rBot[1]], [jx, vBot[1]], vBot], C.redD, 2.2)
+
+    /* 电流光点 */
+    const dir = Math.cos(s.t * TAU * 0.5) >= 0 ? 1 : -1
+    if (s.sw1) {
+      const dots = (pts, n, color) => {
+        const walk = polyWalk(pts)
+        for (let i = 0; i < n; i++) {
+          const p = walk(((i / n) + (s.t * 0.35 * dir + 1) % 1) % 1)
+          ctx.beginPath(); ctx.arc(p.x, p.y, 2.8, 0, TAU)
+          ctx.fillStyle = color; ctx.fill()
+        }
+      }
+      dots([p1, [p1[0], yTop], [swX, yTop]], 2, C.amber)
+      dots([[swX + swLen, yTop], [lTop[0] - 12, yTop], [lTop[0] - 12, lTop[1]], lTop], 2, C.amber)
+      dots([p2, [p2[0], yBot], [lBot[0] - 12, yBot], [lBot[0] - 12, lBot[1]], lBot], 3, C.amber)
+    }
+
+    /* 底部一行：空载口径 */
+    txt(ctx, s.sw1
+      ? '副线圈只接电压表（理想表不分流）：I₂ = 0，U₂ 只由 U₁ 与匝数比决定'
+      : '开关断开：原线圈无电流，铁芯无交变磁通，副线圈感应不出电压',
+    bx + 14, by + bh - 8, s.sw1 ? C.faint : C.amber, 10.5)
+  }
+
+  /** Tab2 紧凑：4 读数 + 示意图 + 模式切换 + 读数条 */
+  function drawTab2C(ctx, A, s) {
+    const bx = A.stage.x + 4, by = A.stage.y + 28
+    const bw = A.stage.w - 8, bh = A.stage.h - 32
+    softCard(ctx, bx, by, bw, bh, { r: 12 })
+    const r = calc2(s)
+    const boost = s.mode === 'boost'
+
+    /* 顶部四读数（压扁） */
+    const gap = 8
+    const rw = (bw - 20 - gap * 3) / 4, rh = 46, ry = by + 8
+    readout(ctx, bx + 10, ry, rw, rh, { title: '发电机输出 U₁', value: r.Ug.toFixed(0), unit: 'V', fs: 16 })
+    readout(ctx, bx + 10 + (rw + gap), ry, rw, rh, {
+      title: boost ? '升压后 U₂' : '直接输送 U₂', value: r.U2.toFixed(0), unit: 'V', fs: 16,
+      color: boost ? C.blueD : C.amber, sub: boost ? `×${s.k}` : '未升压',
+    })
+    readout(ctx, bx + 10 + 2 * (rw + gap), ry, rw, rh, {
+      title: '线路电流 I', value: r.I.toFixed(1), unit: 'A', fs: 16, color: r.I > 20 ? C.redD : C.green,
+    })
+    readout(ctx, bx + 10 + 3 * (rw + gap), ry, rw, rh, {
+      title: '用户电压 U₄', value: r.U4.toFixed(0), unit: 'V', fs: 16,
+      color: r.U4 > 180 ? C.green : r.U4 > 60 ? C.amber : C.redD,
+    })
+
+    /* 底部：模式切换 + 读数条 */
+    const pillY = by + bh - 40
+    const pillW = 128
+    ;[
+      { k: 'direct', label: '① 直接输送', x: bx + 12 },
+      { k: 'boost', label: '② 升压—降压', x: bx + 12 + pillW + 10 },
+    ].forEach((c) => {
+      const b = pill(ctx, c.x, pillY, pillW, 30, c.label, { on: s.mode === c.k, color: C.blue, size: 11.5 })
+      A.areas.push({ ...b, onClick: () => { s.mode = c.k } })
+    })
+
+    const mx = bx + 12 + 2 * (pillW + 10) + 6
+    // 右侧让出「查看结论」浮钮的宽度（约 116 px），否则最后一格「效率」被钮压住
+    const mw = bx + bw - 12 - mx - 116
+    const mh = 56
+    const my = by + bh - 56
+    softCard(ctx, mx, my, mw, mh, { r: 10, fill: '#F7FBFD', shadow: false })
+    const cells = [
+      { t: 'ΔU 压降', v: `${r.dU.toFixed(0)} V`, c: r.dU > 100 ? C.redD : C.green },
+      { t: 'ΔP 损耗', v: `${(r.dP / 1000).toFixed(2)} kW`, c: r.dP > 500 ? C.redD : C.green },
+      { t: 'P用户', v: `${(r.Pu / 1000).toFixed(2)} kW`, c: C.ink },
+      { t: '效率', v: `${(r.eff * 100).toFixed(1)}%`, c: r.eff > 0.95 ? C.green : r.eff > 0.7 ? C.amber : C.redD },
+    ]
+    const cw = mw / 4
+    cells.forEach((c, i) => {
+      const cxx = mx + cw * i + 12
+      txt(ctx, c.t, cxx, my + 18, C.faint, 9.5, 'bold')
+      txt(ctx, c.v, cxx, my + 40, c.c, 14, 'bold')
+      if (i) {
+        ctx.beginPath(); ctx.moveTo(mx + cw * i, my + 10); ctx.lineTo(mx + cw * i, my + mh - 10)
+        ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
+      }
+    })
+
+    /* 中部示意图 */
+    const top = ry + rh + 6, bot = my - 6
+    const midY = Math.min((top + bot) / 2, top + 66)
+    const spanH = Math.max(34, Math.min(52, (bot - top) / 2 - 12))
+    const heat = Math.min(1, r.dP / 3000)
+
+    // 发电厂（小）
+    const fx = bx + 16
+    const fy = midY - 34
+    ctx.beginPath(); ctx.arc(fx + 16, midY + 4, 12, 0, TAU)
+    ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 1.8; ctx.stroke()
+    txt(ctx, 'G', fx + 16, midY + 4, C.ink, 11, 'bold', 'center')
+    txt(ctx, `${r.Ug.toFixed(0)} V`, fx + 16, midY + 24, C.sub, 10, 'bold', 'center')
+    txt(ctx, '发电厂', fx + 16, fy - 2, C.faint, 9.5, '', 'center')
+
+    // 两台变压器符号
+    const t1x = fx + 96
+    const t2x = bx + bw - 226
+    const sym1 = transformerSymbol(ctx, t1x, midY, spanH, { label1: 'n₁', label2: 'n₂', hot: 0.04 })
+    const sym2 = transformerSymbol(ctx, t2x, midY, spanH, { label1: 'n₃', label2: 'n₄', hot: 0.05 })
+    txt(ctx, boost ? `升压 ×${s.k}` : '升压·未投入', t1x, midY - spanH - 8, boost ? C.blueD : C.faint, 10, 'bold', 'center')
+    txt(ctx, boost ? `降压 ×${s.k}` : '降压·未投入', t2x, midY - spanH - 8, C.redD, 10, 'bold', 'center')
+
+    // 用户灯泡
+    const ux = bx + bw - 44
+    const bri = Math.max(0, Math.min(1.15, r.U4 / 220))
+    drawBulb(ctx, ux, midY - 6, 11, bri * (0.6 + 0.15 * Math.abs(Math.sin(s.t * 3))))
+    txt(ctx, `${r.U4.toFixed(0)} V`, ux, midY + 18, bri < 0.3 ? C.redD : bri < 0.85 ? C.amber : C.green, 10.5, 'bold', 'center')
+    txt(ctx, '用户', ux, midY + 34, C.faint, 9.5, '', 'center')
+
+    // 输电线
+    const lx0 = sym1.outX, lx1 = sym2.inX
+    const wireColor = heat > 0.15
+      ? `rgb(${Math.round(110 + 130 * heat)},${Math.round(130 - 45 * heat)},${Math.round(140 - 70 * heat)})`
+      : '#7C8B95'
+    const yT = midY - spanH * 0.5, yB = midY + spanH * 0.5
+    const sag = (yy) => {
+      const arr = []
+      for (let i = 0; i <= 12; i++) {
+        const k = i / 12
+        arr.push([lx0 + (lx1 - lx0) * k, yy + Math.sin(k * Math.PI) * 7])
+      }
+      return arr
+    }
+    poly(ctx, [[fx + 30, yT], [lx0, yT]], '#7C8B95', 2)
+    poly(ctx, [[fx + 30, yB], [lx0, yB]], '#7C8B95', 2)
+    poly(ctx, sag(yT), wireColor, 2.2)
+    poly(ctx, sag(yB), wireColor, 2.2)
+    poly(ctx, [[lx1, yT], [ux - 18, yT]], '#7C8B95', 2)
+    poly(ctx, [[lx1, yB], [ux - 18, yB]], '#7C8B95', 2)
+    // 铁塔（两座，带横担，别只画成一根尖刺）
+    ;[0.34, 0.68].forEach((f) => {
+      const tx = lx0 + (lx1 - lx0) * f
+      const topY2 = midY - spanH * 1.15
+      ctx.save(); ctx.strokeStyle = '#93A3AC'; ctx.lineWidth = 1.3
+      ctx.beginPath()
+      ctx.moveTo(tx - 8, midY + spanH * 0.55); ctx.lineTo(tx, topY2); ctx.lineTo(tx + 8, midY + spanH * 0.55)
+      ctx.moveTo(tx - 12, midY - spanH * 0.5); ctx.lineTo(tx + 12, midY - spanH * 0.5)
+      ctx.moveTo(tx - 6, midY + spanH * 0.5); ctx.lineTo(tx + 6, midY + spanH * 0.5)
+      ctx.stroke(); ctx.restore()
+    })
+    // 线阻小标
+    const rcx = (lx0 + lx1) / 2, rcy = midY + spanH * 0.92
+    txt(ctx, `R线 ${s.Rline} Ω · ΔU ${r.dU.toFixed(0)} V`, rcx, rcy,
+      heat > 0.5 ? C.redD : C.amber, 9.5, 'bold', 'center')
+  }
+
+  /** Tab3 紧凑：左柱状图 + 右六步链 */
+  function drawTab3C(ctx, A, s) {
+    const bx = A.stage.x + 4, by = A.stage.y + 28
+    const bw = A.stage.w - 8, bh = A.stage.h - 32
+    const r = calc2(s)
+    const dc = calc2({ ...s, mode: 'direct' })
+    const P = s.P * 1000
+
+    /* 左：三档柱状图 */
+    const lw = bw * 0.545
+    softCard(ctx, bx, by, lw, bh, { r: 12 })
+    txt(ctx, '同样送 P，电压越高损耗越小', bx + 14, by + 20, C.ink, 12, 'bold')
+    txt(ctx, `P = ${s.P} kW，R线 = ${s.Rline} Ω 不变`, bx + 14, by + 37, C.faint, 10)
+
+    const kU = [1, s.k, s.k * 10]
+    const bars = kU.map((kk) => {
+      const U = 250 * kk
+      const I = P / U
+      return { U, kk, I, rate: (I * I * s.Rline) / P }
+    })
+    const chartX = bx + 42, chartTop = by + 62, chartBot = by + bh - 62
+    for (let i = 0; i <= 4; i++) {
+      const pct = i * 25
+      const yy = chartBot - (chartBot - chartTop) * (pct / 100)
+      ctx.beginPath(); ctx.moveTo(chartX - 8, yy); ctx.lineTo(bx + lw - 14, yy)
+      if (i) ctx.setLineDash([4, 6])
+      ctx.strokeStyle = i ? 'rgba(147,163,172,0.38)' : 'rgba(120,140,152,0.75)'
+      ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([])
+      txt(ctx, `${pct}%`, chartX - 12, yy, C.faint, 9.5, '', 'right')
+    }
+    const barW = 46
+    const innerW = bx + lw - 20 - chartX
+    const gap = (innerW - barW * 3) / 2
+    bars.forEach((b, i) => {
+      const x = chartX + 6 + i * (barW + gap)
+      const hgt = Math.max(3, (chartBot - chartTop) * Math.min(1, b.rate))
+      const col = b.rate > 0.2 ? C.red : b.rate > 0.02 ? C.amber : C.green
+      const bg = ctx.createLinearGradient(0, chartBot - hgt, 0, chartBot)
+      bg.addColorStop(0, col); bg.addColorStop(1, hexA2(col, 0.55))
+      rrp(ctx, x, chartBot - hgt, barW, hgt, 5)
+      ctx.fillStyle = bg; ctx.fill()
+      const lab = fmtRate(b.rate)
+      // 矮柱标签抬到轴上方固定高度，避免压住 0% 刻度线
+      txt(ctx, lab, x + barW / 2, chartBot - Math.max(hgt, 16) - 8, col, 10.5, 'bold', 'center')
+      txt(ctx, b.U >= 1000 ? `${(b.U / 1000).toFixed(b.U >= 10000 ? 0 : 1)}k V` : `${b.U.toFixed(0)} V`,
+        x + barW / 2, chartBot + 14, C.sub, 10.5, 'bold', 'center')
+      txt(ctx, `${b.I.toFixed(b.I < 1 ? 2 : 1)} A`, x + barW / 2, chartBot + 29, C.faint, 9.5, '', 'center')
+    })
+    txt(ctx, `升压 ×${s.k}：${dc.I.toFixed(1)} A → ${r.I.toFixed(1)} A，损耗降到 1/${s.k * s.k}`,
+      bx + 14, by + bh - 12, C.green, 10, 'bold')
+
+    /* 右：算一遍六步 */
+    const rx = bx + lw + 10
+    const rw2 = bw - lw - 10
+    softCard(ctx, rx, by, rw2, bh, { r: 12 })
+    txt(ctx, '算一遍：电从电厂到你家', rx + 14, by + 20, C.ink, 12, 'bold')
+    const steps = [
+      ['输送功率', 'P = UI（不变）', `${s.P.toFixed(0)} kW`, C.ink],
+      ['线路电流', 'I = P / U₂', `${r.I.toFixed(2)} A`, C.blueD],
+      ['线路压降', 'ΔU = I·R线', `${r.dU.toFixed(0)} V`, C.amber],
+      ['线路损耗', 'ΔP = I²·R线', `${(r.dP / 1000).toFixed(2)} kW`, r.dP > 1000 ? C.redD : C.green],
+      ['用户得到', 'P用 = P − ΔP', `${(r.Pu / 1000).toFixed(2)} kW`, C.ink],
+      ['输电效率', 'η = P用 / P', `${(r.eff * 100).toFixed(1)} %`, r.eff > 0.95 ? C.green : C.amber],
+    ]
+    const sy0 = by + 34
+    // 底部要给右下角「查看结论」浮钮留 36 px，别把第 6 步数值压在钮下
+    const rowH = Math.min(36, (bh - 48 - 36) / steps.length)
+    steps.forEach((st, i) => {
+      const yy = sy0 + i * rowH
+      txt(ctx, `${i + 1}`, rx + 16, yy + 15, st[3], 9.5, 'bold', 'center')
+      txt(ctx, st[0], rx + 28, yy + 9, C.sub, 9.5, 'bold')
+      txt(ctx, st[1], rx + 28, yy + 24, C.faint, 9.5)
+      txt(ctx, st[2], rx + rw2 - 14, yy + 16, st[3], 12.5, 'bold', 'right')
+      if (i < steps.length - 1) {
+        ctx.beginPath(); ctx.moveTo(rx + 16, yy + 24); ctx.lineTo(rx + 16, yy + rowH)
+        ctx.setLineDash([3, 3]); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([])
+      }
+    })
+  }
+
   /* ═══════════ Tab1：变压器原理 ═══════════ */
   function drawTab1(ctx, A, s) {
     const bx = A.stage.x + 8, by = A.stage.y + 8
     const bw = A.stage.w - 16, bh = A.stage.h - 16
     softCard(ctx, bx, by, bw, bh, { r: 14 })
 
-    const { U2, I2, P2 } = calc1(s)
+    const { U2 } = calc1(s)
     const cy = by + bh * 0.435
     const tc = bx + bw * 0.43
     const ts = Math.min(bh * 0.375, 296)
@@ -587,9 +943,11 @@ export default function TransformerScene() {
     txt(ctx, up ? '↑ 升压变压器' : '↓ 降压变压器', bxx + badgeW / 2, fy + 42, up ? C.redD : C.blueD, 14, 'bold', 'center')
     txt(ctx, `n₂ ${up ? '>' : '<'} n₁`, bxx + badgeW / 2, fy + 42, 'rgba(0,0,0,0)', 1, '', 'center')
 
-    // 负载读数（右下表）
-    txt(ctx, `负载 R = ${s.Rload} Ω · I₂ = ${I2.toFixed(2)} A · P₂ = ${P2.toFixed(1)} W`,
-      fx + 22, fy + 78, C.faint, 11.5)
+    // 载荷口径（副线圈只接理想电压表，不分流 → I₂ = 0）
+    txt(ctx, s.sw1
+      ? '副线圈只接电压表（理想表不分流）：I₂ = 0，P₂ = 0'
+      : '开关断开：原线圈无电流 → 铁芯无交变磁通 → U₂ = 0',
+    fx + 22, fy + 78, C.faint, 11.5)
   }
 
   /* ═══════════ Tab2：远距离输电 ═══════════ */
@@ -615,8 +973,8 @@ export default function TransformerScene() {
       color: r.U4 > 180 ? C.green : r.U4 > 60 ? C.amber : C.redD,
     })
 
-    /* 主图 */
-    const midY = ry + rh + 152
+    /* 主图（上移，给底部「沿线电压变化」卡腾出不压叠的位置） */
+    const midY = ry + rh + 118
     const symH = 72
     const yT = midY - symH * 0.70, yB = midY + symH * 0.70
     const heat = Math.min(1, r.dP / 3000)
@@ -645,8 +1003,7 @@ export default function TransformerScene() {
     txt(ctx, boost ? `升压变 ×${s.k}` : '升压变·未投入', t1x, midY - symH - 16, boost ? C.blueD : C.faint, 11.5, 'bold', 'center')
     const s2 = transformerSymbol(ctx, t2x, midY, symH, { label1: 'n₃', label2: 'n₄', hot: 0.05 })
     txt(ctx, boost ? `降压变 ×${s.k}` : '降压变·未投入', t2x, midY - symH - 16, C.redD, 11.5, 'bold', 'center')
-    txt(ctx, '升压', t1x, midY + symH + 16, C.sub, 11, '', 'center')
-    txt(ctx, '降压', t2x, midY + symH + 16, C.sub, 11, '', 'center')
+    // 底部「升压」「降压」小字已由上方「升压变 / 降压变」标注承担，删去以免被底部曲线卡切到
 
     // 用户
     const uw = 138, uh = 150, ux = bx + bw - uw - 34, uy = midY - 72
@@ -711,7 +1068,9 @@ export default function TransformerScene() {
     }
 
     /* 沿线电压变化 */
-    const chY = by + bh - 388, chH = 260
+    // 卡顶由示意图下沿决定（铁塔底 midY+62、灯泡卡底 midY+78），卡底给模式条留 118 px
+    const chY = Math.min(midY + 86, by + bh - 288)
+    const chH = by + bh - 118 - chY
     softCard(ctx, bx + 24, chY, bw - 48, chH, { r: 12, fill: '#F7FBFD', shadow: false })
     txt(ctx, boost ? '沿线电压变化：升压 → 沿线微降 → 降压 → 到用户' : `沿线电压变化：没升压，电压沿线路一路塌到 ${r.U4.toFixed(0)} V`, bx + 42, chY + 22, C.ink, 13, 'bold')
     const px0 = bx + 74, px1 = bx + bw - 64
@@ -825,9 +1184,9 @@ export default function TransformerScene() {
       bg.addColorStop(0, col); bg.addColorStop(1, hexA2(col, 0.55))
       rrp(ctx, x, chartBot - hgt, barW, hgt, 6)
       ctx.fillStyle = bg; ctx.fill()
-      const lab = b.rate > 1 ? '> 100%'
-        : `${(b.rate * 100).toFixed(b.rate < 0.001 ? 3 : b.rate < 0.01 ? 2 : 1)}%`
-      txt(ctx, lab, x + barW / 2, chartBot - hgt - 14, col, 13, 'bold', 'center')
+      const lab = fmtRate(b.rate)
+      // 矮柱（0.80% / 0.008%）标签抬到轴上方固定高度，避免压住 0% 刻度线
+      txt(ctx, lab, x + barW / 2, chartBot - Math.max(hgt, 18) - 12, col, 13, 'bold', 'center')
       txt(ctx, `U = ${b.U >= 1000 ? (b.U / 1000).toFixed(b.U >= 10000 ? 0 : 1) + ' kV' : b.U.toFixed(0) + ' V'}`,
         x + barW / 2, chartBot + 20, C.sub, 11.5, 'bold', 'center')
       txt(ctx, `I = ${b.I.toFixed(b.I < 1 ? 2 : 1)} A`, x + barW / 2, chartBot + 38, C.faint, 10.5, '', 'center')
@@ -884,9 +1243,17 @@ export default function TransformerScene() {
       txt(ctx, `用户 ${c.u}`, x, cpY + 64, c.c, 15, 'bold')
       rrp(ctx, x, cpY + 78, colW - 16, 8, 4); ctx.fillStyle = '#E7EDF1'; ctx.fill()
       rrp(ctx, x, cpY + 78, Math.max(4, (colW - 16) * Math.min(1, c.ratio)), 8, 4); ctx.fillStyle = c.c; ctx.fill()
+      // 超过 220 V 满格时在条末端标出溢出方向（否则像「刚好满格」）
+      if (c.ratio > 1) {
+        const ex = x + colW - 16 - 9
+        ctx.beginPath()
+        ctx.moveTo(ex, cpY + 76); ctx.lineTo(ex + 5, cpY + 82); ctx.lineTo(ex, cpY + 88)
+        ctx.strokeStyle = '#FFFFFF'; ctx.lineWidth = 1.8; ctx.stroke()
+        txt(ctx, '超出', ex + 2, cpY + 68, c.c, 9, 'bold', 'right')
+      }
       txt(ctx, `损耗 ${c.p}`, x, cpY + 104, c.c, 11.5, 'bold')
     })
-    txt(ctx, '横条 = 用户实际拿到的电压（满格 220 V）', rx + 30, cpY + 130, C.faint, 10)
+    txt(ctx, '横条 = 用户实际拿到的电压（满格 220 V，超出另标）', rx + 30, cpY + 130, C.faint, 10)
 
     // 曲线：损耗率随输电电压
     const cc = { x: rx + 16, y: cpY + cpH + 12, w: rw2 - 32, h: by + bh - 16 - (cpY + cpH + 12) }
@@ -928,7 +1295,7 @@ export default function TransformerScene() {
     const curY = py1 - Math.min(1, r.dP / r.P) * (py1 - py0)
     ctx.beginPath(); ctx.arc(curX, curY, 5, 0, TAU); ctx.fillStyle = C.red; ctx.fill()
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.stroke()
-    txt(ctx, `当前 ${(r.dP / r.P * 100).toFixed(1)}%`, Math.min(curX + 10, px1 - 6), Math.max(py0 + 10, curY - 14),
+    txt(ctx, `当前 ${fmtRate(r.dP / r.P)}`, Math.min(curX + 10, px1 - 6), Math.max(py0 + 10, curY - 14),
       C.redD, 10.5, 'bold', curX > px1 - 96 ? 'right' : 'left')
     txt(ctx, 'ΔP = (P/U)²·R线  ⇒  U 翻倍，损耗 1/4', cc.x + 16, cc.y + cc.h - 24, C.sub, 10.5)
   }
@@ -1035,9 +1402,10 @@ export default function TransformerScene() {
   const r2 = calc2(S.current)
 
   return (
+    <>
     <SceneShell
       tab={tab}
-      onTabChange={(t) => { S.current.tab = t; setTab(t); rerender() }}
+      onTabChange={(t) => { S.current.tab = t; setTab(t); setKnowOpen(false); rerender() }}
       tab1Label="🔌 变压器原理"
       tab2Label="🏭 远距离输电"
       tab3Label="📉 损耗规律"
@@ -1098,7 +1466,7 @@ export default function TransformerScene() {
       desc={<span>{tab === 1
         ? '原线圈接低压交流电，副线圈接电压表：改变匝数比，看副线圈电压怎么变。'
         : tab === 2
-          ? '同样送 20 kW：直接送电线损吃掉大半电压；先升压再降压，用户才拿得到 220 V。'
+          ? `同样送 ${S.current.P} kW：直接送电线路上压降 ${calc2({ ...S.current, mode: 'direct' }).dU.toFixed(0)} V，损耗占 ${fmtRate(calc2({ ...S.current, mode: 'direct' }).dP / (S.current.P * 1000))}；先升压 ×${S.current.k} 再降压，用户才拿得到 ${r2.U4.toFixed(0)} V。`
           : '电压升高 n 倍，线路电流降到 1/n，损耗降到 1/n²——这就是高压输电的全部秘密。'}</span>}
       conclusionOpen={conclusionOpen}
       onConclusionToggle={() => setConclusionOpen((o) => !o)}
@@ -1111,12 +1479,14 @@ export default function TransformerScene() {
         formula: 'I = P/U₂，  ΔU = I·R线，  ΔP = I²·R线 = (P/U₂)²·R线',
         summary: '输电线电阻一定，送同样的功率，电压越高电流越小，线上损耗按电流的平方下降——所以要升压送、降压用。',
       } : {
-        phenomenon: `同样是 ${S.current.P} kW，电压从 250 V 提到 ${(250 * S.current.k).toFixed(0)} V，损耗率从 ${(((S.current.P * 1000 / 250) ** 2 * S.current.Rline) / (S.current.P * 1000) * 100).toFixed(1)}% 掉到 ${(r2.dP / r2.P * 100).toFixed(3)}%。`,
+        phenomenon: `同样是 ${S.current.P} kW，电压从 250 V 提到 ${(250 * S.current.k).toFixed(0)} V，损耗率从 ${fmtRate(((S.current.P * 1000 / 250) ** 2 * S.current.Rline) / (S.current.P * 1000))} 掉到 ${fmtRate(r2.dP / r2.P)}。`,
         formula: 'ΔP = I²R线 = (P/U)²·R线，  η = (P − ΔP)/P',
         summary: '高压输电的本质：把"电流"这条损耗通道掐细。电压升高 n 倍，损耗降到 1/n²。',
       }}
     >
       <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+        {/* 窄屏：内容已按画布重排、不需要缩放，「⤢ 全览」收起来，右下留给「查看结论」 */}
+        {narrow && <style>{'.mz-tools{display:none!important}'}</style>}
         <canvas
           ref={canvasRef}
           style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
@@ -1125,9 +1495,81 @@ export default function TransformerScene() {
           onPointerUp={handleUp}
           onPointerLeave={handleUp}
           onWheel={handleWheel}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
         />
+
+        {/* 手机窄屏没有右栏知识卡：画布外挂一个「📖 知识」浮层 */}
+        {narrow && (
+          <button
+            type="button"
+            className="mz-btn"
+            onClick={() => setKnowOpen((o) => !o)}
+            style={{
+              position: 'absolute', left: 6, top: 3, zIndex: 8,
+              padding: '3px 9px', borderRadius: 999, border: '1px solid rgba(30,120,150,0.28)',
+              background: knowOpen ? '#177C93' : 'rgba(255,255,255,0.94)',
+              color: knowOpen ? '#fff' : '#177C93',
+              fontSize: 11, fontWeight: 800, lineHeight: '16px', cursor: 'pointer',
+              boxShadow: '0 2px 8px rgba(20,60,70,0.16)',
+            }}
+          >
+            {knowOpen ? '✕ 收起知识' : '📖 知识'}
+          </button>
+        )}
+        {narrow && knowOpen && (
+          <div
+            style={{
+              position: 'absolute', left: 8, top: 40, right: 8, bottom: 8, zIndex: 7,
+              background: '#FFFFFF', borderRadius: 12, padding: '12px 14px 16px',
+              boxShadow: '0 10px 30px rgba(18,44,54,0.26)',
+              overflowY: 'auto', overscrollBehavior: 'contain',
+              WebkitOverflowScrolling: 'touch', touchAction: 'pan-y',
+            }}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 800, color: '#12232C', marginBottom: 8 }}>
+              {tab === 1 ? '📖 变压器知识' : tab === 2 ? '📖 输电知识' : '📖 损耗规律'}
+            </div>
+            {(tab === 1 ? KNOW1 : tab === 2 ? KNOW2 : KNOW3).map((sec, i) => (
+              <div key={i} style={{ marginBottom: 10 }}>
+                <div style={{ fontSize: 12, fontWeight: 800, color: sec.c, marginBottom: 3 }}>{sec.t}</div>
+                {sec.items.map((row, j) => (
+                  <div key={j} style={{ fontSize: 11.5, lineHeight: 1.75, color: '#3E4C56' }}>
+                    {row.map((seg, k) => (
+                      <span key={k} style={{ color: seg[1] || undefined, fontWeight: seg[2] ? 700 : undefined }}>
+                        {seg[0]}
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </SceneShell>
+    {portraitTip && createPortal(
+      <div style={{
+        position: 'fixed', inset: 0, zIndex: 9999, display: 'flex',
+        alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+      }}>
+        <div style={{
+          background: 'rgba(13,22,28,0.94)', color: '#EAF6FA',
+          border: '1px solid rgba(110,205,220,0.45)', borderRadius: 14,
+          padding: '16px 20px', textAlign: 'center', lineHeight: 1.6,
+          boxShadow: '0 12px 34px rgba(0,0,0,0.6)', fontSize: 15, fontWeight: 800,
+        }}>
+          📱 请把手机横过来
+          <div style={{ fontSize: 12, fontWeight: 400, color: '#A9C2CD', marginTop: 4 }}>
+            画面已转成横版：装置占满演示区，「📖 知识」在左上角
+          </div>
+        </div>
+      </div>,
+      document.body,
+    )}
+    </>
   )
 }
 
