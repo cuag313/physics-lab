@@ -1146,15 +1146,73 @@ function stepIndex(st) {
   return i
 }
 
-function StepBubble({ st, embed }) {
+function StepBubble({ st, embed, compact = false }) {
   const cur = stepIndex(st)
   const [view, setView] = useState(null) // 手动翻看时暂存，null = 跟着当前状态
+  const [open, setOpen] = useState(false) // 手机紧凑：默认收起成一颗胶囊，点开才铺全文
   const i = view ?? cur
   const s = STEPS[i]
   const btn = {
     border: '1px solid rgba(0,0,0,0.16)', background: '#fff', color: '#2b3b46',
     borderRadius: 6, fontSize: 11, lineHeight: '16px', padding: '1px 7px', cursor: 'pointer',
   }
+  const head = (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
+      <span style={{
+        fontSize: 10, fontWeight: 800, letterSpacing: 1, color: '#fff',
+        background: view === null ? '#2E8FB8' : '#7c8b95', borderRadius: 5, padding: '2px 6px',
+      }}>步骤 {i + 1}/{STEPS.length}</span>
+      <span style={{ flex: 1 }} />
+      <button type="button" style={btn} onClick={() => setView(Math.max(0, i - 1))}>‹</button>
+      <button type="button" style={btn} onClick={() => setView(Math.min(STEPS.length - 1, i + 1))}>›</button>
+      {view !== null && (
+        <button type="button" style={{ ...btn, color: '#2E8FB8' }} onClick={() => setView(null)}>回到当前</button>
+      )}
+    </div>
+  )
+
+  if (compact) {
+    // 窄而矮的手机舞台：默认只留一颗胶囊，点开才展开整张引导卡，避免压住演示仪
+    return (
+      <div style={{ position: 'absolute', left: 8, top: 8, maxWidth: 'calc(100% - 16px)', zIndex: 4 }}>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 6, maxWidth: '100%',
+            background: 'rgba(255,255,255,0.96)', color: '#12303F', border: '1px solid rgba(0,0,0,0.10)',
+            borderRadius: 14, padding: '3px 10px 3px 6px', fontSize: 11, fontWeight: 700, cursor: 'pointer',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.35)',
+          }}
+        >
+          <span style={{
+            fontSize: 9.5, fontWeight: 800, color: '#fff', background: '#2E8FB8', borderRadius: 4, padding: '1px 5px',
+          }}>{i + 1}/{STEPS.length}</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.t}</span>
+          <span style={{ color: '#2E8FB8' }}>{open ? '▴' : '▾'}</span>
+        </button>
+        {open && (
+          <div style={{
+            marginTop: 6, width: 236, maxHeight: 'calc(100% - 40px)', overflow: 'auto',
+            background: 'rgba(255,255,255,0.98)', color: '#1b2730',
+            borderRadius: 10, padding: '8px 10px 9px', boxShadow: '0 10px 26px rgba(0,0,0,0.45)',
+            border: '1px solid rgba(0,0,0,0.08)',
+          }}>
+            {head}
+            <div style={{ fontSize: 12, fontWeight: 800, color: '#12303F', marginBottom: 4 }}>{s.t}</div>
+            <div style={{ fontSize: 11, lineHeight: 1.55, color: '#2b3b46' }}>{s.d}</div>
+            <div style={{
+              marginTop: 6, paddingTop: 6, borderTop: '1px dashed rgba(0,0,0,0.14)',
+              fontSize: 10.5, lineHeight: 1.55, color: '#0B6B4A',
+            }}>
+              <b>应看到　</b>{s.e}
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <div style={{
       position: 'absolute', left: 16, top: '28%', width: embed ? 200 : 258,
@@ -1163,18 +1221,7 @@ function StepBubble({ st, embed }) {
       boxShadow: '0 10px 26px rgba(0,0,0,0.45)',
       border: '1px solid rgba(0,0,0,0.08)',
     }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-        <span style={{
-          fontSize: 10, fontWeight: 800, letterSpacing: 1, color: '#fff',
-          background: view === null ? '#2E8FB8' : '#7c8b95', borderRadius: 5, padding: '2px 6px',
-        }}>步骤 {i + 1}/{STEPS.length}</span>
-        <span style={{ flex: 1 }} />
-        <button type="button" style={btn} onClick={() => setView(Math.max(0, i - 1))}>‹</button>
-        <button type="button" style={btn} onClick={() => setView(Math.min(STEPS.length - 1, i + 1))}>›</button>
-        {view !== null && (
-          <button type="button" style={{ ...btn, color: '#2E8FB8' }} onClick={() => setView(null)}>回到当前</button>
-        )}
-      </div>
+      {head}
       <div style={{ fontSize: 13.5, fontWeight: 800, color: '#12303F', marginBottom: 5 }}>{s.t}</div>
       <div style={{ fontSize: 12, lineHeight: 1.62, color: '#2b3b46' }}>{s.d}</div>
       <div style={{
@@ -1193,7 +1240,7 @@ function StepBubble({ st, embed }) {
   )
 }
 
-export default function Lorentz3DView({ st, onClose, embed = false, onToggleDir = () => {}, onTogglePol = () => {} }) {
+export default function Lorentz3DView({ st, onClose, embed = false, compact = false, onToggleDir = () => {}, onTogglePol = () => {} }) {
   const [sel, setSel] = useState(null)
   const [flight, setFlight] = useState(null)
   const info = sel ? PART_INFO[sel] : null
@@ -1259,7 +1306,7 @@ export default function Lorentz3DView({ st, onClose, embed = false, onToggleDir 
         )}
 
         {/* 操作步骤气泡：跟着当前状态走，写清「这一步做什么」和「应该看到什么」 */}
-        <StepBubble st={st} embed={embed} />
+        <StepBubble st={st} embed={embed} compact={compact} />
 
         {/* 部件按钮列：每个都是一次点击就生效，比在三维里戳小零件稳 */}
         {!embed && (

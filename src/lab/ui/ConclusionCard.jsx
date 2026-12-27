@@ -15,10 +15,16 @@ export default function ConclusionCard({
   summary = '',
   onReset = null,
   extra = null,
+  anchor = 'br', // br 右下（默认）/ bl 左下：手机横屏右侧是设备面板，浮钮让到左下
+  compact = false,
 }) {
+  const wrap = anchor === 'bl'
+    ? { ...styles.wrap, right: 'auto', left: 12 }
+    : styles.wrap
+  const toggle = compact ? { ...styles.toggle, padding: '5px 11px', fontSize: 11 } : styles.toggle
   return (
-    <div style={styles.wrap}>
-      <button type="button" style={styles.toggle} onClick={onToggle}>
+    <div style={wrap}>
+      <button type="button" style={toggle} onClick={onToggle}>
         {open ? '▾ 收起结论' : `▸ ${title}`}
       </button>
 

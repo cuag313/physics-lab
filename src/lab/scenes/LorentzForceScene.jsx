@@ -97,6 +97,12 @@ function tag(ctx, text, x, y, o = {}) {
   ctx.fillText(text, bx, y + 0.5)
 }
 
+/** tag 的限宽版：手机紧凑主图窄，长句按 maxW 截断加省略号，避免压出边框 */
+function tagFit(ctx, text, x, y, maxW, o = {}) {
+  setFont(ctx, o.size || 12, o.weight || '')
+  tag(ctx, fitText(ctx, text, Math.max(60, maxW)), x, y, o)
+}
+
 /**
  * 等距螺旋的轴测投影（照课本/抖音那三张示意的画法）：
  * 轴水平向左（沿 B），圈在竖直平面内，每圈前进 pitch；
@@ -200,6 +206,7 @@ export default function LorentzForceScene() {
     lastTouched: 'diyUd',
   })
   const [snap, setSnap] = useState({ closed: false, warm: 0, U: 200, Ud: 0, pol: 1, I: 0.8, theta: 90, dir: 'in' })
+  const [frame, setFrame] = useState({ compact: false, palW: 240 })
   const lastPush = useRef(0)
 
   function push() {
@@ -242,11 +249,12 @@ export default function LorentzForceScene() {
 
   function layout(W, H) {
     const PAD = 10
-    const palW = clamp(W * 0.19, 220, 260)
+    const compact = H < 360 || W < 900 // 手机横屏 / 强制横屏：面板与画布都换紧凑姿态
+    const palW = compact ? clamp(Math.round(W * 0.285), 232, 276) : clamp(W * 0.19, 220, 260)
     const top = 50
     const stage = { x: PAD, y: top, w: W - palW - PAD * 3, h: H - top - 14 }
     const pal = { x: W - palW - PAD, y: top, w: palW, h: H - top - 14 }
-    return { W, H, stage, pal, palW }
+    return { W, H, stage, pal, palW, compact }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -260,6 +268,12 @@ export default function LorentzForceScene() {
     const pad = 22
     const x0 = A.x + pad, y0 = A.y + pad
     const w = A.w - pad * 2, h = A.h - pad * 2
+    // 手机横屏（画布高 ~280）：改用紧凑版式，桌面版式原样保留
+    s._compact = A.h < 360 || A.w < 780
+    if (s._compact) {
+      drawBoardCompact(ctx, { x: A.x + 10, y: A.y + 8, w: A.w - 20, h: A.h - 16 }, s)
+      return
+    }
     const footH = 76
     const leftW = Math.round(w * 0.555)
     const rightX = x0 + leftW + 18, rightW = w - leftW - 18
@@ -275,19 +289,53 @@ export default function LorentzForceScene() {
       { x: rightX, y: y0 + figH + 14, w: rightW, h: footH })
   }
 
+  /** 手机紧凑板：左主图 · 右三卡（省掉小图与长正文）· 底部一条公式 + 电场对照 */
+  function drawBoardCompact(ctx, B0, s) {
+    const gap = 6
+    const footH = 30
+    const RESERVE_R = 104 // 右下「查看结论」浮钮占位
+    const figH = B0.h - footH - 6
+    const leftW = Math.round(B0.w * 0.52)
+    const rightX = B0.x + leftW + 8
+    const rightW = B0.w - leftW - 8
+    const ch = (figH - gap * 2) / 3
+
+    drawLorentzFigure(ctx, { x: B0.x, y: B0.y, w: leftW, h: figH }, s)
+    for (let i = 0; i < 3; i += 1) {
+      drawCaseCard(ctx, { x: rightX, y: B0.y + i * (ch + gap), w: rightW, h: ch }, i, s, { compact: true })
+    }
+
+    // 公式条：左 r/T，右电场对照；右端留出浮钮位置
+    const by = B0.y + figH + 6
+    const barW = Math.max(180, B0.w - RESERVE_R)
+    const halfW = Math.round((barW - 6) * 0.56)
+    ctx.beginPath(); ctx.roundRect(B0.x, by, halfW, footH, 8)
+    ctx.fillStyle = '#F5FAFA'; ctx.fill(); ctx.strokeStyle = '#DCEBE9'; ctx.lineWidth = 1; ctx.stroke()
+    setFont(ctx, 12.5, 'bold'); ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+    ctx.fillText('r = mv/(qB)', B0.x + 10, by + footH / 2)
+    setFont(ctx, 11); ctx.fillStyle = C.sub
+    ctx.fillText(fitText(ctx, 'T = 2πm/(qB)　与 v 无关　v = √(2eU/m)', halfW - 120), B0.x + 96, by + footH / 2 + 1)
+
+    const rx = B0.x + halfW + 6, rw = barW - halfW - 6
+    ctx.beginPath(); ctx.roundRect(rx, by, rw, footH, 8)
+    ctx.fillStyle = '#FBF8F9'; ctx.fill(); ctx.strokeStyle = '#EEDDE4'; ctx.lineWidth = 1; ctx.stroke()
+    setFont(ctx, 10.6); ctx.fillStyle = C.magenta; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+    ctx.fillText(fitText(ctx, '对照：电场力做功 → 类平抛；洛伦兹力不做功 → 圆 / 螺旋', rw - 16), rx + 8, by + footH / 2)
+  }
+
   /** 磁场区：虚线边界 + 场符号（① 里向 ×；②③ 沿轴指向左的箭头） */
-  function drawField(ctx, B, mode, avoid) {
+  function drawField(ctx, B, mode, avoid, compact = false) {
     ctx.save()
     ctx.setLineDash([7, 5]); ctx.strokeStyle = 'rgba(142,68,173,0.42)'; ctx.lineWidth = 1.2
     ctx.beginPath(); ctx.roundRect(B.x, B.y, B.w, B.h, 10); ctx.stroke()
     ctx.setLineDash([]); ctx.restore()
     if (mode === 0) {
-      const step = 46
+      const step = compact ? 38 : 46
       for (let y = B.y + 34; y < B.y + B.h - 10; y += step) {
         for (let x = B.x + 30; x < B.x + B.w - 10; x += step) cross(ctx, x, y, 4.6, 'rgba(142,68,173,0.5)', 1.4)
       }
       cross(ctx, B.x + 22, B.y + 24, 5.5, C.violet, 1.8)
-      tag(ctx, 'B 垂直纸面向里（匀强磁场）', B.x + 36, B.y + 24, { size: 12.5, color: C.violet })
+      tag(ctx, compact ? 'B 向里（匀强磁场）' : 'B 垂直纸面向里（匀强磁场）', B.x + 36, B.y + 24, { size: 12.5, color: C.violet })
       return
     }
     const skip = (yy) => avoid && yy > avoid[0] && yy < avoid[1]
@@ -324,7 +372,7 @@ export default function LorentzForceScene() {
     // 螺旋演示时给线圈让出中带，磁场箭头只画在上、下两条带里
     const R0 = clamp(B.h * 0.135, 52, 84)
     const avoid = mode === 2 ? [B.y + B.h * 0.5 - R0 - 22, B.y + B.h * 0.5 + R0 + 22] : null
-    drawField(ctx, B, mode, avoid)
+    drawField(ctx, B, mode, avoid, !!s._compact)
     if (mode === 1) drawFigLine(ctx, B, s)
     else if (mode === 2) drawFigHelix(ctx, B, s)
     else drawFigCircle(ctx, F, B, s)
@@ -379,7 +427,7 @@ export default function LorentzForceScene() {
     ctx.beginPath(); ctx.moveTo(O.x, O.y); ctx.lineTo(E.x, E.y); ctx.stroke()
     ctx.setLineDash([]); ctx.restore()
     tag(ctx, 'r', E.x + 8, O.y + r * 0.17, { size: 12.5, color: C.sub })
-    tag(ctx, 'r = mv/(qB)', E.x + 8, O.y + r * 0.17 + 19, { size: 11.5, color: C.sub })
+    tagFit(ctx, 'r = mv/(qB)', E.x + 8, O.y + r * 0.17 + 19, B.x + B.w - E.x - 16, { size: 11.5, color: C.sub })
 
     // 圆心
     ctx.beginPath(); ctx.arc(O.x, O.y, 4.5, 0, Math.PI * 2); ctx.fillStyle = C.ink; ctx.fill()
@@ -391,7 +439,7 @@ export default function LorentzForceScene() {
     ctx.moveTo(E.x - 15, E.y); ctx.lineTo(E.x - 15, E.y - 15); ctx.lineTo(E.x, E.y - 15)
     ctx.stroke()
 
-    tag(ctx, '洛伦兹力 F ⊥ v：只改方向、不做功 ⇒ 速率不变，轨迹是圆', B.x + 16, B.y + B.h - 16, { size: 12, color: C.sub })
+    if (!s._compact) tagFit(ctx, '洛伦兹力 F ⊥ v：只改方向、不做功 ⇒ 速率不变，轨迹是圆', B.x + 16, B.y + B.h - 16, B.w - 32, { size: 12, color: C.sub })
   }
 
   /** ② v ∥ B：匀速直线（F = 0） */
@@ -422,7 +470,7 @@ export default function LorentzForceScene() {
     tag(ctx, 'v ∥ B', px - 48, y - 44, { size: 12.5, color: C.violet, weight: 'bold', align: 'center' })
 
     tag(ctx, 'F = 0', px + 22, y + 24, { size: 14, color: C.green, weight: 'bold' })
-    tag(ctx, 'v ∥ B 时不受洛伦兹力 ⇒ 匀速直线，不转弯', B.x + 16, B.y + B.h - 16, { size: 12, color: C.sub })
+    if (!s._compact) tagFit(ctx, 'v ∥ B 时不受洛伦兹力 ⇒ 匀速直线，不转弯', B.x + 16, B.y + B.h - 16, B.w - 32, { size: 12, color: C.sub })
   }
 
   /** ③ v 与 B 斜交：等距螺旋（课本画法：大圈、前后半圈实/虚分画） */
@@ -486,12 +534,13 @@ export default function LorentzForceScene() {
     tag(ctx, 'r', c1x + 10, cy - R / 2, { size: 12.5, color: C.green, weight: 'bold' })
 
     // 结论
-    tag(ctx, 'v∥ 匀速前进 + v⊥ 绕圆 ⇒ 一边转圈一边沿 B 走', B.x + 16, B.y + B.h - 46, { size: 12, color: C.ink })
-    tag(ctx, '等距螺旋：后半圈用虚线，相邻两峰间距就是螺距 d', B.x + 16, B.y + B.h - 16, { size: 12, color: C.sub })
+    if (!s._compact) tagFit(ctx, 'v∥ 匀速前进 + v⊥ 绕圆 ⇒ 一边转圈一边沿 B 走', B.x + 16, B.y + B.h - 46, B.w - 32, { size: 12, color: C.ink })
+    if (!s._compact) tagFit(ctx, '等距螺旋：后半圈用虚线，相邻两峰间距就是螺距 d', B.x + 16, B.y + B.h - 16, B.w - 32, { size: 12, color: C.sub })
   }
 
   /** 右侧三类运动卡片：点一下就在左边大图里播对应的动画 */
-  function drawCaseCard(ctx, K, idx, s) {
+  function drawCaseCard(ctx, K, idx, s, o = {}) {
+    const compact = !!o.compact
     const active = (s.mode || 0) === idx
     ctx.beginPath(); ctx.roundRect(K.x, K.y, K.w, K.h, 10)
     ctx.fillStyle = active ? '#FFFFFF' : '#FAFCFC'; ctx.fill()
@@ -499,6 +548,41 @@ export default function LorentzForceScene() {
 
     const title = ['① v ⊥ B：匀速圆周运动', '② v ∥ B：匀速直线运动', '③ v 与 B 斜交：等距螺旋'][idx]
     const tone = [C.green, C.blue, C.orange][idx]
+    const body = [
+      'F = qvB 始终指向圆心、不做功；半径 r = mv/(qB)，周期 T = 2πm/(qB)，与速度大小无关。',
+      'v 与 B 平行时不受洛伦兹力（F = 0），电子按原速度做匀速直线运动。',
+      '把 v 分成 v∥（不变）与 v⊥（绕圆），合成螺距 d = v∥·T 的等距螺旋：侧看是圆，正看是正弦。',
+    ][idx]
+
+    if (compact) {
+      // 手机紧凑卡：只有标题 + 状态 + 两行正文（小图省掉，点卡看左边大图）
+      setFont(ctx, 11.8, 'bold'); ctx.fillStyle = tone; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+      ctx.fillText(fitText(ctx, title, K.w - 86), K.x + 11, K.y + 7)
+      const chip = active ? '▶ 播放中' : '▶ 看动画'
+      setFont(ctx, 9.5, 'bold')
+      const cw = ctx.measureText(chip).width + 12
+      ctx.beginPath(); ctx.roundRect(K.x + K.w - cw - 9, K.y + 6, cw, 15, 7.5)
+      ctx.fillStyle = active ? tone : 'rgba(255,255,255,0.9)'; ctx.fill()
+      if (!active) { ctx.strokeStyle = '#D7E3E8'; ctx.lineWidth = 1; ctx.stroke() }
+      ctx.fillStyle = active ? '#fff' : C.faint; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(chip, K.x + K.w - cw / 2 - 9, K.y + 13.8)
+
+      setFont(ctx, 10.4); ctx.fillStyle = '#3B4A52'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+      const lines = wrapText(ctx, body, K.w - 22).slice(0, 2)
+      const ty0 = K.y + 24
+      const lh = Math.min(15, (K.h - 26) / 2)
+      lines.forEach((ln, i) => ctx.fillText(fitText(ctx, ln, K.w - 22), K.x + 11, ty0 + i * lh))
+      pushArea({
+        n: `case${idx}`, x: K.x, y: K.y, w: K.w, h: K.h,
+        onClick: () => {
+          s.mode = idx
+          s.phase = 0
+          say(['看圆周：F ⊥ v，轨迹是圆', '看直线：v ∥ B，F = 0', '看螺旋：v 拆成 v∥ 与 v⊥'][idx])
+        },
+      })
+      return
+    }
+
     setFont(ctx, 13, 'bold'); ctx.fillStyle = tone; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
     ctx.fillText(title, K.x + 16, K.y + 11)
 
@@ -519,11 +603,6 @@ export default function LorentzForceScene() {
     if (idx === 1) drawMiniLine(ctx, fig, s)
     if (idx === 2) drawMiniHelix(ctx, fig, s)
 
-    const body = [
-      'F = qvB 始终指向圆心、不做功；半径 r = mv/(qB)，周期 T = 2πm/(qB)，与速度大小无关。',
-      'v 与 B 平行时不受洛伦兹力（F = 0），电子按原速度做匀速直线运动。',
-      '把 v 分成 v∥（不变）与 v⊥（绕圆），合成螺距 d = v∥·T 的等距螺旋：侧看是圆，正看是正弦。',
-    ][idx]
     setFont(ctx, 11.8); ctx.fillStyle = '#3B4A52'; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
     let ty = fig.y + 12
     for (const ln of wrapText(ctx, body, tw)) { ctx.fillText(ln, tx, ty); ty += 17 }
@@ -629,30 +708,170 @@ export default function LorentzForceScene() {
 
   function pushArea(a) { canvasRef.current._clickAreas.push(a) }
 
-  function drawBtn(ctx, x, y, w, h, label, tone, onClick, name) {
+  function drawBtn(ctx, x, y, w, h, label, tone, onClick, name, size = 12) {
     const t = {
       primary: { bg: C.teal, bd: C.tealDark, fg: '#fff' },
       plain: { bg: '#F3F8F9', bd: '#D2E1E6', fg: '#205863' },
     }[tone] || { bg: '#fff', bd: '#ddd', fg: '#333' }
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 7)
     ctx.fillStyle = t.bg; ctx.fill(); ctx.strokeStyle = t.bd; ctx.lineWidth = 1; ctx.stroke()
-    setFont(ctx, 12, 'bold'); ctx.fillStyle = t.fg
+    setFont(ctx, size, 'bold'); ctx.fillStyle = t.fg
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    fitFont(ctx, label, w - 8, 12, 'bold')
+    fitFont(ctx, label, w - 8, size, 'bold')
     ctx.fillText(label, x + w / 2, y + h / 2 + 0.5)
     pushArea({ n: name || 'btn', x, y, w, h, onClick })
   }
 
-  function drawSlider(ctx, { x, y, w, ratio, onChange, name }) {
+  function drawSlider(ctx, { x, y, w, ratio, onChange, name, hitH = 28, knob = 7 }) {
     ctx.beginPath(); ctx.roundRect(x, y - 3, w, 6, 3); ctx.fillStyle = '#DCE4E8'; ctx.fill()
     ctx.beginPath(); ctx.roundRect(x, y - 3, Math.max(3, clamp(ratio, 0, 1) * w), 6, 3); ctx.fillStyle = C.teal; ctx.fill()
     const kx = x + clamp(ratio, 0, 1) * w
-    ctx.beginPath(); ctx.arc(kx, y, 7, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill()
+    ctx.beginPath(); ctx.arc(kx, y, knob, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill()
     ctx.strokeStyle = C.teal; ctx.lineWidth = 1.8; ctx.stroke()
-    pushArea({ n: name, x: x - 10, y: y - 14, w: w + 20, h: 28, drag: 'slider', setX: (mx) => onChange(clamp((mx - x) / w, 0, 1)) })
+    pushArea({ n: name, x: x - 10, y: y - hitH / 2, w: w + 20, h: hitH, drag: 'slider', setX: (mx) => onChange(clamp((mx - x) / w, 0, 1)) })
+  }
+
+  /** 四根滑块的参数表（桌面/手机共用） */
+  function sliderRows(s) {
+    return [
+      { name: 'diyUd', label: '偏转极电压 U_d', val: s.Ud, min: 0, max: UD_MAX, step: 10, fmt: (v) => `${Math.round(v)} V`, tone: C.orange,
+        set: (v) => { s.Ud = v }, hint: 'U_d ↑ ⇒ 板间 E ↑ ⇒ 电子偏得更多（类平抛）' },
+      { name: 'diyU', label: '加速极电压 U', val: s.U, min: 60, max: 250, step: 10, fmt: (v) => `${Math.round(v)} V`, tone: C.teal,
+        set: (v) => { s.U = v }, hint: 'U ↑ ⇒ v ↑ ⇒ 轨迹变大' },
+      { name: 'diyI', label: '励磁电流 I', val: s.I, min: 0, max: 2.5, step: 0.1, fmt: (v) => `${v.toFixed(2)} A`, tone: C.teal,
+        set: (v) => { s.I = v }, hint: 'I ↑ ⇒ B ↑ ⇒ 轨迹变小' },
+      { name: 'diyTh', label: '速度与 B 的夹角 θ', val: s.theta, min: 60, max: 90, step: 5, fmt: (v) => `${Math.round(v)}°`, tone: C.teal,
+        set: (v) => { s.theta = v }, hint: '90° 圆周 · 越小越扁长（螺距变长）' },
+    ]
+  }
+
+  /** 手机紧凑面板：电源 + 四滑块 + 两行方向键 + 压缩读数，全部塞进 ~215px 高 */
+  function drawDevicePanelCompact(ctx, A, s) {
+    const px = A.pal.x, pw = A.pal.w, py = A.pal.y, ph = A.pal.h
+    ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 10)
+    ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
+
+    const x = px + 10, w = pw - 20
+    let ky = py + 7
+    drawBtn(ctx, x, ky, w, 24, s.closed ? '⏻ 断开电源' : '⏻ 合上电源', s.closed ? 'plain' : 'primary', () => {
+      s.closed = !s.closed
+      if (!s.closed) s.warm = 0
+      say(s.closed ? '电源接通，预热后电子束射出' : '电源断开，束熄灭')
+      push()
+    }, 'diyPower', 11.5)
+    ky += 27
+
+    sliderRows(s).forEach((r) => {
+      setFont(ctx, 10.4, 'bold'); ctx.fillStyle = C.ink; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+      ctx.fillText(fitText(ctx, r.label, w - 58), x + 1, ky + 5)
+      setFont(ctx, 10.6, 'bold'); ctx.fillStyle = r.tone === C.orange ? C.orange : C.tealDark
+      ctx.textAlign = 'right'
+      ctx.fillText(r.fmt(r.val), x + w - 1, ky + 5); ctx.textAlign = 'left'
+      drawSlider(ctx, {
+        x: x + 6, y: ky + 17, w: w - 12, ratio: (r.val - r.min) / (r.max - r.min), name: r.name, hitH: 21, knob: 5.5,
+        onChange: (ratio) => {
+          const raw = r.min + ratio * (r.max - r.min)
+          const v = Math.round(raw / r.step) * r.step
+          r.set(clamp(+v.toFixed(4), r.min, r.max))
+          s.lastTouched = r.name
+          pushSoon()
+        },
+      })
+      ky += 26
+    })
+
+    // 极性一行 + 磁场方向一行（标签左置，按钮跟在后面）
+    const labW = 24
+    const setPol = (v) => {
+      if (s.pol === v) return
+      s.pol = v
+      say(v === 0 ? '偏转极断路：板间无电场' : v > 0 ? '上板为正：E 向下，电子向上偏' : '下板为正：E 向上，电子向下偏')
+      push()
+    }
+    setFont(ctx, 9.6); ctx.fillStyle = C.sub; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
+    ctx.fillText('极性', x + 1, ky + 10)
+    const b3 = (w - labW - 6) / 3
+    ;[
+      { v: 1, label: '上正 +', name: 'diyPolUp' },
+      { v: 0, label: '断路', name: 'diyPolOff' },
+      { v: -1, label: '下正 −', name: 'diyPolDown' },
+    ].forEach((o, i) => {
+      drawBtn(ctx, x + labW + i * (b3 + 3), ky, b3, 20, o.label, s.pol === o.v ? 'primary' : 'plain', () => setPol(o.v), o.name, 10)
+    })
+    ky += 22
+
+    const setDir = (d) => {
+      if (s.dir === d) return
+      s.dir = d
+      say(d === 'in' ? '顺时：B 向里，电子向上偏' : '逆时：B 向外，电子向下偏')
+      push()
+    }
+    setFont(ctx, 9.6); ctx.fillStyle = C.sub
+    ctx.fillText('磁场', x + 1, ky + 10)
+    const b2 = (w - labW - 6) / 2
+    drawBtn(ctx, x + labW, ky, b2, 20, '顺时 ⊗ 向里', s.dir === 'in' ? 'primary' : 'plain', () => setDir('in'), 'diyDirIn', 10)
+    drawBtn(ctx, x + labW + b2 + 4, ky, b2, 20, '逆时 ⊙ 向外', s.dir === 'out' ? 'primary' : 'plain', () => setDir('out'), 'diyDirOut', 10)
+    ky += 24
+
+    // 读数搬到 3D 区右上角的 DOM 卡（这里只补一行操作提示，读数不重复占地方）
+    const st = beamState(s)
+    const tip = st === 'off'
+      ? '合上电源 → 预热 2 s → 出束'
+      : st === 'warm' ? '灯丝预热中，束还没出来…'
+        : s.Ud > 0 && s.pol !== 0 ? '电子带负电：受力与 E 反向，极性一翻偏转上下互换'
+          : 'θ 调小成螺旋；I↑ 环变小；U↑ 环变大'
+    if (py + ph - 6 - ky >= 14) {
+      setFont(ctx, 9.2); ctx.fillStyle = C.faint; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+      ctx.fillText(fitText(ctx, tip, w - 4), x, ky + 2)
+    }
+  }
+
+  /** 紧凑态读数（画在 3D 区右上角 DOM 卡，口径与桌面读数卡一致） */
+  function readoutInfo(st, s) {
+    const m = measure(s)
+    const dsign = s.dir === 'in' ? '⊗ 向里' : '⊙ 向外'
+    const title = liveLabel(st, s.dir, s.pol)
+    if (!m.live) {
+      return {
+        title,
+        l1: st === 'warm' ? `预热 ${Math.round(Math.min(1, s.warm) * 100)}%` : st === 'still' ? '加速电压太低' : '',
+        l2: st === 'off' ? '合电源后阴极炽热，约 2 s 出束' : st === 'warm' ? '灯丝还没烧到发白，束出不来' : '把 U 调到 120 V 以上',
+        bad: false,
+      }
+    }
+    if (st === 'circle') {
+      return {
+        title,
+        l1: `r = ${m.rCm.toFixed(2)} cm　v = ${sci(m.v)} m/s`,
+        l2: `B = ${(m.B * 1000).toFixed(2)} mT ${dsign}　T = ${(m.T * 1e9).toFixed(1)} ns`,
+        bad: !m.fit,
+      }
+    }
+    if (st === 'helix') {
+      return {
+        title,
+        l1: `r = ${m.rCm.toFixed(2)} cm　h = ${m.hCm.toFixed(2)} cm`,
+        l2: `θ = ${Math.round(s.theta)}°　B = ${(m.B * 1000).toFixed(2)} mT ${dsign}`,
+        bad: m.hCm > TUBE_D,
+      }
+    }
+    if (st === 'line') {
+      return { title, l1: 'θ = 0°：v ∥ B ⇒ F = 0', l2: `v = ${sci(m.v)} m/s　B = ${(m.B * 1000).toFixed(2)} mT ${dsign}`, bad: false }
+    }
+    if (st === 'edeflect' || st === 'mixed') {
+      const pl = m.pl
+      return {
+        title,
+        l1: `E = ${Math.abs(pl.E).toFixed(1)} V/cm　B = ${(m.B * 1000).toFixed(2)} mT ${dsign}`,
+        l2: pl.hit !== 'none' ? 'y₁ 已超板间隙，电子撞到极板' : `y₁ = ${pl.y1Cm.toFixed(2)} cm　出板 θ = ${pl.thetaDeg.toFixed(1)}°`,
+        bad: pl.hit !== 'none',
+      }
+    }
+    return { title, l1: `v = ${sci(m.v)} m/s`, l2: '未加磁场、也没加偏转电压 → 直线', bad: false }
   }
 
   function drawDevicePanel(ctx, A, s) {
+    if (A.compact) { drawDevicePanelCompact(ctx, A, s); return }
     const x = A.pal.x, w = A.pal.w, y = A.pal.y, h = A.pal.h
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 10)
     ctx.fillStyle = C.card; ctx.fill(); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
@@ -823,7 +1042,7 @@ export default function LorentzForceScene() {
         ctx.beginPath(); ctx.roundRect(x + 22, ry + 42, (w - 44) * Math.min(1, s.warm), 6, 3); ctx.fillStyle = C.teal; ctx.fill()
       }
       const tip = st === 'off'
-        ? '合上电源后阴极致热，约 2 s 后电子束射出。'
+        ? '合上电源后阴极炽热，约 2 s 后电子束射出。'
         : st === 'warm' ? '灯丝预热中（实物要数分钟，此处 2 s）…' : '加速电压太低，电子没打出来。'
       setFont(ctx, 11.5); ctx.fillStyle = C.sub; ctx.textAlign = 'left'; ctx.textBaseline = 'top'
       wrapText(ctx, tip, w - 48).forEach((ln, i) => ctx.fillText(ln, x + 22, ry + 64 + i * 17))
@@ -951,8 +1170,9 @@ export default function LorentzForceScene() {
     if (s.toast && Date.now() < s.toast.until && s.tab === 2) { // Tab1 的点击反馈靠卡片高亮，不弹提示条
       setFont(ctx, 11.5, 'bold')
       const tw = Math.min(A.pal.w - 24, ctx.measureText(s.toast.text).width + 24)
-      const x = s.tab === 1 ? 20 + (W - 40) * 0.27 - tw / 2 : A.pal.x + A.pal.w / 2 - tw / 2
-      const y = s.tab === 1 ? H - 220 : A.pal.y + A.pal.h - 96
+      // 手机紧凑板：面板里没空地，提示条落到画布顶部那条空白带（3D 舞台上方，不压控件）
+      const x = A.compact ? (W - tw) / 2 : A.pal.x + A.pal.w / 2 - tw / 2
+      const y = A.compact ? 12 : A.pal.y + A.pal.h - 96
       ctx.beginPath(); ctx.roundRect(x, y, tw, 26, 13)
       ctx.fillStyle = 'rgba(24,40,48,0.92)'; ctx.fill()
       ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
@@ -990,6 +1210,8 @@ export default function LorentzForceScene() {
       cvs.height = cvs.clientHeight * devicePixelRatio
       R2.ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0)
       R2.W = cvs.clientWidth; R2.H = cvs.clientHeight
+      const L = layout(cvs.clientWidth, cvs.clientHeight)
+      setFrame((p) => (p.compact === L.compact && Math.abs(p.palW - L.palW) < 1 ? p : { compact: L.compact, palW: L.palW }))
     }
     resize(); cvs._R = R2
     let last = performance.now(), raf = 0
@@ -1059,6 +1281,8 @@ export default function LorentzForceScene() {
         phenomenon: '顺时针电流（顺时灯亮）→ B 垂直纸面向里，电子向上偏；扳到逆时偏转立即反向。θ=90° 轨迹是圆，θ 变小拉成等距螺旋。加偏转极电压则是另一种力：板间走类平抛，出板沿直线。',
         formula: '磁场：r = m·v⊥/(qB)，h = v∥·T，T = 2πm/(qB)（与 v 无关）；电场：E = U_d/d，a = eE/m，y₁ = ½at²',
         summary: '洛伦兹力永不做功：只把 v⊥ 扳成圆周；电场力做功、改变速率，轨迹是抛物线——同一台仪器换一路电源就能对照。',
+        anchor: frame.compact && S.current.tab === 2 ? 'bl' : 'br',
+        compact: frame.compact,
       }}
     >
       <canvas
@@ -1072,13 +1296,14 @@ export default function LorentzForceScene() {
       {S.current.tab === 2 && (
         <div style={{
           position: 'absolute', left: 10, top: 50, bottom: 14,
-          right: 'clamp(240px, calc(19% + 20px), 280px)',
+          right: frame.palW + 20,
           borderRadius: 12, overflow: 'hidden', background: '#101519',
           border: '1px solid #2b363d',
         }}>
           <Suspense fallback={<div style={{ color: '#8fa4b4', fontSize: 12, padding: 16 }}>3D 演示仪加载中…</div>}>
             <Lorentz3DView
               embed
+              compact={frame.compact}
               onClose={() => {}}
               onToggleDir={() => {
                 const s = S.current
@@ -1099,6 +1324,24 @@ export default function LorentzForceScene() {
               }}
             />
           </Suspense>
+          {frame.compact && (() => {
+            const st = beamState(snap)
+            const info = readoutInfo(st, snap)
+            return (
+              <div style={{
+                position: 'absolute', left: 8, top: 42, width: 228, zIndex: 3,
+                background: 'rgba(12,18,23,0.88)', border: '1px solid rgba(110,205,220,0.28)',
+                borderRadius: 10, padding: '6px 9px 7px', pointerEvents: 'none',
+                boxShadow: '0 6px 18px rgba(0,0,0,0.45)',
+              }}>
+                <div style={{ fontSize: 9.8, fontWeight: 800, color: '#6FD3C8', letterSpacing: 0.3 }}>{info.title}</div>
+                <div style={{ fontSize: 10.8, color: '#E6F3F7', marginTop: 3 }}>{info.l1}</div>
+                {info.l2 && (
+                  <div style={{ fontSize: 10.2, color: info.bad ? '#F0A35E' : '#A9C2CD', marginTop: 2 }}>{info.l2}</div>
+                )}
+              </div>
+            )
+          })()}
         </div>
       )}
     </SceneShell>
