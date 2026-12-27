@@ -252,6 +252,10 @@ export default function MeterConversionScene() {
   const dragRef = useRef(false)
   const dragInfo = useRef(null)
   const lastDrop = useRef(0)
+  /* 偏差滑块的指针起点：用来区分「横着调值」和「竖着滚面板时手指扫到它」 */
+  const epsPtr = useRef(null)
+  /* 右栏最近一次滚动的时间：滚动把手势吃掉时，滑块报上来的值一律不认 */
+  const lastScrollAt = useRef(0)
   const slotsKey = useRef('')
   const [dragUI, setDragUI] = useState(null)
   const lastKey = useRef('')
@@ -830,7 +834,10 @@ export default function MeterConversionScene() {
             {compact && <div style={styles.hintStrip}>{HINT_COMPACT}</div>}
           </div>
           <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? styles.sideCompact : null) }}>
-            <div style={styles.sideScroll}>
+            <div
+              style={{ ...styles.sideScroll, ...(compact ? styles.sideScrollCompact : null) }}
+              onScroll={() => { lastScrollAt.current = performance.now() }}
+            >
               <div style={styles.panelHead}>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ ...styles.panelTitle, fontSize: compact ? 14.5 : 16.4, whiteSpace: 'nowrap' }}>🔧 自己动手 · 1:1 校准台</div>
@@ -857,7 +864,9 @@ export default function MeterConversionScene() {
                     ...styles.palItem,
                     ...(compact ? styles.palItemCompact : null),
                     ...(inst[k] ? styles.palOn : null),
-                    touchAction: 'none',
+                    /* pan-y：手指竖着划照样能把右栏滚下去（手机横屏 316px 高装不下全部控件）；
+                       横向拖到台面装配不受影响，竖滑时浏览器接管滚动、pointercancel 自动取消拖拽 */
+                    touchAction: 'pan-y',
                     userSelect: 'none',
                     cursor: inst[k] ? 'pointer' : 'grab',
                     opacity: dragUI && dragUI.key === k ? 0.45 : 1,
@@ -910,8 +919,24 @@ export default function MeterConversionScene() {
                   max={12}
                   step={1}
                   value={epsNow}
-                  onChange={(e) => setEps(Number(e.target.value))}
-                  style={{ flex: 1, minWidth: 60 }}
+                  onPointerDown={(e) => { epsPtr.current = { x: e.clientX, y: e.clientY } }}
+                  onPointerMove={(e) => {
+                    const d = epsPtr.current
+                    if (!d) return
+                    d.dy = Math.abs(e.clientY - d.y)
+                    d.dx = Math.abs(e.clientX - d.x)
+                  }}
+                  onChange={(e) => {
+                    const d = epsPtr.current
+                    /* 只认「横着拖」：竖着滚右栏时手指按在滑块上、或扫过滑块，值都不准动 */
+                    if (!d || (d.dx || 0) < 6 || (d.dx || 0) <= (d.dy || 0)) return
+                    /* 右栏刚在滚（滚动抢走了手势），滑块报上来的值也是误触 */
+                    if (performance.now() - lastScrollAt.current < 420) return
+                    setEps(Number(e.target.value))
+                  }}
+                  onPointerUp={() => { epsPtr.current = null }}
+                  /* pan-y：竖着划滚面板时不要顺手把这个偏差值改掉 */
+                  style={{ flex: 1, minWidth: 60, touchAction: 'pan-y' }}
                 />
                 <b style={{ color: '#5C6BC0', whiteSpace: 'nowrap' }}>{epsNow > 0 ? '+' : ''}{epsNow}%</b>
               </div>
@@ -1132,6 +1157,8 @@ const styles = {
   sideCompact: { width: 330, flex: '0 0 330px' },
   sideStack: { width: '100%', flex: '1 1 auto', borderLeft: 'none', borderTop: '1px solid #E3EBE6' },
   sideScroll: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 12px 6px' },
+  /* 手机横屏：右下角浮着「↗ 全览」，最后一条提示要能滚到它上面 */
+  sideScrollCompact: { paddingBottom: 46 },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
   panelTitle: { fontSize: 16.5, fontWeight: 900, color: '#1B2A33', lineHeight: 1.25 },
   panelSub: { fontSize: 11, color: '#7A8B95', marginTop: 3 },
