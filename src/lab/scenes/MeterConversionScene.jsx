@@ -928,8 +928,12 @@ export default function MeterConversionScene() {
                   }}
                   onChange={(e) => {
                     const d = epsPtr.current
-                    /* 只认「横着拖」：竖着滚右栏时手指按在滑块上、或扫过滑块，值都不准动 */
-                    if (!d || (d.dx || 0) < 6 || (d.dx || 0) <= (d.dy || 0)) return
+                    /* 只认「沿着滑槽拖」：桌面/横屏是横向，强制横屏（整页旋转 90°）是设备纵向。
+                       竖着滚右栏时手指按在滑块上、或扫过滑块，值都不准动 */
+                    const rot = document.documentElement.classList.contains('force-landscape')
+                    const along = d ? (rot ? (d.dy || 0) : (d.dx || 0)) : 0
+                    const cross = d ? (rot ? (d.dx || 0) : (d.dy || 0)) : 0
+                    if (!d || along < 6 || along <= cross) return
                     /* 右栏刚在滚（滚动抢走了手势），滑块报上来的值也是误触 */
                     if (performance.now() - lastScrollAt.current < 420) return
                     setEps(Number(e.target.value))
@@ -1156,7 +1160,7 @@ const styles = {
   side2: { width: 340, flex: '0 0 340px', borderLeft: '1px solid #E3EBE6', background: '#FFFFFF', display: 'flex', flexDirection: 'column', minHeight: 0 },
   sideCompact: { width: 330, flex: '0 0 330px' },
   sideStack: { width: '100%', flex: '1 1 auto', borderLeft: 'none', borderTop: '1px solid #E3EBE6' },
-  sideScroll: { flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 12px 6px' },
+  sideScroll: { flex: 1, minHeight: 0, overflowY: 'auto', overflowX: 'hidden', padding: '10px 12px 6px' },
   /* 手机横屏：右下角浮着「↗ 全览」，最后一条提示要能滚到它上面 */
   sideScrollCompact: { paddingBottom: 46 },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
