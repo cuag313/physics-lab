@@ -70,7 +70,7 @@ function isoBox(ctx, x, y, w, h, d, o = {}) {
 
 /** 磁极板：一块长方体的磁极面（N 红 / S 蓝） */
 function magnetPlate(ctx, cx, cy, w, h, d, o = {}) {
-  const { pole = 'N', alpha = 1, labelSize = 0 } = o
+  const { pole = 'N', alpha = 1, labelSize = 0, noLabel = false } = o
   const col = pole === 'N' ? C.red : C.blue
   const dk = pole === 'N' ? C.redD : C.blueD
   ctx.save()
@@ -84,8 +84,10 @@ function magnetPlate(ctx, cx, cy, w, h, d, o = {}) {
     stroke: hexA(dk, 0.9), lw: 1.3,
   })
   const fs = labelSize || Math.min(26, h * 0.30)
-  txt(ctx, pole, x + w / 2, y + h * 0.46, '#FFFFFF', fs, 'bold', 'center')
-  txt(ctx, pole === 'N' ? 'N 极（远）' : 'S 极（近）', x + w / 2, y + h + 13, hexA(dk, 0.8), 10.5, 'bold', 'center')
+  if (!noLabel) {
+    txt(ctx, pole, x + w / 2, y + h * 0.46, '#FFFFFF', fs, 'bold', 'center')
+    txt(ctx, pole === 'N' ? 'N 极（远）' : 'S 极（近）', x + w / 2, y + h + 13, hexA(dk, 0.8), 10.5, 'bold', 'center')
+  }
   ctx.restore()
 }
 
@@ -94,13 +96,15 @@ function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`
 }
 
-/** 霍尔电压的自动单位 */
+/** 霍尔电压的自动单位（带符号：空穴导电时 U_H 反号） */
 function fmtU(v) {
-  if (!(v > 1e-12)) return { v: '0', u: 'V' }
-  if (v >= 1) return { v: v.toFixed(2), u: 'V' }
-  if (v >= 1e-3) return { v: (v * 1e3).toFixed(v * 1e3 >= 99.5 ? 0 : 1), u: 'mV' }
-  if (v >= 1e-6) return { v: (v * 1e6).toFixed(2), u: 'μV' }
-  return { v: (v * 1e9).toFixed(1), u: 'nV' }
+  const a = Math.abs(v)
+  const sg = v < -1e-12 ? '−' : ''
+  if (!(a > 1e-12)) return { v: '0', u: 'V' }
+  if (a >= 1) return { v: sg + a.toFixed(2), u: 'V' }
+  if (a >= 1e-3) return { v: sg + (a * 1e3).toFixed(a * 1e3 >= 99.5 ? 0 : 1), u: 'mV' }
+  if (a >= 1e-6) return { v: sg + (a * 1e6).toFixed(2), u: 'μV' }
+  return { v: sg + (a * 1e9).toFixed(1), u: 'nV' }
 }
 
 /** 漂移速度 */
@@ -129,7 +133,10 @@ function calcHall(s) {
   const b = s.b * 1e-3
   const UH = (s.I * s.B) / (n * QE * d)
   const v = s.I / (n * QE * b * d)
-  return { UH, v, RH: 1 / (n * QE), n, d, b, mat }
+  /* 极性：电子导电时下表面积负、上表面为正（U_H = φ上 − φ下 > 0）；
+     换成空穴导电，偏转方向不变但堆积电荷符号相反 → U_H 反号 */
+  const sign = s.carrier === 'h' ? -1 : 1
+  return { UH, UHs: UH * sign, sign, v, RH: 1 / (n * QE), n, d, b, mat }
 }
 
 /** 电压表自动量程：300 mV / 3 V / 30 V（覆盖 I、B、d 全部可调范围，最坏 3.75 V） */
@@ -282,7 +289,7 @@ export default function HallEffectScene() {
         scroll: s.cardScroll,
         tip: (c, lx, ly) => {
           const rr2 = calcHall(s)
-          const fu = fmtU(rr2.UH)
+          const fu = fmtU(rr2.UHs)
           txt(c, `U_H = IB/(nqd) = ${fu.v} ${fu.u}`, lx, ly, '#8A6A46', 11)
         },
       })
@@ -342,7 +349,7 @@ export default function HallEffectScene() {
         const c = calcHall(S.current)
         return {
           tab: S.current.tab, step: S.current.step,
-          UH: c.UH, v: c.v, RH: c.RH, n: c.n,
+          UH: c.UHs, v: c.v, RH: c.RH, n: c.n,
           I: S.current.I, B: S.current.B, d: S.current.d, mat: S.current.mat,
           carrier: S.current.carrier, uShow: S.current.uShow,
           range: meterMax(c.UH),
@@ -450,7 +457,7 @@ export default function HallEffectScene() {
       const yTop = yT + 20, yBot = yB - 18
       if (isE) arrow(ctx, eX, yTop, eX, yBot, C.green, 1.9, 7)
       else arrow(ctx, eX, yBot, eX, yTop, C.green, 1.9, 7)
-      txt(ctx, 'E', eX + 12, (yTop + yBot) / 2 + 4, C.green, 12, 'bold')
+      txt(ctx, 'E', eX + 13, yTop + 12, C.green, 12, 'bold')
     }
   }
 
@@ -460,9 +467,11 @@ export default function HallEffectScene() {
     const bw = A.stage.w - 16, bh = A.stage.h - 16
     softCard(ctx, bx, by, bw, bh, { r: 14 })
     const c = calcHall(s)
-    const fu = fmtU(c.UH)
+    const fu = fmtU(c.UHs)
     const isE = s.carrier === 'e'
     const col = isE ? C.blue : C.red
+    /* 偏转幅度随 I·B 变化（相对默认 I=2 A、B=0.6 T 归一，夹在 0.28~1） */
+    const bendF1 = Math.max(0.28, Math.min(1, 0.34 + 0.52 * Math.min(1.5, (s.I * s.B) / 1.2)))
 
     /* 顶部读数 */
     const gap = 12, cells = 5
@@ -475,11 +484,14 @@ export default function HallEffectScene() {
     readout(ctx, rx(3), ry, cw, 66, { title: '厚度 d', value: s.d.toFixed(1), unit: 'mm', color: C.ink })
     readout(ctx, rx(4), ry, cw, 66, { title: '载流子浓度 n', value: fmtN(c.n), unit: 'm⁻³', color: C.sub })
 
-    /* 主图几何：薄片居中偏左，右侧留给电压卡 */
+    /* 主图几何：薄片居中偏左，右侧留给电压卡。宽 b 与厚 d 按滑块值等比缩放
+       （b: 2~8 mm → 0.55~1.0；d: 0.2~2 mm → 0.32~1.35），调参数时块的胖瘦跟着变 */
     const cyc = by + Math.min(bh * 0.50, 300)
     const Wb = Math.min(bw * 0.46, 460)
-    const Hb = Math.round(Wb * 0.32)
-    const Db = Math.round(Wb * 0.13)
+    const kHb = 0.55 + 0.45 * Math.min(1, Math.max(0, (s.b - 2) / 6))
+    const kDb = 0.32 + (1.03 * Math.min(1, Math.max(0, (s.d - 0.2) / 1.8)))
+    const Hb = Math.round(Wb * 0.32 * kHb)
+    const Db = Math.round(Wb * 0.13 * kDb)
     const x0 = bx + bw * 0.30 - Wb / 2
     const yT = cyc - Hb / 2, yB = yT + Hb
     const yC = yT + Hb / 2
@@ -490,7 +502,7 @@ export default function HallEffectScene() {
     isoBox(ctx, x0, yT, Wb, Hb, Db, {
       front: '#E4F0FA', top: '#EFF7FD', side: '#C8DCEB', stroke: '#6E97B8', lw: 1.7,
     })
-    drawFieldInside(ctx, { x0, yT, yB, xR, Hb, isE, col, bendF: 1, rows: 4, dotR: 4, magGap: 70, magGapY: 44 }, s)
+    drawFieldInside(ctx, { x0, yT, yB, xR, Hb, isE, col, bendF: bendF1, rows: 4, dotR: 4, magGap: 70, magGapY: 44 }, s)
 
     /* 尺寸与方向说明：贴在读数卡下方的空白带上，绝不压薄片顶边 */
     txt(ctx, 'B 垂直纸面指向读者（沿 −z 出纸面）', x0, yT - 66, '#7A54A8', 12, 'bold')
@@ -576,9 +588,10 @@ export default function HallEffectScene() {
     const bw = A.stage.w - 8, bh = A.stage.h - 8
     softCard(ctx, bx, by, bw, bh, { r: 12 })
     const c = calcHall(s)
-    const fu = fmtU(c.UH)
+    const fu = fmtU(c.UHs)
     const isE = s.carrier === 'e'
     const col = isE ? C.blue : C.red
+    const bendF1 = Math.max(0.28, Math.min(1, 0.34 + 0.52 * Math.min(1.5, (s.I * s.B) / 1.2)))
 
     /* 顶部四读数（左端让出画布外的「📖 知识」按钮 58 px） */
     const gap = 8
@@ -594,15 +607,15 @@ export default function HallEffectScene() {
     const bandY = by + bh - 42
     const geoBot = bandY - 6
     const midY = (ry + rh + geoBot) / 2
-    const Hb = Math.max(56, Math.min(geoBot - (ry + rh) - 22, 96))
+    const Hb = Math.max(52, Math.min(geoBot - (ry + rh) - 22, 96) * (0.82 + 0.18 * Math.min(1, Math.max(0, (s.b - 2) / 6))))
     const Wb = Math.round(Hb / 0.32)
-    const Db = Math.round(Wb * 0.11)
+    const Db = Math.round(Wb * 0.11 * (0.42 + 0.95 * Math.min(1, Math.max(0, (s.d - 0.2) / 1.8))))
     const x0 = bx + 8
     const yT = midY - Hb / 2, yB = yT + Hb, xR = x0 + Wb
     isoBox(ctx, x0, yT, Wb, Hb, Db, {
       front: '#E4F0FA', top: '#EFF7FD', side: '#C8DCEB', stroke: '#6E97B8', lw: 1.5,
     })
-    drawFieldInside(ctx, { x0, yT, yB, xR, Hb, isE, col, bendF: 1, rows: 2, dotR: 3.4, magGap: 46, magGapY: 30 }, s)
+    drawFieldInside(ctx, { x0, yT, yB, xR, Hb, isE, col, bendF: bendF1, rows: 2, dotR: 3.4, magGap: 46, magGapY: 30 }, s)
 
     /* 电流方向：薄片底沿之下（避开薄片顶面与读数卡之间的窄带） */
     arrow(ctx, x0 + 4, yB + 16, x0 + 58, yB + 16, C.amber, 2.2, 7)
@@ -685,7 +698,7 @@ export default function HallEffectScene() {
 
     const nx = x + wl + 28
     const nw = x + w - nx - 8
-    const fu = fmtU(c.UH)
+    const fu = fmtU(c.UHs)
     const e10 = Math.floor(Math.log10(c.RH))
     const m10 = c.RH / 10 ** e10
     txt(ctx, '数值代入（当前参数）', nx, y + 26, C.sub, 11, 'bold')
@@ -715,7 +728,7 @@ export default function HallEffectScene() {
     const col = isE ? C.blue : C.red
     const c = calcHall(s)
     const maxU = meterMax(c.UH)
-    const fu = fmtU(Math.abs(s.uShow))
+    const fu = fmtU(Math.abs(s.uShow) * c.sign)
     const bShow = s.step > 0 ? s.B : 0    // 步骤①还没有磁场
     const pad = compact ? 10 : 16
 
@@ -759,26 +772,37 @@ export default function HallEffectScene() {
       h: by + bh - subH - rTop - (compact ? 4 : 8),
     }
 
-    /* ④ 导体薄片：高度按装置区钳位，绝不压到读数条或字幕条 */
-    const Hp = Math.round(Math.min(R.h * 0.56, compact ? 150 : 260))
+    /* ④ 导体薄片：高度按装置区钳位（宽 b 只做温和缩放，避免挤出装置区），
+          厚度 d 按滑块值明显变化 —— 调 d 时块的厚薄看得见 */
+    const kHb2 = 0.86 + 0.14 * Math.min(1, Math.max(0, (s.b - 2) / 6))
+    const kDp = 0.40 + 0.92 * Math.min(1, Math.max(0, (s.d - 0.2) / 1.8))
+    const Hp = Math.round(Math.min(R.h * 0.56, compact ? 150 : 260) * kHb2)
     const Wp = Math.round(Hp / 0.58)
-    const Dp = Math.round(Wp * 0.12)
+    const Dp = Math.round(Wp * 0.12 * kDp)
     const pcx = R.x + R.w * 0.32
     const pcy = R.y + R.h * (compact ? 0.40 : 0.48)
     const x0 = pcx - Wp / 2, yT = pcy - Hp / 2, yB = yT + Hp, xR = x0 + Wp
 
     /* ⑤ 磁极：沿 z 轴（+z 右上 / −z 左下）按薄片尺寸比例偏移，
           两块都比薄片小、只露出对角 —— 前后夹住薄片，且都不飞出装置区 */
-    const nw = Math.round(Wp * 0.42)
-    const nh = Math.round(Hp * 0.34)
-    const zoN = Math.round(Wp * 0.5)
-    const zoS = Math.round(Wp * 0.5)
+    const nw = Math.round(Wp * 0.36)
+    const nh = Math.round(Hp * 0.30)
+    /* 电压表（桌面实盘表 / 紧凑数字表卡）的位置先算出来：N 极的露出角不能压到它 */
+    const mScale = Math.max(0.85, Math.min(1.25, R.h / 300))
+    const mvx = R.x + R.w * 0.78
+    const meterLeft = compact ? Math.min(xR + 118, R.x + R.w - 118) : mvx - 46 * mScale
+    /* N 极在薄片后面：偏移要大于薄片半宽才能从右上角露出（否则整块被遮、看不到磁场来源），
+       但右侧到电压表只剩一条窄带，所以横向偏移的上限由表的位置反推 */
+    const dxNmax = meterLeft - 12 - (Wp * 0.5 + nw * 0.5)
+    const dxN = Math.round(Math.max(Wp * 0.26, Math.min(Wp * 0.60, dxNmax)))
+    const dyN = Math.round(-Hp * 0.46)
+    const dxS = Math.round(Wp * 0.42), dyS = Math.round(Hp * 0.34)
     const drawMagnets = s.step > 0
 
     /* ⑥ N 极（远，在薄片之后画 → 被薄片遮挡） */
     if (drawMagnets) {
-      magnetPlate(ctx, pcx + KX * zoN, pcy + KY * zoN, nw, nh, Math.round(nw * 0.20), {
-        pole: 'N', labelSize: compact ? 13 : 20,
+      magnetPlate(ctx, pcx + dxN, pcy + dyN, nw, nh, Math.round(nw * 0.20), {
+        pole: 'N', labelSize: compact ? 13 : 20, noLabel: true,
       })
     }
 
@@ -798,7 +822,7 @@ export default function HallEffectScene() {
     isoBox(ctx, x0, yT, Wp, Hp, Dp, {
       front: 'rgba(228,240,250,0.97)', top: '#EFF7FD', side: '#C8DCEB', stroke: '#5E8CB0', lw: 1.8,
     })
-    if (!compact) txt(ctx, '导体薄片', x0 + 4, yB + 18, C.sub, 10.5, 'bold')
+    /* ⑧ 薄片本体（标签省略：图面与字幕已说明，避免与磁极名、回线抢位置） */
 
     /* ⑨ 磁场 ⊙ + 载流子 + 电荷 + 竖直电场 */
     drawFieldInside(ctx, {
@@ -808,11 +832,18 @@ export default function HallEffectScene() {
 
     /* ⑩ S 极（近，画在薄片之后 → 遮住薄片左下角，前后关系正确） */
     if (drawMagnets) {
-      magnetPlate(ctx, pcx - KX * zoS, pcy - KY * zoS, nw, nh, Math.round(nw * 0.20), {
+      magnetPlate(ctx, pcx - dxS, pcy + dyS, nw, nh, Math.round(nw * 0.20), {
         pole: 'S', alpha: 0.95, labelSize: compact ? 13 : 20,
       })
-      const p1 = [pcx + KX * zoN * 0.7, pcy + KY * zoN * 0.7]
-      const p2 = [pcx - KX * zoS * 0.7, pcy - KY * zoS * 0.7]
+      /* N 极被薄片遮住大半个身子，字形会被裁：标注另画。
+        桌面放磁极正上方（白底可读）；紧凑上方只有一条窄缝，改放右侧窄带里写单字母 */
+      if (compact) {
+        txt(ctx, 'N', pcx + dxN + nw * 0.5 + 7, pcy + dyN + 4, C.redD, 11, 'bold')
+      } else {
+        txt(ctx, 'N 极（远）', pcx + dxN, pcy + dyN - nh * 0.86 - 8, C.redD, 10.5, 'bold', 'center')
+      }
+      const p1 = [pcx + dxN * 0.72, pcy + dyN * 0.72]
+      const p2 = [pcx - dxS * 0.72, pcy + dyS * 0.72]
       poly(ctx, [p1, p2], 'rgba(150,108,190,0.34)', 1.2, false, [5, 5])
       const ang = Math.atan2(p2[1] - p1[1], p2[0] - p1[0])
       const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2
@@ -834,13 +865,12 @@ export default function HallEffectScene() {
       ctx.strokeStyle = '#0F171C'; ctx.lineWidth = 1.2; ctx.stroke()
       txt(ctx, '霍尔电压表', cardX + cardW / 2, cardY + 13, '#8FA6B2', 9.5, 'bold', 'center')
       txt(ctx, `${fu.v} ${fu.u}`, cardX + cardW / 2, cardY + 33, '#7BE3A6', 16, 'bold', 'center')
-      txt(ctx, `量程 ${fmtRange(maxU)}`, cardX + cardW / 2, cardY + 45, '#6E8895', 9, '', 'center')
+      txt(ctx, `量程 ${fmtRange(maxU)}　${isE ? '上 +' : '上 −'}`, cardX + cardW / 2, cardY + 45, '#6E8895', 9, '', 'center')
     } else {
-      const mScale = Math.max(0.85, Math.min(1.25, R.h / 300))
-      const mvx = R.x + R.w * 0.78
       const mvy = R.y + R.h * 0.26
       drawRealMeter(ctx, mvx, mvy, { kind: 'V', value: Math.min(maxU, Math.abs(s.uShow)), max: maxU, scale: mScale })
-      txt(ctx, `电压表（量程 ${fmtRange(maxU)}）`, mvx, mvy + 20 * mScale + 24, C.sub, 11, 'bold', 'center')
+      /* 表盘本身只有正向量程：换空穴后指针靠对调表笔才正偏，极性写在表签里 */
+      txt(ctx, `电压表 ${fmtRange(maxU)}　${isE ? '上 + ／ 下 −' : '上 − ／ 下 +'}`, mvx, mvy + 20 * mScale + 24, C.sub, 10.5, 'bold', 'center')
       const lPostX = mvx - 27 * mScale, rPostX = mvx + 27 * mScale
       const postY = mvy + 20 * mScale
       const t1x = pcx + Wp * 0.1
@@ -894,7 +924,7 @@ export default function HallEffectScene() {
 
   /* ═══════════ 渲染 ═══════════ */
   const cNow = calcHall(S.current)
-  const fuNow = fmtU(cNow.UH)
+  const fuNow = fmtU(cNow.UHs)
 
   return (
     <SceneShell
