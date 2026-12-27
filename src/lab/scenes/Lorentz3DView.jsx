@@ -957,8 +957,13 @@ function beamPoints(st) {
   const r = Math.max(0.8, Math.min(rCm, 60))
   const hh = Number.isFinite(hCm) ? hCm : 0
   const cy = y0 - sz * r
-  const steps = 720
-  const turns = kind === 'helix' ? 1.8 : 1.0
+  // 螺旋要绕到出泡为止：z 向每弧度推进 hh/2π，走满 ~0.92 个泡半径就是应绕的圈数。
+  // （原来写死 1.8 圈，轨迹会在半空凭空断掉，看着像两个一大一小悬空的圈）
+  const zPerRad = Math.abs(hh) / (Math.PI * 2)
+  const turns = kind === 'helix'
+    ? Math.min(5, Math.max(1.6, (G.bubbleR * 1.02) / Math.max(0.15, zPerRad) / (Math.PI * 2)))
+    : 1.0
+  const steps = kind === 'helix' ? 1080 : 480
   let started = false
   let escaped = false
   let wall = null
