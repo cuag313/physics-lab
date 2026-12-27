@@ -50,7 +50,11 @@ describe('lorentz：偏转极板（电场偏转）', () => {
   it('电压过高 / 加速电压过低 → 打在偏转板上', () => {
     expect(plateDeflect(60, 300, 1).hit).toBe('up')
     expect(plateDeflect(60, 300, -1).hit).toBe('down')
-    expect(plateDeflect(200, 300, 1).hit).toBe('none') // 200 V 时 1.05 cm，仍在 1.5 cm 间隙内
+    // 板距 d = 2.2 cm（板隙 1.1 cm）：常用档 U_d = 190 V 时不撞板，
+    // 0.91 cm 占板隙 83%——肉眼能看出类平抛；U_d = 300 V 时 1.43 cm 会打板
+    expect(plateDeflect(200, 190, 1).hit).toBe('none')
+    expect(plateDeflect(200, 190, 1).y1Cm).toBeGreaterThan(0.85)
+    expect(plateDeflect(200, 300, 1).hit).toBe('up')
   })
 
   it('数值积分与解析式一致（纯电场，出板位移差 < 3%）', () => {

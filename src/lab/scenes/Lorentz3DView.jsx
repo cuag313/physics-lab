@@ -859,14 +859,37 @@ function DeflectPlates({ pol, sel, onPick, onFocus }) {
 }
 
 /* ── 电子束：无场直线；θ⊥ 圆周；斜射螺旋；B 反向则绕行反向 ── */
+// 轨迹允许活动的球域：泡内壁往里 0.6 cm
+const GLASS_IN = (G.bubbleR - 0.6) ** 2
+
+/**
+ * 轨迹穿出泡壁那一刻的壁上交点（二分到球面）。
+ * a 必须在内、b 必须在外，返回交点与球面法线，用来在壁上贴亮点。
+ */
+function wallCross(a, b) {
+  const f = (x, y, z) => x * x + (y - G.bubbleY) ** 2 + z * z
+  let lo = 0
+  let hi = 1
+  for (let i = 0; i < 26; i += 1) {
+    const m = (lo + hi) / 2
+    if (f(a.x + (b.x - a.x) * m, a.y + (b.y - a.y) * m, a.z + (b.z - a.z) * m) <= GLASS_IN) lo = m
+    else hi = m
+  }
+  const x = a.x + (b.x - a.x) * lo
+  const y = a.y + (b.y - a.y) * lo
+  const z = a.z + (b.z - a.z) * lo
+  const n = new THREE.Vector3(x, y - G.bubbleY, z).normalize()
+  return { p: new THREE.Vector3(x, y, z), n }
+}
+
 function beamPoints(st) {
   const y0 = G.gunY
   const x0 = G.gunX
   const pts = []
   const sz = st.dir === 'out' ? 1 : -1 // B 沿 +z（向外）还是 −z（向里）
   const on = !!st.closed && (st.warm ?? 1) >= 1 && st.U >= 60
-  if (!on) return { pts, escaped: false, hit: 'none' }
-  const lim = (G.bubbleR - 0.6) ** 2
+  if (!on) return { pts, escaped: false, hit: 'none', wall: null }
+  const lim = GLASS_IN
   const inside = (x, y, z) => x * x + (y - G.bubbleY) ** 2 + z * z <= lim
 
   const th = st.theta ?? 90
@@ -887,30 +910,47 @@ function beamPoints(st) {
       zone: { x0: PLATE.xLeft, x1: PLATE.xRight, halfGap: PLATE.halfGap },
       stop: (p) => !inside(p.x, p.y, p.z),
     })
-    return { pts: raw.map((p) => new THREE.Vector3(p.x, p.y, p.z)), escaped: hit === 'wall', hit }
+    // 撞泡壁：把末点挪到球面上，亮点才贴得住壁
+    const wall = hit === 'wall' && raw.length > 1 ? wallCross(raw[raw.length - 2], raw[raw.length - 1]) : null
+    if (wall) raw[raw.length - 1] = { x: wall.p.x, y: wall.p.y, z: wall.p.z }
+    return { pts: raw.map((p) => new THREE.Vector3(p.x, p.y, p.z)), escaped: hit === 'wall', hit, wall }
   }
 
-  // ② 没加励磁：枪口方向一条直线
+  // ② 没加励磁：枪口方向一条直线（打到对面泡壁就是亮点）
   if (!(st.I > 0.05)) {
+    let prev = null
+    let wall = null
     for (let x = x0; x > -G.bubbleR; x -= 0.4) {
-      if (!inside(x, y0, 0)) break
+      if (!inside(x, y0, 0)) {
+        wall = prev ? wallCross(prev, { x, y: y0, z: 0 }) : null
+        if (wall) pts.push(wall.p)
+        return { pts, escaped: true, hit: 'wall', wall }
+      }
+      prev = { x, y: y0, z: 0 }
       pts.push(new THREE.Vector3(x, y0, 0))
     }
-    return { pts, escaped: true, hit: 'wall' }
+    return { pts, escaped: false, hit: 'none', wall: null }
   }
 
   const { rCm, hCm, kind } = beamPhysicsT(st.U, st.I, th)
 
   // ③ θ ≈ 0：速度与 B 平行，沿轴走直线（会打在泡壁上）
   if (kind === 'line') {
+    let prev = null
+    let wall = null
     for (let d = 0; d < G.bubbleR; d += 0.4) {
       const x = x0
       const y = y0
       const z = sz * d
-      if (!inside(x, y, z)) break
+      if (!inside(x, y, z)) {
+        wall = prev ? wallCross(prev, { x, y, z }) : null
+        if (wall) pts.push(wall.p)
+        return { pts, escaped: true, hit: 'wall', wall }
+      }
+      prev = { x, y, z }
       pts.push(new THREE.Vector3(x, y, z))
     }
-    return { pts, escaped: true, hit: 'wall' }
+    return { pts, escaped: false, hit: 'none', wall: null }
   }
 
   // ④ 圆周 / 螺旋：圆心在入射点 n 方向（n = (0, −sz, 0)），沿 B 匀速平移
@@ -921,23 +961,31 @@ function beamPoints(st) {
   const turns = kind === 'helix' ? 1.8 : 1.0
   let started = false
   let escaped = false
+  let wall = null
+  let prev = null
   for (let i = 0; i <= steps; i += 1) {
     const phi = (i / steps) * Math.PI * 2 * turns
     const x = x0 - r * Math.sin(phi)
     const y = cy + r * sz * Math.cos(phi)
     const z = sz * (hh / (2 * Math.PI)) * phi
     if (!inside(x, y, z)) {
-      if (started) { escaped = true; break }
-      continue
+      if (!started) continue
+      // r 超出泡能容纳的整圆半径时轨迹会在壁上截断——记下壁上交点
+      wall = prev ? wallCross(prev, { x, y, z }) : null
+      if (wall) pts.push(wall.p)
+      escaped = true
+      break
     }
     started = true
+    prev = { x, y, z }
     pts.push(new THREE.Vector3(x, y, z))
   }
-  return { pts, escaped, hit: escaped ? 'wall' : 'none' }
+  return { pts, escaped, hit: escaped ? 'wall' : 'none', wall }
 }
 
 function Beam({ st }) {
   const dotRef = useRef(null)
+  const spotRef = useRef(null)
   const { U, I, closed, warm, theta, dir, Ud, pol } = st
   const path = useMemo(() => beamPoints({ U, I, closed, warm, theta, dir, Ud, pol }), [U, I, closed, warm, theta, dir, Ud, pol])
   const pts = path.pts
@@ -948,6 +996,12 @@ function Beam({ st }) {
   const haloGeo = useMemo(() => (curve ? new THREE.TubeGeometry(curve, 100, thin ? 0.8 : 1.5, 18, false) : null), [curve, thin])
   const soft = useMemo(softAlphaTex, [])
   const end = pts.length ? pts[pts.length - 1] : null
+  const wall = path.wall || null
+  // 亮点要贴在泡壁上：把 +z 的圆/环转到球面法线方向
+  const wallQuat = useMemo(
+    () => (wall ? new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), wall.n) : null),
+    [wall],
+  )
   const plateHit = path.hit === 'up' || path.hit === 'down'
 
   useEffect(() => () => {
@@ -962,6 +1016,7 @@ function Beam({ st }) {
     if (!curve) { dot.visible = false; return }
     dot.visible = true
     dot.position.copy(curve.getPointAt((state.clock.elapsedTime * 0.3) % 1))
+    if (spotRef.current) spotRef.current.scale.setScalar(1 + 0.16 * Math.sin(state.clock.elapsedTime * 3.2))
   })
 
   if (!curve || !end) return null
@@ -982,11 +1037,26 @@ function Beam({ st }) {
         <sphereGeometry args={[0.36, 12, 10]} />
         <meshBasicMaterial color="#ffffff" toneMapped={false} />
       </mesh>
-      {path.escaped && (
-        <mesh position={end} renderOrder={5}>
-          <sphereGeometry args={[0.62, 16, 12]} />
-          <meshBasicMaterial color="#7FEAFF" transparent opacity={0.45} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
-        </mesh>
+      {/* 打在泡壁上：白核 + 青辉 + 一圈贴壁亮环（呼吸），对应实物「电子束在玻璃壁上留一个亮点」 */}
+      {(wall || path.escaped) && (
+        <group position={wall ? wall.p : end}>
+          {wall && (
+            <mesh renderOrder={6} quaternion={wallQuat}>
+              <circleGeometry args={[0.5, 24]} />
+              <meshBasicMaterial color="#FFFFFF" side={THREE.DoubleSide} toneMapped={false} />
+            </mesh>
+          )}
+          <mesh ref={spotRef} renderOrder={6}>
+            <sphereGeometry args={[0.92, 18, 14]} />
+            <meshBasicMaterial color="#9BF0FF" transparent opacity={0.5} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </mesh>
+          {wall && (
+            <mesh renderOrder={5} quaternion={wallQuat}>
+              <ringGeometry args={[0.88, 1.26, 40]} />
+              <meshBasicMaterial color="#D8FAFF" transparent opacity={0.85} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            </mesh>
+          )}
+        </group>
       )}
       {plateHit && (
         <mesh position={end} renderOrder={6}>
