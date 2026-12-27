@@ -27,6 +27,32 @@ const C = {
 
 function setFont(ctx, size, weight = '') { ctx.font = `${weight ? weight + ' ' : ''}${size}px ${FONT}` }
 
+/* 白底条文字：用于磁场 ✕ 密集的紧凑版，先铺不透明白条再写字，压记号也读得清 */
+function plateText(ctx, txt, tx, ty, { color = '#2A6C96', size = 13, weight = 'bold', align = 'left', base = 'top' } = {}) {
+  setFont(ctx, size, weight)
+  ctx.textAlign = align; ctx.textBaseline = base
+  const tw = ctx.measureText(txt).width
+  const th = size * 1.32
+  const bx = align === 'center' ? tx - tw / 2 : align === 'right' ? tx - tw : tx
+  const by = base === 'middle' ? ty - th / 2 : base === 'bottom' ? ty - th : ty - 1
+  ctx.beginPath(); ctx.roundRect(bx - 5, by, tw + 10, th, 5)
+  ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill()
+  ctx.fillStyle = color
+  ctx.fillText(txt, tx, ty)
+}
+
+/* 手机端底部单行提示：先铺一层白底条再写字，避免被导线/磁场符号穿过去看不清 */
+function tipLine(ctx, text, cx, cy) {
+  setFont(ctx, 11.5)
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+  const tw = ctx.measureText(text).width
+  ctx.beginPath(); ctx.roundRect(cx - tw / 2 - 9, cy - 10, tw + 18, 20, 6)
+  ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fill()
+  ctx.strokeStyle = 'rgba(120,135,144,0.35)'; ctx.lineWidth = 1; ctx.stroke()
+  ctx.fillStyle = '#37474F'
+  ctx.fillText(text, cx, cy)
+}
+
 /* ── 实拍器材图（public/assets/iconsnewname）：线圈 / 灵敏电流计 / 电池 ──
  * 与 bulbBenchPhoto 同一套做法：new Image() 预载，加载完回调触发重绘。 */
 const FIG = '/physics-lab/assets'
@@ -124,6 +150,7 @@ export default function FaradayLawScene() {
   const [, forceUpdate] = useState(0)
   const [, setTabState] = useState(1)
   const [conclusionOpen, setConclusionOpen] = useState(false)
+  const [noteOpen, setNoteOpen] = useState(false)   // 手机端知识浮层
 
   const S = useRef({
     // Tab1 情景：0 磁铁插线圈 → 1 原副边双线圈 → 2 导轨金属棒切割
@@ -237,16 +264,17 @@ export default function FaradayLawScene() {
   }
 
   // ── 布局：左侧舞台 + 右侧知识卡面板 ───────────────────
-  //  窄屏（手机横屏 844×274 / 竖持横转 844×270）也要给出知识卡：文字区不能整块消失，
-  //  只是面板变窄、装置区变紧凑（顺序：左装置、右知识卡，与桌面同一套阅读顺序）
+  //  桌面＝左装置右知识卡两栏；手机横屏/竖持＝画布内只留装置满幅单栏（框架与改造前一致），
+  //  知识说明改到画布外的「📖 知识」浮层，避免把装置压掉四成
   function layout(W, H) {
     const PAD = 10
     const compact = W < 1000 || H < 540
-    const panelW = compact
-      ? Math.round(Math.max(250, Math.min(W * 0.40, 340)))
-      : Math.max(306, Math.min(W * 0.34, 430))
-    // 手机端右下角那颗「查看结论」浮在画布上，知识卡要给让出 38px，否则末两行被压住
-    const panel = { x: W - PAD - panelW, y: 10, w: panelW, h: H - 20 - (compact ? 38 : 0) }
+    if (compact) {
+      const stage = { x: PAD, y: 10, w: W - PAD * 2, h: H - 20 }
+      return { W, H, stage, panel: null, panelW: 0, compact }
+    }
+    const panelW = Math.max(306, Math.min(W * 0.34, 430))
+    const panel = { x: W - PAD - panelW, y: 10, w: panelW, h: H - 20 }
     const stage = { x: PAD, y: 10, w: panel.x - PAD - 12, h: H - 20 }
     return { W, H, stage, panel, panelW, compact }
   }
@@ -493,12 +521,14 @@ export default function FaradayLawScene() {
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillText(`ε ≈ ${emfNow.toFixed(2)} V`, meterLeft + meterW + 16 * F, meterTop + meterH * 0.52)
 
-    // ── 底部物理逻辑 + 操作提示（紧凑版式省略，信息在顶部 purpose 行与知识卡里）──
+    // ── 底部物理逻辑 + 操作提示（手机端压成一行，白底条防被导线穿过）──
     if (!cpt) {
       setFont(ctx, 12.5); ctx.fillStyle = '#37474F'
       ctx.textAlign = 'center'; ctx.textBaseline = 'top'
       ctx.fillText('按住磁铁上下拖动：插入 / 拔出线圈 → 磁通量 ΔΦ 变化 → 产生感应电动势，G 表指针偏转', x0 + w / 2, y0 + h - 54)
       ctx.fillText('插得越快（ΔΦ/Δt 越大）→ 指针偏幅越大；停住不动（ΔΦ/Δt = 0）→ 指针归零', x0 + w / 2, y0 + h - 32)
+    } else {
+      tipLine(ctx, '按住磁铁上下拖动：ΔΦ 变化生电，G 表偏转；插得越快偏幅越大，停住归零', x0 + w / 2, y0 + h - 20)
     }
   }
 
@@ -506,9 +536,11 @@ export default function FaradayLawScene() {
    * 交互：拖动滑线变阻器滑片 → A 中电流变化 → B 中磁通量变化 → G 指针偏转；
    * 滑片移动越快（ΔI/Δt 越大）偏幅越大，滑片停住（ΔI/Δt=0）指针归零。 */
   function drawCaseMutual(ctx, B, o = {}) {
-    if (o.compact) { drawCaseMutualCompact(ctx, B); return }
     const { x0, y0, w, h } = B
-    const devH = Math.min(Math.max(h * 0.40, 150), 240)
+    const cpt = !!o.compact
+    // 手机横屏只有桌面一半高度：同一套拓扑（电池/开关/变阻器 → A → B → G 表），
+    // 只把线圈与桌面器件按高度等比压小，不重排版式
+    const devH = cpt ? Math.min(Math.max(h * 0.42, 96), 132) : Math.min(Math.max(h * 0.40, 150), 240)
     const art = ART.coil
     const coilImg = (l, t, ww, hh) => {
       if (art && art.ok) ctx.drawImage(art.img, l, t, ww, hh)
@@ -558,22 +590,22 @@ export default function FaradayLawScene() {
     const aLeadR = [aLeft + aW * 0.6641, aTop + aH * 0.0938]
 
     // ── 原边器件：电池座 / 单向开关（闭合）/ 滑线变阻器，全部用素材实物图 ──
-    const yBench = y0 + h * 0.305                 // 桌线：电池座与开关底座落在同一水平线上
-    const batW = w * 0.163, batH = batW * (51 / 249)
-    const batLeft = x0 + w * 0.200
+    const yBench = y0 + h * (cpt ? 0.285 : 0.305)   // 桌线：电池座与开关底座落在同一水平线上
+    const batW = w * (cpt ? 0.150 : 0.163), batH = batW * (51 / 249)
+    const batLeft = x0 + w * (cpt ? 0.210 : 0.200)
     const batTop = yBench - batH
     const batNeg = [batLeft + batW * 0.080, batTop + batH * 0.49]
     const batPos = [batLeft + batW * 0.924, batTop + batH * 0.49]
 
-    const swW = w * 0.135, swH = swW * (194 / 724)
+    const swW = w * (cpt ? 0.125 : 0.135), swH = swW * (194 / 724)
     const swLeft = x0 + w * 0.028
     const swTop = yBench - swH * 0.975
     const swL = [swLeft + swW * 0.141, swTop + swH * 0.42]
     const swR = [swLeft + swW * 0.880, swTop + swH * 0.47]
 
-    const rhW = w * 0.290, rhH = rhW * (98 / 232)
-    const rhLeft = x0 + w * 0.072
-    const rhTop = y0 + h * 0.520
+    const rhW = w * (cpt ? 0.255 : 0.290), rhH = rhW * (98 / 232)
+    const rhLeft = x0 + w * (cpt ? 0.080 : 0.072)
+    const rhTop = y0 + h * (cpt ? 0.455 : 0.520)
     const rhPostL = [rhLeft + rhW * 0.125, rhTop + rhH * 0.633]   // 左下黑柱（线圈一端）
     const rhRodR = [rhLeft + rhW * 0.922, rhTop + rhH * 0.245]    // 右上滑杆端（红帽）
     const rhRodY = rhTop + rhH * 0.245
@@ -695,8 +727,8 @@ export default function FaradayLawScene() {
 
     // R 读数牌（同参考图：深底绿字）
     const rNow = 2 + S.current.rhRatio * 20
-    const rBw = 106, rBh = 28
-    const rBx = rhLeft + rhW * 0.5 - rBw / 2, rBy = rhTop + rhH * 1.06
+    const rBw = cpt ? 92 : 106, rBh = cpt ? 24 : 28
+    const rBx = rhLeft + rhW * 0.5 - rBw / 2, rBy = rhTop + rhH * (cpt ? 0.985 : 1.06)
     ctx.beginPath(); ctx.roundRect(rBx, rBy, rBw, rBh, 8)
     ctx.fillStyle = '#20303A'; ctx.fill()
     setFont(ctx, 14, 'bold'); ctx.fillStyle = '#4FE08B'
@@ -728,13 +760,10 @@ export default function FaradayLawScene() {
     drawGalvoNeedle(ctx, meterLeft, meterTop, meterW, meterH, S.current.needle)
 
     const emfNow = S.current.emfNow || 0
-    // 读数放表体右侧空白（偏移收进 6px，避免右端越过 stage 被知识卡裁掉）
-    setFont(ctx, 12, 'bold')
-    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-    ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,0.95)'
-    ctx.strokeText(`ε ≈ ${emfNow.toFixed(2)} V`, meterLeft + meterW + 6, meterTop + meterH * 0.5)
-    ctx.fillStyle = emfNow > 0.02 ? '#B3261E' : '#5A6872'
-    ctx.fillText(`ε ≈ ${emfNow.toFixed(2)} V`, meterLeft + meterW + 6, meterTop + meterH * 0.5)
+    // 读数压在表体正下方（白底条盖住两根引线）：放右侧会越过 stage 被知识卡裁掉
+    plateText(ctx, `ε ≈ ${emfNow.toFixed(2)} V`, meterLeft + meterW / 2, meterTop + meterH + 14, {
+      color: emfNow > 0.02 ? '#B3261E' : '#5A6872', size: 12, align: 'center', base: 'middle',
+    })
 
     // ── 线圈标号 A / B（压在筒身上，白色描边）──
     const badge = (txt, cx, cy) => {
@@ -766,210 +795,15 @@ export default function FaradayLawScene() {
     ctx.fillText('ΔΦ', bLeft + bW * 1.04, phiY)
     arrow(ctx, bLeft + bW * 1.00, phiY, bLeft + bW * 0.86, phiY, C.red, 1.8, 8)
 
-    // ── 底部物理逻辑 + 操作提示 ──
-    setFont(ctx, 12.5); ctx.fillStyle = '#37474F'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillText('点开关通断 / 拖滑线变阻器滑片：原边电流 I 变化 → 大线圈 B 中磁通量 ΔΦ 变化 → B 中产生感应电动势，G 表指针偏转', x0 + w / 2, y0 + h - 54)
-    ctx.fillText('电流变化越快（ΔI/Δt 越大）→ 指针偏幅越大；电流稳定（ΔI/Δt = 0）→ 指针归零', x0 + w / 2, y0 + h - 32)
-  }
-
-  /* 场景二·紧凑版（手机横屏/竖持）：空间只够两行 ——
-   *  上排：符号化原边「电池 — 开关 — 变阻器」串成一条直线（保持可点开合、可拖滑片）
-   *  下排：实拍件副边「大线圈 B（内套小线圈 A）→ 灵敏电流计 G」
-   *  原边两条引线从左右两侧下来接 A 的两柱，不走线圈内部，避免与副边导线交叉 */
-  function drawCaseMutualCompact(ctx, B) {
-    const { x0, y0, w, h } = B
-    const F = 0.86
-    const art = ART.coil
-    const coilImg = (l, t, ww, hh, flip) => {
-      if (!(art && art.ok)) { ctx.fillStyle = '#D9CFC2'; ctx.fillRect(l, t, ww, hh); return }
-      if (!flip) { ctx.drawImage(art.img, l, t, ww, hh); return }
-      ctx.save(); ctx.translate(l, t + hh); ctx.scale(1, -1); ctx.drawImage(art.img, 0, 0, ww, hh); ctx.restore()
-    }
-
-    // ── 上排符号：电池 / 开关 / 变阻器（三件都排在 A 的正上方，引线才不用横穿整个场景）──
-    const yLine = y0 + h * 0.115
-    const cxBat = x0 + w * 0.09
-    const cxSw = x0 + w * 0.22
-    const rhW = Math.min(92, w * 0.22), rhH = rhW * 0.42
-    const rhLeft = x0 + w * 0.34, rhMid = rhLeft + rhW / 2
-    const swHalf = 15
-
-    ctx.save()
-    ctx.strokeStyle = '#2A3138'; ctx.lineWidth = 2; ctx.lineCap = 'round'
-    // 电池符号：长线（+，右）短粗线（−，左）
-    ctx.beginPath()
-    ctx.moveTo(cxBat - 7, yLine - 9); ctx.lineTo(cxBat - 7, yLine + 9)
-    ctx.moveTo(cxBat + 3, yLine - 5); ctx.lineTo(cxBat + 3, yLine + 5)
-    ctx.stroke()
-    // 变阻器符号：矩形 + 内部折线 + 上方滑片箭头
-    ctx.strokeRect(rhLeft, yLine - rhH / 2, rhW, rhH)
-    ctx.beginPath()
-    for (let i = 0; i <= 5; i++) {
-      const px = rhLeft + (rhW * i) / 5
-      if (i === 0) ctx.moveTo(px, yLine - rhH / 2 + 2)
-      else ctx.lineTo(px, yLine + rhH / 2 - 2)
-    }
-    ctx.stroke()
-    ctx.restore()
-
-    // ── 上排引线：电池− → 开关左；开关右 → 变阻器左端 ──
-    wire(ctx, [[cxBat - 7, yLine], [cxSw - swHalf, yLine]], '#2A3138', 2.2)
-    if (S.current.swClosed) {
-      wire(ctx, [[cxSw - swHalf, yLine], [cxSw + swHalf, yLine]], '#2A3138', 2.2)
+    // ── 底部物理逻辑 + 操作提示（手机端压成一行，白底条防被导线穿过）──
+    if (!cpt) {
+      setFont(ctx, 12.5); ctx.fillStyle = '#37474F'
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+      ctx.fillText('点开关通断 / 拖滑线变阻器滑片：原边电流 I 变化 → 大线圈 B 中磁通量 ΔΦ 变化 → B 中产生感应电动势，G 表指针偏转', x0 + w / 2, y0 + h - 54)
+      ctx.fillText('电流变化越快（ΔI/Δt 越大）→ 指针偏幅越大；电流稳定（ΔI/Δt = 0）→ 指针归零', x0 + w / 2, y0 + h - 32)
     } else {
-      wire(ctx, [[cxSw - swHalf, yLine], [cxSw + swHalf, yLine - 9]], '#2A3138', 2.2)
+      tipLine(ctx, '点开关 / 拖滑片：原边电流变化 → B 中 ΔΦ 变化 → G 表偏转，越快偏幅越大', x0 + w * 0.63, y0 + h - 16)
     }
-    wire(ctx, [[cxSw + swHalf, yLine], [rhLeft, yLine]], '#2A3138', 2.2)
-
-    // 开关热区（点开合）
-    canvasRef.current._swRect = { x: cxSw - swHalf - 6, y: yLine - 13, w: swHalf * 2 + 12, h: 26 }
-    canvasRef.current._clickAreas.push({
-      x: cxSw - swHalf - 6, y: yLine - 13, w: swHalf * 2 + 12, h: 26,
-      onClick: () => {
-        S.current.swClosed = !S.current.swClosed
-        say(S.current.swClosed
-          ? '开关闭合：原边电流从 0 起跳，B 中磁通量突变 → 指针猛摆一下'
-          : '开关断开：原边电流归零，磁通量再次突变 → 指针反向摆一下')
-      },
-    })
-
-    // ── 下排：大线圈 B（内套小线圈 A）──
-    const devH = Math.min(Math.max(h * 0.46, 92), 150)
-    const cxB = x0 + w * 0.40
-    const bLeft = cxB - devH / 2
-    const bTop = y0 + h * 0.40
-    const bH = devH
-    const holeCX = bLeft + devH * (127 / 256)
-    const holeCY = bTop + bH * (17.5 / 256)
-    const holeRX = devH * (41 / 256)
-    const holeRY = bH * (8.5 / 256)
-    const rimArc = []
-    for (let i = 0; i <= 32; i++) {
-      const a = Math.PI - (Math.PI * i) / 32
-      rimArc.push([holeCX + holeRX * Math.cos(a), holeCY + holeRY * Math.sin(a)])
-    }
-
-    // 小线圈 A：同款素材 0.46 倍、上下翻转，柱朝上
-    const aH = devH * 0.46, aLeft = cxB - aH / 2, aTop = bTop - devH * 0.055
-    const aLeadL = [aLeft + aH * 0.3125, aTop + aH * 0.117]
-    const aLeadR = [aLeft + aH * 0.6641, aTop + aH * 0.0938]
-
-    // 副边：B 两柱 → 下行 → G 两柱
-    const meterH = devH * 0.92
-    const meterW = meterH * 116 / 196
-    const meterLeft = x0 + w * 0.80 - meterW / 2
-    const meterTop = bTop + devH * 0.10
-    const bNeg = [bLeft + devH * (80 / 256), bTop + bH * (226 / 256)]
-    const bPos = [bLeft + devH * (170 / 256), bTop + bH * (232 / 256)]
-    const gNeg = [meterLeft + meterW * (18 / 116), meterTop + meterH * (168 / 196)]
-    const gPos = [meterLeft + meterW * (84 / 116), meterTop + meterH * (168 / 196)]
-    const bus1 = y0 + h * 0.90, bus2 = y0 + h * 0.90 + 13
-    wire(ctx, [bNeg, [bNeg[0], bus1], [gNeg[0], bus1], gNeg], '#2A3138', 2.2)
-    wire(ctx, [bPos, [bPos[0], bus2], [gPos[0], bus2], gPos], '#B03A2E', 2.2)
-
-    // 大线圈 B → 孔腔压暗 → A（按筒口前缘裁剪）→ 孔口金属边
-    coilImg(bLeft, bTop, devH, bH)
-    ctx.save()
-    ctx.beginPath(); ctx.ellipse(holeCX, holeCY, holeRX, holeRY * 1.02, 0, 0, Math.PI * 2)
-    const gBore = ctx.createLinearGradient(0, holeCY - holeRY, 0, holeCY + holeRY)
-    gBore.addColorStop(0, 'rgba(20,26,32,0.88)')
-    gBore.addColorStop(0.6, 'rgba(28,34,40,0.74)')
-    gBore.addColorStop(1, 'rgba(56,62,68,0.5)')
-    ctx.fillStyle = gBore; ctx.fill(); ctx.restore()
-
-    const yNear = (px) => {
-      const dx = Math.min(1, Math.abs(px - holeCX) / holeRX)
-      return holeCY + holeRY * Math.sqrt(Math.max(0, 1 - dx * dx))
-    }
-    ctx.save()
-    ctx.beginPath()
-    ctx.moveTo(aLeft - 2, aTop - 40)
-    ctx.lineTo(aLeft - 2, yNear(aLeft - 2))
-    for (let i = 1; i <= 24; i++) {
-      const px = aLeft - 2 + ((aH + 4) * i) / 24
-      ctx.lineTo(px, yNear(px))
-    }
-    ctx.lineTo(aLeft + aH + 2, yNear(aLeft + aH + 2))
-    ctx.lineTo(aLeft + aH + 2, aTop - 40)
-    ctx.closePath(); ctx.clip()
-    coilImg(aLeft, aTop, aH, aH, true)
-    ctx.restore()
-
-    ctx.save()
-    ctx.beginPath()
-    ctx.moveTo(rimArc[0][0], rimArc[0][1])
-    for (const [px, py] of rimArc) ctx.lineTo(px, py)
-    ctx.strokeStyle = 'rgba(18,24,30,0.42)'; ctx.lineWidth = 2.2; ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(rimArc[0][0], rimArc[0][1] + 1.6)
-    for (const [px, py] of rimArc) ctx.lineTo(px, py + 1.6)
-    ctx.strokeStyle = 'rgba(214,220,226,0.55)'; ctx.lineWidth = 1.6; ctx.stroke()
-    ctx.restore()
-
-    // ── 原边两条引线：左＝电池− 绕左边缘上来横到 A 左柱；右＝变阻器下端直接下到 A 右柱
-    //    （都不沿 A 顶盖高度横穿、也不从最右边绕回来，避免线穿过线圈或横切整个场景）──
-    const yLead = aTop - 12
-    wire(ctx, [[cxBat - 7, yLine], [x0 + 3, yLine], [x0 + 3, yLead], [aLeadL[0], yLead], aLeadL], '#2A3138', 2.2)
-    wire(ctx, [[rhLeft + rhW, yLine], [rhLeft + rhW, aLeadR[1] - 14], [aLeadR[0], aLeadR[1] - 14], aLeadR], '#2A3138', 2.2)
-
-    // ── 变阻器滑片（在符号矩形内平移）──
-    const ratio = S.current.rhRatio
-    const slotL = rhLeft + 6, slotR = rhLeft + rhW - 6
-    const sxNow = slotL + ratio * (slotR - slotL)
-    ctx.save()
-    ctx.strokeStyle = '#2563EB'; ctx.lineWidth = 2.2
-    ctx.beginPath(); ctx.moveTo(sxNow, yLine - rhH / 2 - 7); ctx.lineTo(sxNow, yLine + rhH / 2 + 1); ctx.stroke()
-    ctx.beginPath()
-    ctx.moveTo(sxNow, yLine - rhH / 2 - 7); ctx.lineTo(sxNow - 4, yLine - rhH / 2 - 13); ctx.lineTo(sxNow + 4, yLine - rhH / 2 - 13)
-    ctx.closePath(); ctx.fillStyle = '#2563EB'; ctx.fill()
-    ctx.restore()
-    canvasRef.current._sliderRect = { x: sxNow, y: yLine }
-    canvasRef.current._clickAreas.push({
-      x: sxNow - 16, y: yLine - rhH / 2 - 16, w: 32, h: rhH + 24,
-      onDrag: () => { S.current.rhDrag = { trackL: slotL, trackW: slotR - slotL }; S.current.rhLast = Date.now() },
-    })
-    canvasRef.current._clickAreas.push({
-      x: slotL - 10, y: yLine - rhH / 2 - 14, w: slotR - slotL + 20, h: rhH + 22,
-      onDrag: () => { S.current.rhDrag = { trackL: slotL, trackW: slotR - slotL }; S.current.rhLast = Date.now() },
-    })
-
-    // ── 器件标注（符号条下方一行小字）──
-    setFont(ctx, 9.5 * F, 'bold'); ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-    ctx.fillStyle = '#6B7A83'
-    ctx.fillText('电池组 3 V', cxBat, yLine + 12)
-    ctx.fillStyle = S.current.swClosed ? '#6B7A83' : '#B3261E'
-    ctx.fillText(S.current.swClosed ? '开关（合）' : '开关（断）', cxSw, yLine + 12)
-    ctx.fillStyle = '#6B7A83'
-    const rNow = 2 + ratio * 20
-    ctx.fillText(`变阻器 ${rNow.toFixed(1)} Ω`, rhMid, yLine + rhH / 2 + 12)
-
-    // ── 电流计 + 指针 + 读数 ──
-    const mArt = ART.meter
-    if (mArt && mArt.ok) ctx.drawImage(mArt.img, 12, 0, 116, 196, meterLeft, meterTop, meterW, meterH)
-    else { ctx.fillStyle = '#39424A'; ctx.fillRect(meterLeft, meterTop, meterW, meterH) }
-    drawGalvoNeedle(ctx, meterLeft, meterTop, meterW, meterH, S.current.needle)
-    const emfNow = S.current.emfNow || 0
-    setFont(ctx, 11 * F, 'bold'); ctx.fillStyle = emfNow > 0.02 ? '#B3261E' : '#7A8790'
-    ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'
-    ctx.fillText(`ε ≈ ${emfNow.toFixed(2)} V`, meterLeft + meterW / 2, meterTop - 4)
-
-    // ── 线圈标号 A / B ──
-    const badge = (txt, cx, cy, size) => {
-      setFont(ctx, size, 'bold')
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(30,30,30,0.55)'; ctx.strokeText(txt, cx, cy)
-      ctx.fillStyle = '#fff'; ctx.fillText(txt, cx, cy)
-    }
-    badge('A', aLeft - aH * 0.16, aTop + aH * 0.42, 12)
-    badge('B', bLeft + devH * 0.12, bTop + bH * 0.55, 13)
-
-    // ── ΔΦ 标在 B 与 G 之间 ──
-    const phiY = bTop + bH * 0.42
-    setFont(ctx, 13 * F, 'bold'); ctx.fillStyle = C.red
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-    ctx.fillText('ΔΦ', bLeft + devH + 26, phiY)
-    arrow(ctx, bLeft + devH + 12, phiY, bLeft + devH + 1, phiY, C.red, 1.6, 7)
   }
 
   /* 场景三：向纸内磁场 ✕ + 两根裸导轨 + 左端灵敏电流计 G + 可拖动金属棒（E = BLv） */
@@ -1137,17 +971,17 @@ export default function FaradayLawScene() {
     const emfNow = S.current.emfNow || 0
     const iRod = S.current.iRod || 0
     if (cpt) {
-      // 紧凑版两行读数挪到表体正下方，加白描边压在 ✕ 记号上也读得清
-      setFont(ctx, 13 * F, 'bold')
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-      ctx.lineWidth = 3.2; ctx.strokeStyle = 'rgba(255,255,255,0.92)'
+      // 紧凑版两行读数挪到表体正下方，铺一整块白底避开磁场 ✕
       const emfTxt = `ε ≈ ${emfNow.toFixed(2)} V`
       const iTxt = `I ≈ ${iRod.toFixed(2)} A`
-      ctx.strokeText(emfTxt, mCx, meterTop + meterH + 6)
-      ctx.strokeText(iTxt, mCx, meterTop + meterH + 6 + 15 * F)
-      ctx.fillStyle = emfNow > 0.02 ? '#B3261E' : '#7A8790'
+      setFont(ctx, 13 * F, 'bold')
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top'
+      const bw = Math.max(ctx.measureText(emfTxt).width, ctx.measureText(iTxt).width) + 12
+      ctx.beginPath(); ctx.roundRect(mCx - bw / 2, meterTop + meterH + 3, bw, 15 * F * 2 + 8, 5)
+      ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fill()
+      ctx.fillStyle = emfNow > 0.02 ? '#B3261E' : '#5A6872'
       ctx.fillText(emfTxt, mCx, meterTop + meterH + 6)
-      ctx.fillStyle = iRod > 0.01 ? '#B3261E' : '#7A8790'
+      ctx.fillStyle = iRod > 0.01 ? '#B3261E' : '#5A6872'
       ctx.fillText(iTxt, mCx, meterTop + meterH + 6 + 15 * F)
     } else {
       setFont(ctx, 13, 'bold'); ctx.fillStyle = emfNow > 0.02 ? '#B3261E' : '#7A8790'
@@ -1167,44 +1001,52 @@ export default function FaradayLawScene() {
       ctx.fillText(txt, tx, ty)
     }
     if (cpt) {
-      // 紧凑版：表头标签挪到表壳上方，避免贴画布底边被裁；「裸金属导轨」省略（会与磁场口径压字）
-      haloText('灵敏电流计 G', mCx, meterTop - 10, '#5C6B75', 12.5 * F, '', 'center', 'bottom')
-      haloText('金属棒', rx + rodW * 1.6, (rodTop + rodBot) / 2, '#5C6B75', 12.5 * F, '', 'left', 'middle')
+      // 紧凑版：表头标签挪到表壳上方，避免贴画布底边被裁；均铺白底条压在 ✕ 上也清晰
+      plateText(ctx, '灵敏电流计 G', mCx, meterTop - 10, { color: '#5C6B75', size: 12.5 * F, align: 'center', base: 'bottom' })
+      plateText(ctx, '金属棒', rx + rodW * 1.6, (rodTop + rodBot) / 2, { color: '#5C6B75', size: 12.5 * F, align: 'left', base: 'middle' })
     } else {
       haloText('灵敏电流计 G', mCx, meterTop + meterH * 0.985 + 8)
       haloText('金属棒', rx, rodBot + 8)
       haloText('裸金属导轨', xRailL + w * 0.045, railTopY - 24, '#5C6B75', 12.5)
     }
     // 磁场口径
-    setFont(ctx, 13 * F, 'bold'); ctx.fillStyle = '#2A6C96'
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top'
-    ctx.fillText('磁场 B：垂直纸面向里 ⊗', fx0 + 18, fy0 + 14)
+    if (cpt) {
+      plateText(ctx, '磁场 B：垂直纸面向里 ⊗', fx0 + 18, fy0 + 14, { color: '#2A6C96', size: 13 * F, align: 'left', base: 'top' })
+    } else {
+      setFont(ctx, 13, 'bold'); ctx.fillStyle = '#2A6C96'
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top'
+      ctx.fillText('磁场 B：垂直纸面向里 ⊗', fx0 + 18, fy0 + 14)
+    }
     // 速度读数
     const vAbs = Math.abs(vNow) * 0.9
-    setFont(ctx, 12.5 * F, 'bold'); ctx.fillStyle = vAbs > 0.05 ? '#B3261E' : '#7A8790'
     if (cpt) {
-      // 紧凑版：贴在棒左侧中下段，避开顶部导轨
-      ctx.textAlign = 'right'; ctx.textBaseline = 'middle'
-      ctx.lineWidth = 3.2; ctx.strokeStyle = 'rgba(255,255,255,0.92)'
-      const vTxt = `v ≈ ${vAbs.toFixed(2)} m/s`
-      ctx.strokeText(vTxt, rx - rodW * 0.9, rodBot - 24)
-      ctx.fillText(vTxt, rx - rodW * 0.9, rodBot - 24)
+      // 紧凑版：贴在棒左侧中下段，铺白底条避开磁场 ✕ 与导轨
+      plateText(ctx, `v ≈ ${vAbs.toFixed(2)} m/s`, rx - rodW * 0.9, rodBot - 24, {
+        color: vAbs > 0.05 ? '#B3261E' : '#5A6872', size: 12.5 * F, align: 'right', base: 'middle',
+      })
     } else {
-      ctx.textAlign = 'center'; ctx.textBaseline = 'top'
-      ctx.fillText(`v ≈ ${vAbs.toFixed(2)} m/s`, rx, rodTop - 26)
+      // 桌面版也铺白底：v 读数正好压在磁场 ✕ 那一行上
+      plateText(ctx, `v ≈ ${vAbs.toFixed(2)} m/s`, rx, rodTop - 26, {
+        color: vAbs > 0.05 ? '#B3261E' : '#5A6872', size: 12.5, align: 'center', base: 'top',
+      })
     }
 
-    // ── 底部物理逻辑 + 操作提示（紧凑版式省略）──
+    // ── 底部物理逻辑 + 操作提示（紧凑版式改一行并压白底条，避免被导线穿过）──
     if (!cpt) {
       setFont(ctx, 12.5); ctx.fillStyle = '#37474F'
       ctx.textAlign = 'center'; ctx.textBaseline = 'top'
       ctx.fillText('左右拖动金属棒：棒切割磁感线 → 回路面积变化，产生感应电动势 ε = BLv，G 表指针偏转', x0 + w / 2, y0 + h - 54)
       ctx.fillText('拖得越快（v 越大）→ ε、I 越大；棒停下（v = 0）→ 指针归零；反方向移动 → 电流方向相反', x0 + w / 2, y0 + h - 32)
+    } else {
+      tipLine(ctx, '左右拖动金属棒：切割磁感线 ε = BLv，G 表指针偏转；拖得越快偏幅越大，停下归零', x0 + w / 2, y0 + h - 20)
     }
   }
 
   function drawBoardCard(ctx, A) {
-    if (!A.panel) return
+    if (!A.panel) {
+      if (canvasRef.current) canvasRef.current._cardBox = null
+      return
+    }
     const out = drawKnowledgeCard(ctx, A.panel, BOARD_SECTIONS, {
       title: '📖 法拉第定律知识',
       scroll: S.current.cardScroll,
@@ -1331,6 +1173,10 @@ export default function FaradayLawScene() {
   function handleDown(e) {
     // 触摸事件没有 button 字段（undefined），不能拿 !==0 把手机端挡在门外
     if (e.button != null && e.button !== 0) return
+    // 手机端点按会先来 touch 再来一次模拟 mouse，同一个动作被算两次会把开关开了又关
+    const now = Date.now()
+    if (now - (S.current.downAt || 0) < 140) return
+    S.current.downAt = now
     const { x, y } = eventToCanvas(canvasRef.current, e)
     const box = canvasRef.current._cardBox
     if (box && box.maxScroll > 0 && x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) {
@@ -1416,6 +1262,7 @@ export default function FaradayLawScene() {
       tab={S.current.tab}
       onTabChange={(t) => {
         S.current.step = 0
+        setNoteOpen(false)
         setTabState(t)
         S.current.tab = t
         rerender()
@@ -1453,8 +1300,9 @@ export default function FaradayLawScene() {
     >
       {S.current.tab === 1 ? (
         <>
-          {/* 手机端「⤢ 全览」与「查看结论」按钮重叠、点它还会把画布缩到 0.7×，窄屏隐藏 */}
-          <style>{'.mz-fit{display:none!important}'}</style>
+          {/* 手机端「⤢ 全览」压在「查看结论」上、点它还会把画布缩到 0.7×，窄屏隐藏；
+              知识说明在窄屏改由画布外的「📖 知识」浮层承载，画布内保持单栏满幅 */}
+          <style>{'.mz-fit{display:none!important}.fd-note-btn{display:none}@media (max-width:999px),(max-height:539px){.fd-note-btn{display:flex}}'}</style>
           <canvas
             ref={canvasRef}
             style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none' }}
@@ -1469,6 +1317,58 @@ export default function FaradayLawScene() {
             onTouchEnd={handleUp}
             onTouchCancel={handleUp}
           />
+          <button
+            type="button"
+            className="fd-note-btn"
+            onClick={() => setNoteOpen(true)}
+            style={{
+              position: 'absolute', right: 8, top: 8, zIndex: 8,
+              alignItems: 'center', gap: 3,
+              padding: '4px 9px', borderRadius: 8,
+              border: '1px solid #C9D6DE', background: 'rgba(255,255,255,0.94)',
+              fontSize: 12, fontWeight: 700, color: '#0E4B86', lineHeight: 1.2,
+              boxShadow: '0 1px 4px rgba(30,45,60,0.14)',
+            }}
+          >
+            📖 知识
+          </button>
+          {noteOpen && (
+            <div
+              style={{
+                position: 'absolute', inset: 0, zIndex: 30,
+                background: '#F4F8FB', border: '1px solid #C9D6DE', borderRadius: 10,
+                display: 'flex', flexDirection: 'column', padding: '7px 10px 5px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                <strong style={{ fontSize: 13, color: '#1F2A33' }}>📖 法拉第定律知识</strong>
+                <button
+                  type="button"
+                  onClick={() => setNoteOpen(false)}
+                  style={{ border: '1px solid #C9D6DE', background: '#fff', borderRadius: 8, padding: '2px 9px', fontSize: 12, color: '#37474F' }}
+                >
+                  收起
+                </button>
+              </div>
+              <div style={{ flex: 1, overflowY: 'auto', fontSize: 11.5, lineHeight: 1.6, color: '#37474F', WebkitOverflowScrolling: 'touch' }}>
+                {BOARD_SECTIONS.map((sec) => (
+                  <div key={sec.t} style={{ marginBottom: 5 }}>
+                    <div style={{ fontWeight: 700, color: sec.c, fontSize: 11.5, marginBottom: 1 }}>{sec.t}</div>
+                    {sec.items.map((runs, i) => (
+                      <div key={i} style={{ display: 'flex', gap: 4, alignItems: 'flex-start' }}>
+                        <span style={{ color: sec.c, flex: '0 0 auto', lineHeight: 1.6 }}>•</span>
+                        <span style={{ flex: 1 }}>
+                          {runs.map((r, j) => (
+                            <span key={j} style={{ color: r[1] || '#37474F', fontWeight: r[2] ? 700 : 400 }}>{r[0]}</span>
+                          ))}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </>
       ) : (
         <iframe
