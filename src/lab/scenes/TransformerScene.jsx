@@ -562,7 +562,7 @@ export default function TransformerScene() {
     const up = s.n2 > s.n1
 
     /* 顶部公式条 */
-    txt(ctx, 'U₁ / U₂ = n₁ / n₂', bx + 14, by + 18, C.ink, 12.5, 'bold')
+    txt(ctx, 'U₁ / U₂ = n₁ / n₂', bx + 14, by + 18, C.ink, 13, 'bold')
     txt(ctx, s.sw1
       ? `${s.U1.toFixed(1)} V / ${U2.toFixed(1)} V = ${s.n1} / ${s.n2} = ${ratio.toFixed(2)}`
       : '开关断开 → 无交变磁通 → U₂ = 0',
@@ -570,44 +570,47 @@ export default function TransformerScene() {
     txt(ctx, up ? '↑ 升压变压器' : '↓ 降压变压器', bx + bw - 14, by + 18,
       up ? C.redD : C.blueD, 11.5, 'bold', 'right')
 
-    const topY = by + 30
+    /* 竖直分带：公式条 34 | 装置区（含绕组标签）| 底部说明 16 */
+    const topY = by + 34
     const botY = by + bh - 26
+    const availH = botY - topY
     const midY = (topY + botY) / 2
-    const hh = Math.min(122, botY - topY - 8)
+    // 变压器含上下绕组标签的总高约 1.72·ts，先按可用高度反算，避免标签压公式条/说明
+    const ts = Math.max(46, Math.min(96, (availH - 46) / 1.72))
 
     /* 电源 */
-    const pw = Math.min(158, bw * 0.2), ph = Math.min(hh, 118)
+    const pw = Math.min(150, bw * 0.19), ph = Math.min(availH, 118)
     const pb = drawPowerBox(ctx, bx + 14, midY - ph / 2, pw, ph, { u: s.U1, phase: s.t * TAU * 0.5 })
     /* 变压器 */
     const tc = bx + bw * 0.42
-    const ts = Math.min(hh * 0.86, 96)
     const tr = drawTransformer(ctx, tc, midY, ts, { n1: s.n1, n2: s.n2, phase: s.t * TAU * 0.5, live: s.sw1 })
     /* 电压表 */
-    const vmw = Math.min(196, bw * 0.24), vmh = Math.min(hh, 124)
+    const vmw = Math.min(190, bw * 0.23), vmh = Math.min(availH, 124)
     const vmx = bx + bw - vmw - 14, vmy = midY - vmh / 2
     const vm = drawVoltmeter(ctx, vmx, vmy, vmw, vmh, { value: U2, postSide: 'left' })
 
-    /* 绕组标注 */
-    txt(ctx, '原线圈 n₁', tc - tr.limbX, midY - ts * 0.99, C.blue, 10.5, 'bold', 'center')
-    txt(ctx, '副线圈 n₂', tc + tr.limbX, midY - ts * 0.99, C.red, 10.5, 'bold', 'center')
-    txt(ctx, `${s.n1} 匝`, tc - tr.limbX, midY + ts * 1.02, C.blue, 10.5, 'bold', 'center')
-    txt(ctx, `${s.n2} 匝`, tc + tr.limbX, midY + ts * 1.02, C.red, 10.5, 'bold', 'center')
+    /* 绕组标注：贴在铁芯左右外沿（装置中部高度），既不压上下走线，也不压两行文字 */
+    txt(ctx, `n₁ ${s.n1} 匝`, tc - ts * 0.46 - 8, midY + 4, C.blue, 11, 'bold', 'right')
+    txt(ctx, `n₂ ${s.n2} 匝`, tc + ts * 0.46 + 8, midY + 4, C.red, 11, 'bold', 'left')
 
-    /* 导线：电源 → 开关 → 原线圈 */
+    /* 导线：电源 → 开关 → 原线圈（从卡片左侧外沿绕过，不穿卡片内部文字） */
     const p1 = [pb.topPost.x, pb.topPost.y]
     const p2 = [pb.botPost.x, pb.botPost.y]
     const lTop = [tr.L.topX, tr.L.topY], lBot = [tr.L.botX, tr.L.botY]
-    const yTop = Math.max(topY + 6, midY - ts * 1.06)
-    const yBot = Math.min(botY - 6, midY + ts * 1.08)
-    const swLen = 54
-    const swX = Math.max(p1[0] + 34, (p1[0] + lTop[0]) / 2 - swLen / 2 - 10)
-    poly(ctx, [p1, [p1[0], yTop], [swX, yTop]], C.blueD, 2.2)
+    const outL = bx + 6
+    const yTop = topY + 6
+    const yBot = botY - 4
+    const swLen = Math.min(44, (tr.L.topX - outL) * 0.28)
+    // 开关落在「电源右侧、变压器左侧」的空白带，不再压在电源卡上
+    const swX = bx + 14 + pw + 14
+    poly(ctx, [p1, [outL, p1[1]], [outL, yTop], [swX, yTop]], C.blueD, 2.2)
     poly(ctx, [[swX + swLen, yTop], [lTop[0] - 12, yTop], [lTop[0] - 12, lTop[1]], lTop], C.blueD, 2.2)
     poly(ctx, [p2, [p2[0], yBot], [lBot[0] - 12, yBot], [lBot[0] - 12, lBot[1]], lBot], C.blueD, 2.2)
     drawKnifeSwitch(ctx, swX, yTop, swLen, s.sw1)
     A.areas.push({ x: swX - 18, y: yTop - 22, w: swLen + 36, h: 64, onClick: () => { s.sw1 = !s.sw1 } })
-    txt(ctx, s.sw1 ? '开关：闭合' : '开关：断开（点我）', swX + swLen / 2, yTop + 36,
-      s.sw1 ? C.green : C.redD, 10, 'bold', 'center')
+    // 开关状态写在开关正下方，位置在电源与变压器之间的空档
+    txt(ctx, s.sw1 ? '开关：闭合' : '开关：断开·点我', swX + 2, yTop + 26,
+      s.sw1 ? C.green : C.redD, 10.5, 'bold', 'left')
 
     /* 副线圈 → 电压表 */
     const rTop = [tr.R.topX, tr.R.topY]
@@ -637,7 +640,7 @@ export default function TransformerScene() {
     txt(ctx, s.sw1
       ? '副线圈只接电压表（理想表不分流）：I₂ = 0，U₂ 只由 U₁ 与匝数比决定'
       : '开关断开：原线圈无电流，铁芯无交变磁通，副线圈感应不出电压',
-    bx + 14, by + bh - 8, s.sw1 ? C.faint : C.amber, 10.5)
+    bx + 14, by + bh - 10, s.sw1 ? C.sub : C.amber, 11)
   }
 
   /** Tab2 紧凑：4 读数 + 示意图 + 模式切换 + 读数条 */
@@ -698,35 +701,37 @@ export default function TransformerScene() {
       }
     })
 
-    /* 中部示意图 */
-    const top = ry + rh + 6, bot = my - 6
-    const midY = Math.min((top + bot) / 2, top + 66)
-    const spanH = Math.max(34, Math.min(52, (bot - top) / 2 - 12))
+    /* 中部示意图：分带布局，所有文字都落在空白带里或有底色，不压图形
+       带1 符号上方标签 · 带2 装置本体 · 带3 线间胶囊 */
+    const top = ry + rh + 10, bot = pillY - 10
+    const midY = top + (bot - top) * 0.54
+    const spanH = Math.min(60, Math.max(28, (bot - top) * 0.30))
     const heat = Math.min(1, r.dP / 3000)
 
-    // 发电厂（小）
-    const fx = bx + 16
-    const fy = midY - 34
-    ctx.beginPath(); ctx.arc(fx + 16, midY + 4, 12, 0, TAU)
+    // 发电厂：圆 + 上方名称 + 下方电压，三者各占一行，互不压叠
+    const gcx = bx + 30
+    const gr = Math.min(13, spanH * 0.36)
+    ctx.beginPath(); ctx.arc(gcx, midY, gr, 0, TAU)
     ctx.fillStyle = '#FFFFFF'; ctx.fill(); ctx.strokeStyle = C.ink; ctx.lineWidth = 1.8; ctx.stroke()
-    txt(ctx, 'G', fx + 16, midY + 4, C.ink, 11, 'bold', 'center')
-    txt(ctx, `${r.Ug.toFixed(0)} V`, fx + 16, midY + 24, C.sub, 10, 'bold', 'center')
-    txt(ctx, '发电厂', fx + 16, fy - 2, C.faint, 9.5, '', 'center')
+    txt(ctx, 'G', gcx, midY, C.ink, 11.5, 'bold', 'center')
+    txt(ctx, '发电厂', gcx, midY - gr - 10, C.faint, 10.5, '', 'center')
+    txt(ctx, `${r.Ug.toFixed(0)} V`, gcx, midY + gr + 16, C.sub, 10.5, 'bold', 'center')
 
-    // 两台变压器符号
-    const t1x = fx + 96
-    const t2x = bx + bw - 226
-    const sym1 = transformerSymbol(ctx, t1x, midY, spanH, { label1: 'n₁', label2: 'n₂', hot: 0.04 })
-    const sym2 = transformerSymbol(ctx, t2x, midY, spanH, { label1: 'n₃', label2: 'n₄', hot: 0.05 })
-    txt(ctx, boost ? `升压 ×${s.k}` : '升压·未投入', t1x, midY - spanH - 8, boost ? C.blueD : C.faint, 10, 'bold', 'center')
-    txt(ctx, boost ? `降压 ×${s.k}` : '降压·未投入', t2x, midY - spanH - 8, C.redD, 10, 'bold', 'center')
+    // 两台变压器：符号内不带 n 标签（会挤在符号下沿），绕组信息并入上方标签
+    const t1x = gcx + gr + 52
+    const t2x = bx + bw - 156
+    const sym1 = transformerSymbol(ctx, t1x, midY, spanH, { label1: '', label2: '', hot: 0.04 })
+    const sym2 = transformerSymbol(ctx, t2x, midY, spanH, { label1: '', label2: '', hot: 0.05 })
+    const symLabY = midY - spanH * 1.16 - 6
+    txt(ctx, boost ? `升压 n₁→n₂ ×${s.k}` : '升压 未接', t1x, symLabY, boost ? C.blueD : C.faint, 11.5, 'bold', 'center')
+    txt(ctx, boost ? `降压 n₃→n₄ ×${s.k}` : '降压 未接', t2x, symLabY, boost ? C.redD : C.faint, 11.5, 'bold', 'center')
 
-    // 用户灯泡
-    const ux = bx + bw - 44
+    // 用户灯泡：灯泡、电压、名称各自独立行
+    const ux = bx + bw - 42
     const bri = Math.max(0, Math.min(1.15, r.U4 / 220))
-    drawBulb(ctx, ux, midY - 6, 11, bri * (0.6 + 0.15 * Math.abs(Math.sin(s.t * 3))))
-    txt(ctx, `${r.U4.toFixed(0)} V`, ux, midY + 18, bri < 0.3 ? C.redD : bri < 0.85 ? C.amber : C.green, 10.5, 'bold', 'center')
-    txt(ctx, '用户', ux, midY + 34, C.faint, 9.5, '', 'center')
+    drawBulb(ctx, ux, midY - 4, Math.min(12, spanH * 0.3), bri * (0.6 + 0.15 * Math.abs(Math.sin(s.t * 3))))
+    txt(ctx, `${r.U4.toFixed(0)} V`, ux, midY + 22, bri < 0.3 ? C.redD : bri < 0.85 ? C.amber : C.green, 11.5, 'bold', 'center')
+    txt(ctx, '用户', ux, midY - 26, C.faint, 10.5, '', 'center')
 
     // 输电线
     const lx0 = sym1.outX, lx1 = sym2.inX
@@ -738,31 +743,34 @@ export default function TransformerScene() {
       const arr = []
       for (let i = 0; i <= 12; i++) {
         const k = i / 12
-        arr.push([lx0 + (lx1 - lx0) * k, yy + Math.sin(k * Math.PI) * 7])
+        arr.push([lx0 + (lx1 - lx0) * k, yy + Math.sin(k * Math.PI) * Math.min(6, spanH * 0.14)])
       }
       return arr
     }
-    poly(ctx, [[fx + 30, yT], [lx0, yT]], '#7C8B95', 2)
-    poly(ctx, [[fx + 30, yB], [lx0, yB]], '#7C8B95', 2)
+    poly(ctx, [[gcx + gr, yT], [lx0, yT]], '#7C8B95', 2)
+    poly(ctx, [[gcx + gr, yB], [lx0, yB]], '#7C8B95', 2)
     poly(ctx, sag(yT), wireColor, 2.2)
     poly(ctx, sag(yB), wireColor, 2.2)
-    poly(ctx, [[lx1, yT], [ux - 18, yT]], '#7C8B95', 2)
-    poly(ctx, [[lx1, yB], [ux - 18, yB]], '#7C8B95', 2)
-    // 铁塔（两座，带横担，别只画成一根尖刺）
-    ;[0.34, 0.68].forEach((f) => {
+    poly(ctx, [[lx1, yT], [ux - 20, yT]], '#7C8B95', 2)
+    poly(ctx, [[lx1, yB], [ux - 20, yB]], '#7C8B95', 2)
+
+    // 铁塔：横担只画在两条线的挂点高度上，塔身细
+    ;[0.3, 0.7].forEach((f) => {
       const tx = lx0 + (lx1 - lx0) * f
-      const topY2 = midY - spanH * 1.15
       ctx.save(); ctx.strokeStyle = '#93A3AC'; ctx.lineWidth = 1.3
       ctx.beginPath()
-      ctx.moveTo(tx - 8, midY + spanH * 0.55); ctx.lineTo(tx, topY2); ctx.lineTo(tx + 8, midY + spanH * 0.55)
-      ctx.moveTo(tx - 12, midY - spanH * 0.5); ctx.lineTo(tx + 12, midY - spanH * 0.5)
-      ctx.moveTo(tx - 6, midY + spanH * 0.5); ctx.lineTo(tx + 6, midY + spanH * 0.5)
+      ctx.moveTo(tx - 7, midY + spanH * 0.62); ctx.lineTo(tx, midY - spanH * 1.02); ctx.lineTo(tx + 7, midY + spanH * 0.62)
+      ctx.moveTo(tx - 11, yT); ctx.lineTo(tx + 11, yT)
       ctx.stroke(); ctx.restore()
     })
-    // 线阻小标
-    const rcx = (lx0 + lx1) / 2, rcy = midY + spanH * 0.92
-    txt(ctx, `R线 ${s.Rline} Ω · ΔU ${r.dU.toFixed(0)} V`, rcx, rcy,
-      heat > 0.5 ? C.redD : C.amber, 9.5, 'bold', 'center')
+
+    // 线阻：带底色的胶囊夹在两条线之间（有底色，线不会穿过文字）
+    const rcx = (lx0 + lx1) / 2
+    const rTxt = `R线 ${s.Rline} Ω · ΔU ${r.dU.toFixed(0)} V`
+    ctx.font = 'bold 11px system-ui, sans-serif'
+    const rBoxW = ctx.measureText(rTxt).width + 20
+    softCard(ctx, rcx - rBoxW / 2, midY - 10, rBoxW, 20, { r: 8, fill: '#FFF7EC', stroke: '#F0D9B8', shadow: false })
+    txt(ctx, rTxt, rcx, midY + 4, heat > 0.5 ? C.redD : C.amber, 11, 'bold', 'center')
   }
 
   /** Tab3 紧凑：左柱状图 + 右六步链 */
@@ -830,16 +838,16 @@ export default function TransformerScene() {
       ['输电效率', 'η = P用 / P', `${(r.eff * 100).toFixed(1)} %`, r.eff > 0.95 ? C.green : C.amber],
     ]
     const sy0 = by + 34
-    // 底部要给右下角「查看结论」浮钮留 36 px，别把第 6 步数值压在钮下
-    const rowH = Math.min(36, (bh - 48 - 36) / steps.length)
+    // 每步并成一行（栏名 + 公式在左、数值在右），行高再小也不会两行互压；底部给「查看结论」留 40 px
+    const rowH = Math.max(20, Math.min(34, (bh - 46 - 40) / steps.length))
     steps.forEach((st, i) => {
-      const yy = sy0 + i * rowH
-      txt(ctx, `${i + 1}`, rx + 16, yy + 15, st[3], 9.5, 'bold', 'center')
-      txt(ctx, st[0], rx + 28, yy + 9, C.sub, 9.5, 'bold')
-      txt(ctx, st[1], rx + 28, yy + 24, C.faint, 9.5)
-      txt(ctx, st[2], rx + rw2 - 14, yy + 16, st[3], 12.5, 'bold', 'right')
+      const yy = sy0 + i * rowH + rowH * 0.62
+      txt(ctx, `${i + 1}`, rx + 16, yy, st[3], 10, 'bold', 'center')
+      txt(ctx, st[0], rx + 28, yy, C.sub, 11, 'bold')
+      txt(ctx, st[1], rx + 104, yy, C.faint, 10)
+      txt(ctx, st[2], rx + rw2 - 14, yy, st[3], 13.5, 'bold', 'right')
       if (i < steps.length - 1) {
-        ctx.beginPath(); ctx.moveTo(rx + 16, yy + 24); ctx.lineTo(rx + 16, yy + rowH)
+        ctx.beginPath(); ctx.moveTo(rx + 16, yy + 6); ctx.lineTo(rx + 16, yy + rowH - 2)
         ctx.setLineDash([3, 3]); ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke(); ctx.setLineDash([])
       }
     })
