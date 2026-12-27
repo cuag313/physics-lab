@@ -16,12 +16,16 @@ export function mapClientToCanvas(canvas, clientX, clientY) {
   }
 
   // #root: left:100%; top:0; transform-origin: top left; rotate(90deg) CW
-  // 逆变换：local.x = 视觉 y；local.y = 视觉宽度 - 视觉 x
+  // 逆变换：local.x = 视觉 y；local.y = 视口内 canvas 高度 - 视觉 x
+  // 注意：强制横屏时 rect 已被 canvasPointerBridge 改成「未旋转尺寸」，
+  // 这里的「高度」必须取 clientHeight（rect.height 同样是未旋转高度，
+  // 但部分容器下会是 0，统一用 clientHeight 兜底）
   const ax = clientX - rect.left
   const ay = clientY - rect.top
+  const h = canvas.clientHeight || rect.height
   return {
     x: ay,
-    y: rect.width - ax,
+    y: h - ax,
   }
 }
 

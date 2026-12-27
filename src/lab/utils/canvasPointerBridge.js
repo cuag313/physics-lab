@@ -53,15 +53,16 @@ export function installCanvasPointerBridge() {
 
   const fire = (canvas, type, t) => {
     const { x, y } = localOf(canvas, t.clientX, t.clientY)
-    const r = realRect(canvas)
     const ev = new MouseEvent(type, {
       bubbles: true,
       cancelable: true,
       view: window,
       button: 0,
       buttons: type === 'mouseup' || type === 'click' ? 0 : 1,
-      clientX: r.left + x,
-      clientY: r.top + y,
+      // clientX/clientY 保持真实的屏幕坐标：场景侧有的用 offsetX（eventToCanvas），
+      // 有的用 canvasLocal/mapClientToCanvas 做逆变换，只有真实屏幕坐标才两边都对。
+      clientX: t.clientX,
+      clientY: t.clientY,
     })
     try {
       Object.defineProperty(ev, 'offsetX', { value: x })

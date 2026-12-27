@@ -19,9 +19,10 @@ export default function ConclusionCard({
   compact = false,
   maxHeight = '55vh',
 }) {
-  const wrap = anchor === 'bl'
-    ? { ...styles.wrap, right: 'auto', left: 12 }
-    : styles.wrap
+  // 展开时把按钮压到卡片下方（column-reverse）：否则按钮会浮在卡片顶部，
+  // 恰好压住场景右上角的读数卡（手机横屏尤其明显）
+  const base = anchor === 'bl' ? { ...styles.wrap, right: 'auto', left: 12 } : styles.wrap
+  const wrap = open ? { ...base, flexDirection: 'column-reverse' } : base
   const toggle = compact ? { ...styles.toggle, padding: '5px 11px', fontSize: 11 } : styles.toggle
   return (
     <div style={wrap}>
