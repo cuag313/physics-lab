@@ -54,6 +54,17 @@ function txt(ctx, s, x, y, color = C.ink, size = 12, weight = '', align = 'left'
   ctx.textBaseline = base
   ctx.fillText(s, x, y)
 }
+/* 带白色描边光晕的文字：图形密集处（线圈、磁感线、曲线）压上去也看得清 */
+function txtH(ctx, s, x, y, color, size, weight = '', align = 'left') {
+  setFont(ctx, size, weight)
+  ctx.textAlign = align; ctx.textBaseline = 'middle'
+  ctx.lineWidth = Math.max(2.4, size * 0.34)
+  ctx.strokeStyle = 'rgba(255,255,255,0.94)'
+  ctx.lineJoin = 'round'; ctx.miterLimit = 2
+  ctx.strokeText(s, x, y)
+  ctx.fillStyle = color
+  ctx.fillText(s, x, y)
+}
 function arrow(ctx, x1, y1, x2, y2, color, lw = 2, head = 7) {
   const a = Math.atan2(y2 - y1, x2 - x1)
   ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round'
@@ -486,11 +497,11 @@ export default function AlternatingCurrentScene() {
     const yMid = gy + gh / 2, amp = gh * 0.40
     const SPAN = TAU * 2
 
-    /* 坐标轴 */
+    /* 坐标轴：矮画布里竖轴不能顶到标题行、周期刻度不能掉出卡片 */
     arrow(ctx, gx, yMid, gx + gw + 8, yMid, '#9AA9B2', 1.4, 7)
-    arrow(ctx, gx, yMid + amp + 10, gx, yMid - amp - 14, '#9AA9B2', 1.4, 7)
+    arrow(ctx, gx, yMid + amp + (tight ? 5 : 10), gx, yMid - amp - (tight ? 5 : 14), '#9AA9B2', 1.4, 7)
     txt(ctx, o.xLabel, gx + gw + 12, yMid + 12, C.sub, 11.5, 'bold')
-    txt(ctx, o.yLabel, gx - 14, tight ? yMid - amp - 2 : yMid - amp - 12, C.sub, 11.5, 'bold')
+    txt(ctx, o.yLabel, gx - 14, tight ? gy + 3 : yMid - amp - 12, C.sub, 11.5, 'bold')
     txt(ctx, '0', gx - 10, yMid + 11, C.faint, 10.5)
 
     /* 周期刻度 */
@@ -500,7 +511,10 @@ export default function AlternatingCurrentScene() {
       ctx.strokeStyle = '#DCE5EA'; ctx.lineWidth = 1
       ctx.beginPath(); ctx.moveTo(x, yMid - amp - 8); ctx.lineTo(x, yMid + amp + 8); ctx.stroke()
       ctx.restore()
-      txt(ctx, k === 1 ? 'T' : '2T', x, yMid + amp + 18, C.faint, 10.5, '', 'center')
+      /* 「2T」在矮画布里往左让开轴末端的 t */
+      const tx = k === 2 && tight ? x - 10 : x
+      txt(ctx, k === 1 ? 'T' : '2T', tx, yMid + amp + (tight ? 9 : 18), C.faint, 10.5, '',
+        k === 2 && tight ? 'right' : 'center')
     }
 
     /* 曲线 */
@@ -610,40 +624,53 @@ export default function AlternatingCurrentScene() {
     const bx = A.stage.x + 14, by = A.stage.y + 12
     const bw = A.stage.w - 28, bh = A.stage.h - 24
 
-    const tableH = 118
-    const topH = bh - tableH - 12
-    const leftW = Math.max(250, bw * 0.40)
+    /* 手机横屏（画布矮）时整块演示区只有 190~330 px 高：
+       固定 118 px 的表格会把上面两块压到 80 px，标题与公式全落到图形上。
+       这里按可用高度分带：表格按比例压扁、上两块按剩余高度反算。 */
+    const small = bh < 420
+    const gap = small ? 8 : 12
+    const tableH = small ? Math.max(62, Math.min(104, Math.round(bh * 0.28))) : 118
+    const topH = Math.max(64, bh - tableH - gap)
+    const leftW = small ? Math.max(176, bw * 0.44) : Math.max(250, bw * 0.40)
     const front = { x: bx, y: by, w: leftW, h: topH }
-    const graphs = { x: bx + leftW + 14, y: by, w: bw - leftW - 14, h: topH }
-    const table = { x: bx, y: by + topH + 12, w: bw, h: tableH }
+    const graphs = { x: bx + leftW + gap, y: by, w: Math.max(120, bw - leftW - gap), h: topH }
+    const table = { x: bx, y: by + topH + gap, w: bw, h: tableH }
 
     const th = ((s.theta % TAU) + TAU) % TAU
-    drawFrontView(ctx, front, th)
-    drawGraphs(ctx, graphs, s, th)
+    drawFrontView(ctx, front, th, small)
+    drawGraphs(ctx, graphs, s, th, small)
 
     /* 对比表 */
-    ctx.beginPath(); ctx.roundRect(table.x, table.y, table.w, table.h, 12)
+    ctx.beginPath(); ctx.roundRect(table.x, table.y, table.w, table.h, small ? 10 : 12)
     ctx.fillStyle = C.card; ctx.fill()
     ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
 
     const nearM = Math.abs(Math.cos(th)) < 0.18          // 接近中性面（θ≈90°/270°，cosθ = 0）
     const nearP = Math.abs(Math.sin(th)) < 0.18          // 接近垂直面（θ≈0°/180°，sinθ = 0）
-    const colW = [table.w * 0.20, table.w * 0.40, table.w * 0.40]
+    const x0 = table.x + (small ? 10 : 14)
+    /* 列宽按「表内可用宽」分配，避免右侧高亮块溢出卡片 */
+    const colAvail = table.w - (x0 - table.x) - (small ? 8 : 12)
+    const colW = [colAvail * 0.20, colAvail * 0.40, colAvail * 0.40]
+    const hdrFs = small ? 10.5 : 12
+    const cellFs = small ? 10.5 : 12.5
+    const hdrY = table.y + (small ? 12 : 22)
+    const pillH = small ? 19 : 28
+    const bodyTop = table.y + (small ? 24 : 38)
+    const rowH = (table.h - (small ? 24 : 38)) / 3
 
-    const x0 = table.x + 14
     const hdr = ['', '中性面（与 B 垂直）', '与中性面垂直的平面']
     let xAt = x0
     hdr.forEach((h, i) => {
       if (h) {
         const hi = i === 1 ? !nearP : !nearM
-        txt(ctx, h, xAt + colW[i] / 2, table.y + 22,
-          hi ? (i === 1 ? C.red : C.blue) : C.sub, 12, 'bold', 'center')
         if (hi) {
           ctx.beginPath()
-          ctx.roundRect(xAt + 6, table.y + 8, colW[i] - 12, 28, 7)
+          ctx.roundRect(xAt + 6, hdrY - pillH / 2, colW[i] - 12, pillH, small ? 6 : 7)
           ctx.fillStyle = i === 1 ? 'rgba(208,69,62,0.10)' : 'rgba(44,111,175,0.10)'
           ctx.fill()
         }
+        txt(ctx, h, xAt + colW[i] / 2, hdrY,
+          hi ? (i === 1 ? C.red : C.blue) : C.sub, hdrFs, 'bold', 'center')
       }
       xAt += colW[i]
     })
@@ -654,32 +681,48 @@ export default function AlternatingCurrentScene() {
       ['e', '0', '最大 nBSω'],
     ]
     rows.forEach((r, ri) => {
-      const y = table.y + 46 + ri * 24
+      const y = bodyTop + rowH * (ri + 0.5)
       ctx.save(); ctx.strokeStyle = '#EFF3F6'; ctx.lineWidth = 1
-      ctx.beginPath(); ctx.moveTo(x0, y - 12); ctx.lineTo(x0 + table.w - 28, y - 12); ctx.stroke(); ctx.restore()
-      txt(ctx, r[0], x0 + 12, y, C.ink, 12.5, 'bold')
-      txt(ctx, r[1], x0 + colW[0] + colW[1] / 2, y, nearP ? C.faint : C.red, 12.5, 'bold', 'center')
-      txt(ctx, r[2], x0 + colW[0] + colW[1] + colW[2] / 2, y, nearM ? C.faint : C.blue, 12.5, 'bold', 'center')
+      ctx.beginPath(); ctx.moveTo(x0, y - rowH / 2); ctx.lineTo(x0 + table.w - (small ? 20 : 28), y - rowH / 2); ctx.stroke(); ctx.restore()
+      txt(ctx, r[0], x0 + (small ? 8 : 12), y, C.ink, cellFs, 'bold')
+      txt(ctx, r[1], x0 + colW[0] + colW[1] / 2, y, nearP ? C.faint : C.red, cellFs, 'bold', 'center')
+      txt(ctx, r[2], x0 + colW[0] + colW[1] + colW[2] / 2, y, nearM ? C.faint : C.blue, cellFs, 'bold', 'center')
     })
   }
 
   /* 正视图：沿转轴看过去，线圈压成一条线 */
-  function drawFrontView(ctx, box, th) {
-    ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, 12)
+  function drawFrontView(ctx, box, th, small = false) {
+    ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, small ? 10 : 12)
     ctx.fillStyle = C.card; ctx.fill()
     ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
-    txt(ctx, '沿转轴方向看（正视图）', box.x + 16, box.y + 20, C.ink, 12.5, 'bold')
-    txt(ctx, '线圈被压成一条线，只剩 a、d 两个端点', box.x + 16, box.y + 38, C.faint, 11)
 
+    const pad = small ? 10 : 16
+    txt(ctx, '沿转轴方向看（正视图）', box.x + pad, box.y + (small ? 13 : 20), C.ink, small ? 11 : 12.5, 'bold')
+
+    /* 三条带：标题 → 绘图区 → 底部公式；高度紧张时副标题省掉、两行公式并成一行 */
+    const showSub = !small || box.h >= 118
+    if (showSub) {
+      txt(ctx, '线圈被压成一条线，只剩 a、d 两个端点',
+        box.x + pad, box.y + (small ? 27 : 38), C.faint, small ? 9.5 : 11)
+    }
+    const oneLine = small && !showSub
+    const f1Y = box.y + box.h - (oneLine ? 9 : small ? 21 : 34)
+    const f2Y = box.y + box.h - (small ? 7 : 15)
+    const dzTop = box.y + (small ? (showSub ? 34 : 21) : (showSub ? 46 : 32))
+    const dzBot = box.y + box.h - (oneLine ? 18 : small ? 30 : 44)
     const ox = box.x + box.w * 0.50
-    const oy = box.y + box.h * 0.54
-    const R = Math.min(box.w * 0.36, box.h * 0.30)
+    const oy = (dzTop + dzBot) / 2
+    const dzH = Math.max(30, dzBot - dzTop)
+    /* 图形总高 2·1.16R ≤ 0.93·dzH，上下各留一点给标注 */
+    const R = Math.max(14, Math.min(box.w * (small ? 0.33 : 0.36), dzH * 0.40))
 
-    /* 磁感线 */
+    /* 磁感线：图形小时只画 3 条，给上下标注腾地方 */
     ctx.save()
     ctx.strokeStyle = 'rgba(120,175,205,0.8)'; ctx.lineWidth = 1.5
-    for (let i = -2; i <= 2; i++) {
-      const yy = oy + i * R * 0.42
+    const rows = R >= 42 ? [-2, -1, 0, 1, 2] : [-1, 0, 1]
+    const rowGap = rows.length > 3 ? 0.42 : 0.46
+    for (const i of rows) {
+      const yy = oy + i * R * rowGap
       const x1 = ox - R * 1.24, x2 = ox + R * 1.24
       ctx.beginPath(); ctx.moveTo(x1, yy); ctx.lineTo(x2, yy); ctx.stroke()
       ctx.beginPath()
@@ -693,7 +736,8 @@ export default function AlternatingCurrentScene() {
     ctx.strokeStyle = 'rgba(208,69,62,0.65)'; ctx.lineWidth = 1.4
     ctx.beginPath(); ctx.moveTo(ox, oy - R * 1.16); ctx.lineTo(ox, oy + R * 1.16); ctx.stroke()
     ctx.restore()
-    txt(ctx, '中性面', ox + 7, oy + R * 1.16 + 10, 'rgba(178,38,30,0.95)', 11.5, 'bold')
+    /* 标签贴在虚线顶端右侧（白晕保证压在磁感线上也看得清） */
+    txtH(ctx, '中性面', ox + 7, dzTop + (small ? 7 : 9), 'rgba(178,38,30,0.95)', small ? 10 : 11.5, 'bold')
 
     /* 线圈线：与磁场成 θ 角 */
     const ex = Math.cos(th) * R * 0.98
@@ -703,24 +747,26 @@ export default function AlternatingCurrentScene() {
     ctx.beginPath(); ctx.moveTo(ox - ex, oy - ey); ctx.lineTo(ox + ex, oy + ey)
     ctx.strokeStyle = '#B8C4CC'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]); ctx.stroke(); ctx.setLineDash([])
 
+    const clampX = (x) => Math.min(box.x + box.w - 8, Math.max(box.x + 8, x))
     ;[[ox - ex, oy - ey, 'd'], [ox + ex, oy + ey, 'a']].forEach(([x, y, lb]) => {
       ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU)
       ctx.fillStyle = C.red; ctx.fill()
-      txt(ctx, lb, x + (lb === 'a' ? 12 : -12), y + (lb === 'a' ? 12 : -12), C.red, 12.5, 'bold', 'center')
+      txtH(ctx, lb, clampX(x + (lb === 'a' ? 12 : -12)), y + (lb === 'a' ? 12 : -12), C.red, small ? 11.5 : 12.5, 'bold', 'center')
     })
 
     /* 圆心 O */
     ctx.beginPath(); ctx.arc(ox, oy, 3, 0, TAU); ctx.fillStyle = C.ink; ctx.fill()
-    txt(ctx, 'O', ox - 12, oy - 12, C.sub, 11.5, 'bold', 'center')
+    txtH(ctx, 'O', clampX(ox - 12), oy - 12, C.sub, small ? 10.5 : 11.5, 'bold', 'center')
 
-    /* θ 弧 */
-    if (R > 30) {
+    /* θ 弧：按 (−180°,180°] 取小角，θ=357° 时画的是 3° 小角而不是几乎闭合的大圈 */
+    const thA = Math.atan2(Math.sin(th), Math.cos(th))
+    if (R > 33 && Math.abs(thA) > 0.12) {
       ctx.beginPath()
-      ctx.arc(ox, oy, R * 0.36, 0, -th, th > 0)
+      ctx.arc(ox, oy, R * 0.36, 0, -thA, thA > 0)
       ctx.strokeStyle = C.amber; ctx.lineWidth = 1.8; ctx.stroke()
-      const mid = -th / 2
-      txt(ctx, 'θ', ox + Math.cos(mid) * R * 0.46 + 4, oy + Math.sin(mid) * R * 0.46,
-        C.amber, 13, 'bold', 'center')
+      const mid = -thA / 2
+      txtH(ctx, 'θ', ox + Math.cos(mid) * R * 0.55, oy + Math.sin(mid) * R * 0.55,
+        C.amber, small ? 11.5 : 13, 'bold', 'center')
     }
 
     /* 直角虚线：d 点向水平基准作垂线 */
@@ -732,32 +778,44 @@ export default function AlternatingCurrentScene() {
       ctx.stroke(); ctx.restore()
     }
 
-    txt(ctx, `θ = ${(th * DEG).toFixed(0)}° = ωt`, box.x + 16, box.y + box.h - 34, C.amber, 12.5, 'bold')
-    txt(ctx, 'Φ = BS·sinθ', box.x + 16, box.y + box.h - 15, C.blue, 12.5, 'bold')
+    if (oneLine) {
+      setFont(ctx, 10.5, 'bold')
+      const t1 = `θ = ${(th * DEG).toFixed(0)}° = ωt`
+      txt(ctx, t1, box.x + pad, f1Y, C.amber, 10.5, 'bold')
+      txt(ctx, 'Φ = BS·sinθ', box.x + pad + ctx.measureText(t1).width + 14, f1Y, C.blue, 10.5, 'bold')
+    } else {
+      txt(ctx, `θ = ${(th * DEG).toFixed(0)}° = ωt`, box.x + pad, f1Y, C.amber, small ? 10.5 : 12.5, 'bold')
+      txt(ctx, 'Φ = BS·sinθ', box.x + pad, f2Y, C.blue, small ? 10.5 : 12.5, 'bold')
+    }
   }
 
   /* Φ–t 与 ε–t 双图 */
-  function drawGraphs(ctx, box, s, th) {
-    ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, 12)
+  function drawGraphs(ctx, box, s, th, small = false) {
+    ctx.beginPath(); ctx.roundRect(box.x, box.y, box.w, box.h, small ? 10 : 12)
     ctx.fillStyle = C.card; ctx.fill()
     ctx.strokeStyle = C.line; ctx.lineWidth = 1; ctx.stroke()
 
     const SPAN = TAU * 2
-    const gx = box.x + 50
-    const gw = box.w - 78
-    const gh = (box.h - 74) / 2
+    const padT = small ? 8 : 22
+    const legendH = small ? 14 : 22
+    const hdrH = small ? 13 : 16                   // 每个图顶部独占一行：标题在左、读数在右
+    const gapV = small ? 6 : 12
+    const gx = box.x + (small ? 32 : 50)
+    const gw = Math.max(60, box.w - (small ? 44 : 78))
+    const gh = Math.max(20, (box.h - padT - legendH - hdrH * 2 - gapV) / 2)
     const X = (u) => gx + (u / SPAN) * gw
     const ph = ((th % SPAN) + SPAN) % SPAN
 
     const plot = (top, fn, color, title, unit) => {
-      const yMid = top + gh / 2
-      const amp = gh * 0.36
+      const hdrY = top + hdrH * 0.5
+      const yMid = top + hdrH + gh / 2
+      const amp = gh * 0.32
       /* 轴 */
-      arrow(ctx, gx, yMid, gx + gw + 10, yMid, '#9AA9B2', 1.3, 6)
-      arrow(ctx, gx, yMid + amp + 8, gx, yMid - amp - 12, '#9AA9B2', 1.3, 6)
-      txt(ctx, title, gx - 44, top + 10, color, 12, 'bold')
-      txt(ctx, '0', gx - 10, yMid + 10, C.faint, 10)
-      txt(ctx, 't', gx + gw + 14, yMid + 10, C.sub, 11, 'bold')
+      arrow(ctx, gx, yMid, gx + gw + (small ? 8 : 10), yMid, '#9AA9B2', 1.3, 5)
+      arrow(ctx, gx, yMid + amp + (small ? 6 : 8), gx, yMid - amp - (small ? 8 : 12), '#9AA9B2', 1.3, 5)
+      txt(ctx, title, gx - (small ? 28 : 44), hdrY, color, small ? 10.5 : 12, 'bold')
+      txt(ctx, '0', gx - (small ? 8 : 10), yMid + (small ? 8 : 10), C.faint, small ? 8.5 : 10)
+      txt(ctx, 't', gx + gw + (small ? 10 : 14), yMid + (small ? 8 : 10), C.sub, small ? 9 : 11, 'bold')
 
       /* 中性面 / 垂直面 竖线 */
       for (let k = 0; k < 4; k++) {
@@ -766,7 +824,7 @@ export default function AlternatingCurrentScene() {
         ctx.save(); ctx.setLineDash([4, 5])
         ctx.strokeStyle = isM ? 'rgba(208,69,62,0.55)' : 'rgba(30,122,69,0.50)'
         ctx.lineWidth = 1.2
-        ctx.beginPath(); ctx.moveTo(X(u), yMid - amp - 10); ctx.lineTo(X(u), yMid + amp + 8)
+        ctx.beginPath(); ctx.moveTo(X(u), yMid - amp - (small ? 6 : 10)); ctx.lineTo(X(u), yMid + amp + (small ? 5 : 8))
         ctx.stroke(); ctx.restore()
       }
 
@@ -777,35 +835,42 @@ export default function AlternatingCurrentScene() {
         const y = yMid - fn(u) * amp
         if (k === 0) ctx.moveTo(X(u), y); else ctx.lineTo(X(u), y)
       }
-      ctx.strokeStyle = color; ctx.lineWidth = 2.4; ctx.lineJoin = 'round'; ctx.stroke()
+      ctx.strokeStyle = color; ctx.lineWidth = small ? 1.8 : 2.4; ctx.lineJoin = 'round'; ctx.stroke()
 
       /* 游标点 */
       const cx2 = X(ph), cy2 = yMid - fn(ph) * amp
       ctx.save(); ctx.setLineDash([3, 4])
       ctx.strokeStyle = 'rgba(90,110,124,0.5)'; ctx.lineWidth = 1
-      ctx.beginPath(); ctx.moveTo(cx2, yMid - amp - 6); ctx.lineTo(cx2, yMid + amp + 6); ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(cx2, yMid - amp - (small ? 5 : 6)); ctx.lineTo(cx2, yMid + amp + (small ? 5 : 6)); ctx.stroke()
       ctx.restore()
-      ctx.beginPath(); ctx.arc(cx2, cy2, 4.5, 0, TAU)
+      ctx.beginPath(); ctx.arc(cx2, cy2, small ? 3.6 : 4.5, 0, TAU)
       ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke()
 
-      /* 当前读数 */
+      /* 当前读数：挪到图顶那一行，右对齐（白晕，压到曲线也清楚） */
       const val = fn(ph)
-      txt(ctx, unit === 'Φ' ? `${(val * PHI_M * 1000).toFixed(2)} mWb` : `${(val * EM).toFixed(0)} V`,
-        box.x + box.w - 16, top + 10, color, 12, 'bold', 'right')
+      txtH(ctx, unit === 'Φ' ? `${(val * PHI_M * 1000).toFixed(2)} mWb` : `${(val * EM).toFixed(0)} V`,
+        box.x + box.w - (small ? 8 : 16), hdrY, color, small ? 10.5 : 12, 'bold', 'right')
     }
 
-    plot(box.y + 22, (u) => Math.sin(u), C.blue, 'Φ–t', 'Φ')
-    plot(box.y + 34 + gh, (u) => Math.cos(u), C.red, 'ε–t', 'e')
+    plot(box.y + padT, Math.sin, C.blue, 'Φ–t', 'Φ')
+    plot(box.y + padT + hdrH + gh + gapV, Math.cos, C.red, 'ε–t', 'e')
 
-    /* 图例 */
-    const ly = box.y + box.h - 10
-    let lx = box.x + 16
-    ;[['中性面（Φ 最大、ε = 0）', 'rgba(208,69,62,0.85)'], ['与中性面垂直（Φ = 0、ε 最大）', 'rgba(30,122,69,0.85)']].forEach(([s0, col]) => {
+    /* 图例：紧凑版只用短标签，放不下就不画（表头已解释红/蓝列） */
+    const ly = box.y + box.h - legendH / 2 - 2
+    const items = small
+      ? [['中性面', 'rgba(208,69,62,0.85)'], ['垂直面', 'rgba(30,122,69,0.85)']]
+      : [['中性面（Φ 最大、ε = 0）', 'rgba(208,69,62,0.85)'], ['与中性面垂直（Φ = 0、ε 最大）', 'rgba(30,122,69,0.85)']]
+    const fs = small ? 9.5 : 10.5
+    let lx = box.x + (small ? 12 : 16)
+    for (const [label, col] of items) {
+      setFont(ctx, fs)
+      const tw = ctx.measureText(label).width
+      if (lx + 18 + tw > box.x + box.w - 8) break
       ctx.save(); ctx.setLineDash([4, 4]); ctx.strokeStyle = col; ctx.lineWidth = 1.6
-      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 18, ly); ctx.stroke(); ctx.restore()
-      txt(ctx, s0, lx + 24, ly + 1, C.sub, 10.5)
-      lx += 24 + (s0.length * 10.8) + 14
-    })
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 14, ly); ctx.stroke(); ctx.restore()
+      txt(ctx, label, lx + 18, ly + 1, C.sub, fs)
+      lx += 18 + tw + 14
+    }
   }
 
   /* ── 渲染主入口 ── */
@@ -1175,7 +1240,8 @@ const lesson = LESSON_SUB[sub]
             data-mp-keep="1"
             style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}
           >
-            <div style={styles.sideScroll}>
+            {/* 紧凑版底部留出浮动的「全览」按钮高度，避免最后几行文字被压住 */}
+            <div style={{ ...styles.sideScroll, ...(compact ? { paddingBottom: 50 } : null) }}>
               <div style={styles.panelHead}>
                 <div style={styles.panelTitle}>{lesson.title}</div>
                 {!compact && <span style={styles.badge}>电学 · 交变电流</span>}
