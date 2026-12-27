@@ -432,7 +432,7 @@ export default function HallEffectScene() {
         const xx = isE ? (xR - 12) - u * (Wb - 24) : (x0 + 12) + u * (Wb - 24)
         pts.push([xx, y0 + u * u * dip])
       }
-      poly(ctx, pts, hexA(col, 0.42), 1.3, false, [5, 4])
+      poly(ctx, pts, hexA(col, 0.46), 1.15, false)
       for (let d2 = 0; d2 < 2; d2++) {
         const u = ((s.t * 0.22 + k * 0.19 + d2 * 0.5) % 1)
         const xx = isE ? (xR - 12) - u * (Wb - 24) : (x0 + 12) + u * (Wb - 24)
@@ -844,7 +844,7 @@ export default function HallEffectScene() {
       }
       const p1 = [pcx + dxN * 0.72, pcy + dyN * 0.72]
       const p2 = [pcx - dxS * 0.72, pcy + dyS * 0.72]
-      poly(ctx, [p1, p2], 'rgba(150,108,190,0.34)', 1.2, false, [5, 5])
+      poly(ctx, [p1, p2], 'rgba(150,108,190,0.26)', 1.1, false, [2, 4])
       const ang = Math.atan2(p2[1] - p1[1], p2[0] - p1[0])
       const mx = (p1[0] + p2[0]) / 2, my = (p1[1] + p2[1]) / 2
       arrow(ctx, mx - Math.cos(ang) * 9, my - Math.sin(ang) * 9,
