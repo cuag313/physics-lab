@@ -719,8 +719,12 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
   /* 电能表的电功累积（kWh）：引擎只给瞬时电流，W = ∫U·I·dt 只能由前端积分。
    * 计数器读数、铝盘转速、记录表都取自这里（机械表本来就只"看见"电流）。 */
   const kwhRef = useRef(new Map())
-  /* 灯泡亮度的热惯性平滑（交流电源下瞬时功率会 0↔峰值 摆，直接显示会闪） */
+  /* 灯泡亮度的热惯性平滑（只有交流瞬时功率需要：0↔峰值 来回摆，直接显示会闪）。
+     注意平滑值必须由下面的 rAF 每帧向目标衰减 —— 早先把它写在 render 里算，
+     而 render 只在状态变化时发生：开关一断只重渲染一次，平滑值只掉 10%，
+     灯泡就"断路了还亮着"（直流场景才是大头，所以直流一律直接取瞬时功率）。 */
   const bulbPRef = useRef(new Map())
+  const bulbTargetRef = useRef(new Map())
   const meterSpeedRef = useRef(1)
   meterSpeedRef.current = meterSpeed
   compsRef.current = comps
@@ -812,6 +816,30 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
   /* ── 求解（comps/wires 变化即重算）── */
   const solved = useMemo(() => solveCircuit(liveComps(), wires), [comps, wires, crankTick, rodTick])
   solvedRef.current = solved
+
+  /* 灯丝热惯性（仅交流源需要）：每帧把平滑功率向当前目标靠 18%，收敛到 1% 内自动停；
+     目标（solved）一变就重启。停止摇 / 断开开关后 0.3 s 内真的灭掉，不是卡在上一帧的亮度上 */
+  useEffect(() => {
+    if (!hasGenOn) return undefined
+    const targets = new Map()
+    for (const c of comps) {
+      if (c.type === 'bulb' || c.type === 'bulb6') targets.set(c.id, Math.max(0, solved[c.id]?._P || 0))
+    }
+    bulbTargetRef.current = targets
+    let raf = 0
+    let alive = true
+    const step = () => {
+      let busy = false
+      for (const [id, tgt] of targets) {
+        const cur = bulbPRef.current.get(id) ?? tgt
+        const next = cur + (tgt - cur) * 0.18
+        if (Math.abs(next - tgt) > Math.max(0.002, tgt * 0.01)) { bulbPRef.current.set(id, next); busy = true } else bulbPRef.current.set(id, tgt)
+      }
+      if (busy && alive) { forceUpdate((n) => n + 1); raf = requestAnimationFrame(step) }
+    }
+    raf = requestAnimationFrame(step)
+    return () => { alive = false; cancelAnimationFrame(raf) }
+  }, [solved, comps, hasGenOn])
 
   const _nextId = () => uidRef.current++
   const T = (c) => TYPES[c.type]
@@ -1347,11 +1375,11 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       return { frac }
     }
     if (c.type === 'bulb' || c.type === 'bulb6') {
-      /* 灯丝热惯性：摇起来是 10 Hz 上下的交流，瞬时功率从 0 打到峰值再回 0，
-         直接用会让灯泡在 12 Hz 上闪成一片；这里按 ~0.3 s 平滑（真实灯丝也有这个滞后） */
+      /* 灯丝热惯性：只有交流（手摇发电机）才需要平滑——瞬时功率从 0 打到峰值再回 0，
+         直接用会让灯泡在 12 Hz 上闪成一片。平滑值由上面的 rAF 按真实时间衰减；
+         直流电路一律直接用瞬时功率：开关一断 pRaw 立刻是 0，灯泡立刻灭。 */
       const pRaw = o._P || 0
-      const prev = bulbPRef.current.get(c.id)
-      const p = prev == null ? pRaw : prev + (pRaw - prev) * 0.10
+      const p = hasGenOn ? (bulbPRef.current.get(c.id) ?? pRaw) : pRaw
       bulbPRef.current.set(c.id, p)
       const rated = o._rated || CFG.BULB_RATED
       return { bright: p > 0 ? Math.min(1, p / rated) : 0, over: p > rated * 1.02 }
@@ -1456,9 +1484,9 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
     }
     const batI = Math.abs(solved[src.id]?._I || 0)
     if (batI > 1e-4) {
-      const lit = bulbs.filter((b) => (bulbPRef.current.get(b.id) ?? solved[b.id]?._P ?? 0) > 0.001)
+      const lit = bulbs.filter((b) => (solved[b.id]?._P ?? 0) > 0.001)
       /* 亮 = 到额定的 15% 以上；只到个位数百分比时肉眼基本看不见，要如实说"几乎不亮" */
-      const bright = bulbs.filter((b) => (bulbPRef.current.get(b.id) ?? solved[b.id]?._P ?? 0)
+      const bright = bulbs.filter((b) => (solved[b.id]?._P ?? 0)
         / (solved[b.id]?._rated || CFG.BULB_RATED) > 0.15)
       if (bright.length) return { tone: 'ok', text: `✅ 通路 · ${bright.length} 只灯泡发光` }
       if (lit.length) return { tone: 'warn', text: '⚠ 通路，但灯泡几乎不亮 —— 电流太小' }
