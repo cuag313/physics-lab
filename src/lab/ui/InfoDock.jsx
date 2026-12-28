@@ -24,7 +24,8 @@ function Chip({ id, icon, title, open, onToggle, align = 'right', children }) {
         title={title}
       >
         <span style={styles.icon}>{icon}</span>
-        <span style={styles.label}>{open || peek ? title : title.slice(0, 1)}</span>
+        {/* 折叠态只显示图标：原来取标题首字，'操作说明' → '操'、'实验目的' → '实'，学生读不懂 */}
+        {(open || peek) && <span style={styles.label}>{title}</span>}
       </button>
       {open && (
         <div className="info-bubble-card" style={styles.card}>
@@ -139,14 +140,14 @@ const styles = {
   chip: (open) => ({
     display: 'inline-flex',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 2,
     border: '1px solid ' + (open ? '#4A90D9' : '#c5daf0'),
     background: open ? '#4A90D9' : 'rgba(255,255,255,0.95)',
     color: open ? '#fff' : '#1a5a8a',
     borderRadius: 18,
-    padding: '8px 6px',
-    minWidth: 42,
-    justifyContent: 'flex-start',
+    padding: '8px 7px',
+    minWidth: 32,
     cursor: 'pointer',
     boxShadow: '0 2px 10px rgba(0,0,0,0.16)',
     overflow: 'hidden',

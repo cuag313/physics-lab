@@ -761,10 +761,13 @@ export default function ElectricFieldLineScene() {
     if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
     let raf = 0
+    let lastT = performance.now()
     const loop = () => {
       const st = S.current
-      const dt = 1 / 60
-      if (st.tab === 1 && st.run) {
+      const nowT = performance.now()
+      const dt = Math.min((nowT - lastT) / 1000, 0.05)
+      lastT = nowT
+      if (st.tab === 1 && st.run && !st.paused) {
         st.t += dt
         const d = DUR[st.step]
         if (st.t >= d) st.t = d
@@ -800,7 +803,7 @@ export default function ElectricFieldLineScene() {
             st.dinged = true
             ding('ok')
           }
-          key = `1|${st.step}|${Math.floor(st.t * 12)}|${st.run ? 1 : 0}|${ui.q}|${ui.d}|${ui.mode}|${ui.rIdx}`
+          key = `1|${st.step}|${Math.floor(st.t * 12)}|${st.run ? 1 : 0}|${done ? 1 : 0}|${ui.q}|${ui.d}|${ui.mode}|${ui.rIdx}`
         } else {
           const info = drawStage2Dish(ctx, L.W, L.H, st, null, st.spin)
           key = `2|${st.stage}|${info.installed}|${st.electrode}|${st.gap}|${Math.round(st.charge * 20)}|${st.probe.x.toFixed(1)}|${st.recs.length}`
@@ -862,6 +865,7 @@ export default function ElectricFieldLineScene() {
   const step = st.step
   const done = st.run && st.t >= DUR[step]
   const running = st.run && !done
+  const paused = running && !!st.paused
   const ui = stateOf(step, st.t, st)
 
   function primaryFn() {
@@ -870,11 +874,12 @@ export default function ElectricFieldLineScene() {
     if (!cur.run || cur.t >= d) {
       cur.t = 0
       cur.run = true
-      cur.dinged = false
+            cur.paused = false
       cur.man = null
+    } else if (!cur.paused) {
+      cur.paused = true
     } else {
-      cur.t = d
-      cur.run = true
+      cur.paused = false
     }
     lastKey.current = ''
     bump((v) => v + 1)
@@ -1103,7 +1108,7 @@ export default function ElectricFieldLineScene() {
 
   const footNote = compact ? FOOT_COMPACT : FOOT_FULL
   const title = '电场线与电场强度'
-  const primaryLabel = !st.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : '正在演示：请观察左侧画布…'
+  const primaryLabel = !st.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : (paused ? '▶ 继续演示' : '⏸ 暂停')
 
   const ctrlRow = (
     <div style={styles.ctrlRow}>
@@ -1307,8 +1312,8 @@ export default function ElectricFieldLineScene() {
                   {item.short}
                 </button>
               ))}
-              <button type="button" data-act="primary" style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }} disabled={running} onClick={primaryFn}>
-                {running ? '演示中…' : done ? '↺ 再演示' : '▶ 演示'}
+              <button type="button" data-act="primary" style={{ ...styles.railBtn, ...styles.railGo, ...((running && !paused) ? styles.busy : null) }} onClick={primaryFn}>
+                {done ? '↺ 再演示' : running ? (paused ? '▶ 继续' : '⏸ 暂停') : '▶ 演示'}
               </button>
             </div>
           )}
@@ -1387,8 +1392,8 @@ export default function ElectricFieldLineScene() {
             <button
               type="button"
               data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }}
-              disabled={running}
+              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
+             
               onClick={primaryFn}
             >
               {primaryLabel}

@@ -683,7 +683,7 @@ function GalvNeedleLayer({ genId, crankRef, frac, phase }) {
   )
 }
 
-const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSpin, spinSpeed = 6 }, ref) {
+const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSpin, spinSpeed = 6, noDissect = false }, ref) {
   const [comps, setComps] = useState([])
   const [wires, setWires] = useState([])
   const [selected, setSelected] = useState(null)
@@ -886,22 +886,32 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       const rows = Math.max(1, Math.floor(visH / Math.max(1, t ? t.h + 70 : 300)))
       const tw = t ? t.w : 150
       const th = t ? t.h : 150
-      /* 统一 300×300 的网格来找空位：原来按"这一件自己的宽高"算列数，
-       * 交流电源（150）与三孔插座（104）算出的列宽不同，落点就会叠在已有器材上。
-       * 现在逐格试放，取第一个与已有器材不重叠的格子。 */
-      const gw = Math.max(1, Math.floor(visW / 300))
-      const gh = Math.max(1, Math.floor(visH / 300))
-      const cw2 = visW / gw
-      const ch2 = visH / gh
       const hit = (x, y) => cs.some((c) => {
         const ct = TYPES[c.type] || { w: 150, h: 150 }
         return !(x + tw + 22 < c.x || c.x + ct.w + 22 < x || y + th + 22 < c.y || c.y + ct.h + 22 < y)
       })
+      /* 落点：先试「可视区正中」，占了就按环向外找最近空位（原来从左上角起排，
+       * 首件贴在画布左边缘，手机 844 宽时又偏又小、离手指最远） */
+      const clX = (v) => Math.max(8, Math.min(CW - tw - 8, v))
+      const clY = (v) => Math.max(8, Math.min(CH - th - 8, v))
+      const cx0 = clX(ox + (visW - tw) / 2)
+      const cy0 = clY(oy + (visH - th) / 2)
+      const stepX = Math.max(120, tw * 0.72)
+      const stepY = Math.max(96, th * 0.6)
+      const cands = [[0, 0]]
+      for (let k = 1; k <= 8; k++) {
+        for (let i = -k; i <= k; i++) {
+          for (let j = -k; j <= k; j++) {
+            if (Math.max(Math.abs(i), Math.abs(j)) === k) cands.push([i * stepX, j * stepY])
+          }
+        }
+      }
+      cands.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))
       let px = null
       let py = null
-      for (let i = 0; i < gw * gh; i++) {
-        const cx = ox + (i % gw) * cw2 + (cw2 - tw) / 2
-        const cy = oy + Math.floor(i / gw) * ch2 + (ch2 - th) / 2
+      for (const [dx, dy] of cands) {
+        const cx = clX(cx0 + dx)
+        const cy = clY(cy0 + dy)
         if (!hit(cx, cy)) { px = cx; py = cy; break }
       }
       if (px === null) {
@@ -1635,7 +1645,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
   )
 
   return (
-    <div className={`esb-root${dissect ? ' dissect' : ''}${compact ? ' compact' : ''}`}>
+    <div className={`esb-root${dissect ? ' dissect' : ''}${compact ? ' compact' : ''}${noDissect ? ' no-dissect' : ''}`}>
       <style>{`
         .esb-root{position:relative;flex:1;min-height:0;background:#eef2f7;
           font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
@@ -1752,6 +1762,8 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         .esb-term{position:absolute;width:20px;height:20px;border-radius:50%;
           background:transparent;border:2px solid transparent;cursor:crosshair;z-index:5;
           pointer-events:auto;transition:transform .12s,box-shadow .12s,border-color .12s}
+        /* 视觉 20px 不动，命中扩到 44×44（柱心 ±22）：手机一根手指点得中 */
+        .esb-term::before{content:'';position:absolute;left:-12px;top:-12px;right:-12px;bottom:-12px;border-radius:50%}
         .esb-termhit{position:absolute;inset:0;z-index:5;pointer-events:none}
         .esb-term:hover{transform:scale(1.35);box-shadow:0 0 0 5px rgba(37,99,235,.22);border-color:#2563eb}
         .esb-term.active{border-color:#f59e0b;box-shadow:0 0 0 7px rgba(245,158,11,.25);transform:scale(1.3)}
@@ -1817,6 +1829,24 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         .esb-lg-arrow{display:inline-block;width:0;height:0;margin:0 2px;
           border-left:13px solid #e11d48;border-top:5px solid transparent;border-bottom:5px solid transparent;
           filter:drop-shadow(0 0 0 #fff)}
+        /* 空白台面落点提示（不看鼠标，只看画布） */
+        .esb-empty{position:absolute;inset:0;z-index:3;pointer-events:none;
+          display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+          padding:0 12px 30px;background:linear-gradient(180deg,#f4f7fb,#eef3f9)}
+        .esb-empty-h{font-size:13px;font-weight:800;color:#5b6b7c;letter-spacing:.2px}
+        .esb-empty-h2{font-size:12px;font-weight:700;color:#8696a8}
+        .esb-empty-slots{display:flex;gap:10px;flex-wrap:nowrap}
+        .esb-empty-slot{width:clamp(66px,11vw,116px);height:clamp(46px,8.4vw,80px);
+          border:1.5px dashed #b9c7d8;border-radius:12px;background:rgba(255,255,255,.55);
+          display:flex;align-items:center;justify-content:center;
+          font-size:11px;font-weight:700;color:#9fb0c3}
+        .esb-root.compact .esb-empty{gap:7px;padding-bottom:24px}
+        .esb-root.compact .esb-empty-h{font-size:11.5px}
+        .esb-root.compact .esb-empty-h2{font-size:10.5px}
+        .esb-root.compact .esb-empty-slot{width:clamp(58px,9.2vw,96px);height:clamp(40px,6.8vw,64px);font-size:10px}
+        /* 本实验不允许「内部透视」时整只藏掉（省 122 px 顶栏） */
+        .esb-root.no-dissect .esb-dissect{display:none}
+        .esb-root.no-dissect .esb-cut{top:8px}
       `}</style>
 
       {/* 画布 1800×1100 比视口大：桌面靠原生滚动条；手机强制横屏时整页被旋转，
@@ -2145,6 +2175,17 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         )}
       </div>
       </div>
+
+      {/* 空白台面：给一个"这里能放东西"的落点提示（首件加入后自动消失） */}
+      {comps.length === 0 && (
+        <div className="esb-empty" aria-hidden="true">
+          <div className="esb-empty-h">① 从右侧器材栏点一件器材（或直接拖进来）</div>
+          <div className="esb-empty-slots">
+            {[0, 1, 2, 3].map((i) => <div key={i} className="esb-empty-slot">可放这里</div>)}
+          </div>
+          <div className="esb-empty-h2">② 点接线柱、拉导线，把电路接成通路</div>
+        </div>
+      )}
 
       {/* 一键内部透视：外壳变半透明，电表/灯泡/电池/滑变的内部构造（.inner）显出来 */}
       <button

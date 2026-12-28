@@ -1161,8 +1161,8 @@ export default function OhmsLawScene() {
       const s = S.current
       const dt = Math.min((now - last) / 1000, 0.05)
       last = now
-      s.clock += dt
-      if (s.run) {
+      if (!(s.run && s.paused)) s.clock += dt
+      if (s.run && !s.paused) {
         s.t += dt
         const dur = DUR[s.step] || 0
         if (s.t >= dur) s.t = dur
@@ -1246,6 +1246,7 @@ export default function OhmsLawScene() {
   const step = s.step
   const done = s.run && s.t >= DUR[step]
   const running = s.run && !done
+  const paused = running && !!s.paused
   const t = s.t
   const ui = stateOf(step, t, s)
   const ratio = ui.I > 5e-4 ? ui.U / ui.I : 0
@@ -1256,14 +1257,15 @@ export default function OhmsLawScene() {
     if (!cur.run || cur.t >= d) {
       cur.t = 0
       cur.run = true
-      cur.dinged = false
+            cur.paused = false
       cur.sw = null
       cur.r = null
       cur.R = null
       dragRef.current = false
+    } else if (!cur.paused) {
+      cur.paused = true
     } else {
-      cur.t = d
-      cur.run = true
+      cur.paused = false
     }
     lastKey.current = ''
     bump()
@@ -1331,7 +1333,7 @@ export default function OhmsLawScene() {
     lastKey.current = ''
   }, [])
 
-  const primaryLabel = !s.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : '正在演示：请观察左侧画布…'
+  const primaryLabel = !s.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : (paused ? '▶ 继续演示' : '⏸ 暂停')
 
   /* 侧栏 live 卡（3 项，与画布读数同源；手机横屏用短标签） */
   let liveItems
@@ -1436,11 +1438,11 @@ export default function OhmsLawScene() {
               <button
                 type="button"
                 data-act="primary"
-                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
-                disabled={running}
+                style={{ ...styles.railBtn, ...styles.railGo, ...((running && !paused) ? styles.busy : null) }}
+               
                 onClick={primaryFn}
               >
-                {running ? '演示中…' : done ? '↺ 再演示' : '▶ 演示'}
+                {done ? '↺ 再演示' : running ? (paused ? '▶ 继续' : '⏸ 暂停') : '▶ 演示'}
               </button>
             </div>
           )}
@@ -1515,8 +1517,8 @@ export default function OhmsLawScene() {
             <button
               type="button"
               data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }}
-              disabled={running}
+              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
+             
               onClick={primaryFn}
             >
               {primaryLabel}

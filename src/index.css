@@ -288,7 +288,10 @@ html.mode-landscape .scene-bar {
   height: 28px !important;
   padding: 2px 6px !important;
   gap: 6px;
-  overflow: hidden !important;
+  /* 不再裁掉子元素：热区伪元素要向下探入画布顶部 8px（见下） */
+  overflow: visible !important;
+  position: relative;
+  z-index: 12;
 }
 
 html.force-landscape .scene-bar-tabs .scene-tab,
@@ -305,6 +308,29 @@ html.mode-landscape .scene-bar-tabs .scene-btn {
   padding: 3px 10px !important;
   min-height: 24px !important;
   height: 24px !important;
+}
+
+/* 视觉仍是 24px，命中盒上下各探出：上 -4（只吃到标题栏底 2px）、下 -8（到 y=64，
+   仍在步骤键 y=66 之上，不会抢步骤键的点击）→ 命中高 36px，达 D3 阈值 */
+html.force-landscape .scene-bar-tabs .scene-tab,
+html.mode-landscape .scene-bar-tabs .scene-tab,
+html.force-landscape .scene-bar-tabs .scene-btn,
+html.mode-landscape .scene-bar-tabs .scene-btn {
+  position: relative !important;
+  z-index: 2;
+  touch-action: manipulation;
+}
+
+html.force-landscape .scene-bar-tabs .scene-tab::after,
+html.mode-landscape .scene-bar-tabs .scene-tab::after,
+html.force-landscape .scene-bar-tabs .scene-btn::after,
+html.mode-landscape .scene-bar-tabs .scene-btn::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  bottom: -8px;
 }
 
 html.force-landscape .scene-bar-extra {

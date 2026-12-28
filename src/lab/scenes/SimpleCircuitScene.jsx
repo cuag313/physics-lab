@@ -846,8 +846,8 @@ export default function SimpleCircuitScene() {
       const s = S.current
       const dt = Math.min((now - last) / 1000, 0.05)
       last = now
-      s.clock += dt
-      if (s.run) {
+      if (!(s.run && s.paused)) s.clock += dt
+      if (s.run && !s.paused) {
         s.t += dt
         const dur = DUR[s.step] || 0
         if (s.t >= dur) s.t = dur
@@ -925,6 +925,7 @@ export default function SimpleCircuitScene() {
   const step = s.step
   const done = s.run && s.t >= DUR[step]
   const running = s.run && !done
+  const paused = running && !!s.paused
   const t = s.t
   const ui = stateOf(step, t, s.userSw)
 
@@ -935,11 +936,12 @@ export default function SimpleCircuitScene() {
     if (!cur.run || cur.t >= d) {
       cur.t = 0
       cur.run = true
-      cur.dinged = false
+            cur.paused = false
       cur.userSw = null
+    } else if (!cur.paused) {
+      cur.paused = true
     } else {
-      cur.t = d
-      cur.run = true
+      cur.paused = false
     }
     bump()
   }
@@ -969,13 +971,7 @@ export default function SimpleCircuitScene() {
     '▶ 演示：断开开关，看电流、电压归零（断路）',
     '▶ 演示：导线并接灯泡两端，看短路为什么危险',
   ]
-  const PRIMARY_RUN = [
-    '正在演示：逐一高亮简单电路的四部分…',
-    '正在演示：开关闭合 → 电流流动、灯泡发光…',
-    '正在演示：开关断开 → 电流归零、灯泡熄灭…',
-    '正在演示：导线并接灯泡两端 → 短路警示…',
-  ]
-  const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : (paused ? '▶ 继续演示' : '⏸ 暂停')
 
   // 侧栏 live 卡（3 项，与画布读数同源；手机横屏用短标签）
   const GOLD_D = '#B26A00'
@@ -1011,7 +1007,7 @@ export default function SimpleCircuitScene() {
             /* 气泡落在画板内的左上角（画板在 scene-main 里 margin 12，所以 26 ≈ 板内 14px），
                不再骑在灰色边条上、也不越出板面 */
             offset={{ left: 26, top: 26 }}
-            hint="点右侧器材加入 → 拖拽移动 → 点接线柱连线。轻点开关通断，双击电表看读数，双击器材或按 Delete 删除。"
+            hint="点右侧器材加入 → 拖拽移动 → 点接线柱连线。轻点开关通断，双击电表看读数，双击器材删除（电脑可按 Delete）；轻点开关本体就是通断。"
             hintTitle="操作说明"
           />
           <BuilderPalette
@@ -1067,11 +1063,11 @@ export default function SimpleCircuitScene() {
               <button
                 type="button"
                 data-act="primary"
-                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
-                disabled={running}
+                style={{ ...styles.railBtn, ...styles.railGo, ...((running && !paused) ? styles.busy : null) }}
+               
                 onClick={primaryFn}
               >
-                {running ? '演示中…' : done ? '↺ 再演示' : '▶ 演示'}
+                {done ? '↺ 再演示' : running ? (paused ? '▶ 继续' : '⏸ 暂停') : '▶ 演示'}
               </button>
             </div>
           )}
@@ -1137,8 +1133,8 @@ export default function SimpleCircuitScene() {
             <button
               type="button"
               data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }}
-              disabled={running}
+              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
+             
               onClick={primaryFn}
             >
               {primaryLabel}

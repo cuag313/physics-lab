@@ -1113,8 +1113,8 @@ export default function ElectromagneticInductionScene() {
       const st = S.current
       const dt = Math.min((now - last) / 1000, 0.05)
       last = now
-      st.clock += dt
-      if (st.run) {
+      if (!(st.run && st.paused)) st.clock += dt
+      if (st.run && !st.paused) {
         st.t += dt
         const dur = DUR[st.step] || 0
         if (st.t >= dur) st.t = dur
@@ -1211,6 +1211,7 @@ export default function ElectromagneticInductionScene() {
   const step = st.step
   const done = st.run && st.t >= DUR[step]
   const running = st.run && !done
+  const paused = running && !!st.paused
   const t = st.t
   const ui = stateOf(step, t, st)
 
@@ -1220,11 +1221,12 @@ export default function ElectromagneticInductionScene() {
     if (!cur.run || cur.t >= d) {
       cur.t = 0
       cur.run = true
-      cur.dinged = false
+            cur.paused = false
       resetUser(cur)
+    } else if (!cur.paused) {
+      cur.paused = true
     } else {
-      cur.t = d
-      cur.run = true
+      cur.paused = false
     }
     lastKey.current = ''
     bump()
@@ -1350,7 +1352,7 @@ export default function ElectromagneticInductionScene() {
     lastKey.current = ''
   }, [])
 
-  const primaryLabel = !st.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : '正在演示：请观察左侧画布…'
+  const primaryLabel = !st.run ? LESSON.primaryIdle[step] : done ? LESSON.primaryDone[step] : (paused ? '▶ 继续演示' : '⏸ 暂停')
 
   let liveItems
   if (step === 0) {
@@ -1464,11 +1466,11 @@ export default function ElectromagneticInductionScene() {
               <button
                 type="button"
                 data-act="primary"
-                style={{ ...styles.railBtn, ...styles.railGo, ...(running ? styles.busy : null) }}
-                disabled={running}
+                style={{ ...styles.railBtn, ...styles.railGo, ...((running && !paused) ? styles.busy : null) }}
+               
                 onClick={primaryFn}
               >
-                {running ? '演示中…' : done ? '↺ 再演示' : '▶ 演示'}
+                {done ? '↺ 再演示' : running ? (paused ? '▶ 继续' : '⏸ 暂停') : '▶ 演示'}
               </button>
             </div>
           )}
@@ -1593,8 +1595,8 @@ export default function ElectromagneticInductionScene() {
             <button
               type="button"
               data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }}
-              disabled={running}
+              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
+             
               onClick={primaryFn}
             >
               {primaryLabel}
