@@ -91,6 +91,27 @@ export function resBoxOhms(dials) {
   return dig(0) * 1000 + dig(1) * 100 + dig(2) * 10 + dig(3)
 }
 
+/**
+ * 指针式电表的估读位数：估读到最小分度的下一位，所以读数只能给到这一位。
+ *   电流表 0.6 A 档：分度 0.02 A → 读到 0.01 A（两位小数）
+ *   电流表 3 A 档  ：分度 0.1 A  → 读到 0.01 A（两位小数）
+ *   电压表 3 V 档  ：分度 0.1 V  → 读到 0.01 V（两位小数）
+ *   电压表 15 V 档 ：分度 0.5 V  → 读到 0.1 V （一位小数）
+ * 3.456 A 这种三位小数在物理上不存在——表读不出来，别在文案里造精度。
+ */
+export function readDigits(kind, fs) {
+  if (kind === 'V') return (Number(fs) || 3) > 10 ? 1 : 2
+  return 2
+}
+
+/** 按估读位数格式化电表读数（负数用真正的减号 −） */
+export function fmtRead(v, digits = 2) {
+  const x = Number(v) || 0
+  const d = Math.max(0, Math.min(4, digits))
+  const s = x < 0 ? '\u2212' : ''
+  return s + Math.abs(x).toFixed(d)
+}
+
 /** 各类器材接线柱 id（求解拓扑与场景渲染共用） */
 export const TERM_IDS = {
   battery: ['n', 'p'],
@@ -968,7 +989,7 @@ export function circuitStatus(comps, wires, out) {
   const maxI = bat.length ? Math.max(...bat.map((c) => Math.abs(out[c.id]?._I || 0))) : 0
   if (maxI > 1e-4) {
     parts.push({ tone: 'ok', text: '电路接通' })
-    parts.push({ text: `干路电流 ${maxI.toFixed(3)} A` })
+    parts.push({ text: `干路电流 ${fmtRead(maxI)} A` })
   } else {
     const opened = switches.find((s) => !s.closed)
     if (bat.length && switches.length && opened) parts.push({ tone: 'warn', text: '开关断开 · 电路不通' })
@@ -988,14 +1009,14 @@ export function circuitStatus(comps, wires, out) {
   if (amms.length) {
     const a = out[amms[0].id]
     parts.push({
-      text: `电流表 ${Math.abs(a?._I || 0).toFixed(3)} A`,
+      text: `电流表 ${fmtRead(Math.abs(a?._I || 0), readDigits('A', a?._fs))} A`,
       tone2: a?._rev ? 'bad:接线柱接反' : a?._over ? 'bad:超量程' : '',
     })
   }
   if (vms.length) {
     const m = out[vms[0].id]
     parts.push({
-      text: `电压表 ${Math.abs(m?._V || 0).toFixed(3)} V`,
+      text: `电压表 ${fmtRead(Math.abs(m?._V || 0), readDigits('V', m?._fs))} V`,
       tone2: m?._rev ? 'bad:接线柱接反' : m?._over ? 'bad:超量程' : '',
     })
   }

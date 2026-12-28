@@ -84,12 +84,14 @@ export default function CircuitLibrary({ open, onClose, circuits, onBuild, activ
               <div className="csx-lib-meta">
                 <div className="csx-lib-title">
                   <b>{c.name}</b>
-                  <span className={`csx-lib-lv ${c.level === '高中' ? 'senior' : ''}`}>{c.level}</span>
                   {activeKey === c.key ? <span className="csx-lib-now">当前</span> : null}
                 </div>
                 <p>{c.desc}</p>
                 <div className="csx-lib-foot">
-                  <span>{c.group} · {c.parts.length} 件器材</span>
+                  <span>
+                    <span className={`csx-lib-lv ${c.level === '高中' ? 'senior' : ''}`}>{c.level}</span>
+                    {' '}{c.group} · {c.parts.length} 件器材
+                  </span>
                   <button type="button" className="csx-lib-btn" onClick={() => onBuild(c)}>搭到桌面 →</button>
                 </div>
               </div>

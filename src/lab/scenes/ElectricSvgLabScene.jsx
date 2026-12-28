@@ -13,7 +13,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { solveCircuit, circuitStatus, CFG } from '../engine/electricLab.js'
+import { solveCircuit, circuitStatus, CFG, readDigits, fmtRead } from '../engine/electricLab.js'
 import { TYPES, RHEO_TRACK, figURL, rheostatMode } from './electricSvgInstruments.js'
 import { wireCurve, curveD, curveMid, wireLayers, wrapLayers } from '../render/wireSvg.js'
 import { createLabRenderer } from '../lab3d/three-render.js'
@@ -139,6 +139,9 @@ const CSS = `
 .esvg-3d-readout .name{color:#94a3b8}
 .esvg-3d-readout .val{font-weight:600;font-variant-numeric:tabular-nums}
 .esvg-3d-readout .hint{margin-top:2px;font-size:11px;color:#64748b;text-align:right}
+/* 手机 2D 读数面板：让开右上角「⋯ 更多」和顶栏，字号固定 12px 不随电路缩放 */
+.esvg-readout-panel{top:56px;right:10px;min-width:0;max-width:196px;padding:7px 9px;font-size:12px;z-index:26}
+.esvg-readout-panel .val{font-size:12px}
 /* 选中器材后的操作条：读数 / 拆开看内部（比双击更可发现） */
 .esvg-3d-actions{position:absolute;right:24px;bottom:24px;z-index:21;display:flex;gap:8px}
 .esvg-3d-actions button{padding:7px 12px;border-radius:8px;border:1px solid rgba(148,163,184,.45);
@@ -215,8 +218,11 @@ const CSS = `
 .esvg-canvas:not(.dissect) .inner [stroke="#1d4ed8"],
 .esvg-canvas:not(.dissect) .inner [fill="#2563eb"],
 .esvg-canvas:not(.dissect) .ann{display:none}
-.esvg-canvas .plabel{opacity:0;transition:opacity .25s;font-size:9.5px;fill:#1d4ed8;
-  font-weight:600;text-anchor:middle;pointer-events:none}
+/* 剖视标注文字：9.5px 压在实物照片上看不清，放大到 12px 并加白晕，
+   压在深色元器件上也读得出来；白晕用 paint-order 垫在字的下面，不遮笔画。 */
+.esvg-canvas .plabel{opacity:0;transition:opacity .25s;font-size:12px;fill:#1d4ed8;
+  font-weight:700;text-anchor:middle;pointer-events:none;
+  stroke:#fff;stroke-width:2.6px;paint-order:stroke;stroke-linejoin:round}
 .esvg-canvas.dissect .casing{opacity:.13}
 .esvg-canvas.dissect .plabel{opacity:1}
 .esvg-canvas.dissect .comp{filter:drop-shadow(0 0 6px rgba(37,99,235,.25))}
@@ -240,6 +246,10 @@ const CSS = `
   border:1px solid #cbd5e1;border-radius:14px;overflow:hidden;
   box-shadow:0 18px 44px rgba(15,23,42,.22),0 2px 8px rgba(15,23,42,.08)}
 .csx-peek.nb{border-color:#93c5fd;box-shadow:0 18px 44px rgba(37,99,235,.18),0 2px 8px rgba(15,23,42,.08)}
+/* 只留标题栏：挡住器材时点「—」，小窗缩成一条，随时再展开 */
+.csx-peek.min{width:224px}
+.csx-peek.min .csx-peek-body,.csx-peek.min .csx-peek-foot{display:none}
+.csx-peek.min .csx-peek-sub{max-width:120px}
 .csx-peek-head{display:flex;align-items:center;justify-content:space-between;gap:8px;
   padding:8px 10px 7px;background:linear-gradient(180deg,#f8fafc,#eef2f7);border-bottom:1px solid #e2e8f0}
 .csx-peek-head b{font-size:12.5px;color:#0f172a;letter-spacing:.5px}
@@ -590,6 +600,7 @@ export default function ElectricSvgLabScene() {
   const [libOpen, setLibOpen] = useState(false)   // 电路图库弹窗
   const [editorOpen, setEditorOpen] = useState(false) // 电路图编辑器
   const [peekOpen, setPeekOpen] = useState(() => !isCompactUI())  // 右下角“电路图”对照小窗（手机上默认收起，别压住场景）
+  const [peekMin, setPeekMin] = useState(false) // 电路图小窗只留标题栏：器材被它挡住时一键让开
   /* 手机（844×390）画布很小：所有浮层卡都按紧凑尺寸渲染，免得把器材挡住 */
   const compact = useCompactUI()
   const [moreOpen, setMoreOpen] = useState(false) // 场景右上角“更多”气泡
@@ -811,8 +822,8 @@ export default function ElectricSvgLabScene() {
         if (w.b.startsWith(c.id + ':')) wired.add(w.b.split(':')[1])
       }
       const mode = rheostatMode(wired)
-      if (mode === 'short') out.push({ tone: 'bad', text: '滑动变阻器接了同上：短路' })
-      if (mode === 'full-wire') out.push({ tone: 'warn', text: '同下：阻值最大且不可调' })
+      if (mode === 'short') out.push({ tone: 'bad', text: '滑动变阻器接了两个上柱：接入电阻 0，等于导线（短路）' })
+      if (mode === 'full-wire') out.push({ tone: 'warn', text: '滑动变阻器接了两个下柱：接入全部电阻，滑片不起作用' })
     }
     const d = solved.diagnostics || {}
     if (d.ammeterParallel) out.push({ tone: 'bad', text: '电流表必须串联' })
@@ -1649,19 +1660,21 @@ export default function ElectricSvgLabScene() {
   }
   const readoutOf = (c) => {
     const o = solved[c.id] || {}
-    const fmt = (v) => (Math.abs(v) < 0.0005 ? '0.000' : (v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(3))
+    /* 读数按“估读到最小分度的下一位”给位数：0.6A/3A 电流表与 3V 电压表两位小数，
+       15V 档一位小数。写 0.587 A 是把表读不出来的第三位也报出来了。 */
+    const fmt = (v, digits = 2) => fmtRead(v, digits)
     if (c.type === 'ammeter' || c.type === 'ammeterA') {
-      return { text: `I = ${fmt(o._I || 0)} A${o._rev ? ' 接反' : ''}`, color: o._over || o._rev ? '#fb7185' : '#4ade80' }
+      return { text: `I = ${fmt(o._I || 0, readDigits('A', o._fs))} A${o._rev ? ' 接反' : ''}`, color: o._over || o._rev ? '#fb7185' : '#4ade80' }
     }
     if (c.type === 'voltmeter') {
-      return { text: `U = ${fmt(o._V || 0)} V${o._rev ? ' 接反' : ''}`, color: o._over || o._rev ? '#fb7185' : '#4ade80' }
+      return { text: `U = ${fmt(o._V || 0, readDigits('V', o._fs))} V${o._rev ? ' 接反' : ''}`, color: o._over || o._rev ? '#fb7185' : '#4ade80' }
     }
     if (c.type === 'resistor5' || c.type === 'resistor10' || c.type === 'resistor15') {
       // 只有接了电压表 + 电流表（伏安法成立）才有测量值；否则不显示
       const va = (solved._va || []).find((x) => x.id === c.id)
       if (!va) return null
       return {
-        text: `R测 ${va.measured.toFixed(3)}Ω · 真 ${va.trueR}Ω`,
+        text: `R测 ${va.measured.toFixed(1)}Ω · 真 ${va.trueR}Ω`,
         color: va.mode === 'internal' ? '#fbbf24' : '#4ade80',
       }
     }
@@ -1683,6 +1696,15 @@ export default function ElectricSvgLabScene() {
   }
 
   const compById = (id) => comps.find((c) => c.id === id)
+
+  /* 读数清单：3D 浮层与手机 2D 面板共用一份，省得两处口径不一致 */
+  const readoutList = comps
+    .filter((c) => T(c) && T(c).meter && (c.showRead || readAll))
+    .map((c) => {
+      const ro = readoutOf(c)
+      return ro ? { id: c.id, name: METER_NAME[c.type] || '电表', ...ro } : null
+    })
+    .filter(Boolean)
 
   /* 热区按 1/k 反向放大：整副电路缩到 0.55× 时，接线柱在屏幕上仍要有 30px，
      否则手机上一根手指压三根柱子，点半天接不上线。1:1 时这些值等于原来的 20px。 */
@@ -1842,13 +1864,7 @@ export default function ElectricSvgLabScene() {
               <div className="esvg-lab3d" ref={lab3dRef} />
               {(() => {
                 // 3D 读数字幕：只显示"双击开过读数"的表，直接给数字，不依赖看指针
-                const list = comps
-                  .filter((c) => T(c) && T(c).meter && (c.showRead || readAll))
-                  .map((c) => {
-                    const ro = readoutOf(c)
-                    return ro ? { id: c.id, name: METER_NAME[c.type] || '电表', ...ro } : null
-                  })
-                  .filter(Boolean)
+                const list = readoutList
                 if (!list.length) return null
                 return (
                   <div className="esvg-3d-readout">
@@ -2004,10 +2020,17 @@ export default function ElectricSvgLabScene() {
                         />
                       )
                     })()}
-                    {t.meter && ro && (
+                    {t.meter && ro && (compact ? c.showRead : (c.showRead || readAll)) && (
                       <div
                         className="esvg-readout"
-                        style={{ opacity: c.showRead ? 1 : 0, color: ro.color }}
+                        style={{
+                          opacity: 1,
+                          color: ro.color,
+                          /* 整副电路被缩到 0.5× 时，读数牌子也跟着缩成一半会看不清；
+                             这里按 1/k 顶回去，最多放到 1.9×，保证手机上仍能读 */
+                          transform: `translateX(-50%) scale(${Math.min(1.9, Math.max(1, 1 / hitK)).toFixed(3)})`,
+                          transformOrigin: '50% 100%',
+                        }}
                       >{ro.text}</div>
                     )}
                     {(c.type === 'ammeterA' || c.type === 'voltmeter') && (() => {
@@ -2021,6 +2044,11 @@ export default function ElectricSvgLabScene() {
                           title={`当前 ${txt} 量程，点击切到 ${isA ? (tap === 'full' ? '0.6A' : '3A') : (tap === 'full' ? '3V' : '15V')}`}
                           onPointerDown={(e) => e.stopPropagation()}
                           onClick={(e) => { e.stopPropagation(); toggleRange(c) }}
+                          /* 量程小牌是可点的：跟着 1/k 顶回去，手机上才有一个手指能按的大小 */
+                          style={{
+                            transform: `scale(${Math.min(2.2, Math.max(1, 1 / hitK)).toFixed(3)})`,
+                            transformOrigin: '100% 0',
+                          }}
                         >{txt}</button>
                       )
                     })()}
@@ -2053,7 +2081,7 @@ export default function ElectricSvgLabScene() {
         </main>
 
         {peekOpen && (
-          <section className={`csx-peek${!topoDirty && activeItem ? ' nb' : ''}`} id="csx-peek" aria-label="电路图">
+          <section className={`csx-peek${peekMin ? ' min' : ''}${!topoDirty && activeItem ? ' nb' : ''}`} id="csx-peek" aria-label="电路图">
             <header className="csx-peek-head">
               <div>
                 <b>电路图</b>
@@ -2064,6 +2092,8 @@ export default function ElectricSvgLabScene() {
                 </span>
               </div>
               <div className="csx-peek-ops">
+                <button type="button" onClick={() => setPeekMin((v) => !v)}
+                  title={peekMin ? '展开电路图' : '只留标题栏，别挡住器材'}>{peekMin ? '▢' : '—'}</button>
                 <button type="button" onClick={exportDiagram} title="导出当前电路图（SVG）">导出</button>
                 <button type="button" onClick={() => setPeekOpen(false)} title="收起">×</button>
               </div>
@@ -2079,6 +2109,18 @@ export default function ElectricSvgLabScene() {
                   : '改过接线后自动重绘；点「📚 电路图库」可换一张 NB 原图'}
             </footer>
           </section>
+        )}
+        {/* 手机 2D：读数不贴在表上（电路缩到 0.5× 时贴着的牌子看不清），
+            改成画布右上角一块固定字号的面板，和 3D 那套读数一致 */}
+        {!view3d && compact && readoutList.length > 0 && (
+          <div className="esvg-3d-readout esvg-readout-panel">
+            {readoutList.map((r) => (
+              <div className="row" key={r.id}>
+                <span className="name">{r.name}</span>
+                <span className="val" style={{ color: r.color }}>{r.text}</span>
+              </div>
+            ))}
+          </div>
         )}
       </div>
 

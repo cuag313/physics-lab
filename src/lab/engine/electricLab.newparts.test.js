@@ -39,7 +39,9 @@ describe('磁与电磁演示器材（小/大线圈 · 螺线管 · 电铃）', (
     const out = loop(comps, wires)
     const status = circuitStatus(comps, wires, out)
     expect(status.some((x) => String(x.text).includes('电源短路'))).toBe(false)
-    expect(status.some((x) => String(x.text).includes('2.308'))).toBe(true)
+    // 读数按估读给到 0.01A：2.308A 这种第三位是表读不出来的
+    expect(status.some((x) => String(x.text).includes('2.31'))).toBe(true)
+    expect(status.some((x) => /2\.308/.test(String(x.text)))).toBe(false)
   })
 })
 
@@ -803,3 +805,4 @@ describe('导体棒 AB（conductorRod）', () => {
     expect(right + left).toBeCloseTo(0, 9)
   })
 })
+

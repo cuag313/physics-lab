@@ -2363,7 +2363,7 @@
      "y": 381.27798861480073
     },
     {
-     "type": "ammeter",
+     "type": "ammeterA",
      "props": {},
      "nbClass": "AmMeter",
      "x": 365.03795066413664,
@@ -2401,7 +2401,7 @@
      0,
      "a",
      2,
-     "pos"
+     "mid"
     ],
     [
      0,
@@ -3851,7 +3851,7 @@
    "file": "0d8c965f3513357a5a13910ee70839f5.nbres",
    "parts": [
     {
-     "type": "ammeter",
+     "type": "ammeterA",
      "props": {},
      "nbClass": "AmMeter",
      "x": 507.4190064794816,
@@ -3918,7 +3918,7 @@
     ],
     [
      0,
-     "pos",
+     "mid",
      1,
      "a"
     ],
@@ -4120,14 +4120,14 @@
      "y": 198.62850971922248
     },
     {
-     "type": "ammeter",
+     "type": "ammeterA",
      "props": {},
      "nbClass": "AmMeter",
      "x": 665,
      "y": 651.3714902807776
     },
     {
-     "type": "ammeter",
+     "type": "ammeterA",
      "props": {},
      "nbClass": "AmMeter",
      "x": 612.4730021598273,
@@ -4181,7 +4181,7 @@
      0,
      "b",
      1,
-     "pos"
+     "mid"
     ],
     [
      0,
@@ -4215,13 +4215,13 @@
     ],
     [
      2,
-     "pos",
+     "mid",
      4,
      "b"
     ],
     [
      2,
-     "pos",
+     "mid",
      5,
      "bl"
     ]
@@ -6334,14 +6334,14 @@
      "y": 207.62850971922248
     },
     {
-     "type": "ammeter",
+     "type": "ammeterA",
      "props": {},
      "nbClass": "AmMeter",
      "x": 822.5809935205184,
      "y": 178.62850971922248
     },
     {
-     "type": "ammeter",
+     "type": "ammeterA",
      "props": {},
      "nbClass": "AmMeter",
      "x": 822.5809935205184,
@@ -6394,13 +6394,13 @@
     ],
     [
      2,
-     "pos",
+     "mid",
      3,
-     "pos"
+     "mid"
     ],
     [
      2,
-     "pos",
+     "mid",
      5,
      "b"
     ],
@@ -6648,7 +6648,7 @@
      "y": 692.707656612529
     },
     {
-     "type": "ammeter",
+     "type": "ammeterA",
      "props": {},
      "nbClass": "AmMeter",
      "x": 862.4941995359629,
@@ -6712,13 +6712,13 @@
     ],
     [
      1,
-     "pos",
+     "mid",
      2,
      "b"
     ],
     [
      1,
-     "pos",
+     "mid",
      3,
      "b"
     ],
