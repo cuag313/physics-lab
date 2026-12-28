@@ -246,6 +246,8 @@ export default function HallEffectScene() {
   // 窄屏没有右栏知识卡：画布外挂一个「📖 知识」浮层
   const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1020)
   const [knowOpen, setKnowOpen] = useState(false)
+  /* 手机窄屏工具栏要装下 3 个滑块 + 4 个按钮，滑块收窄 20 px 才不溢出 */
+  const slUse = narrow ? { ...sl, width: 72 } : sl
 
   const S = useRef({
     tab: 1,
@@ -310,8 +312,12 @@ export default function HallEffectScene() {
     lastT.current = now
     s.t += dt
     if (s.tab !== 2) return
-    s.stepT += dt
-    if (s.auto && s.stepT > 4.6) { s.stepT = 0; s.step = (s.step + 1) % 4 }
+    /* 暂停必须冻结计时：旧版 stepT 一直在累加，暂停几秒后点「继续」会立刻跳步，
+       看起来就像暂停键根本没生效 */
+    if (s.auto) {
+      s.stepT += dt
+      if (s.stepT > 4.6) { s.stepT = 0; s.step = (s.step + 1) % 4 }
+    }
     const full = calcHall({ ...s, I: s.I, B: s.B }).UH
     const target = s.step === 0 ? 0 : s.step === 1 ? full * 0.6 : full
     s.uShow += (target - s.uShow) * Math.min(1, dt * 3.4)
@@ -594,11 +600,11 @@ export default function HallEffectScene() {
     const col = isE ? C.blue : C.red
     const bendF1 = Math.max(0.28, Math.min(1, 0.34 + 0.52 * Math.min(1.5, (s.I * s.B) / 1.2)))
 
-    /* 顶部四读数（左端让出画布外的「📖 知识」按钮 58 px） */
+    /* 顶部四读数（左端让出画布外的「📖 知识」按钮 72 px，避免压卡片圆角） */
     const gap = 8
-    const cellW = (bw - 76 - gap * 3) / 4
+    const cellW = (bw - 90 - gap * 3) / 4
     const ry = by + 6, rh = 44
-    const rx0 = bx + 58
+    const rx0 = bx + 72
     drawMiniReadout(ctx, rx0, ry, cellW, rh, { title: '霍尔电压 U_H', value: fu.v, unit: fu.u, color: C.red })
     drawMiniReadout(ctx, rx0 + cellW + gap, ry, cellW, rh, { title: '电流 I', value: s.I.toFixed(1), unit: 'A' })
     drawMiniReadout(ctx, rx0 + 2 * (cellW + gap), ry, cellW, rh, { title: '磁感应强度 B', value: s.B.toFixed(2), unit: 'T', color: C.blueD })
@@ -645,15 +651,16 @@ export default function HallEffectScene() {
       A.areas.push({ ...bOpen, onClick: () => { s.showForce = true } })
     }
 
-    /* 底部结论带：三条 ∝ 关系横排，各两行（不与薄片、字幕重叠） */
+    /* 底部结论带：三条 ∝ 关系横排，各两行。右侧 124 px 留给「查看结论」浮钮
+       （否则第三条文字被绿钮压住），文字同时缩短以免自身折行 */
     poly(ctx, [[bx + 10, bandY - 4], [bx + bw - 10, bandY - 4]], '#E6EDF3', 1)
     const props = [
       ['U_H ∝ I', '电流越大 → 电压越大', C.amber],
       ['U_H ∝ B', '磁场越强 → 偏得越狠', C.blueD],
-      ['U_H ∝ 1/d', '越薄 → 同样电流下更大', C.greenD],
+      ['U_H ∝ 1/d', '越薄 → 电压越大', C.greenD],
     ]
+    const cwid = (bw - 20 - 124) / 3
     props.forEach(([t, sub, cc], i) => {
-      const cwid = (bw - 20) / 3
       const cxp = bx + 10 + i * cwid
       ctx.beginPath(); ctx.arc(cxp + 5, bandY + 10, 3.2, 0, TAU); ctx.fillStyle = cc; ctx.fill()
       txt(ctx, t, cxp + 14, bandY + 14, cc, 11.5, 'bold')
@@ -738,7 +745,7 @@ export default function HallEffectScene() {
     const ry = by + (compact ? 6 : 16)
     const gap = compact ? 8 : 12
     const cellW = compact ? 150 : 148
-    const rx0 = bx + (compact ? 58 : pad)
+    const rx0 = bx + (compact ? 72 : pad)
     if (compact) {
       drawMiniReadout(ctx, rx0, ry, cellW, rh, { title: '电流 I', value: s.I.toFixed(1), unit: 'A' })
       drawMiniReadout(ctx, rx0 + cellW + gap, ry, cellW, rh, { title: '磁场 B', value: bShow.toFixed(2), unit: 'T', color: C.blueD })
@@ -764,7 +771,7 @@ export default function HallEffectScene() {
     })
 
     /* ③ 装置区矩形（读数条以下、字幕区以上） */
-    const subH = compact ? 52 : 100
+    const subH = compact ? 58 : 100
     const rTop = ry + rh + (compact ? 6 : 12)
     const R = {
       x: bx + pad,
@@ -894,32 +901,57 @@ export default function HallEffectScene() {
     arrow(ctx, x0 + 4, iAx, x0 + 54, iAx, C.amber, 2.2, 7)
     txt(ctx, 'I', x0 + 60, iAx + 4, C.amber, compact ? 11 : 12, 'bold')
 
-    /* ⑬ 字幕条 + 步骤控制 */
+    /* ⑬ 字幕条 + 步骤控制（全场唯一一套控制：工具栏不再重复放「下一步/暂停」） */
+    /* 文案一律写短句：字幕条右侧要放「上一步/下一步/暂停」三枚按钮，
+       桌面舞台只有 ~820 px 宽（右栏知识卡占去 436），长句必然压按钮 */
     const STEPS = [
-      { zh: '① 只有电流：载流子沿直线前进，两侧电荷一样多 —— 电压表读数为 0。', en: 'No field: no deflection, no voltage.' },
-      { zh: '② 加上磁场：洛伦兹力把载流子推向一侧，两侧开始堆积异号电荷。', en: 'Field on: carriers pushed aside.' },
-      { zh: '③ 电场建立：电场力抵住洛伦兹力，载流子不再偏，U_H 稳定下来。', en: 'Equilibrium: the electric force balances qvB.' },
-      { zh: '④ 换一种载流子：偏转方向不变，但堆积的电荷符号相反 —— U_H 反号。', en: 'Reverse carrier: sign of U_H flips.' },
+      { zh: '① 只有电流：不偏转，电压表读 0。', en: 'No field: no deflection, no voltage.' },
+      { zh: '② 加上磁场：载流子被推向一侧，两侧堆积异号电荷。', en: 'Field on: carriers pushed aside.' },
+      { zh: '③ 电场建起来：电场力抵住洛伦兹力，U_H 稳定。', en: 'Equilibrium: the electric force balances qvB.' },
+      { zh: '④ 换空穴载流子：偏转方向不变，U_H 反号。', en: 'Reverse carrier: sign of U_H flips.' },
     ]
+    /* 右下角「查看结论」浮钮（DOM，90×32）压在字幕条右下：控制区整体让开它 */
+    const ctrlR = bx + bw - pad - (compact ? 128 : 118)
+    const gapB = compact ? 8 : 10
+    const wPrev = compact ? 60 : 68
+    const wNext = compact ? 84 : 94
+    const wAuto = compact ? 62 : 70
+    const dotW = compact ? 54 : 62
+    const ctrlX = ctrlR - (wPrev + wNext + wAuto + gapB * 2)
+    const dotX = ctrlX - dotW
     const sy = by + bh - subH + (compact ? 2 : 8)
-    const subW = compact ? bw - pad * 2 - 226 : bw - pad * 2 - 336
-    const subHt = compact ? 46 : 84
-    softCard(ctx, bx + pad, sy, subW, subHt, { r: 12, fill: '#F7FBFD', shadow: false })
-    txt(ctx, STEPS[s.step].zh, bx + pad + 14, sy + (compact ? 19 : 28), C.ink, compact ? 11 : 13.5, 'bold')
-    txt(ctx, STEPS[s.step].en, bx + pad + 14, sy + (compact ? 36 : 54), C.faint, compact ? 9.5 : 10.5)
+    const subHt = compact ? 54 : 84
+    const txtX = bx + pad + 14
+    const subW = dotX - txtX - 10
+    /* 紧凑版字幕条右边收在控制区之后，右下角的「查看结论」浮钮就不再压在卡片上 */
+    const cardW = compact ? ctrlR + 22 - (bx + pad) : bw - pad * 2
+    softCard(ctx, bx + pad, sy, cardW, subHt, { r: 12, fill: '#F7FBFD', shadow: false })
+    txt(ctx, STEPS[s.step].zh, txtX, sy + (compact ? 19 : 30), C.ink, compact ? 11 : 12.5, 'bold')
+    txt(ctx, STEPS[s.step].en, txtX, sy + (compact ? 36 : 56), C.faint, compact ? 9.5 : 10.5)
 
-    const btnH = compact ? 30 : 32
+    /* 自动播放进度线：暂停时冻在原地（配合「⏸ 暂停 / ▶ 播放」给出明确反馈） */
+    const pLineY = sy + subHt - 4
+    poly(ctx, [[txtX, pLineY], [txtX + subW, pLineY]], '#E3EBF1', 2.5)
+    if (s.stepT > 0.04) {
+      const pw2 = subW * Math.min(1, s.stepT / 4.6)
+      poly(ctx, [[txtX, pLineY], [txtX + pw2, pLineY]], s.auto ? C.blue : '#9FB6C4', 2.5)
+    }
+
+    const btnH = compact ? 32 : 34
     const btnY = sy + (subHt - btnH) / 2
-    /* 紧凑版右下角浮着「查看结论」，控制行整体左移 118 px 让开它 */
-    const bx2 = bx + bw - pad - 216 - (compact ? 118 : 0)
+    /* 步骤圆点：点一下直接跳到那一步 */
     for (let i = 0; i < 4; i++) {
-      const dx = bx2 + 6 + i * 12
+      const dx = dotX + 8 + i * 12
       ctx.beginPath(); ctx.arc(dx, btnY + btnH / 2, i === s.step ? 4.6 : 3.2, 0, TAU)
       ctx.fillStyle = i === s.step ? C.blue : '#CBD8E0'; ctx.fill()
+      A.areas.push({ x: dx - 9, y: btnY, w: 18, h: btnH, onClick: () => { s.step = i; s.stepT = 0 } })
     }
-    const bNext = pill(ctx, bx2 + 58, btnY, 96, btnH, '下一步 ▶', { on: true, color: C.blue, size: 11.5 })
+    const bPrev = pill(ctx, ctrlX, btnY, wPrev, btnH, '◀ 上一步', { on: false, size: compact ? 10.5 : 11.5 })
+    A.areas.push({ ...bPrev, onClick: () => { s.step = (s.step + 3) % 4; s.stepT = 0 } })
+    const bNext = pill(ctx, ctrlX + wPrev + gapB, btnY, wNext, btnH, '下一步 ▶', { on: true, color: C.blue, size: compact ? 11 : 11.5 })
     A.areas.push({ ...bNext, onClick: () => { s.step = (s.step + 1) % 4; s.stepT = 0 } })
-    const bAuto = pill(ctx, bx2 + 158, btnY, 58, btnH, s.auto ? '暂停' : '播放', { on: false, size: 11 })
+    const bAuto = pill(ctx, ctrlX + wPrev + wNext + gapB * 2, btnY, wAuto, btnH,
+      s.auto ? '⏸ 暂停' : '▶ 播放', { on: false, color: '#177C93', size: compact ? 10.5 : 11 })
     A.areas.push({ ...bAuto, onClick: () => { s.auto = !s.auto; s.stepT = 0 } })
   }
 
@@ -938,17 +970,17 @@ export default function HallEffectScene() {
         <>
           <label style={lab}>I
             <input type="range" min="0.2" max="5" step="0.1" value={S.current.I}
-              onChange={(e) => { S.current.I = +e.target.value; rerender() }} style={sl} />
+              onChange={(e) => { S.current.I = +e.target.value; rerender() }} style={slUse} />
             <span style={val}>{S.current.I.toFixed(1)} A</span>
           </label>
           <label style={lab}>B
             <input type="range" min="0" max="1.2" step="0.05" value={S.current.B}
-              onChange={(e) => { S.current.B = +e.target.value; rerender() }} style={sl} />
+              onChange={(e) => { S.current.B = +e.target.value; rerender() }} style={slUse} />
             <span style={val}>{S.current.B.toFixed(2)} T</span>
           </label>
           <label style={lab}>d
             <input type="range" min="0.2" max="2" step="0.1" value={S.current.d}
-              onChange={(e) => { S.current.d = +e.target.value; rerender() }} style={sl} />
+              onChange={(e) => { S.current.d = +e.target.value; rerender() }} style={slUse} />
             <span style={val}>{S.current.d.toFixed(1)} mm</span>
           </label>
           <span style={divider} />
@@ -974,21 +1006,15 @@ export default function HallEffectScene() {
         <>
           <label style={lab}>I
             <input type="range" min="0.2" max="5" step="0.1" value={S.current.I}
-              onChange={(e) => { S.current.I = +e.target.value; rerender() }} style={sl} />
+              onChange={(e) => { S.current.I = +e.target.value; rerender() }} style={slUse} />
             <span style={val}>{S.current.I.toFixed(1)} A</span>
           </label>
           <label style={lab}>B
             <input type="range" min="0" max="1.2" step="0.05" value={S.current.B}
-              onChange={(e) => { S.current.B = +e.target.value; rerender() }} style={sl} />
+              onChange={(e) => { S.current.B = +e.target.value; rerender() }} style={slUse} />
             <span style={val}>{S.current.B.toFixed(2)} T</span>
           </label>
-          <span style={divider} />
-          <button type="button" style={tb} onClick={() => { S.current.step = (S.current.step + 1) % 4; S.current.stepT = 0; rerender() }}>
-            下一步 ▶
-          </button>
-          <button type="button" style={tb} onClick={() => { S.current.auto = !S.current.auto; S.current.stepT = 0; rerender() }}>
-            {S.current.auto ? '暂停自动播放' : '继续自动播放'}
-          </button>
+          {/* 步骤控制只在画布字幕条里有一套（此前工具栏也放了一份，手机上上下重复） */}
         </>
       )}
       desc={<span>{tab === 1
