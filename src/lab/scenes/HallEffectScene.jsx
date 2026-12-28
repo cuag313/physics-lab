@@ -70,7 +70,7 @@ function isoBox(ctx, x, y, w, h, d, o = {}) {
 
 /** 磁极板：一块长方体的磁极面（N 红 / S 蓝） */
 function magnetPlate(ctx, cx, cy, w, h, d, o = {}) {
-  const { pole = 'N', alpha = 1, labelSize = 0, noLabel = false } = o
+  const { pole = 'N', alpha = 1, labelSize = 0, noLabel = false, labelAt = 'bottom' } = o
   const col = pole === 'N' ? C.red : C.blue
   const dk = pole === 'N' ? C.redD : C.blueD
   ctx.save()
@@ -86,7 +86,11 @@ function magnetPlate(ctx, cx, cy, w, h, d, o = {}) {
   const fs = labelSize || Math.min(26, h * 0.30)
   if (!noLabel) {
     txt(ctx, pole, x + w / 2, y + h * 0.46, '#FFFFFF', fs, 'bold', 'center')
-    txt(ctx, pole === 'N' ? 'N 极（远）' : 'S 极（近）', x + w / 2, y + h + 13, hexA(dk, 0.8), 10.5, 'bold', 'center')
+    const cap = pole === 'N' ? 'N 极（远）' : 'S 极（近）'
+    /* 近处磁极往下挪以后，标注放它正下方会被左侧回线竖线穿过、也贴近字幕条，
+       所以允许把标注放到磁极左侧（右对齐），画布左侧是空的 */
+    if (labelAt === 'left') txt(ctx, cap, x - 8, y + h * 0.52 + 4, hexA(dk, 0.85), 10.5, 'bold', 'right')
+    else txt(ctx, cap, x + w / 2, y + h + 13, hexA(dk, 0.8), 10.5, 'bold', 'center')
   }
   ctx.restore()
 }
@@ -243,8 +247,13 @@ export default function HallEffectScene() {
     return t === 2 ? 2 : 1
   })
   const [conclusionOpen, setConclusionOpen] = useState(false)
-  // 窄屏没有右栏知识卡：画布外挂一个「📖 知识」浮层
-  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1020)
+  /* 「窄屏」= 画布没有右栏知识卡（由 sceneLayout 的 compact 决定），不能再按
+     window.innerWidth 判：1200×540 的大屏手机横屏 innerWidth 1200 ≥ 1020，
+     旧判法会漏掉知识入口、还把「⤢ 全览」放出来压住右下角 */
+  const [narrow, setNarrow] = useState(() => {
+    if (typeof window === 'undefined') return false
+    return sceneLayout(window.innerWidth, Math.max(240, window.innerHeight - 126)).compact
+  })
   const [knowOpen, setKnowOpen] = useState(false)
   /* 手机窄屏工具栏要装下 3 个滑块 + 4 个按钮，滑块收窄 20 px 才不溢出 */
   const slUse = narrow ? { ...sl, width: 72 } : sl
@@ -260,13 +269,9 @@ export default function HallEffectScene() {
     cardScroll: 0,
   })
   useEffect(() => { S.current.tab = tab }, [tab])
-  useEffect(() => {
-    const onResize = () => setNarrow(window.innerWidth < 1020)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
 
   const rerender = () => forceUpdate((n) => n + 1)
+  const narrowRef = useRef(narrow)
 
   /* ── 画布主循环 ── */
   const renderRef = useRef(() => {})
@@ -281,6 +286,8 @@ export default function HallEffectScene() {
     ctx.fillRect(0, 0, W, H)
     cvs._areas = []
     const A = sceneLayout(W, H)
+    /* 「窄屏」跟随真实画布版式：手机横屏 1200×540 也走紧凑版，DOM 浮层要一起切 */
+    if (A.compact !== narrowRef.current) { narrowRef.current = A.compact; setNarrow(A.compact) }
     A.areas = cvs._areas
     if (s.tab === 1) (A.compact ? drawTab1C : drawTab1)(ctx, A, s)
     else drawTab2(ctx, A, s)
@@ -310,17 +317,19 @@ export default function HallEffectScene() {
     const now = performance.now()
     const dt = lastT.current ? Math.min(0.05, (now - lastT.current) / 1000) : 0
     lastT.current = now
-    s.t += dt
-    if (s.tab !== 2) return
-    /* 暂停必须冻结计时：旧版 stepT 一直在累加，暂停几秒后点「继续」会立刻跳步，
-       看起来就像暂停键根本没生效 */
+    /* Tab1 没有播放概念，载流子动画一直走 */
+    if (s.tab !== 2) { s.t += dt; return }
+    /* Tab2 暂停 = 整幅动画停住：载流子漂移、电流光点、步骤计时、进度线全部冻结。
+       旧版只冻结了 stepT，s.t 照常累加，画面里的点还在动，看着就像「暂停没生效」 */
     if (s.auto) {
+      s.t += dt
       s.stepT += dt
       if (s.stepT > 4.6) { s.stepT = 0; s.step = (s.step + 1) % 4 }
     }
+    /* 读数平滑保留：点「下一步」时即使处于暂停，电压也要平滑趋近新值 */
     const full = calcHall({ ...s, I: s.I, B: s.B }).UH
     const target = s.step === 0 ? 0 : s.step === 1 ? full * 0.6 : full
-    s.uShow += (target - s.uShow) * Math.min(1, dt * 3.4)
+    s.uShow += (target - s.uShow) * Math.min(1, dt * (s.auto ? 3.4 : 2.2))
   }
 
   useEffect(() => {
@@ -617,7 +626,10 @@ export default function HallEffectScene() {
     const Hb = Math.max(52, Math.min(geoBot - (ry + rh) - 22, 96) * (0.82 + 0.18 * Math.min(1, Math.max(0, (s.b - 2) / 6))))
     const Wb = Math.round(Hb / 0.32)
     const Db = Math.round(Wb * 0.11 * (0.42 + 0.95 * Math.min(1, Math.max(0, (s.d - 0.2) / 1.8))))
-    const x0 = bx + 8
+    /* 薄片 + 右侧公式栏作为一组在画布内水平居中：大屏手机横屏（1200 宽）时
+       画布很宽，若还贴左边整幅画面会明显偏左、右半边全空 */
+    const GRP_W_R = 268
+    const x0 = Math.round(bx + Math.max(8, (bw - (Wb + 26 + GRP_W_R)) / 2))
     const yT = midY - Hb / 2, yB = yT + Hb, xR = x0 + Wb
     isoBox(ctx, x0, yT, Wb, Hb, Db, {
       front: '#E4F0FA', top: '#EFF7FD', side: '#C8DCEB', stroke: '#6E97B8', lw: 1.5,
@@ -804,7 +816,13 @@ export default function HallEffectScene() {
     const dxNmax = meterLeft - 12 - (Wp * 0.5 + nw * 0.5)
     const dxN = Math.round(Math.max(Wp * 0.26, Math.min(Wp * 0.60, dxNmax)))
     const dyN = Math.round(-Hp * 0.46)
-    const dxS = Math.round(Wp * 0.42), dyS = Math.round(Hp * 0.34)
+    /* S 极是「近」极：往观察者方向（左下）挪、并整体压低，让它在薄片下缘以外
+       露出来 —— 只在右上角与薄片左下角重叠（重叠处磁极在上，前后关系才成立）。
+       旧版贴得太高、压进薄片内部，看上去像薄片插进磁极里 */
+    const dxSmax = pcx - nw * 0.5 - R.x - 8
+    const dxS = Math.round(Math.max(Wp * 0.40, Math.min(Wp * 0.50, dxSmax)))
+    const dySmax = (R.y + R.h) - pcy - nh * 0.5 - 10
+    const dyS = Math.round(Math.max(Hp * 0.44, Math.min(Hp * 0.56, dySmax)))
     const drawMagnets = s.step > 0
 
     /* ⑥ N 极（远，在薄片之后画 → 被薄片遮挡） */
@@ -841,7 +859,7 @@ export default function HallEffectScene() {
     /* ⑩ S 极（近，画在薄片之后 → 遮住薄片左下角，前后关系正确） */
     if (drawMagnets) {
       magnetPlate(ctx, pcx - dxS, pcy + dyS, nw, nh, Math.round(nw * 0.20), {
-        pole: 'S', alpha: 0.95, labelSize: compact ? 13 : 20,
+        pole: 'S', alpha: 1, labelSize: compact ? 13 : 20, labelAt: 'left',
       })
       /* N 极被薄片遮住大半个身子，字形会被裁：标注另画。
         桌面放磁极正上方（白底可读）；紧凑上方只有一条窄缝，改放右侧窄带里写单字母 */
