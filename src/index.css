@@ -803,6 +803,10 @@ html.mode-landscape .formula-overlay {
   cursor: pointer;
 }
 .mz-btn:active { transform: scale(0.97); }
+/* 场景声明「手机横屏不要全览浮钮」时（S1 电学 8 项的 Tab1/Tab2 用 useHideMobileFit 挂 html.mz-no-fit）：
+   隐藏 ⤢ 全览 与双指提示条——全览钮会压住侧栏脚注 / 右侧器材栏下端；放大后的「x.x×·复位」仍保留 */
+html.mz-no-fit .mz-fit,
+html.mz-no-fit .mz-hint { display: none !important; }
 .mz-reset {
   position: absolute;
   right: 10px;

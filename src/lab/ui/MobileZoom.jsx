@@ -22,6 +22,21 @@ import { useCompactUI } from '../utils/compactUI.js'
 const MIN_S = 0.25
 const MAX_S = 4
 const EPS = 0.02
+
+/**
+ * 手机横屏（compact）时把全局的「⤢ 全览」浮钮与双指提示条藏起来（只对声明它的场景生效）：
+ * 这些场景画布本来就整屏 / Tab2 自带滚动，全览钮只会压住侧栏脚注或右侧器材栏下端。
+ * 给 documentElement 挂 `mz-no-fit` 类，CSS 在 index.css；卸载或退出 compact 时摘掉，
+ * 桌面/平板（compact=false）DOM 与样式完全不变。放大后的「x.x×·复位」按钮不受影响。
+ */
+export function useHideMobileFit(enabled) {
+  useEffect(() => {
+    if (!enabled) return undefined
+    const root = document.documentElement
+    root.classList.add('mz-no-fit')
+    return () => root.classList.remove('mz-no-fit')
+  }, [enabled])
+}
 /* 双指落点在这类元素上时不抢手势，交给场景自己处理（拖器材/点接线柱）。
    注意别用 [class*="comp"] —— 会连 .esb-root.compact 一起命中，导致整页都抢不到手势 */
 const INTERACTIVE = '.esb-comp,.esvg-comp,button,[role="button"],input,textarea,select'

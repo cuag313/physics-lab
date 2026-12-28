@@ -5,6 +5,7 @@ import InfoDock from '../ui/InfoDock'
 import BuilderPalette from '../ui/BuilderPalette'
 import BuilderSVG from '../simple3d/BuilderSVG.jsx'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import { canvasLocal } from '../utils/pointerPos'
 import { TYPES } from './electricSvgInstruments.js'
@@ -180,10 +181,7 @@ const FOOT_FULL =
   `并联：R并 = R₁R₂/(R₁+R₂) = ${Rp} Ω，U = E·R并/(R并+r) = ${f2(E)}×${Rp}/${(Rp + rIn).toFixed(1)} ≈ ${f2(U_P)} V（各支路相等），I₁ = U/R₁ ≈ ${f3(I1_P)} A，I₂ = U/R₂ ≈ ${f3(I2_P)} A，I = I₁ + I₂ ≈ ${f3(I_P)} A ≈ ${f2(I_P)} A。` +
   `串联电流保留两位小数（${f2(I_S)} A）；并联支路电流保留三位小数（${f3(I1_P)} + ${f3(I2_P)} = ${f3(I_P)} A），以便核对 I = I₁ + I₂。画面点击开关可手动通断（「▶ 演示」或切换步骤恢复自动演示）。`
 
-const FOOT_COMPACT =
-  `口径：E = ${f2(E)} V、r = ${rIn} Ω、R₁ = ${R1} Ω、R₂ = ${R2} Ω；电表按理想表处理。` +
-  `串联 I ≈ ${f2(I_S)} A，U₁ ≈ ${f2(U1_S)} V，U₂ ≈ ${f2(U2_S)} V，U ≈ ${f2(U_S)} V；` +
-  `并联 U ≈ ${f2(U_P)} V，I₁ ≈ ${f3(I1_P)} A，I₂ ≈ ${f3(I2_P)} A，I ≈ ${f2(I_P)} A。`
+const FOOT_COMPACT = `口径：E=${f2(E)} V · r=${rIn} Ω · R₁=${R1} Ω · R₂=${R2} Ω`
 
 /* ==================== 音效 ==================== */
 let _ac = null
@@ -217,17 +215,21 @@ const PW = 300
 function ecLayout(w, h) {
   const k = Math.min(h / 500, w / 700) || 1
   const W = w / k, H = h / k
-  return { k, W, H, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
+  /* 画布 CSS 宽 < 760 px（手机横屏）时不出右侧 300 px 板书栏：那栏在 k≈0.56 下字只有 6.7 px 看不清，
+     还把主图挤到左边。窄屏改单栏：主图居中吃满整幅，实时读数看右栏 DOM 实时卡。桌面/平板（≥760）走原分支。 */
+  const narrow = w < 760
+  return { k, W, H, narrow, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
 }
 function ecGeom(L) {
-  const panelX = L.right - 16 - PW
+  const pw = L.narrow ? 0 : PW
+  const panelX = L.right - 16 - pw
   const x0 = L.left + 14
-  const stageRight = panelX - 14
+  const stageRight = L.narrow ? L.right - 16 : panelX - 14
   const stageTop = L.top + 84
   const stageBot = L.bottom - 50
   const stageW = stageRight - x0
   const cx = (x0 + stageRight) / 2
-  return { PW, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
+  return { PW: pw, narrow: !!L.narrow, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
 }
 
 function seriesGeom(G) {
@@ -1134,7 +1136,7 @@ function drawScene(ctx, L, step, t, ui, clock) {
   } else {
     drawCompare(ctx, G, t)
   }
-  drawPanel(ctx, G, step, t, ui)
+  if (!L.narrow) drawPanel(ctx, G, step, t, ui)
 }
 
 /* ================================================================== */
@@ -1157,6 +1159,9 @@ function thumb(type) {
 
 export default function SeriesParallelScene() {
   const { compact, portrait } = useStageLayout()
+  /* 手机横屏藏掉全局「⤢ 全览」浮钮与双指提示（否则压住侧栏脚注 / Tab2 器材栏下端）；桌面不动 */
+  useHideMobileFit(compact)
+  const sideScrollRef = useRef(null)
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
   const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false, clock: 0, userSw: null, wireColor: '#F44336' })
@@ -1254,6 +1259,10 @@ export default function SeriesParallelScene() {
 
   const s = S.current
   const step = s.step
+  /* 切步回顶：手机横屏侧栏滚动区矮，上一步停在底部时切步后新步骤首行会被裁掉 */
+  useEffect(() => {
+    if (sideScrollRef.current) sideScrollRef.current.scrollTop = 0
+  }, [step])
   const done = s.run && s.t >= DUR[step]
   const running = s.run && !done
   const paused = running && !!s.paused
@@ -1423,7 +1432,7 @@ export default function SeriesParallelScene() {
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
+          <div ref={sideScrollRef} style={styles.sideScroll}>
             <div style={styles.panelHead}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14.5, whiteSpace: 'nowrap' } : null) }}>{compact ? '串并联电路' : '⚡ 串并联电路规律 · 电流与电压'}</div>
@@ -1474,17 +1483,23 @@ export default function SeriesParallelScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={LESSON.conclusion[step]} /></div></Section>
           </div>
 
-          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
-            <button
-              type="button"
-              data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
-             
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
+          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '2px 12px 6px' } : null) }}>
+            {/* 手机横屏（compact）：顶栏步骤条那一行已经有 ▶ 演示/暂停/再演示，这里不再放第二颗主按钮，
+                省下的高度全给上面的滚动区（口径小字缩成一行，完整口径桌面照旧） */}
+            {!compact && (
+              <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.primary, ...((running && !paused) ? styles.busy : null) }}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
+            <div
+              style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : null) }}
+              title={compact ? footNote : undefined}
+            >{footNote}</div>
           </div>
         </aside>
       </div>

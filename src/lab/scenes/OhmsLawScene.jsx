@@ -5,6 +5,7 @@ import InfoDock from '../ui/InfoDock'
 import BuilderPalette from '../ui/BuilderPalette'
 import BuilderSVG from '../simple3d/BuilderSVG.jsx'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import { canvasLocal } from '../utils/pointerPos'
 import { TYPES } from './electricSvgInstruments.js'
@@ -186,7 +187,7 @@ const LESSON = {
 }
 
 const FOOT_FULL = `口径：电池组电动势 E = ${f2(E)} V、内阻 r = ${rIn} Ω（由引擎 CFG 派生，不是理想电源）；滑动变阻器最大阻值 ${RMAX} Ω（与引擎 CFG.RHEO_MAX 及 Tab2 器材一致、允许电流 2 A）；定值电阻 ${R_FIX} Ω 与 5 / 10 / 15 Ω；电流表量程 ${AMM_FS} A、电压表量程 ${VOLT_FS} V，按理想电表处理；导线电阻忽略。I = E/(R + R₁ + r)，U = IR。实验一：R₁ = 8.65 / 4.90 / 2.40 Ω → U = 1.60 / 2.00 / 2.40 V、I = 0.16 / 0.20 / 0.24 A；实验二：U = 2.40 V，R = 5 / 10 / 15 Ω → R₁ = 1.15 / 2.40 / 3.65 Ω、I = 0.48 / 0.24 / 0.16 A。画面可点击开关、拖动滑片、点定值电阻换阻值（「▶ 演示」或切换步骤恢复自动演示）。`
-const FOOT_COMPACT = `口径：E = ${f2(E)} V、r = ${rIn} Ω、滑变 0 ~ ${RMAX} Ω、电阻 5 / 10 / 15 Ω；电表按理想表处理。实验一 R = 10 Ω：U 1.60 / 2.00 / 2.40 V → I 0.16 / 0.20 / 0.24 A；实验二 U = 2.40 V：R 5 / 10 / 15 Ω → I 0.48 / 0.24 / 0.16 A。`
+const FOOT_COMPACT = `口径：E=${f2(E)} V · 滑变 0~${RMAX} Ω · R 5/10/15 Ω`
 
 const TAB1 = '📊 实验演示'
 const TAB2 = '🔧 自己动手'
@@ -225,17 +226,21 @@ const PW = 300
 function ecLayout(w, h) {
   const k = Math.min(h / 500, w / 700) || 1
   const W = w / k, H = h / k
-  return { k, W, H, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
+  /* 画布 CSS 宽 < 760 px（手机横屏）时不出右侧 300 px 板书栏：那栏在 k≈0.56 下字只有 6.7 px 看不清，
+     还把主图挤到左边。窄屏改单栏：主图居中吃满整幅，实时读数看右栏 DOM 实时卡。桌面/平板（≥760）走原分支。 */
+  const narrow = w < 760
+  return { k, W, H, narrow, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
 }
 function ecGeom(L) {
-  const panelX = L.right - 16 - PW
+  const pw = L.narrow ? 0 : PW
+  const panelX = L.right - 16 - pw
   const x0 = L.left + 14
-  const stageRight = panelX - 14
+  const stageRight = L.narrow ? L.right - 16 : panelX - 14
   const stageTop = L.top + 84
   const stageBot = L.bottom - 50
   const stageW = stageRight - x0
   const cx = (x0 + stageRight) / 2
-  return { PW, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
+  return { PW: pw, narrow: !!L.narrow, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
 }
 
 /** 回路几何：上横线走滑变（A、D 接入）、右竖线电流表、下横线电池组 + 定值电阻 R + 开关、R 上方（回路内）电压表 */
@@ -1122,7 +1127,7 @@ function drawScene(ctx, L, step, t, ui, clock, flow) {
     drawLoopStage(ctx, G, LG, step, t, ui, clock, flow, hlIdx)
     drawLegend(ctx, G, LG.yB + 42 * LG.s, ui.on)
   }
-  drawPanel(ctx, G, step, t, ui)
+  if (!L.narrow) drawPanel(ctx, G, step, t, ui)
 }
 
 /* ================================================================== */
@@ -1140,6 +1145,9 @@ function thumb(type) {
 
 export default function OhmsLawScene() {
   const { compact, portrait } = useStageLayout()
+  /* 手机横屏藏掉全局「⤢ 全览」浮钮与双指提示（否则压住侧栏脚注 / Tab2 器材栏下端）；桌面不动 */
+  useHideMobileFit(compact)
+  const sideScrollRef = useRef(null)
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
   const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false, clock: 0, flow: 0, sw: null, r: null, R: null, wireColor: '#F44336' })
@@ -1244,6 +1252,10 @@ export default function OhmsLawScene() {
 
   const s = S.current
   const step = s.step
+  /* 切步回顶：手机横屏侧栏滚动区矮，上一步停在底部时切步后新步骤首行会被裁掉 */
+  useEffect(() => {
+    if (sideScrollRef.current) sideScrollRef.current.scrollTop = 0
+  }, [step])
   const done = s.run && s.t >= DUR[step]
   const running = s.run && !done
   const paused = running && !!s.paused
@@ -1339,7 +1351,7 @@ export default function OhmsLawScene() {
   let liveItems
   if (step === 0) {
     liveItems = [
-      ['实验方法', '控制变量法', GOLD_D, '方法'],
+      ['实验方法', compact ? '控制变量' : '控制变量法', GOLD_D, '方法'],
       ['电流表', '串联', '#1565C0', '电流表'],
       ['电压表', '并联', '#2E7D32', '电压表'],
     ]
@@ -1462,7 +1474,7 @@ export default function OhmsLawScene() {
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
+          <div ref={sideScrollRef} style={styles.sideScroll}>
             <div style={styles.panelHead}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14.5, whiteSpace: 'nowrap' } : null) }}>{compact ? '探究电流与电压、电阻的关系' : '⚡ 探究电流与电压、电阻的关系 · 控制变量法'}</div>
@@ -1513,17 +1525,23 @@ export default function OhmsLawScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={LESSON.conclusion[step]} /></div></Section>
           </div>
 
-          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
-            <button
-              type="button"
-              data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
-             
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
+          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '2px 12px 6px' } : null) }}>
+            {/* 手机横屏（compact）：顶栏步骤条那一行已经有 ▶ 演示/暂停/再演示，这里不再放第二颗主按钮，
+                省下的高度全给上面的滚动区（口径小字缩成一行，完整口径桌面照旧） */}
+            {!compact && (
+              <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.primary, ...((running && !paused) ? styles.busy : null) }}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
+            <div
+              style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : null) }}
+              title={compact ? footNote : undefined}
+            >{footNote}</div>
           </div>
         </aside>
       </div>

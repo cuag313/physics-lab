@@ -5,6 +5,7 @@ import InfoDock from '../ui/InfoDock'
 import BuilderPalette from '../ui/BuilderPalette'
 import BuilderSVG from '../simple3d/BuilderSVG.jsx'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import { canvasLocal } from '../utils/pointerPos'
 import { TYPES } from './electricSvgInstruments.js'
@@ -317,21 +318,24 @@ const PW = 300
 
 function ecLayout(w, h) {
   const k = Math.min(h / 500, w / 700) || 1
-  const W = w / k
-  const H = h / k
-  return { k, W, H, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
+  const W = w / k, H = h / k
+  /* 画布 CSS 宽 < 760 px（手机横屏）时不出右侧 300 px 板书栏：那栏在 k≈0.56 下字只有 6.7 px 看不清，
+     还把主图挤到左边。窄屏改单栏：主图居中吃满整幅，实时读数看右栏 DOM 实时卡。桌面/平板（≥760）走原分支。 */
+  const narrow = w < 760
+  return { k, W, H, narrow, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
 }
 
 function ecGeom(L) {
-  const panelX = L.right - 16 - PW
+  const pw = L.narrow ? 0 : PW
+  const panelX = L.right - 16 - pw
   const x0 = L.left + 14
-  const stageRight = panelX - 14
+  const stageRight = L.narrow ? L.right - 16 : panelX - 14
   const stageTop = L.top + 84
   const stageBot = L.bottom - 50
   const stageW = stageRight - x0
   const cx = (x0 + stageRight) / 2
   const cy = (stageTop + stageBot) / 2 + 10
-  const loopW = Math.max(200, Math.min(stageW - 24, 318))
+  const loopW = Math.max(200, Math.min(stageW - 24, L.narrow ? 420 : 318))
   const loopH = Math.round(loopW * 0.54)
   const s = Math.max(0.78, Math.min(1.15, loopW / 310))
   const xL = cx - loopW / 2
@@ -347,7 +351,7 @@ function ecGeom(L) {
   const brA = bulbX - hBulb - 14 * s
   const brB = bulbX + hBulb + 14 * s
   return {
-    PW, panelX, x0, stageRight, stageTop, stageBot, stageW, cx, cy, loopW, loopH, s,
+    PW: pw, narrow: !!L.narrow, panelX, x0, stageRight, stageTop, stageBot, stageW, cx, cy, loopW, loopH, s,
     xL, xR, yT, yB, bulbX, battX, swX, hBulb, hBat, hSw, brA, brB,
     top: L.top, bottom: L.bottom, left: L.left, right: L.right, W: L.W, H: L.H,
   }
@@ -800,7 +804,7 @@ function drawScene(ctx, L, step, t, ui, clock) {
   const capMaxW = G.panelX - 10 - (L.left + 16)
   txt(ctx, cap, L.left + 16, L.top + L.H - 16, { color: '#B0C4D0', fs: fitFs(ctx, cap, 9.2, capMaxW), weight: 700 })
   drawStage(ctx, G, step, t, ui, clock)
-  drawPanel(ctx, G, step, t, ui)
+  if (!L.narrow) drawPanel(ctx, G, step, t, ui)
 }
 
 /* ================================================================== */
@@ -825,6 +829,9 @@ function thumb(type) {
 
 export default function SimpleCircuitScene() {
   const { compact, portrait } = useStageLayout()
+  /* 手机横屏藏掉全局「⤢ 全览」浮钮与双指提示（否则压住侧栏脚注 / Tab2 器材栏下端）；桌面不动 */
+  useHideMobileFit(compact)
+  const sideScrollRef = useRef(null)
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -923,6 +930,10 @@ export default function SimpleCircuitScene() {
 
   const s = S.current
   const step = s.step
+  /* 切步回顶：手机横屏侧栏滚动区矮，上一步停在底部时切步后新步骤首行会被裁掉 */
+  useEffect(() => {
+    if (sideScrollRef.current) sideScrollRef.current.scrollTop = 0
+  }, [step])
   const done = s.run && s.t >= DUR[step]
   const running = s.run && !done
   const paused = running && !!s.paused
@@ -985,7 +996,7 @@ export default function SimpleCircuitScene() {
   ]
 
   const footNote = compact
-    ? `口径：E = ${V_S.toFixed(1)} V、r = ${R_IN.toFixed(1)} Ω、灯泡等效电阻 R = ${R_BULB.toFixed(1)} Ω（额定 ${P_RATED.toFixed(1)} W，不计温度系数）；I = E/(R+r) ≈ ${I_CLOSED.toFixed(2)} A，U = IR ≈ ${U_BULB.toFixed(2)} V；短路 I = E/r = ${I_SHORT.toFixed(0)} A，现实中严禁短接电源。`
+    ? `口径：E=${V_S.toFixed(1)} V · r=${R_IN.toFixed(1)} Ω · R灯=${R_BULB.toFixed(1)} Ω`
     : `口径：电池组电动势 E = ${V_S.toFixed(1)} V、内阻 r = ${R_IN.toFixed(1)} Ω；小灯泡额定 ${V_S.toFixed(0)} V / ${P_RATED.toFixed(1)} W，按等效电阻 R = ${R_BULB.toFixed(1)} Ω 恒定处理（不计灯丝温度系数）；导线与短接线电阻忽略不计。闭合（通路）：I = E/(R+r) = ${V_S.toFixed(1)}/(${R_BULB.toFixed(1)}+${R_IN.toFixed(1)}) ≈ ${I_CLOSED.toFixed(2)} A，U灯 = IR ≈ ${U_BULB.toFixed(2)} V（内阻分压 Ir ≈ ${U_IN.toFixed(2)} V，所以端电压略小于电动势），P灯 = UI ≈ ${P_BULB.toFixed(2)} W（亮度 = P/P额 ≈ ${Math.round(BRIGHT * 100)}%）。断开（断路）：I = 0.00 A、U = 0.00 V。导线并接灯泡两端（短路）：U灯 = 0.00 V、灯泡熄灭，电源短路电流 I = E/r = ${I_SHORT.toFixed(0)} A ≈ 正常电流的 ${SHORT_X} 倍，会烧坏电源，现实中严禁；演示画面只作警示，不代表真实实验操作。画面点击开关可手动通断（「▶ 演示」或切换步骤恢复自动演示）。`
   const title = '简单电路'
 
@@ -1077,7 +1088,7 @@ export default function SimpleCircuitScene() {
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
+          <div ref={sideScrollRef} style={styles.sideScroll}>
             <div style={styles.panelHead}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14.5, whiteSpace: 'nowrap' } : null) }}>{compact ? '简单电路' : '⚡ 简单电路 · 通路与断路'}</div>
@@ -1129,17 +1140,23 @@ export default function SimpleCircuitScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
-            <button
-              type="button"
-              data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
-             
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
+          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '2px 12px 6px' } : null) }}>
+            {/* 手机横屏（compact）：顶栏步骤条那一行已经有 ▶ 演示/暂停/再演示，这里不再放第二颗主按钮，
+                省下的高度全给上面的滚动区（口径小字缩成一行，完整口径桌面照旧） */}
+            {!compact && (
+              <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.primary, ...((running && !paused) ? styles.busy : null) }}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
+            <div
+              style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : null) }}
+              title={compact ? footNote : undefined}
+            >{footNote}</div>
           </div>
         </aside>
       </div>

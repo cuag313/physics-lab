@@ -5,6 +5,7 @@ import InfoDock from '../ui/InfoDock'
 import BuilderPalette from '../ui/BuilderPalette'
 import BuilderSVG from '../simple3d/BuilderSVG.jsx'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import { canvasLocal } from '../utils/pointerPos'
 import { TYPES } from './electricSvgInstruments.js'
@@ -197,7 +198,7 @@ const LESSON = {
 }
 
 const FOOT_FULL = `口径：市电 U = ${U} V 50 Hz（CFG.MAINS_V，按直流等效）；电能表铭牌 ${U} V ${RATED_I}(${MAX_I}) A 50 Hz ${N_KWH} r/(kW·h)，串联在干路（1、2 进线，3、4 出线）；白炽灯 ${LAMP.P} W；用电器功率取 CFG.APPLIANCE_W（洗衣机 ${CFG.APPLIANCE_W.washer} W、电饭煲 ${CFG.APPLIANCE_W.riceCooker} W、电热水壶 ${CFG.APPLIANCE_W.kettle} W，按等效纯电阻 R = U²/P）；电价 ${f2(PRICE)} 元/(kW·h)，1 kW·h = 3.6×10⁶ J。读数差：${f1(W_THIS)} − ${f1(W_LAST)} = ${f1(W_DIFF)} kW·h = ${sciStr(W_DIFF_J)} J，电费 ${f2(FEE_MONTH)} 元；转数法：电热水壶 ${APPS[APP_DEFAULT].P} W 工作 20 min（演示 ×${RATE} 加速）→ n = ${revTargetOf(APPS[APP_DEFAULT].P)} 转 → W = n/N = 0.5 kW·h = 1.8×10⁶ J，示数 ${f1(W_THIS)} → ${f1(W_THIS + 0.5)}；W = UIt = ${U} V × ${f2(APPS[APP_DEFAULT].P / U)} A × ${T_RUN} s ≈ 1.80×10⁶ J。画面可点击开关 S₁、S₂，点击按钮切换用电器（「▶ 演示」或切换步骤恢复自动演示）。`
-const FOOT_COMPACT = `口径：U = ${U} V；电能表 ${N_KWH} r/(kW·h)；电热水壶 ${APPS[APP_DEFAULT].P} W × 20 min → n = ${revTargetOf(APPS[APP_DEFAULT].P)} 转 → W = n/N = 0.5 kW·h = 1.8×10⁶ J；读数差 ${f1(W_DIFF)} kW·h。`
+const FOOT_COMPACT = `口径：U=${U} V · 电表 ${N_KWH} r/(kW·h) · 壶 ${APPS[APP_DEFAULT].P} W`
 
 const TAB1 = '📊 实验演示'
 const TAB2 = '🔧 自己动手'
@@ -236,17 +237,21 @@ const PW = 300
 function ecLayout(w, h) {
   const k = Math.min(h / 500, w / 700) || 1
   const W = w / k, H = h / k
-  return { k, W, H, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
+  /* 画布 CSS 宽 < 760 px（手机横屏）时不出右侧 300 px 板书栏：那栏在 k≈0.56 下字只有 6.7 px 看不清，
+     还把主图挤到左边。窄屏改单栏：主图居中吃满整幅，实时读数看右栏 DOM 实时卡。桌面/平板（≥760）走原分支。 */
+  const narrow = w < 760
+  return { k, W, H, narrow, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
 }
 function ecGeom(L) {
-  const panelX = L.right - 16 - PW
+  const pw = L.narrow ? 0 : PW
+  const panelX = L.right - 16 - pw
   const x0 = L.left + 14
-  const stageRight = panelX - 14
+  const stageRight = L.narrow ? L.right - 16 : panelX - 14
   const stageTop = L.top + 84
   const stageBot = L.bottom - 50
   const stageW = stageRight - x0
   const cx = (x0 + stageRight) / 2
-  return { PW, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
+  return { PW: pw, narrow: !!L.narrow, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
 }
 
 /** 家庭电路回路几何：上边 = 电能表（串联在干路）、左竖 = 进户线（220 V 交流电源）、右竖 = 火线 L、
@@ -1132,7 +1137,7 @@ function drawScene(ctx, L, step, t, ui, clock, flow, disc) {
     drawHomeStage(ctx, G, HM, step, t, ui, hlIdx)
     drawLegendAC(ctx, G, G.stageBot - 24, ui.on)
   }
-  drawPanel(ctx, G, step, t, ui)
+  if (!L.narrow) drawPanel(ctx, G, step, t, ui)
 }
 
 /* ================================================================== */
@@ -1150,6 +1155,9 @@ function thumb(type) {
 
 export default function ElectricEnergyScene() {
   const { compact, portrait } = useStageLayout()
+  /* 手机横屏藏掉全局「⤢ 全览」浮钮与双指提示（否则压住侧栏脚注 / Tab2 器材栏下端）；桌面不动 */
+  useHideMobileFit(compact)
+  const sideScrollRef = useRef(null)
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
   const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false, clock: 0, flow: 0, disc: 0, sw1: null, sw2: null, load: null, mRevs: 0, wireColor: '#F44336' })
@@ -1259,6 +1267,10 @@ export default function ElectricEnergyScene() {
 
   const s = S.current
   const step = s.step
+  /* 切步回顶：手机横屏侧栏滚动区矮，上一步停在底部时切步后新步骤首行会被裁掉 */
+  useEffect(() => {
+    if (sideScrollRef.current) sideScrollRef.current.scrollTop = 0
+  }, [step])
   const done = s.run && s.t >= DUR[step]
   const running = s.run && !done
   const paused = running && !!s.paused
@@ -1473,7 +1485,7 @@ export default function ElectricEnergyScene() {
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
+          <div ref={sideScrollRef} style={styles.sideScroll}>
             <div style={styles.panelHead}>
               <div style={{ minWidth: 0 }}>
                 <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14.5, whiteSpace: 'nowrap' } : null) }}>{compact ? '电功与电能表' : '⚡ 电功与电能表 · 读数 · 转数法'}</div>
@@ -1524,17 +1536,23 @@ export default function ElectricEnergyScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={LESSON.conclusion[step]} /></div></Section>
           </div>
 
-          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
-            <button
-              type="button"
-              data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
-             
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
+          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '2px 12px 6px' } : null) }}>
+            {/* 手机横屏（compact）：顶栏步骤条那一行已经有 ▶ 演示/暂停/再演示，这里不再放第二颗主按钮，
+                省下的高度全给上面的滚动区（口径小字缩成一行，完整口径桌面照旧） */}
+            {!compact && (
+              <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.primary, ...((running && !paused) ? styles.busy : null) }}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
+            <div
+              style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : null) }}
+              title={compact ? footNote : undefined}
+            >{footNote}</div>
           </div>
         </aside>
       </div>
