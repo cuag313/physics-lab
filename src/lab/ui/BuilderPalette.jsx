@@ -116,19 +116,27 @@ export default function BuilderPalette({
         style={isRight ? styles.scrollRight : styles.scrollBottom}
       >
         <div style={isRight ? styles.labelRight : styles.label}>器材</div>
-        {items.map((it) => (
-          <button
-            key={it.type}
-            type="button"
-            style={isRight ? styles.chipRight : styles.chip}
-            onPointerDown={handlePointerDown(it)}
-            onClick={() => handleChipClick(it.type)}
-            title={`添加${it.name}（也可直接拖到桌面）`}
-          >
-            <span className="bp-ic" style={styles.icon}>{it.icon}</span>
-            <span style={isRight ? styles.nameRight : styles.name}>{it.name}</span>
-          </button>
-        ))}
+        {items.map((it, idx) => {
+          /* 分组标题项：{ group: '家庭电路' } —— 只画一行小标题，不是按钮（S1-R⑫） */
+          if (it.group) {
+            return (
+              <div key={`g-${idx}-${it.group}`} style={isRight ? styles.groupRight : styles.group}>{it.group}</div>
+            )
+          }
+          return (
+            <button
+              key={it.type}
+              type="button"
+              style={isRight ? styles.chipRight : styles.chip}
+              onPointerDown={handlePointerDown(it)}
+              onClick={() => handleChipClick(it.type)}
+              title={`添加${it.name}（也可直接拖到桌面）`}
+            >
+              <span className="bp-ic" style={styles.icon}>{it.icon}</span>
+              <span style={isRight ? styles.nameRight : styles.name}>{it.name}</span>
+            </button>
+          )
+        })}
         <div style={isRight ? styles.labelRight : styles.label}>导线</div>
         {COLORS.map((c) => (
           <button
@@ -203,6 +211,27 @@ const styles = {
     fontWeight: 700,
     textAlign: 'center',
     padding: '2px 0 0',
+    flexShrink: 0,
+  },
+  /* 分组小标题（器材栏里把「家庭电路」和「电池组电路」隔开） */
+  groupRight: {
+    fontSize: 9.5,
+    color: '#475569',
+    fontWeight: 700,
+    textAlign: 'center',
+    padding: '4px 2px 1px',
+    marginTop: 2,
+    borderTop: '1px dashed #cbd5e1',
+    letterSpacing: 0.2,
+    flexShrink: 0,
+    whiteSpace: 'nowrap',
+  },
+  group: {
+    fontSize: 11,
+    color: '#475569',
+    fontWeight: 700,
+    padding: '0 6px 0 2px',
+    whiteSpace: 'nowrap',
     flexShrink: 0,
   },
   chip: {

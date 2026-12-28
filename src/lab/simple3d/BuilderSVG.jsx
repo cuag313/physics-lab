@@ -876,6 +876,8 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         : undefined,
     }
     setComps((cs) => cs.concat(c))
+    /* 同步记进 ref：连点两下器材栏（同一帧内两次 add）时，第二次 findSpot 也能看见第一件刚放下的 */
+    compsRef.current = compsRef.current.concat(c)
     return c
   }, [bulbPreset])
 
@@ -904,67 +906,101 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
     setSelected((s) => (s && s.kind === 'wire' && s.id === id ? null : s))
   }, [])
 
+  /* ── 自动摆放：给新器材找一个「看得见、不压已有器材、不被浮层盖住」的落点 ──
+     返 [x, y]（画布逻辑坐标）。点器材栏加件（桌面鼠标 / 手机点格）都走这里。
+     原做法是 2 列 × 260 递推：第 4 行 y≈900 掉到折叠线以下（滑变/电流表/电压表正好是最后三件），
+     手机横屏视口只有画布左上 736×332 一块，第三件就压到状态条上、下沿出界（S1-R⑥⑦）。 */
+  const findSpot = useCallback((type) => {
+    const t = TYPES[type]
+    const tw = t ? t.w : 150
+    const th = t ? t.h : 150
+    const cv = canvasRef.current
+    const cs = compsRef.current
+    const M = 12            // .esb-canvas 在滚动容器里的 margin
+    let visW = CW, visH = CH, sx = 0, sy = 0
+    if (cv && cv.parentElement) {
+      const sc = cv.parentElement
+      visW = sc.clientWidth || CW
+      visH = sc.clientHeight || CH
+      sx = sc.scrollLeft || 0
+      sy = sc.scrollTop || 0
+    }
+    const PAD = 8
+    let rx0 = Math.max(0, sx - M + PAD), ry0 = Math.max(0, sy - M + PAD)
+    let rx1 = Math.min(CW, sx - M + visW - PAD), ry1 = Math.min(CH, sy - M + visH - PAD)
+    /* 可见区小到放不下整件（极小屏）就退回整张画布 */
+    if (rx1 - rx0 < tw) { rx0 = 6; rx1 = CW - 6 }
+    if (ry1 - ry0 < th) { ry0 = 6; ry1 = CH - 6 }
+    const clX = (v) => Math.max(rx0, Math.min(rx1 - tw, v))
+    const clY = (v) => Math.max(ry0, Math.min(ry1 - th, v))
+    /* 挡在新器材上面的浮层（记录卡/记录药丸、内部结构/快放/热倍速、状态条、电子图例）：
+       都是 .esb-root 的直接子元素 → offsetLeft/offsetTop 是相对 .esb-root 的布局坐标，
+       强制横屏（整页 rotate 90°）也不受影响；加 (scroll − margin) 换成画布坐标 */
+    const occ = []
+    const root = cv && cv.closest ? cv.closest('.esb-root') : null
+    if (root) {
+      for (const sel of ['.esb-log', '.esb-logchip', '.esb-dissect', '.esb-cut', '.esb-speed', '.esb-heat', '.esb-status', '.esb-flow-legend']) {
+        const el = root.querySelector(sel)
+        if (!el || !el.offsetWidth || !el.offsetHeight) continue
+        if (getComputedStyle(el).display === 'none') continue
+        occ.push({ x: el.offsetLeft + sx - M, y: el.offsetTop + sy - M, w: el.offsetWidth, h: el.offsetHeight })
+      }
+    }
+    const ovl = (x, y, w, h, r) =>
+      Math.max(0, Math.min(x + w, r.x + r.w) - Math.max(x, r.x)) *
+      Math.max(0, Math.min(y + h, r.y + r.h) - Math.max(y, r.y))
+    /* 候选：可见区里的格点。格子步长取「一件 + 间隙」的一半，允许错半格摆——
+       按整件步长算，150 高的电流表在 312 高的手机视口里只算得出 1 行，永远落不下 */
+    const GAPX = 26, GAPY = 22
+    const latX = Math.max(30, Math.round((tw + GAPX) / 2))
+    const latY = Math.max(30, Math.round((th + GAPY) / 2))
+    const cols = Math.max(1, Math.floor((rx1 - rx0 - tw) / latX) + 1)
+    const rows = Math.max(1, Math.floor((ry1 - ry0 - th) / latY) + 1)
+    /* 贴边位补上（格点末位常常差半格到不了右/下边，大件就靠这两条边挤进去） */
+    const xs = []
+    for (let i = 0; i < cols; i++) xs.push(Math.round(clX(rx0 + i * latX)))
+    if (xs[xs.length - 1] < Math.round(clX(rx1 - tw))) xs.push(Math.round(clX(rx1 - tw)))
+    const ys = []
+    for (let j = 0; j < rows; j++) ys.push(Math.round(clY(ry0 + j * latY)))
+    if (ys[ys.length - 1] < Math.round(clY(ry1 - th))) ys.push(Math.round(clY(ry1 - th)))
+    /* 锚点：可见区正中、略偏下（手指/鼠标够得着，也不贴底部状态条） */
+    const cx = rx0 + (rx1 - rx0) / 2
+    const cy = ry0 + (ry1 - ry0) * 0.58
+    const candsOf = (gap) => {
+      const out = []
+      for (const yy of ys) {
+        for (const xx of xs) {
+          const x = xx
+          const y = yy
+          const u = (x + tw / 2 - cx) / (tw + GAPX)
+          const v = (y + th / 2 - cy) / (th + GAPY)
+          /* 横向优先（先右后左）；纵向宁可往上（v<0）也不往下——下方有状态条/记录药丸 */
+          const cost = Math.abs(u) * 1.0 + (u < 0 ? 0.3 : 0) * Math.abs(u) + (Math.abs(v) + (v > 0 ? 0.35 : 0)) * 2.1
+          let pen = 0
+          for (const c of cs) {
+            const ct = TYPES[c.type] || { w: 150, h: 150 }
+            pen += ovl(x - gap, y - gap, tw + gap * 2, th + gap * 2, { x: c.x, y: c.y, w: ct.w, h: ct.h })
+          }
+          for (const r of occ) pen += 3 * ovl(x - 6, y - 6, tw + 12, th + 12, r)
+          out.push({ x, y, cost, pen })
+        }
+      }
+      out.sort((a, b) => Number(a.pen > 0) - Number(b.pen > 0) || (a.pen > 0 ? a.pen - b.pen : 0) || a.cost - b.cost)
+      return out[0]
+    }
+    /* 先按「留 22 px 间隙」（够手指点接线柱）找完全不压的；小屏塞满时依次放宽到 10 / 2 px，
+       宁可贴得近一点，也不让新器材叠到旧器材或浮层上 */
+    let best = candsOf(22)
+    if (best.pen > 0) { const b2 = candsOf(10); if (b2.pen < best.pen) best = b2 }
+    if (best.pen > 0) { const b3 = candsOf(2); if (b3.pen < best.pen) best = b3 }
+    return [best.x, best.y]
+  }, [])
+
   /* ── 对外命令式 API（对齐原 Builder3D：add / reset）── */
   useImperativeHandle(ref, () => ({
     add(type) {
-      /* 网格摆放，多件不叠压。摆位按「画布与视口的交集」算，保证新器材一定落在看得见的地方
-       * （原来 2 列 × 260 递推，第 4 行 y=900 已经掉到折叠线以下，滑变/电流表/电压表
-       *  正好是最后三件，点进来就像"没加上"）。 */
-      const t = TYPES[type]
-      const cs = compsRef.current
-      const cv = canvasRef.current
-      const n = cs.length
-      let visW = CW, visH = CH, ox = 0, oy = 0
-      if (cv) {
-        /* 可见区域按「滚动容器的视口」算，再用滚动量平移到画布坐标。
-           原来用 r.width / window.innerWidth 这套：手机强制横屏时画布被 rotate(90deg)，
-           宽高互换，算出来的格子会落到看不见的地方（点了器材像是"没加上"）。 */
-        const sc = cv.parentElement
-        visW = (sc && sc.clientWidth) || CW
-        visH = (sc && sc.clientHeight) || CH
-        ox = (sc && sc.scrollLeft) || 0
-        oy = (sc && sc.scrollTop) || 0
-      }
-      const cols = Math.max(1, Math.min(3, Math.floor(visW / Math.max(1, t ? t.w + 60 : 300))))
-      const rows = Math.max(1, Math.floor(visH / Math.max(1, t ? t.h + 70 : 300)))
-      const tw = t ? t.w : 150
-      const th = t ? t.h : 150
-      const hit = (x, y) => cs.some((c) => {
-        const ct = TYPES[c.type] || { w: 150, h: 150 }
-        return !(x + tw + 22 < c.x || c.x + ct.w + 22 < x || y + th + 22 < c.y || c.y + ct.h + 22 < y)
-      })
-      /* 落点：先试「可视区正中」，占了就按环向外找最近空位（原来从左上角起排，
-       * 首件贴在画布左边缘，手机 844 宽时又偏又小、离手指最远） */
-      const clX = (v) => Math.max(8, Math.min(CW - tw - 8, v))
-      const clY = (v) => Math.max(8, Math.min(CH - th - 8, v))
-      const cx0 = clX(ox + (visW - tw) / 2)
-      const cy0 = clY(oy + (visH - th) / 2)
-      const stepX = Math.max(120, tw * 0.72)
-      const stepY = Math.max(96, th * 0.6)
-      const cands = [[0, 0]]
-      for (let k = 1; k <= 8; k++) {
-        for (let i = -k; i <= k; i++) {
-          for (let j = -k; j <= k; j++) {
-            if (Math.max(Math.abs(i), Math.abs(j)) === k) cands.push([i * stepX, j * stepY])
-          }
-        }
-      }
-      cands.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]))
-      let px = null
-      let py = null
-      for (const [dx, dy] of cands) {
-        const cx = clX(cx0 + dx)
-        const cy = clY(cy0 + dy)
-        if (!hit(cx, cy)) { px = cx; py = cy; break }
-      }
-      if (px === null) {
-        const slot = n % Math.max(1, cols * rows)
-        const cw = visW / cols
-        const chh = visH / rows
-        px = ox + (slot % cols) * cw + (cw - tw) / 2
-        py = oy + Math.floor(slot / cols) * chh + (chh - th) / 2
-      }
-      addComp(type, px, py)
+      const p = findSpot(type)
+      if (p) addComp(type, p[0], p[1])
     },
     /* 从器材栏拖到桌面：按落点居中摆放；落点在桌面外就退回网格位 */
     addAt(type, clientX, clientY) {
@@ -980,8 +1016,8 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         const y = p.y * (CH / chh) - t.h / 2
         return addComp(type, x, y)
       }
-      const cs = compsRef.current
-      return addComp(type, cs.length % 2 === 0 ? 120 : 900, 120 + Math.floor(cs.length / 2) * 260)
+      const slot = findSpot(type)
+      return addComp(type, slot[0], slot[1])
     },
     reset() {
       setComps([]); setWires([]); setSelected(null); setPending(null)
@@ -989,7 +1025,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       heatRef.current.clear()
       kwhRef.current.clear()
     },
-  }), [addComp])
+  }), [addComp, findSpot])
 
   /* ── 坐标换算：容器像素 → 画布逻辑坐标（等比缩放）──
      手机强制横屏时整个 #root 被 rotate(90deg)，getBoundingClientRect 返回的是
@@ -1544,6 +1580,12 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       const wired = wires.some((w) => w.a.startsWith(src.id + ':') || w.b.startsWith(src.id + ':'))
       return { tone: 'warn', text: wired ? '线路接好了 —— 按住飞轮拖动摇起来（转速越快，电动势越大）' : '发电机还没接线：从接线柱引线到灯泡 / 电流计' }
     }
+    /* 家庭电路：插头一个都没插上、开关也都合着 → 缺的不是"回路"，是"还没有用电器"（T-④） */
+    const hasSocket = comps.some((c) => c.type === 'socket3' || c.type === 'socket2' || c.type === 'socket')
+    const hasAc = comps.some((c) => c.type === 'acSource' || c.type === 'mains')
+    if (hasSocket && hasAc && wires.length > 0 && !comps.some((c) => PLUG_TYPES.includes(c.type) && c.plug)) {
+      return { tone: 'warn', text: '⚠ 插座上还没有插用电器：把右侧的洗衣机 / 电热水壶 / 电饭煲拖过来，把插头插进三孔插座' }
+    }
     return { tone: 'warn', text: '电路未接通（回路不完整或断路）' }
   }, [comps, solved, emptyHint])
 
@@ -1644,6 +1686,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
 
   /* ── 实验记录：合闸 / 断闸（电流有无翻转、或开关被拨动）时追加一行 ── */
   const liveRef = useRef(null)
+  const recRef = useRef({ sig: '', t: 0 })
   const swList = comps.filter((c) => c.type === 'switch' || c.type === 'wallSwitch' || c.type === 'breaker')
   const swSig = swList.length + ':' + swList.map((c) => (c.closed ? 1 : 0)).join('')
   useEffect(() => {
@@ -1670,11 +1713,20 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         : d.voltmeterSeries ? '电压表串联（误接）'
           : on ? (emNote || (lit ? `灯泡亮 ${lit} 只` : '电路接通'))
             : (em && !emNote ? '电磁铁失磁' : comps.some((c) => c.type === 'bulb' || c.type === 'bulb6') ? '灯泡灭' : '电路断开')
+    /* 状态列跟着诊断走：短路 / 误接 不能还写"通路"（S1-R⑪） */
+    const st = d.short ? '短路'
+      : (d.ammeterParallel || d.voltmeterSeries) ? '误接'
+        : on ? '通路' : '断路'
+    /* 同一次动作 400 ms 内连着触发两行一模一样的（短路瞬间 通↔断 抖一下）只记一行 */
+    const nowMs = (typeof performance !== 'undefined' ? performance.now() : Date.now())
+    const sig = [st, note, i == null ? '' : num(i), u == null ? '' : num(u)].join('|')
+    if (recRef.current.sig === sig && nowMs - recRef.current.t < 400) return
+    recRef.current = { sig, t: nowMs }
     seqRef.current += 1
     const row = {
       n: seqRef.current,
       t: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
-      st: on ? '通路' : '断路',
+      st,
       i: i == null ? '—' : num(i),
       u: u == null ? '—' : num(u),
       note,

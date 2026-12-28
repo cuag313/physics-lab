@@ -807,6 +807,10 @@ html.mode-landscape .formula-overlay {
    隐藏 ⤢ 全览 与双指提示条——全览钮会压住侧栏脚注 / 右侧器材栏下端；放大后的「x.x×·复位」仍保留 */
 html.mz-no-fit .mz-fit,
 html.mz-no-fit .mz-hint { display: none !important; }
+/* 自己动手（右侧 108 px 器材栏）放大后出现的「x.x×·复位」药丸：让到器材栏左边，别压住器材格 */
+.mz-host:has(.esb-root) .mz-tools {
+  right: 118px;
+}
 .mz-reset {
   position: absolute;
   right: 10px;

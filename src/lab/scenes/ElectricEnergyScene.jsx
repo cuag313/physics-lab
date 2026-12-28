@@ -1407,6 +1407,8 @@ export default function ElectricEnergyScene() {
           <BuilderPalette
             side="right"
             items={[
+              /* 两组分开排（S1-R⑫）：家庭电路（220 V）在上、电池组电路（低压直流）在下，省得 24 格滑半天找不到器材 */
+              { group: '家庭电路 220 V' },
               { type: 'acSource', name: '交流电源', icon: thumb('acSource') },
               { type: 'energyMeter', name: '电能表', icon: thumb('energyMeter') },
               { type: 'breaker', name: '空气开关', icon: thumb('breaker') },
@@ -1416,6 +1418,7 @@ export default function ElectricEnergyScene() {
               { type: 'kettle', name: '电热水壶', icon: thumb('kettle') },
               { type: 'riceCooker', name: '电饭煲', icon: thumb('riceCooker') },
               { type: 'heater', name: '电暖器', icon: thumb('heater') },
+              { group: '电池组电路' },
               { type: 'battery', name: '电池组', icon: thumb('battery') },
               { type: 'accumulator', name: '蓄电池', icon: thumb('accumulator') },
               { type: 'bulb', name: '灯泡', icon: thumb('bulb') },

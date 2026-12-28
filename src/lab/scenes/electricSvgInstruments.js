@@ -1029,7 +1029,7 @@ const breakerType = {
     terminals: [
       { id: 'li', label: 'L进', name: '相线进（左上）', x: 13.6, y: 16.7 },
       { id: 'ni', label: 'N进', name: '零线进（右上）', x: 48.1, y: 16.7 },
-      { id: 'lo', label: 'L出', name: '相线出（右下）', x: 84.3, y: 128.1 },
+      { id: 'lo', label: 'L出', name: '相线出（左下）', x: 84.3, y: 128.1 },
       { id: 'no', label: 'N出', name: '零线出（右下）', x: 109.7, y: 128.1 },
     ],
     render(_c) {
