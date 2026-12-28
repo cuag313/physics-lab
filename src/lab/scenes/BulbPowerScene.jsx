@@ -1354,7 +1354,7 @@ export default function BulbPowerScene() {
         tab2Label={TAB2}
       >
         <div style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, width: '100%' }}>
-          <BuilderSVG ref={builderRef} wireColor={s.wireColor} />
+          <BuilderSVG ref={builderRef} wireColor={s.wireColor} bulbPreset="2v5" />
           <InfoDock
             align="left"
             offset={{ left: 26, top: 26 }}

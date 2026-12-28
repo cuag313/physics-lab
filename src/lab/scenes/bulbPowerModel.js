@@ -9,8 +9,9 @@
  *    及旧版 BulbPowerScene 是同一只灯泡口径。
  *  - 电路：电池组、开关、电流表、滑动变阻器（接入 R₁）、小灯泡串联；电压表并联在灯泡两端（理想电表）。
  *        U = E·R(U) / (R(U) + R₁ + r + R_A)  —— 二分法自洽求解。
- *  - 说明：Tab2 自由搭建台的「小灯泡」走引擎恒定电阻模型（CFG.BULB_R = 5 Ω、BULB_RATED = 1.8 W，3 V 口径），
- *    与本 Tab1 的非线性 2.5 V 灯泡是两套口径（共享引擎不动，详见 docs/references/bulbPower/tab2.md）。
+ *  - 说明：Tab2 自由搭建台的「小灯泡」默认走引擎恒定电阻模型（CFG.BULB_R = 5 Ω、BULB_RATED = 1.8 W，3 V 口径）；
+ *    本场景 Tab2 通过 `<BuilderSVG bulbPreset="2v5" />` 启用引擎的 gated 非线性分支（CFG.BULB25_* + bulbR25），
+ *    与 Tab1 这条 R(U) = 4.20·U^0.748 同源（共享引擎的常量本身保持传统口径不动）。
  */
 
 export const BULB = Object.freeze({

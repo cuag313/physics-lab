@@ -2898,6 +2898,8 @@ export const TYPES = {
    * 通电后电阻丝红热、温度计红液柱上升（热量由 BuilderSVG 按 Q = P·t 积分后传进来）。 */
   jouleSet: {
     label: '焦耳定律（A/B）', w: 210, h: 150,
+    /* 常显 ΔT 读数（两支温度计的升温，转换法）；真器材没有读数条，这里按教学需要常显，不靠双击 */
+    meter: true, alwaysRead: true,
     terminals: [
       { id: 'a1', label: 'A1', name: 'A 组（5 Ω）接线柱 1', x: 52, y: 120 },
       { id: 'a2', label: 'A2', name: 'A 组（5 Ω）接线柱 2', x: 76, y: 120 },

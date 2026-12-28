@@ -28,6 +28,13 @@ export const CFG = {
   BULB_RATED: 1.8,              // 灯泡额定功率（亮度 100%）
   BULB6_R: 48.0,                // 6 V 小灯泡灯丝电阻（配手摇发电机：6V/0.75W）
   BULB6_RATED: 0.75,            // 6 V 小灯泡额定功率
+  /* 2.5 V 0.30 A 小灯泡（伏安法测小灯泡电功率 Tab2）：与 bulbPowerModel.js 同一只灯
+     R(U) = max(R_MIN, R0·U^POW)，U=2.5 V → 8.335 Ω → 0.2999 A → 0.7498 W。
+     只有元件显式带 bulbModel:'2v5' 时才走这条非线性支路，其余灯泡仍是 5 Ω 恒定电阻。 */
+  BULB25_R0: 4.20,
+  BULB25_POW: 0.748,
+  BULB25_RMIN: 1.9,
+  BULB25_RATED: 0.7498,
   AMM_R: 0.01,                  // 电流表内阻
   VOLT_R: 1e7,                  // 电压表内阻
   AMM_FS: 0.6,                  // 电流量程（0.6A 柱）
@@ -268,6 +275,12 @@ function buildNets(comps, wires) {
   return { netOf, N }
 }
 
+/** 2.5 V 0.30 A 小灯泡灯丝电阻 R(U)（Ω）：与 scenes/bulbPowerModel.js 的 bulbR 同一条曲线 */
+export function bulbR25(u) {
+  const U = u > 0 ? u : 0
+  return Math.max(CFG.BULB25_RMIN, CFG.BULB25_R0 * Math.pow(U, CFG.BULB25_POW))
+}
+
 export function solveCircuit(comps, wires, opts) {
   const out = {}
   for (const c of comps) out[c.id] = { _I: 0, _V: 0, _P: 0, _rev: false, _over: false }
@@ -277,15 +290,19 @@ export function solveCircuit(comps, wires, opts) {
   const { netOf, N } = buildNets(comps, wires)
   if (N === 0) return out
 
-  // ── 非线性/状态元件迭代：二极管（分段线性）· 电磁继电器（吸合判定）· 保险丝（过流熔断）──
+  // ── 非线性/状态元件迭代：二极管（分段线性）· 电磁继电器（吸合判定）· 保险丝（过流熔断）
+  //    · 2.5 V 小灯泡（bulbModel:'2v5'，灯丝电阻随端电压 R(U) 变化）──
   const dState = new Map() // diode id → 'open' | 'fwd'
   const rState = new Map() // relay id → true 衔铁吸合
   const fState = new Map() // fuse id → true 已熔断
+  const nlBulbR = new Map() // 2.5 V 灯泡 id → 当前迭代的灯丝电阻
   for (const c of comps) {
     if (c.type === 'diode') dState.set(c.id, 'open')
     if (c.type === 'relay') rState.set(c.id, false)
     if (c.type === 'fuse') fState.set(c.id, !!c.blown)
+    if (c.type === 'bulb' && c.bulbModel === '2v5') nlBulbR.set(c.id, bulbR25(2.5))
   }
+  const maxIter = nlBulbR.size ? 80 : 5
 
   /** 元件支路电流（带符号：由 tA 端流入元件为正） */
   const elemI = (e, vv) => {
@@ -296,7 +313,7 @@ export function solveCircuit(comps, wires, opts) {
 
   let v = null
   let els = []
-  for (let iter = 0; iter < 5; iter++) {
+  for (let iter = 0; iter < maxIter; iter++) {
     const A = Array.from({ length: N }, () => new Array(N).fill(0))
     const b = new Array(N).fill(0)
     for (let i = 0; i < N; i++) A[i][i] += 1e-10 // 微小对地泄漏，保证矩阵可解
@@ -344,8 +361,10 @@ export function solveCircuit(comps, wires, opts) {
     } else if (c.type === 'bulb' || c.type === 'bulb6') {
       const a = netOf(c, 'a')
       const bb = netOf(c, 'b')
-      /* 3 V 小灯泡 5 Ω（配电池组）；6 V 小灯泡 48 Ω（配手摇发电机） */
-      const R = Number(c.r) > 0 ? Number(c.r) : (c.type === 'bulb6' ? CFG.BULB6_R : CFG.BULB_R)
+      /* 3 V 小灯泡 5 Ω（配电池组）；6 V 小灯泡 48 Ω（配手摇发电机）；
+         2.5 V 0.30 A 灯泡（bulbModel:'2v5'）用迭代中的 R(U)（迭代收敛后即工作点电阻） */
+      const R = nlBulbR.has(c.id) ? nlBulbR.get(c.id)
+        : (Number(c.r) > 0 ? Number(c.r) : (c.type === 'bulb6' ? CFG.BULB6_R : CFG.BULB_R))
       stampR(A, a, bb, R)
       els.push({ kind: 'R', a, b: bb, R, comp: c, tA: 'a', tB: 'b' })
     } else if (c.type === 'smallCoil' || c.type === 'largeCoil' || c.type === 'solenoid' || c.type === 'electricBell') {
@@ -580,6 +599,16 @@ export function solveCircuit(comps, wires, opts) {
           fState.set(c.id, true)
           changed = true
         }
+      } else if (nlBulbR.has(c.id)) {
+        /* 2.5 V 灯泡：按本轮端电压更新灯丝电阻，R(U) 不动点迭代 */
+        const e = els.find((x) => x.comp === c)
+        const U = Math.abs(e ? v[e.a] - v[e.b] : 0)
+        const rWant = bulbR25(U)
+        const rOld = nlBulbR.get(c.id)
+        if (Math.abs(rWant - rOld) > 1e-4 * Math.max(1, rOld)) {
+          nlBulbR.set(c.id, rWant)
+          changed = true
+        }
       }
     }
     if (!changed) break
@@ -591,10 +620,12 @@ export function solveCircuit(comps, wires, opts) {
     const c = e.comp
     const o = out[c.id]
     if (c.type === 'bulb' || c.type === 'bulb6') {
-      const R = Number(c.r) > 0 ? Number(c.r) : (c.type === 'bulb6' ? CFG.BULB6_R : CFG.BULB_R)
+      const R = e.R != null ? e.R : (Number(c.r) > 0 ? Number(c.r) : (c.type === 'bulb6' ? CFG.BULB6_R : CFG.BULB_R))
       o._I = Math.abs(I)
       o._P = I * I * R
-      o._rated = Number(c.ratedP) > 0 ? Number(c.ratedP) : (c.type === 'bulb6' ? CFG.BULB6_RATED : CFG.BULB_RATED)
+      o._R = R
+      o._rated = Number(c.ratedP) > 0 ? Number(c.ratedP)
+        : (c.type === 'bulb6' ? CFG.BULB6_RATED : (c.bulbModel === '2v5' ? CFG.BULB25_RATED : CFG.BULB_RATED))
     } else if (c.type === 'galvanometer') {
       o._I = I // 电流由「+」柱流入为正（中央零点，负值就是指针往另一边偏）
       o._fs = e.fs ?? CFG.GALV_FS

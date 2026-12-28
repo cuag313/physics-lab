@@ -683,7 +683,7 @@ function GalvNeedleLayer({ genId, crankRef, frac, phase }) {
   )
 }
 
-const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSpin, spinSpeed = 6, noDissect = false }, ref) {
+const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSpin, spinSpeed = 6, noDissect = false, bulbPreset = null }, ref) {
   const [comps, setComps] = useState([])
   const [wires, setWires] = useState([])
   const [selected, setSelected] = useState(null)
@@ -697,6 +697,10 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
   /* 电能表走字倍速：真实时间里 100 W 点一小时才 1 度电，肉眼看不到转盘与计数器在动；
    * 1× 用来说明"真表就是走得很慢"，60× / 600× 才能把 W = Pt 演出来。 */
   const [meterSpeed, setMeterSpeed] = useState(1)
+  /* 焦耳演示器热倍速：按真实时间 CV=21 J/℃、P=0.54 W → 0.026 ℃/s，学生盯着温度计几十秒才动 1 ℃；
+   * Tab1 同一台演示器用 1:75 快放，这里默认 60×（升热项乘倍速、散热项不乘，不放大升温值）。
+   * 点一下 1× / 60× / 75× 切换。 */
+  const [heatSpeed, setHeatSpeed] = useState(60)
   /* 手机（强制横屏 / 真横屏）只有 844×390 的可用画布：实验记录这类信息卡会整块压住场景，
    * 这里默认折成右下角一颗小药丸，点开才铺开（桌面端照旧常显，不打扰原有布局） */
   const compact = useCompactUI()
@@ -727,6 +731,8 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
   const bulbTargetRef = useRef(new Map())
   const meterSpeedRef = useRef(1)
   meterSpeedRef.current = meterSpeed
+  const heatSpeedRef = useRef(60)
+  heatSpeedRef.current = heatSpeed
   compsRef.current = comps
   wiresRef.current = wires
 
@@ -853,8 +859,17 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
       id: uidRef.current++, type,
       x: Math.max(0, Math.min(CW - t.w, Math.round(x))),
       y: cy,
-      /* 空气开关 / 面板开关默认合闸（刚拿下来时是"亮的、正常合着"的样子），其余开关默认断开 */
-      closed: type === 'breaker' || type === 'wallSwitch', showRead: false, f: 0.4, rmax: CFG.RHEO_MAX,
+      /* 空气开关（总闸）默认合闸；普通开关 / 面板开关默认断开 —— 连电路时开关应断开，
+         刚摆上台就"带电"不合操作规范 */
+      closed: type === 'breaker',
+      showRead: type === 'jouleSet',
+      /* 滑变默认滑片在最右 = 接入最大阻值（10 Ω）：闭合开关前滑片置阻值最大处 */
+      f: type === 'rheostat' ? 1 : 0.4, rmax: CFG.RHEO_MAX,
+      /* 场景可指定灯泡口径（bulbPreset='2v5'：2.5 V 0.30 A 非线性灯丝，与 Tab1 同源）；
+         不指定就是共享引擎默认的 3 V / 1.8 W、5 Ω 灯泡 */
+      ...(type === 'bulb' && bulbPreset === '2v5'
+        ? { bulbModel: '2v5', ratedP: CFG.BULB25_RATED }
+        : {}),
       /* 家电自带一只插头，默认挂在机器右侧（拖它到插座上就插进去） */
       plugPos: PLUG_TYPES.includes(type)
         ? plugHome({ x: Math.max(0, Math.min(CW - t.w, Math.round(x))), y: cy, type })
@@ -862,7 +877,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
     }
     setComps((cs) => cs.concat(c))
     return c
-  }, [])
+  }, [bulbPreset])
 
   const addWire = useCallback((ta, tb, color) => {
     if (ta.cid === tb.cid && ta.tid === tb.tid) return
@@ -993,7 +1008,7 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
      原生滚动方向和手指对不上，这里自己把位移换算回画布方向再滚。 */
   const onBoardDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return
-    if (e.target.closest('.esb-comp,.esb-term,.esb-plug,.esb-log,.esb-dissect,.esb-cut,.esb-speed,.esb-del')) return
+    if (e.target.closest('.esb-comp,.esb-term,.esb-plug,.esb-log,.esb-dissect,.esb-cut,.esb-speed,.esb-heat,.esb-del')) return
     const sc = e.currentTarget
     const rotated = document.documentElement.classList.contains('force-landscape')
     const d = { x0: e.clientX, y0: e.clientY, l0: sc.scrollLeft, t0: sc.scrollTop, moved: false }
@@ -1295,9 +1310,10 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         const o = sv[c.id] || {}
         const h = heatRef.current.get(c.id) || { qA: 0, qB: 0 }
         const a0 = h.qA, b0 = h.qB
-        // 发热 P·dt + 比例散热（时间常数约 40 s：断开后温度计慢慢回落到室温）
-        h.qA = Math.min(QMAX, Math.max(0, h.qA + (o._P_A || 0) * dt - h.qA * 0.025 * dt))
-        h.qB = Math.min(QMAX, Math.max(0, h.qB + (o._P_B || 0) * dt - h.qB * 0.025 * dt))
+        // 发热 P·dt×倍速 + 比例散热（散热是真实时间常数 40 s，不乘倍速；断开后温度计慢慢回落到室温）
+        const sp = heatSpeedRef.current || 1
+        h.qA = Math.min(QMAX, Math.max(0, h.qA + (o._P_A || 0) * dt * sp - h.qA * 0.025 * dt))
+        h.qB = Math.min(QMAX, Math.max(0, h.qB + (o._P_B || 0) * dt * sp - h.qB * 0.025 * dt))
         heatRef.current.set(c.id, h)
         if (Math.abs(h.qA - a0) > 0.008 || Math.abs(h.qB - b0) > 0.008) dirty = true
       }
@@ -1406,6 +1422,17 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
     const d = solved.diagnostics || {}
     // 带符号（接反就是负值）+ 一句短标注，别让"接反了读数还跟正常一样"
     const fmt = (v) => (Math.abs(v) < 0.0005 ? '0.000' : (v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(3))
+    if (c.type === 'jouleSet') {
+      /* 焦耳演示器常显读数：两支密封容器里煤油的升温 ΔT（热量在 heatRef 积分），加速倍速一并标出 */
+      const hh = heatRef.current.get(c.id) || { qA: 0, qB: 0 }
+      const CV = 21
+      const dA = hh.qA / CV, dB = hh.qB / CV
+      const sp = heatSpeedRef.current || 1
+      return {
+        text: `ΔT₁ = ${dA.toFixed(1)} ℃ · ΔT₂ = ${dB.toFixed(1)} ℃${sp > 1 ? ` · 加速 ${sp}×` : ''}`,
+        color: (dA > 0.05 || dB > 0.05) ? '#fb923c' : '#94a3b8',
+      }
+    }
     if (c.type === 'ammeter' || c.type === 'ammeterA') {
       const bad = !!o._rev
       const par = !!d.ammeterParallel
@@ -1775,6 +1802,13 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
           box-shadow:0 6px 18px rgba(2,6,23,.14);transition:background .15s,border-color .15s,color .15s}
         .esb-speed:hover{background:#f8fafc;border-color:#c7d2e0}
         .esb-speed.on{background:#ecfdf5;border-color:#10b981;color:#047857}
+        /* 焦耳演示器热倍速：与走字倍速同一款式（两个按钮不同场景才出现，位置沿用 58px） */
+        .esb-heat{position:absolute;right:18px;top:58px;z-index:22;display:inline-flex;align-items:center;gap:6px;
+          padding:7px 13px;border-radius:10px;border:1px solid #dbe3ec;background:rgba(255,255,255,.96);
+          color:#1e293b;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;
+          box-shadow:0 6px 18px rgba(2,6,23,.14);transition:background .15s,border-color .15s,color .15s}
+        .esb-heat:hover{background:#f8fafc;border-color:#c7d2e0}
+        .esb-heat.on{background:#fff7ed;border-color:#f59e0b;color:#b45309}
         .esb-comp.selected .esb-boxhl{opacity:1}
         .esb-boxhl{position:absolute;inset:-6px;border:2px dashed #2563eb;border-radius:12px;
           opacity:0;pointer-events:none;transition:opacity .15s}
@@ -1833,9 +1867,11 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
         .esb-root.compact .esb-flow-legend{left:8px;bottom:36px;padding:4px 8px;font-size:9.5px;gap:6px}
         .esb-root.compact .esb-dissect,
         .esb-root.compact .esb-cut,
-        .esb-root.compact .esb-speed{right:8px;top:8px;padding:5px 9px;font-size:10.5px;border-radius:8px}
+        .esb-root.compact .esb-speed,
+        .esb-root.compact .esb-heat{right:8px;top:8px;padding:5px 9px;font-size:10.5px;border-radius:8px}
         .esb-root.compact .esb-cut,
-        .esb-root.compact .esb-speed{top:40px}
+        .esb-root.compact .esb-speed,
+        .esb-root.compact .esb-heat{top:40px}
         /* 折叠态：右下角一颗小药丸，只报条数，不挡画布 */
         .esb-logchip{position:absolute;right:8px;bottom:8px;z-index:20;display:inline-flex;align-items:center;gap:5px;
           padding:5px 10px;border-radius:999px;border:1px solid #dbe3ec;background:rgba(255,255,255,.96);
@@ -2243,6 +2279,17 @@ const BuilderSVG = forwardRef(function BuilderSVG({ wireColor, emptyHint, autoSp
           onClick={() => setMeterSpeed((v) => (v === 1 ? 60 : v === 60 ? 600 : 1))}
         >
           ⏩ 走字 {meterSpeed}×
+        </button>
+      )}
+
+      {/* 焦耳演示器热倍速：真实时间 0.026 ℃/s 太慢，默认 60× 快放（与 Tab1 的 1:75 快放同一口径） */}
+      {comps.some((c) => c.type === 'jouleSet') && (
+        <button
+          className={`esb-heat${heatSpeed > 1 ? ' on' : ''}`}
+          title="焦耳演示器升温倍速：默认 60× 快放（Tab1 演示是 1:75 快放），点一下在 1× 真实时间 / 60× / 75× 间切换"
+          onClick={() => setHeatSpeed((v) => (v === 1 ? 60 : v === 60 ? 75 : 1))}
+        >
+          ⏩ 升温 {heatSpeed}×
         </button>
       )}
 
