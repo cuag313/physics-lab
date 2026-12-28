@@ -64,6 +64,10 @@ const CSS = `
   padding:6px 12px;font-size:12.5px;border-radius:8px;cursor:pointer;transition:.18s;font-family:inherit}
 .esvg-root .btn:hover{background:rgba(148,163,184,.28);border-color:rgba(148,163,184,.6)}
 .esvg-root .btn.on{background:linear-gradient(180deg,#38bdf8,#0ea5e9);border-color:#38bdf8;color:#04263a;font-weight:600}
+.esvg-root .btn:disabled{opacity:.34;cursor:not-allowed}
+/* 撤销/重做：只放图标，省出横向空间给七个功能钮 */
+.esvg-root .btn.undo,.esvg-root .btn.redo{width:32px;padding:0;font-size:15px;line-height:1;text-align:center}
+@media(max-width:980px){.esvg-root .btn.undo,.esvg-root .btn.redo{width:26px;font-size:13px}}
 .esvg-body{flex:1;display:flex;min-height:0}
 .esvg-palette{width:172px;flex:0 0 172px;background:#fff;border-right:1px solid #dbe3ec;
   padding:11px 9px;overflow-y:auto}
@@ -94,9 +98,28 @@ const CSS = `
 .esvg-palette.is3d .esvg-pitem > span:first-child:has(img){transform:none}
 .esvg-palette.is3d .esvg-pitem > span:last-child{font-size:10.5px;line-height:1.2;text-align:center}
 .esvg-palette.is3d .esvg-ptip{font-size:10px;line-height:1.5}
+/* 手机档元件库：48 项排成一列要滚 10 屏，学生根本翻不完。
+   改成双列小牌，一屏露出约 11 项；点一下就放进桌面（见 onPaletteUp）。 */
+.esvg-palette.compact{width:150px;flex:0 0 150px;padding:8px 6px}
+.esvg-palette.compact .esvg-ptitle{font-size:11px;margin-bottom:7px}
+.esvg-palette.compact .esvg-pgroup{font-size:10px;margin:7px 2px 5px;padding-top:6px}
+.esvg-palette.compact.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;
+  align-content:start;align-items:stretch}
+.esvg-palette.compact.grid .esvg-ptitle,
+.esvg-palette.compact.grid .esvg-pgroup,
+.esvg-palette.compact.grid .esvg-ptip{grid-column:1 / -1;margin:0}
+.esvg-palette.compact.grid .esvg-ptitle{margin-bottom:2px}
+.esvg-palette.compact.grid .esvg-pgroup{margin-top:4px;margin-bottom:0}
+.esvg-palette.compact.grid .esvg-pitem{flex-direction:column;gap:1px;padding:4px 2px;margin:0;
+  border-radius:8px;font-size:9.5px;line-height:1.15;text-align:center;cursor:pointer}
+.esvg-palette.compact.grid .esvg-pitem svg{width:32px;height:19px;flex:0 0 auto}
+.esvg-palette.compact.grid .esvg-pitem > span:last-child{display:block;white-space:normal;
+  word-break:break-all;overflow:hidden;max-height:2.4em}
 .esvg-ptip{margin-top:12px;font-size:10.5px;color:#94a3b8;text-align:center;line-height:1.6;
   border-top:1px dashed #e2e8f0;padding-top:9px}
 .esvg-stage{flex:1;position:relative;overflow:auto;padding:12px;background:#eef2f7}
+/* 自适应视图：整组缩放后不再需要滚动（滚动条会白吃掉几十像素） */
+.esvg-stage.fit{overflow:hidden}
 .esvg-canvas{position:relative;width:1800px;height:1100px;border-radius:14px;
   background:linear-gradient(#fbfcfe,#fbfcfe),
     repeating-linear-gradient(0deg,transparent 0 39px,#e7edf5 39px 40px),
@@ -134,6 +157,17 @@ const CSS = `
 .esvg-partlayer{position:absolute;inset:0;z-index:2;pointer-events:none}
 .esvg-comp{position:absolute;cursor:grab;touch-action:none;pointer-events:auto}
 .esvg-comp:active{cursor:grabbing}
+/* ── 自适应视图（把整副电路缩进可视区）──
+   只缩「导线层 + 器材层 + 端头层」，canvas 本身的 1800×1100 尺寸不变，
+   所以 canvasPoint 拿到的仍是世界坐标，接线/拖拽不用另做换算。 */
+.esvg-canvas[data-fit="1"] .esvg-wirelayer,
+.esvg-canvas[data-fit="1"] .esvg-partlayer,
+.esvg-canvas[data-fit="1"] .esvg-wiretop{
+  transform:translate(var(--ftx,0px),var(--fty,0px)) scale(var(--fk,1));
+  transform-origin:0 0}
+/* 滑动变阻器滑片的加粗热区：按 1/k 反向放大，缩到 0.55× 时手指也压得住 */
+.esvg-sliderhit{position:absolute;z-index:4;background:transparent;border-radius:8px;
+  cursor:ew-resize;touch-action:none}
 .esvg-comp svg{display:block;overflow:visible}
 .esvg-comp.selected .boxhl{opacity:1}
 .esvg-comp .boxhl{position:absolute;inset:-6px;border:2px dashed #2563eb;border-radius:12px;
@@ -534,6 +568,12 @@ const METER_NAME = {
   multimeter: '多用电表',
 }
 
+/* 历史栈只留最近 40 步：学生做错一步能退回来就够了，存太多会吃内存 */
+const HIST_MAX = 40
+const snapEq = (a, b) => !!a && !!b
+  && a.comps.length === b.comps.length && a.wires.length === b.wires.length
+  && JSON.stringify(a) === JSON.stringify(b)
+
 export default function ElectricSvgLabScene() {
   const [comps, setComps] = useState([])
   const [wires, setWires] = useState([])
@@ -580,6 +620,154 @@ export default function ElectricSvgLabScene() {
   const handlersRef = useRef({})         // 3D 回调转发目标（始终持有最新闭包）
   compsRef.current = comps
   wiresRef.current = wires
+  const fitRef = useRef({ k: 1, tx: 0, ty: 0 })
+  const paletteTapRef = useRef(null)
+  const histRef = useRef({ past: [], future: [] })
+  const heldRef = useRef(null)
+  const prevSnapRef = useRef(null)
+  const skipHistRef = useRef(false)
+  const dragEndRef = useRef(0)
+  const [fitK, setFitK] = useState(1)     // 只有 k 变化才重渲染（接线柱热区要按 1/k 放大）
+  const [histTick, setHistTick] = useState(0)
+  void histTick
+
+  /* ── 撤销 / 重做 ─────────────────────────────────────────────────
+     不往每个 setComps 里埋 pushHist（漏一处就断链），改成用一次 effect 盯住
+     comps/wires 的变化：变化前的快照进 past，松手/重渲染后自动清空 future。
+     拖动过程中（dragRef 有值）每帧都在改坐标，先攒一手，松手时只记一条。 */
+  const snapNow = () => ({
+    comps: compsRef.current.map((c) => ({ ...c })),
+    wires: wiresRef.current.map((w) => ({ ...w })),
+  })
+  const remember = useCallback((snap) => {
+    if (!snap) return
+    const h = histRef.current
+    if (h.past.length && snapEq(h.past[h.past.length - 1], snap)) return
+    h.past.push(snap)
+    if (h.past.length > HIST_MAX) h.past.shift()
+    h.future.length = 0
+    setHistTick((n) => n + 1)
+  }, [])
+
+  useEffect(() => {
+    const cur = { comps, wires }
+    const prev = prevSnapRef.current
+    prevSnapRef.current = cur
+    if (!prev || view3d) return
+    // 撤销/重做自己造成的状态变化不算「新的一步」，否则一次撤销会把 redo 栈清空
+    if (skipHistRef.current) { skipHistRef.current = false; return }
+    if (dragRef.current) {
+      if (!heldRef.current) heldRef.current = prev
+      return
+    }
+    // 首次自动挂示例电路不算一步（撤销不该把桌面清成空白）
+    if (!prev.comps.length && !prev.wires.length) return
+    remember(prev)
+  }, [comps, wires, view3d, remember])
+
+  const undo = useCallback(() => {
+    const h = histRef.current
+    if (!h.past.length) { setToast('已经是第一步了，没有可撤销的操作'); return }
+    const snap = h.past.pop()
+    h.future.push(snapNow())
+    skipHistRef.current = true
+    setComps(snap.comps)
+    setWires(snap.wires)
+    setSelected(null)
+    setPending(null)
+    previewTipRef.current = null
+    if (previewPathRef.current) previewPathRef.current.setAttribute('d', '')
+    setHistTick((n) => n + 1)
+    setToast('已撤销上一步（Ctrl+Z 可连退）')
+  }, [])
+
+  const redo = useCallback(() => {
+    const h = histRef.current
+    if (!h.future.length) { setToast('没有可重做的操作'); return }
+    const snap = h.future.pop()
+    h.past.push(snapNow())
+    skipHistRef.current = true
+    setComps(snap.comps)
+    setWires(snap.wires)
+    setSelected(null)
+    setPending(null)
+    previewTipRef.current = null
+    if (previewPathRef.current) previewPathRef.current.setAttribute('d', '')
+    setHistTick((n) => n + 1)
+    setToast('已重做')
+  }, [])
+
+  /* ── 自适应视图：整副电路始终完整落在可视区里 ──────────────────
+     元件是按世界坐标（1800×1100）绝对定位的，stage 只露出左上角一块：
+     桌面 1108×682 还能看到示例，手机 672×290 里 5 件器材有 4 件在屏外，
+     学生只能靠「⤢ 全览」把整页缩小，缩完接线柱只剩 11px 点不中。
+     这里直接给「器材层 + 导线层」加 translate+scale（k ≤ 1，只缩不放）：
+       · 整组居中，导线绕行留 30px 边；
+       · 器材层里各元件的 DOM 偏移仍是世界 px，canvasPoint 拿到的
+         依旧是世界坐标，接线/拖拽的换算完全不受影响；
+       · 热区（接线柱、滑片）另按 1/k 反向放大，屏幕上始终 ≥30px。 */
+  const applyFit = useCallback((k, tx, ty) => {
+    const el = canvasRef.current
+    const st = stageRef.current
+    fitRef.current = { k, tx, ty }
+    // 只要整组居中就不需要滚动：canvas 依旧是 1800×1100，但可视区里永远只有整副电路
+    if (st) st.classList.add('fit')
+    if (!el) return
+    el.style.setProperty('--fk', k.toFixed(4))
+    el.style.setProperty('--ftx', `${tx.toFixed(1)}px`)
+    el.style.setProperty('--fty', `${ty.toFixed(1)}px`)
+    el.dataset.fit = '1'
+    setFitK((prevK) => (Math.abs(prevK - k) > 0.02 ? k : prevK))
+  }, [])
+
+  const computeFit = useCallback(() => {
+    if (view3d) return
+    const st = stageRef.current
+    if (!st || st.clientWidth < 40) return
+    const cs = compsRef.current
+    if (!cs.length) { applyFit(1, 0, 0); return }
+    let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity
+    for (const c of cs) {
+      const t = TYPES[c.type]
+      if (!t) continue
+      x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y)
+      x1 = Math.max(x1, c.x + t.w); y1 = Math.max(y1, c.y + t.h)
+    }
+    if (!Number.isFinite(x0)) { applyFit(1, 0, 0); return }
+    const PAD = 30 // 导线从柱脚绕出来还要走一段，留出富余
+    x0 -= PAD; y0 -= PAD; x1 += PAD; y1 += PAD
+    const W = Math.max(80, st.clientWidth - 24)
+    const H = Math.max(80, st.clientHeight - 24)
+    const bw = Math.max(80, x1 - x0)
+    const bh = Math.max(80, y1 - y0)
+    let k = Math.max(0.3, Math.min(1, W / bw, H / bh))
+    const cx = W / 2 - k * ((x0 + x1) / 2)
+    const cy = H / 2 - k * ((y0 + y1) / 2)
+    applyFit(k, cx, cy)
+  }, [applyFit, view3d])
+
+  /* 舞台尺寸变了（切 Tab、转屏、全览复位）要重算 */
+  useEffect(() => {
+    computeFit()
+    const st = stageRef.current
+    if (!st || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(() => { if (!dragRef.current) computeFit() })
+    ro.observe(st)
+    return () => ro.disconnect()
+  }, [computeFit])
+
+  /* 器材增删/换电路后重算（拖动中不动，免得跟手指抢画面） */
+  useEffect(() => {
+    if (view3d) return undefined
+    const id = setTimeout(() => {
+      if (dragRef.current) return
+      // 拖动造成的变化不重排：器材拖动时被钳在可视区内，整组始终看得见，
+      // 这时候再缩放一次只会让器材从手指底下"缩回去"。
+      if (performance.now() - dragEndRef.current < 800) return
+      computeFit()
+    }, 90)
+    return () => clearTimeout(id)
+  }, [comps, wires.length, view3d, computeFit])
 
   /* 右上角“更多”气泡：点外面 / Esc 收起，避免它一直压着画布 */
   useEffect(() => {
@@ -669,6 +857,69 @@ export default function ElectricSvgLabScene() {
     setComps((cs) => cs.concat(c))
     setTopoDirty(true)
     return c
+  }, [])
+
+  /* 找一个不压现有器材的空位：从当前视野中心往外一圈圈试，找不到就落中心。
+     手机/平板上元件库改成「点一下就放」后，落点不能总压在第一件器材上。 */
+  const freeSpot = useCallback((type) => {
+    const t = TYPES[type]
+    if (!t) return { x: 100, y: 100 }
+    const { k, tx, ty } = fitRef.current
+    const st = stageRef.current
+    const W = st && st.clientWidth > 40 ? st.clientWidth - 24 : 1108
+    const H = st && st.clientHeight > 40 ? st.clientHeight - 24 : 682
+    const cx = (W / 2 - tx) / (k || 1)
+    const cy = (H / 2 - ty) / (k || 1)
+    // 当前可视区的世界范围：新器材优先放进来，别一放就把整盘缩小
+    const vx0 = (0 - tx) / (k || 1) + 8
+    const vx1 = (W - tx) / (k || 1) - 8
+    const vy0 = (0 - ty) / (k || 1) + 8
+    const vy1 = (H - ty) / (k || 1) - 8
+    const others = compsRef.current
+    const clash = (x, y) => {
+      if (x < 10 || y < 10 || x + t.w > CW - 10 || y + t.h > CH - 10) return true
+      return others.some((c) => {
+        const ct = TYPES[c.type] || { w: 110, h: 80 }
+        return Math.abs(c.x + ct.w / 2 - (x + t.w / 2)) < (ct.w + t.w) / 2 + 16
+          && Math.abs(c.y + ct.h / 2 - (y + t.h / 2)) < (ct.h + t.h) / 2 + 16
+      })
+    }
+    const fitsView = (x, y) => x >= vx0 && y >= vy0 && x + t.w <= vx1 && y + t.h <= vy1
+    const cand = [[cx, cy]]
+    for (let r = 1; r <= 14; r += 1) {
+      for (const [ux, uy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        cand.push([cx + ux * r * 120, cy + uy * r * 96])
+      }
+    }
+    const ok = (pt) => !clash(pt[0] - t.w / 2, pt[1] - t.h / 2)
+    const hitP = cand.find((pt) => ok(pt) && fitsView(pt[0] - t.w / 2, pt[1] - t.h / 2))
+      || cand.find(ok) || [cx, cy]
+    return { x: hitP[0] - t.w / 2, y: hitP[1] - t.h / 2 }
+  }, [])
+
+  const addCompByTap = useCallback((type) => {
+    const t = TYPES[type]
+    if (!t) return
+    const p = freeSpot(type)
+    const c = addComp(type, p.x, p.y)
+    setSelected({ kind: 'comp', id: c.id })
+    setToast(`已放入${t.label} —— 按住可拖动摆位，点接线柱连线`)
+  }, [addComp, freeSpot])
+
+  /* 当前可视区对应的世界坐标范围：拖动只能在这个范围里走，
+     器材永远跟着手指跑，也不会被拖到画面外面（stage 已经 overflow:hidden）。 */
+  const viewRect = useCallback(() => {
+    const st = stageRef.current
+    const { k, tx, ty } = fitRef.current
+    const kk = k || 1
+    const W = st && st.clientWidth > 40 ? st.clientWidth - 24 : 1108
+    const H = st && st.clientHeight > 40 ? st.clientHeight - 24 : 682
+    return {
+      x0: (0 - tx) / kk + 6,
+      y0: (0 - ty) / kk + 6,
+      x1: (W - tx) / kk - 6,
+      y1: (H - ty) / kk - 6,
+    }
   }, [])
 
   const addWire = useCallback((ta, tb, color) => {
@@ -829,17 +1080,49 @@ export default function ElectricSvgLabScene() {
 
   /* ── 交互：拖拽 / 连线 ── */
   /* 强制横屏时 #root 整体旋转 90°，rect 是旋转后的包围盒，clientX - rect.left 会算错。
-     mapClientToCanvas 里做了逆变换，两种姿态都能拿到正确的画布坐标。 */
-  const canvasPoint = (e) => mapClientToCanvas(canvasRef.current, e.clientX, e.clientY)
+     mapClientToCanvas 里做了逆变换，两种姿态都能拿到正确的画布坐标。
+     但逆变换只处理了旋转、没处理缩放：手机点「⤢ 全览」或双指捏合后，
+     canvas 的 rect 是缩放后的尺寸，手指走 100px 器材只跟着走 79px。
+     这里再按 rect/offset 的比值把缩放除回去（1:1 时 s≈1，桌面完全不受影响）。 */
+  const canvasPoint = (e) => {
+    const el = canvasRef.current
+    const p = mapClientToCanvas(el, e.clientX, e.clientY)
+    if (!el) return p
+    const rect = el.getBoundingClientRect()
+    const forced = typeof document !== 'undefined'
+      && document.documentElement.classList.contains('force-landscape')
+    // 强制横屏时 rect 是旋转包围盒：它的「高」才对应画布宽度
+    const mz = forced
+      ? rect.height / (el.offsetWidth || 1)
+      : rect.width / (el.offsetWidth || 1)
+    const ext = (Number.isFinite(mz) && mz > 0.05 ? mz : 1)
+    const { k, tx, ty } = fitRef.current
+    // 画布内坐标 = ext × (平移 + k × 世界坐标) → 反解回世界坐标。
+    // 只对缩放做除法是不够的：自适应视图还有整组居中的平移，漏掉平移就会
+    // 点接线柱点空、从元件库放下的器材跑到别处。
+    return {
+      x: (p.x / ext - tx) / (k || 1),
+      y: (p.y / ext - ty) / (k || 1),
+    }
+  }
 
   // 元件库拖出
   /* 手机强制横屏时整页被 rotate(90deg)：元件库这一列在屏幕上变成一排，
      手指"横向滑"才是顺着列表方向。原生滚动在旋转容器里不可靠，这里自己判轴：
-     先按住不动 → 横向滑 = 滚列表，纵向拖 = 把器材拖进画布。 */
+     先按住不动 → 横向滑 = 滚列表，纵向拖 = 把器材拖进画布。
+     非强制横屏（1200×540、平板、手机未旋转）时元件库保持原生滚动，
+     手指拖不动器材 → 用「点一下就放进桌面」兜住（见 onPaletteUp）。 */
   const paletteRotated = () => compact && typeof document !== 'undefined'
     && document.documentElement.classList.contains('force-landscape')
 
   const onPaletteDown = (e, type) => {
+    // 手机/平板未强制横屏：元件库要能原生上下滑（48 项约 10 屏高），
+    // 所以不能吃 pointerdown。改成「点一下 = 放进桌面」，滑动时位移超阈值就不放。
+    if (compact && !paletteRotated()) {
+      paletteTapRef.current = { type, x: e.clientX, y: e.clientY }
+      window.addEventListener('pointerup', onPaletteUp, { once: true })
+      return
+    }
     e.preventDefault()
     if (paletteRotated()) {
       dragRef.current = {
@@ -856,6 +1139,15 @@ export default function ElectricSvgLabScene() {
     dragRef.current = { kind: 'new', type }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+  }
+
+  const onPaletteUp = (e) => {
+    const d = paletteTapRef.current
+    paletteTapRef.current = null
+    if (!d || !e) return
+    // 手指在列表上滑了一段 = 只是想翻元件库，不要误放器材
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 10) return
+    addCompByTap(d.type)
   }
 
   // 接线柱：点击连线（pending → 点另一柱连通，再点同柱取消）
@@ -899,7 +1191,7 @@ export default function ElectricSvgLabScene() {
       e.stopPropagation()
       return
     }
-    const slider = e.target.closest('.slider-handle')
+    const slider = e.target.closest('.slider-handle, [data-role="slider"]')
     if (c.type === 'rheostat' && slider) {
       dragRef.current = { kind: 'slider', compId: c.id, startF: c.f ?? 0.4 }
       window.addEventListener('pointermove', onMove)
@@ -944,13 +1236,18 @@ export default function ElectricSvgLabScene() {
     }
     if (d && d.kind === 'move') {
       const p = canvasPoint(e)
+      const v = viewRect()
       setComps((cs) => cs.map((c) => {
         if (c.id !== d.compId) return c
         const t = T(c)
+        // 只准在「当前看得见的范围」里拖：以前钳到 1800×1100 整张画布，
+        // 器材会被拖出可视区、松手后整盘又跳一下。可视钳位后手指到哪它到哪。
+        const maxX = Math.max(v.x0, v.x1 - t.w)
+        const maxY = Math.max(v.y0, v.y1 - t.h)
         return {
           ...c,
-          x: Math.max(-10, Math.min(CW - t.w + 10, p.x - d.offx)),
-          y: Math.max(-10, Math.min(CH - t.h + 10, p.y - d.offy)),
+          x: Math.max(v.x0, Math.min(maxX, p.x - d.offx)),
+          y: Math.max(v.y0, Math.min(maxY, p.y - d.offy)),
         }
       }))
       if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 5) d.moved = true
@@ -1044,9 +1341,16 @@ export default function ElectricSvgLabScene() {
     window.removeEventListener('pointerup', onUp)
     const d = dragRef.current
     dragRef.current = null
+    // 拖动期间攒下的「拖之前」快照，松手时才进历史栈（一次拖动 = 一步撤销）
+    if (heldRef.current) { remember(heldRef.current); heldRef.current = null }
 
     if (d && d.kind === 'scroll') { setGhost(null); return }
-    if (d && d.kind === 'pending') { setGhost(null); return }
+    if (d && d.kind === 'pending') {
+      setGhost(null)
+      // 强制横屏时元件库用自判轴接管滚动：原地轻点没动 → 当成「点一下放进桌面」
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) <= 7) addCompByTap(d.type)
+      return
+    }
     if (d && d.kind === 'new') {
       const sr = stageRef.current.getBoundingClientRect()
       if (e.clientX >= sr.left && e.clientX <= sr.right && e.clientY >= sr.top && e.clientY <= sr.bottom) {
@@ -1068,6 +1372,8 @@ export default function ElectricSvgLabScene() {
         const isDouble = !!(last && now - last.t < 350 && Math.hypot(e.clientX - last.x, e.clientY - last.y) < 28)
         lastUpRef.current = { t: now, x: e.clientX, y: e.clientY }
         tapComp(c, isDouble)
+      } else {
+        dragEndRef.current = performance.now()
       }
       return
     }
@@ -1086,6 +1392,23 @@ export default function ElectricSvgLabScene() {
     window.addEventListener('keydown', kd)
     return () => window.removeEventListener('keydown', kd)
   }, [selected, removeComp])
+
+  /* ── 键盘撤销 / 重做：Ctrl(⌘)+Z 退一步，Ctrl+Shift+Z 或 Ctrl+Y 再进 ── */
+  useEffect(() => {
+    const kd = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      const key = (e.key || '').toLowerCase()
+      if (key === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) redo(); else undo()
+      } else if (key === 'y') {
+        e.preventDefault()
+        redo()
+      }
+    }
+    window.addEventListener('keydown', kd)
+    return () => window.removeEventListener('keydown', kd)
+  }, [undo, redo])
 
   /* ── 3D 元件库图标：进 3D 时把 6 类核心器材离屏渲染成透明底贴图 ── */
   useEffect(() => {
@@ -1361,6 +1684,14 @@ export default function ElectricSvgLabScene() {
 
   const compById = (id) => comps.find((c) => c.id === id)
 
+  /* 热区按 1/k 反向放大：整副电路缩到 0.55× 时，接线柱在屏幕上仍要有 30px，
+     否则手机上一根手指压三根柱子，点半天接不上线。1:1 时这些值等于原来的 20px。 */
+  const hitK = fitK || 1
+  const termHS = Math.max(20, Math.min(72, 30 / hitK))
+  const termTol = Math.max(14, termHS / 2)
+  const sliderHW = Math.max(18, Math.min(64, 34 / hitK))
+  const sliderHH = Math.max(24, Math.min(64, 36 / hitK))
+
   /* 端头：裸铜丝绕在柱脚的接线柱上（外皮到柱子前就结束，铜丝扣在柱脚上）。
      单独一层画在器材之上，否则整圈会被器材照片盖掉，看着像线悬在器材旁边。 */
   const wrapAt = (p, W, k) => (
@@ -1386,6 +1717,10 @@ export default function ElectricSvgLabScene() {
 
       <header className="esvg-topbar">
         <div className="esvg-tools">
+          <button type="button" className="btn undo" disabled={!histRef.current.past.length}
+            onClick={undo} title="撤销上一步（Ctrl+Z）">↩</button>
+          <button type="button" className="btn redo" disabled={!histRef.current.future.length}
+            onClick={redo} title="重做（Ctrl+Shift+Z）">↪</button>
           <button type="button" className="btn primary" onClick={() => setLibOpen(true)} title="从 NB 电路图库选一张，一键搭到桌面">
             📚 电路图库
           </button>
@@ -1464,7 +1799,7 @@ export default function ElectricSvgLabScene() {
       </div>
 
       <div className="esvg-body">
-        <aside className={`esvg-palette${view3d ? ' is3d' : ''}`} ref={paletteRef}
+        <aside className={`esvg-palette${view3d ? ' is3d' : ''}${compact && !view3d ? ' compact grid' : ''}`} ref={paletteRef}
           style={paletteRotated() ? { touchAction: 'none' } : undefined}>
           <div className="esvg-ptitle">元 件 库</div>
           {PALETTE_GROUPS.map((g) => (
@@ -1475,7 +1810,7 @@ export default function ElectricSvgLabScene() {
                   key={type}
                   className="esvg-pitem"
                   onPointerDown={(e) => onPaletteDown(e, type)}
-                  title={`按住拖到桌面：${TYPES[type].label}`}
+                  title={compact ? `点一下放入桌面：${TYPES[type].label}` : `按住拖到桌面：${TYPES[type].label}`}
                 >
                   <span
                     dangerouslySetInnerHTML={{
@@ -1491,7 +1826,7 @@ export default function ElectricSvgLabScene() {
             </div>
           ))}
           <div className="esvg-ptip">
-            按住元件拖到桌面<br />
+            {compact ? '点一下元件即放入桌面' : '按住元件拖到桌面'}<br />
             点击接线柱 → 再点另一个<br />
             即可自动连线<br />
             双击电表显示读数<br />
@@ -1555,19 +1890,23 @@ export default function ElectricSvgLabScene() {
                所以在捕获阶段先按坐标判定：落在任一接线柱 14px 内就直接当点接线柱，不再往下传。 */
             onPointerDownCapture={(e) => {
               if (view3d) return
+              // 已经按在接线柱自己的热区上（.esvg-term）→ 交给它自己的 onPointerDown，别重复处理
+              if (e.target.closest && e.target.closest('.esvg-term')) return
               const p = canvasPoint(e)
+              let best = null
+              let bd = Infinity
               for (const c of comps) {
                 const t = T(c)
                 if (!t || !t.terminals) continue
                 for (const tm of t.terminals) {
-                  if (Math.abs(p.x - (c.x + tm.x)) <= 14 && Math.abs(p.y - (c.y + tm.y)) <= 14) {
-                    e.preventDefault()
-                    e.stopPropagation()
-                    onTermDown(e, c, tm.id)
-                    return
-                  }
+                  const d = Math.hypot(p.x - (c.x + tm.x), p.y - (c.y + tm.y))
+                  if (d < bd) { bd = d; best = { c, tid: tm.id } }
                 }
               }
+              if (!best || bd > termTol) return
+              e.preventDefault()
+              e.stopPropagation()
+              onTermDown(e, best.c, best.tid)
             }}>
             {/* 导线层（连续电缆：落影/外皮/本色/上偏高光 + 两端护套） */}
             <svg className="esvg-wirelayer" width={CW} height={CH}>
@@ -1640,12 +1979,31 @@ export default function ElectricSvgLabScene() {
                         key={tm.id}
                         className={`esvg-term${pending && pending.cid === c.id && pending.tid === tm.id ? ' active' : ''}`}
                         title={tm.name}
-                        style={{ left: tm.x - 9, top: tm.y - 9 }}
+                        style={{ left: tm.x - termHS / 2, top: tm.y - termHS / 2, width: termHS, height: termHS }}
                         onPointerDown={(e) => onTermDown(e, c, tm.id)}
                       >
                         <span>{tm.label || ''}</span>
                       </div>
                     ))}
+                    {/* 滑动变阻器滑片：SVG 里的滑片只有 17×28 世界px，整副电路缩到 0.55× 时
+                        屏幕上只剩 9px，手指根本按不住 —— 这里叠一块随 k 反向放大的透明热区。 */}
+                    {c.type === 'rheostat' && (() => {
+                      const xw = RHEO_TRACK.x0 + (c.f ?? 0.4) * (RHEO_TRACK.x1 - RHEO_TRACK.x0)
+                      return (
+                        <div
+                          className="esvg-sliderhit"
+                          data-role="slider"
+                          title="拖动滑片改变接入电阻"
+                          style={{
+                            left: xw - sliderHW / 2,
+                            top: 14 - sliderHH / 2,
+                            width: sliderHW,
+                            height: sliderHH,
+                          }}
+                          onPointerDown={(e) => onCompDown(e, c)}
+                        />
+                      )
+                    })()}
                     {t.meter && ro && (
                       <div
                         className="esvg-readout"
@@ -1758,10 +2116,11 @@ export default function ElectricSvgLabScene() {
               <li><b>手画电路图</b>：点「✏️ 画电路图」→ 左侧点符号、点画布放置，用「连线」连两个接线柱 → 「生成实物接线」，按拓扑自动摆放器材并接好线。</li>
               <li><b>电流表量程</b>：电流表有 − / 0.6A / 3A 三个柱；把电路里的线从 3A 柱改接到 0.6A 柱（或反过来）即换量程，读数按所接柱自动换算。</li>
               <li><b>电路图对照</b>：右下角小窗显示当前电路的原理图；刚搭建时是 NB 原图，改线后自动重绘，可导出 SVG。</li>
-              <li><b>自由搭建</b>：从左侧「元件库」拖入器材，按下面的方法连线，随时从零搭自己的电路。</li>
+              <li><b>自由搭建</b>：从左侧「元件库」取器材放入桌面（电脑按住拖入，手机／平板点一下即放入），按下面的方法连线，随时从零搭自己的电路。</li>
             </ul>
             <ul>
-              <li><b>添加元件</b>：从左侧「元件库」按住元件，拖到桌面上松手。</li>
+              <li><b>添加元件</b>：电脑按住左侧「元件库」的元件拖到桌面松手；手机／平板点一下元件即放入桌面空白处（元件太多时可先滑动元件库）。</li>
+              <li><b>撤销／重做</b>：工具栏左上「↩ 撤销 / ↪ 重做」，或按 Ctrl+Z 撤销、Ctrl+Shift+Z（Ctrl+Y）重做，可连退到第一步。</li>
               <li><b>移动元件</b>：按住元件本体拖动（导线会自动跟随）。</li>
               <li><b>连线</b>：点击一个接线柱（变黄），再点击另一个接线柱，自动生成导线。</li>
               <li><b>删线</b>：单击导线选中，点红色「✕」；或选中后按 Delete 键。</li>
