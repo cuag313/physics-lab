@@ -70,17 +70,19 @@ function isoBox(ctx, x, y, w, h, d, o = {}) {
 
 /** 磁极板：一块长方体的磁极面（N 红 / S 蓝） */
 function magnetPlate(ctx, cx, cy, w, h, d, o = {}) {
-  const { pole = 'N', alpha = 1, labelSize = 0, noLabel = false, labelAt = 'bottom' } = o
+  const { pole = 'N', alpha = 1, labelSize = 0, noLabel = false, labelAt = 'bottom', solid = false } = o
   const col = pole === 'N' ? C.red : C.blue
   const dk = pole === 'N' ? C.redD : C.blueD
   ctx.save()
   ctx.globalAlpha = alpha
   const x = cx - w / 2, y = cy - h / 2
   const g = ctx.createLinearGradient(x, y, x + w * 0.4, y + h)
-  g.addColorStop(0, hexA(col, 0.55))
-  g.addColorStop(1, hexA(dk, 0.85))
+  /* solid：真正的实心磁极（近极用）。磁极在薄片前面时必须完全不透光，
+     否则薄片的边线、颗粒会从磁极里透出来，成了「被遮挡的部分还画着」 */
+  g.addColorStop(0, solid ? col : hexA(col, 0.55))
+  g.addColorStop(1, solid ? dk : hexA(dk, 0.85))
   isoBox(ctx, x, y, w, h, d, {
-    front: g, top: hexA(col, 0.32), side: hexA(dk, 0.68),
+    front: g, top: solid ? col : hexA(col, 0.32), side: solid ? dk : hexA(dk, 0.68),
     stroke: hexA(dk, 0.9), lw: 1.3,
   })
   const fs = labelSize || Math.min(26, h * 0.30)
@@ -819,8 +821,11 @@ export default function HallEffectScene() {
     /* S 极是「近」极：往观察者方向（左下）挪、并整体压低，让它在薄片下缘以外
        露出来 —— 只在右上角与薄片左下角重叠（重叠处磁极在上，前后关系才成立）。
        旧版贴得太高、压进薄片内部，看上去像薄片插进磁极里 */
-    const dxSmax = pcx - nw * 0.5 - R.x - 8
-    const dxS = Math.round(Math.max(Wp * 0.40, Math.min(Wp * 0.50, dxSmax)))
+    /* 「S 极（近）」标注画在磁极左侧（右对齐），桌面磁极更大、更靠左，
+       左侧必须留出标注宽度，否则标注会被画布裁掉一半 */
+    const sLabelPad = compact ? 0 : 68
+    const dxSmax = pcx - nw * 0.5 - R.x - 8 - sLabelPad
+    const dxS = Math.round(Math.min(Wp * 0.50, dxSmax))
     const dySmax = (R.y + R.h) - pcy - nh * 0.5 - 10
     const dyS = Math.round(Math.max(Hp * 0.44, Math.min(Hp * 0.56, dySmax)))
     const drawMagnets = s.step > 0
@@ -859,7 +864,7 @@ export default function HallEffectScene() {
     /* ⑩ S 极（近，画在薄片之后 → 遮住薄片左下角，前后关系正确） */
     if (drawMagnets) {
       magnetPlate(ctx, pcx - dxS, pcy + dyS, nw, nh, Math.round(nw * 0.20), {
-        pole: 'S', alpha: 1, labelSize: compact ? 13 : 20, labelAt: 'left',
+        pole: 'S', alpha: 1, solid: true, labelSize: compact ? 13 : 20, labelAt: 'left',
       })
       /* N 极被薄片遮住大半个身子，字形会被裁：标注另画。
         桌面放磁极正上方（白底可读）；紧凑上方只有一条窄缝，改放右侧窄带里写单字母 */
