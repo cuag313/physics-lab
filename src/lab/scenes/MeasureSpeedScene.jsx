@@ -16,6 +16,7 @@ import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import NbMeasureSpeedLab from './NbMeasureSpeedLab'
 import { useCompactUI } from '../utils/compactUI'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import { FONT } from './brownianRig'
 import {
   RAMP_LEN_CM, START_CM, PLATE_DEFAULT_CM, PLATE_MID_CM,
@@ -875,6 +876,8 @@ export default function MeasureSpeedScene() {
   const { portrait } = useStageLayout()
   /* 手机横屏（非竖持堆叠）：演示区只留器材动画，步骤按钮移到右栏，画布内不画上下文字条 */
   const cleanLandscape = compact && !portrait
+  /* 手机横屏纯演示画布已经铺满左侧，藏掉「全览」浮钮，避免误触后被缩成 0.8× 露出四周黑边 */
+  useHideMobileFit(cleanLandscape)
   const cleanRef = useRef(cleanLandscape)
   cleanRef.current = cleanLandscape
 
