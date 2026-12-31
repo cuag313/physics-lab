@@ -763,6 +763,75 @@ html.mode-landscape .formula-overlay {
   }
 }
 
+/* ═══════════ 力学手机横屏：演示区满屏宽 + 右侧说明改滑出抽屉 ═══════════
+   只作用于力学（.lab-cat-mechanics）且处于横屏模式（html.mode-landscape）；
+   桌面/平板 31 项原版式完全不动。抽屉默认收起，点右下「📖 说明」展开。 */
+.mech-info-toggle { display: none; }
+html.mode-landscape .lab-cat-mechanics .scene-side[data-mp-keep="1"] {
+  position: absolute !important;
+  top: 0 !important;
+  right: 0 !important;
+  bottom: 0 !important;
+  width: min(340px, 78vw) !important;
+  max-width: min(340px, 78vw) !important;
+  height: auto !important;
+  max-height: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  z-index: 80;
+  display: none !important;
+  overflow: hidden !important;
+  flex-direction: column;
+  background: #fff !important;
+  border-left: 1px solid rgba(0, 0, 0, 0.16) !important;
+  box-shadow: -10px 0 28px rgba(15, 23, 42, 0.24);
+}
+html.mode-landscape .lab-cat-mechanics.mech-info-open .scene-side[data-mp-keep="1"] {
+  display: flex !important;
+}
+html.mode-landscape .lab-cat-mechanics .mech-info-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  position: absolute;
+  top: auto;
+  right: 10px;
+  bottom: 10px;
+  z-index: 95;
+  width: auto;
+  height: 34px;
+  min-height: 34px;
+  max-height: 34px;
+  padding: 0 13px;
+  border: 1px solid #FB8C00;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  color: #E65100;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 3px 12px rgba(38, 50, 56, 0.2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+html.mode-landscape .lab-cat-mechanics.mech-info-open .mech-info-toggle {
+  right: calc(min(340px, 78vw) + 10px);
+}
+/* 覆写上面 html.mode-landscape .lab-body > * 的 height:100% !important（否则说明钮会被拉成整列高） */
+html.mode-landscape .lab-body > .mech-info-toggle {
+  height: 34px !important;
+  min-height: 34px !important;
+  max-height: 34px !important;
+  top: auto !important;
+  bottom: 10px !important;
+}
+/* 力学横屏画布已满屏宽：隐藏压在画布右上/右下角的「⤢ 全览」与双指提示，避免与说明钮争位置 */
+html.mode-landscape .lab-cat-mechanics .mz-fit,
+html.mode-landscape .lab-cat-mechanics .mz-hint {
+  display: none !important;
+}
+
 /* ═══════════ 手机专用层（大屏不加载：这些类只在紧凑界面渲染） ═══════════
    1) 双指放大查看：放大后场景只读、单指平移，点「复位」回到 1:1 恢复操作
    2) 顶部提示只出现一次，几秒后自己淡出，不长期占地方 */

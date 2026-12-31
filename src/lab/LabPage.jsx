@@ -22,6 +22,10 @@ export default function LabPage({ onBack }) {
   const [activeCategory, setActiveCategory] = useState('mechanics')
   const [showBeyond, setShowBeyond] = useState(true)
   const [gradeFilter, setGradeFilter] = useState('all')
+  /* 力学手机横屏：Tab1 右侧信息栏改为右侧滑出抽屉（演示区占满整屏宽）。
+     默认收起，避免 240px 信息栏把 844px 屏宽吃掉近三成。桌面/平板不受影响。 */
+  const [mechInfoOpen, setMechInfoOpen] = useState(false)
+  const [mechHasSide, setMechHasSide] = useState(false)
 
   // 手机强制横屏下：修正 canvas 的 rect 与触摸→鼠标翻译（桌面/平板不生效）
   useEffect(() => {
@@ -29,6 +33,32 @@ export default function LabPage({ onBack }) {
     installRotatedScroll()
     installMobilePanels()
   }, [])
+
+  // 切换实验/回到目录时收起力学说明抽屉
+  useEffect(() => {
+    setMechInfoOpen(false)
+  }, [currentExperiment?.key, showCatalog])
+
+  // 力学 Tab1 才有 .scene-side[data-mp-keep="1"]；切到 Tab2 时隐藏「说明」浮钮
+  useEffect(() => {
+    if (showCatalog || currentExperiment?.category !== 'mechanics') {
+      setMechHasSide(false)
+      return undefined
+    }
+    const check = () => {
+      const root = document.querySelector('.lab-body')
+      setMechHasSide(!!(root && root.querySelector('.scene-side[data-mp-keep="1"]')))
+    }
+    check()
+    const root = document.querySelector('.lab-body')
+    const ob = root ? new MutationObserver(check) : null
+    if (ob && root) ob.observe(root, { childList: true, subtree: true })
+    const timer = setInterval(check, 700)
+    return () => {
+      if (ob) ob.disconnect()
+      clearInterval(timer)
+    }
+  }, [showCatalog, currentExperiment])
 
   const handleSelectExperiment = useCallback((exp) => {
     if (exp.comingSoon) return
@@ -343,7 +373,10 @@ export default function LabPage({ onBack }) {
         </div>
       </div>
 
-      <div className="lab-body" style={styles.labBody}>
+      <div
+        className={`lab-body lab-cat-${currentExperiment?.category ?? 'none'}${mechInfoOpen ? ' mech-info-open' : ''}`}
+        style={styles.labBody}
+      >
         <MobileZoom>
         {SceneComp ? (
           <Suspense fallback={<SceneFallback />}>
@@ -358,6 +391,16 @@ export default function LabPage({ onBack }) {
           />
         )}
         </MobileZoom>
+        {currentExperiment?.category === 'mechanics' && mechHasSide && (
+          <button
+            type="button"
+            className="mech-info-toggle"
+            aria-expanded={mechInfoOpen}
+            onClick={() => setMechInfoOpen((v) => !v)}
+          >
+            {mechInfoOpen ? '✕ 收起' : '📖 说明'}
+          </button>
+        )}
       </div>
     </div>
   )
