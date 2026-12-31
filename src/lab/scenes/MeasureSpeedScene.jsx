@@ -574,10 +574,11 @@ function drawRig(ctx, { hCm = H_DEFAULT_CM, carCm = START_CM, plateCm = PLATE_DE
 }
 
 function drawStopwatch(ctx, x, y, { t = 0, active = false, big = false } = {}) {
-  const w = big ? 56 : 7 * PPC
+  const w = big ? 62 : 7 * PPC
   const h = big ? 34 : 6 * PPC
   const faceH = big ? 17 : 12.5
-  const fs = big ? 10.8 : 8.2
+  const faceW = w - (big ? 10 : 6)
+  const fs = big ? 9.4 : 8.2
   ctx.save()
   ctx.fillStyle = 'rgba(38,50,56,0.18)'
   ctx.beginPath()
@@ -593,19 +594,54 @@ function drawStopwatch(ctx, x, y, { t = 0, active = false, big = false } = {}) {
   ctx.lineWidth = 1
   ctx.stroke()
   ctx.fillStyle = '#FB8C00'
-  rr(ctx, x + (big ? 7 : 5), y - 2.6, big ? 10 : 7.5, 3.2, 1.2)
+  rr(ctx, x + (big ? 8 : 5), y - 2.6, big ? 10 : 7.5, 3.2, 1.2)
   ctx.fill()
   ctx.fillStyle = '#B0BEC5'
-  rr(ctx, x + w - (big ? 17 : 12.5), y - 2.6, big ? 10 : 7.5, 3.2, 1.2)
+  rr(ctx, x + w - (big ? 18 : 12.5), y - 2.6, big ? 10 : 7.5, 3.2, 1.2)
   ctx.fill()
   ctx.fillStyle = active ? '#C8F7C5' : '#BFE3C0'
-  rr(ctx, x + (big ? 4 : 3), y + 7, w - (big ? 8 : 6), faceH, 1.8)
+  rr(ctx, x + (big ? 5 : 3), y + 7, faceW, faceH, 1.8)
   ctx.fill()
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'
   ctx.lineWidth = 0.7
   ctx.stroke()
-  text(ctx, formatStopwatch(t), x + w / 2, y + 7 + faceH / 2, { color: '#1B3A1B', fs, weight: 800, align: 'center', baseline: 'middle', font: MONO })
+  /* 数字左右各留白：按显示区宽度内缩绘制，避免数字贴边/溢出 */
+  text(ctx, formatStopwatch(t), x + w / 2, y + 7 + faceH / 2, { color: '#1B3A1B', fs, weight: 800, align: 'center', baseline: 'middle', font: MONO, maxWidth: faceW - (big ? 8 : 2) })
   text(ctx, '电子停表', x + w / 2, y + h - (big ? 5.2 : 4), { color: '#CFD8DC', fs: big ? 6.6 : 5.8, weight: 700, align: 'center' })
+  ctx.restore()
+}
+
+/* 步骤④两张小卡片右上角的小电子停表 */
+function drawMiniStopwatch(ctx, x, y, { t = 0, active = false } = {}) {
+  const w = 54
+  const h = 26
+  ctx.save()
+  ctx.fillStyle = 'rgba(38,50,56,0.16)'
+  ctx.beginPath()
+  ctx.ellipse(x + w / 2, y + h + 1.2, w * 0.48, 2, 0, 0, Math.PI * 2)
+  ctx.fill()
+  const g = ctx.createLinearGradient(0, y, 0, y + h)
+  g.addColorStop(0, '#4F5D68')
+  g.addColorStop(1, '#2B363F')
+  ctx.fillStyle = g
+  rr(ctx, x, y, w, h, 4)
+  ctx.fill()
+  ctx.strokeStyle = '#1C262D'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  ctx.fillStyle = '#FB8C00'
+  rr(ctx, x + 7, y - 2.2, 8, 2.8, 1)
+  ctx.fill()
+  ctx.fillStyle = '#B0BEC5'
+  rr(ctx, x + w - 15, y - 2.2, 8, 2.8, 1)
+  ctx.fill()
+  ctx.fillStyle = active ? '#C8F7C5' : '#BFE3C0'
+  rr(ctx, x + 4, y + 4.5, w - 8, 17, 1.6)
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)'
+  ctx.lineWidth = 0.6
+  ctx.stroke()
+  text(ctx, formatStopwatch(t), x + w / 2, y + 13.4, { color: '#1B3A1B', fs: 8.2, weight: 800, align: 'center', baseline: 'middle', font: MONO, maxWidth: w - 16 })
   ctx.restore()
 }
 
@@ -657,7 +693,7 @@ function drawStep0(ctx, st, clean = false) {
   badge(ctx, g.tx + 3 * PPC, (g.ty + 3 + DESK_Y) / 2, 2, st.reveal > 1)
   const pp = g.pt(PLATE_DEFAULT_CM)
   badge(ctx, pp.x + 10, pp.y - PLATE_H - 9, 5, st.reveal > 4)
-  badge(ctx, clean ? -296 + 56 / 2 : -296 + 7 * PPC / 2 + 8, clean ? 122 : 124, 6, st.reveal > 5)
+  badge(ctx, clean ? -296 + 62 / 2 : -296 + 7 * PPC / 2 + 8, clean ? 122 : 124, 6, st.reveal > 5)
 
   // 右侧：路程要点卡（手机横屏演示区不放文字说明，内容见右栏操作步骤/结论）
   if (!clean) {
@@ -710,7 +746,10 @@ function drawStep1(ctx, st, clean = false) {
 /* —— 步骤③ 上下半程对比 —— */
 function drawStep2(ctx, st, clean = false) {
   drawRig(ctx, { carCm: st.carCm, midLine: true, plateFlash: st.hit ? 1 - st.hitK : 0, wheelRot: st.carDist / WHEEL_R })
-  if (clean) return
+  if (clean) {
+    drawStopwatch(ctx, -296, 132, { t: st.stopT, active: st.running && !st.hit, big: true })
+    return
+  }
 
   card(ctx, -302, -184, 284, 80, { r: 10 })
   text(ctx, '电子停表 t', -290, -166, { color: '#78909C', fs: 9.4, weight: 700 })
@@ -791,6 +830,8 @@ function drawMiniHalf(ctx, { cx, hCm, tNow, hit, color, title, verdict, err, idx
   ctx.arc(left + 18, -86, 4.5, 0, Math.PI * 2)
   ctx.fill()
   text(ctx, title, left + 28, -82, { color, fs: 11, weight: 800 })
+  /* 每张小卡片右上角各有一块电子停表，缓坡/陡坡同步计时 */
+  drawMiniStopwatch(ctx, left + 296 - 54 - 12, -98, { t: tNow, active: tNow > 0 && !hit })
 
   // 小斜面几何：底端（100 cm 处）固定在 (bx, baseY)
   const bx = cx + 118
