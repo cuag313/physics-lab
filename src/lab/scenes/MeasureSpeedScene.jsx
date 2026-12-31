@@ -601,33 +601,35 @@ function drawInfoCard(ctx) {
 }
 
 /* —— 步骤① 认器材 —— */
-function drawStep0(ctx, st) {
+function drawStep0(ctx, st, clean = false) {
   const g = drawRig(ctx)
-  drawInfoCard(ctx)
-  const items = [
-    ['斜面长木板  100 cm，一端垫高成小坡度'],
-    [`垫木  h = ${H_DEFAULT_CM.toFixed(1)} cm（倾角 θ ≈ ${TH_DEF.toFixed(1)}°）`],
-    ['刻度尺  0～100 cm，分度值 1 mm（读 0.01 cm）'],
-    ['小车  车头对准起点刻度 10.00 cm'],
-    ['金属片  放在底端 90.00 cm（可挪动）'],
-    ['电子停表  分度值 0.01 s，撞片即停'],
-  ]
-  // 左侧图例卡
-  card(ctx, -302, -184, 282, 127, { r: 10 })
-  text(ctx, '认识器材（编号对应图中位置）', -290, -168, { color: '#263238', fs: 10.5, weight: 800 })
-  items.forEach(([label], i) => {
-    const on = i < st.reveal
-    const y = -151 + i * 15.6
-    ctx.save()
-    ctx.globalAlpha = on ? 1 : 0.32
-    ctx.fillStyle = on ? '#F57C00' : '#90A4AE'
-    ctx.beginPath()
-    ctx.arc(-285, y - 3, 5.6, 0, Math.PI * 2)
-    ctx.fill()
-    text(ctx, String(i + 1), -285, y - 2.6, { color: '#FFFFFF', fs: 7.6, weight: 900, align: 'center', baseline: 'middle' })
-    text(ctx, label, -276, y, { color: on ? '#37474F' : '#90A4AE', fs: 9, weight: on ? 700 : 600 })
-    ctx.restore()
-  })
+  if (!clean) drawInfoCard(ctx)
+  if (!clean) {
+    const items = [
+      ['斜面长木板  100 cm，一端垫高成小坡度'],
+      [`垫木  h = ${H_DEFAULT_CM.toFixed(1)} cm（倾角 θ ≈ ${TH_DEF.toFixed(1)}°）`],
+      ['刻度尺  0～100 cm，分度值 1 mm（读 0.01 cm）'],
+      ['小车  车头对准起点刻度 10.00 cm'],
+      ['金属片  放在底端 90.00 cm（可挪动）'],
+      ['电子停表  分度值 0.01 s，撞片即停'],
+    ]
+    // 左侧图例卡
+    card(ctx, -302, -184, 282, 127, { r: 10 })
+    text(ctx, '认识器材（编号对应图中位置）', -290, -168, { color: '#263238', fs: 10.5, weight: 800 })
+    items.forEach(([label], i) => {
+      const on = i < st.reveal
+      const y = -151 + i * 15.6
+      ctx.save()
+      ctx.globalAlpha = on ? 1 : 0.32
+      ctx.fillStyle = on ? '#F57C00' : '#90A4AE'
+      ctx.beginPath()
+      ctx.arc(-285, y - 3, 5.6, 0, Math.PI * 2)
+      ctx.fill()
+      text(ctx, String(i + 1), -285, y - 2.6, { color: '#FFFFFF', fs: 7.6, weight: 900, align: 'center', baseline: 'middle' })
+      text(ctx, label, -276, y, { color: on ? '#37474F' : '#90A4AE', fs: 9, weight: on ? 700 : 600 })
+      ctx.restore()
+    })
+  }
 
   // 编号徽章（与图例一一对应）
   ctx.save()
@@ -642,20 +644,23 @@ function drawStep0(ctx, st) {
   badge(ctx, pp.x + 10, pp.y - PLATE_H - 9, 5, st.reveal > 4)
   badge(ctx, -296 + 7 * PPC / 2 + 8, 124, 6, st.reveal > 5)
 
-  // 右侧：路程要点卡
-  card(ctx, 36, 14, 266, 52, { r: 9, fill: 'rgba(255,255,255,0.94)' })
-  text(ctx, '路程 s = 金属片刻度 − 车头起点刻度', 169, 33, { color: '#455A64', fs: 9.6, weight: 800, align: 'center' })
-  text(ctx, '= 90.00 cm − 10.00 cm = 80.00 cm', 169, 54, { color: C_TEAL, fs: 11.5, weight: 800, align: 'center', font: MONO })
+  // 右侧：路程要点卡（手机横屏演示区不放文字说明，内容见右栏操作步骤/结论）
+  if (!clean) {
+    card(ctx, 36, 14, 266, 52, { r: 9, fill: 'rgba(255,255,255,0.94)' })
+    text(ctx, '路程 s = 金属片刻度 − 车头起点刻度', 169, 33, { color: '#455A64', fs: 9.6, weight: 800, align: 'center' })
+    text(ctx, '= 90.00 cm − 10.00 cm = 80.00 cm', 169, 54, { color: C_TEAL, fs: 11.5, weight: 800, align: 'center', font: MONO })
+  }
 
   drawStopwatch(ctx, -296, 132, { t: 0 })
 }
 
 /* —— 步骤② 测全程 —— */
-function drawStep1(ctx, st) {
+function drawStep1(ctx, st, clean = false) {
   const g = drawRig(ctx, { carCm: st.carCm, plateFlash: st.hit ? 1 - st.hitK : 0, wheelRot: st.carDist / WHEEL_R })
-  drawInfoCard(ctx)
+  if (!clean) drawInfoCard(ctx)
   drawStopwatch(ctx, -296, 132, { t: st.stopT, active: st.running && !st.hit })
   void g
+  if (clean) return
 
   // 左上读数卡
   card(ctx, -302, -184, 284, 80, { r: 10 })
@@ -688,8 +693,9 @@ function drawStep1(ctx, st) {
 }
 
 /* —— 步骤③ 上下半程对比 —— */
-function drawStep2(ctx, st) {
+function drawStep2(ctx, st, clean = false) {
   drawRig(ctx, { carCm: st.carCm, midLine: true, plateFlash: st.hit ? 1 - st.hitK : 0, wheelRot: st.carDist / WHEEL_R })
+  if (clean) return
 
   card(ctx, -302, -184, 284, 80, { r: 10 })
   text(ctx, '电子停表 t', -290, -166, { color: '#78909C', fs: 9.4, weight: 700 })
@@ -801,17 +807,19 @@ function drawMiniHalf(ctx, { cx, hCm, tNow, hit, color, title, verdict, err, idx
   }
 }
 
-function drawStep3(ctx, st) {
-  // 顶部说明
-  text(ctx, '坡度对计时误差的影响', -302, -164, { color: '#263238', fs: 13, weight: 800 })
-  text(ctx, '停表按表反应误差取 Δt = 0.1 s · 相对误差 δ = Δt / t₁，δ 越小计时越准', -302, -146, { color: '#607D8B', fs: 9.8, weight: 600 })
-  rr(ctx, 128, -176, 174, 22, 11)
-  ctx.fillStyle = '#FFF3E0'
-  ctx.fill()
-  ctx.strokeStyle = '#FB8C00'
-  ctx.lineWidth = 1.1
-  ctx.stroke()
-  text(ctx, '⚠ h ≤ 5 cm 小车几乎不启动', 215, -164.4, { color: C_ORANGE, fs: 9.2, weight: 800, align: 'center', baseline: 'middle' })
+function drawStep3(ctx, st, clean = false) {
+  // 顶部说明（手机横屏演示区不画文字说明）
+  if (!clean) {
+    text(ctx, '坡度对计时误差的影响', -302, -164, { color: '#263238', fs: 13, weight: 800 })
+    text(ctx, '停表按表反应误差取 Δt = 0.1 s · 相对误差 δ = Δt / t₁，δ 越小计时越准', -302, -146, { color: '#607D8B', fs: 9.8, weight: 600 })
+    rr(ctx, 128, -176, 174, 22, 11)
+    ctx.fillStyle = '#FFF3E0'
+    ctx.fill()
+    ctx.strokeStyle = '#FB8C00'
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    text(ctx, '⚠ h ≤ 5 cm 小车几乎不启动', 215, -164.4, { color: C_ORANGE, fs: 9.2, weight: 800, align: 'center', baseline: 'middle' })
+  }
 
   drawMiniHalf(ctx, {
     cx: -154, hCm: H_MIN_CM, tNow: st.slowT, hit: st.slowHit, idx: 0,
@@ -822,9 +830,11 @@ function drawStep3(ctx, st) {
     color: C_RED, title: `陡坡 h = ${H_MAX_CM.toFixed(1)} cm`, err: ERR_FAST, verdict: '运动快，误差偏大 ✗',
   })
 
-  // 底部结论条
-  card(ctx, -302, 146, 604, 36, { r: 10, fill: 'rgba(255,248,231,0.96)', stroke: '#E6C37A' })
-  text(ctx, '坡度小 → 小车慢、t₁ 长 → δ = Δt / t₁ 小 → 计时更准；但 h ≤ 5 cm 时小车几乎不启动。', 0, 167, { color: '#8A5A00', fs: 10.2, weight: 800, align: 'center' })
+  // 底部结论条（手机横屏演示区不画，右栏有实验结论）
+  if (!clean) {
+    card(ctx, -302, 146, 604, 36, { r: 10, fill: 'rgba(255,248,231,0.96)', stroke: '#E6C37A' })
+    text(ctx, '坡度小 → 小车慢、t₁ 长 → δ = Δt / t₁ 小 → 计时更准；但 h ≤ 5 cm 时小车几乎不启动。', 0, 167, { color: '#8A5A00', fs: 10.2, weight: 800, align: 'center' })
+  }
 }
 
 function drawSummary(ctx, txt) {
@@ -839,19 +849,23 @@ function drawSummary(ctx, txt) {
   ctx.restore()
 }
 
-function drawScene(ctx, st, step) {
+function drawScene(ctx, st, step, clean = false) {
   drawBackdrop(ctx)
-  if (step === 0) drawStep0(ctx, st)
-  else if (step === 1) drawStep1(ctx, st)
-  else if (step === 2) drawStep2(ctx, st)
-  else drawStep3(ctx, st)
-  if (step !== 3) drawSummary(ctx, summaryText(step, st))
+  if (step === 0) drawStep0(ctx, st, clean)
+  else if (step === 1) drawStep1(ctx, st, clean)
+  else if (step === 2) drawStep2(ctx, st, clean)
+  else drawStep3(ctx, st, clean)
+  if (!clean && step !== 3) drawSummary(ctx, summaryText(step, st))
 }
 
 /* ============================ 组件 ============================ */
 export default function MeasureSpeedScene() {
   const compact = useCompactUI()
   const { portrait } = useStageLayout()
+  /* 手机横屏（非竖持堆叠）：演示区只留器材动画，步骤按钮移到右栏，画布内不画上下文字条 */
+  const cleanLandscape = compact && !portrait
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -876,8 +890,11 @@ export default function MeasureSpeedScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      /* 手机横屏纯演示：画布只有器材，按宽度定标、底对齐，裁掉顶部天空空白，让斜面小车铺满演示区 */
+      const cleanWide = cleanRef.current && width / height > DESIGN_W / DESIGN_H
+      const k = (cleanWide ? width / DESIGN_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
+      R.cleanWide = cleanWide
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
       R.H = height / k
@@ -901,8 +918,8 @@ export default function MeasureSpeedScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, st, s.step)
+      ctx.translate(R.W / 2, R.cleanWide ? R.H - DESIGN_H / 2 : R.H / 2)
+      drawScene(ctx, st, s.step, cleanRef.current)
       ctx.restore()
 
       // 撞击音效（每个事件只响一次）
@@ -1058,7 +1075,7 @@ export default function MeasureSpeedScene() {
     >
       <div className="ms-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
         <div className="ms-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -1086,17 +1103,17 @@ export default function MeasureSpeedScene() {
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
             <div style={styles.panelHead}>
               <div>
                 <div style={styles.panelTitle}>⚙️ 测量平均速度</div>
-                <div style={styles.panelSub}>斜面小车 · 刻度尺 + 停表 · v = s/t</div>
+                {!cleanLandscape && <div style={styles.panelSub}>斜面小车 · 刻度尺 + 停表 · v = s/t</div>}
               </div>
               <span style={styles.badge}>八年级</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
                   <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
                     {item.short}
@@ -1113,6 +1130,17 @@ export default function MeasureSpeedScene() {
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryCompact, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -1134,17 +1162,19 @@ export default function MeasureSpeedScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -1189,12 +1219,14 @@ const styles = {
     boxShadow: '0 -6px 18px rgba(38,50,56,0.10)',
   },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginBottom: 8 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
@@ -1209,6 +1241,7 @@ const styles = {
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryCompact: { padding: '7px 6px', fontSize: 11.5, lineHeight: 1.35 },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
