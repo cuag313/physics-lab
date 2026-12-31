@@ -1651,17 +1651,20 @@ export default function SelfInductionScene() {
               </div>
             )}
 
-            <div style={styles.btnRow}>
-              <button
-                type="button"
-                data-act="primary-side"
-                style={{ ...styles.primaryBtn, ...(running ? styles.busy : null) }}
-                disabled={running}
-                onClick={primaryFn}
-              >
-                {primaryLabel}
-              </button>
-            </div>
+            {/* 手机横屏（compact）顶栏步骤条已有唯一 ▶ 演示入口，右侧不再重复放一颗 */}
+            {!compact && (
+              <div style={styles.btnRow}>
+                <button
+                  type="button"
+                  data-act="primary-side"
+                  style={{ ...styles.primaryBtn, ...(running ? styles.busy : null) }}
+                  disabled={running}
+                  onClick={primaryFn}
+                >
+                  {primaryLabel}
+                </button>
+              </div>
+            )}
             {ctrlRow}
 
             <div style={styles.liveRow}>

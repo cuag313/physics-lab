@@ -1254,11 +1254,14 @@ export default function ElectricFieldDeflectionScene() {
                   </div>
                 )}
 
-                <div style={styles.btnRow}>
-                  <button type="button" data-act="primary-side" style={{ ...styles.primaryBtn, ...(running ? styles.busy : null) }} disabled={running} onClick={primaryFn}>
-                    {primaryLabel}
-                  </button>
-                </div>
+                {/* 手机横屏（compact）子项①的分步演示在顶栏步骤条已有唯一 ▶ 演示入口，不再重复；子项②/③仍用右侧按钮 */}
+                {!(compact && sub === 0) && (
+                  <div style={styles.btnRow}>
+                    <button type="button" data-act="primary-side" style={{ ...styles.primaryBtn, ...(running ? styles.busy : null) }} disabled={running} onClick={primaryFn}>
+                      {primaryLabel}
+                    </button>
+                  </div>
+                )}
                 {ctrlRow}
 
                 <div style={styles.liveRow}>

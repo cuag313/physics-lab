@@ -557,12 +557,15 @@ export default function VoltAmpereMethodHSScene() {
           </div>
 
           {/* 手机横屏右下角浮着「⤢ 全览」，按钮区往上让 54 px，否则橙色大按钮右下角被压住 */}
-          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 54px' } : null) }}>
-            <button type="button" data-act="primary" style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }} disabled={running} onClick={primaryFn}>
-              {primaryLabel}
-            </button>
-            {!compact && <div style={styles.footNote}>{footNote}</div>}
-          </div>
+          {/* 手机横屏（compact）顶栏步骤条已有唯一 ▶ 演示入口；这一整块只在非 compact 显示 */}
+          {!compact && (
+            <div style={styles.sideFooter}>
+              <button type="button" data-act="primary" style={{ ...styles.primary, ...(running ? styles.busy : null) }} disabled={running} onClick={primaryFn}>
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>

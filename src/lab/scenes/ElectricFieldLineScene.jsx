@@ -1389,15 +1389,17 @@ export default function ElectricFieldLineScene() {
 
           <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
             {ctrlRow}
-            <button
-              type="button"
-              data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
-             
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
+            {!compact && (
+  <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
+               
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
             <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
           </div>
         </aside>

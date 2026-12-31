@@ -116,7 +116,7 @@ const LESSON = {
   ].join('\n'),
   apparatus: [
     '**① Tab1（电路演示）**：电池组（E = 3.0 V，r = 0.1 Ω）、开关、小灯泡 L（额定 3 V / 1.8 W，R = 5.0 Ω）、滑动变阻器（10 Ω 2 A）、电流表（量程 0.6 A）、电压表（量程 3.0 V）、导线若干。',
-    '**② Tab2（自己动手）**：电池组、蓄电池、灯泡、开关、电阻（5 Ω）、滑变（0 ~ 10 Ω）、电流表、安培表、电压表，自由选取、连线搭建。',
+    '**② Tab2（自己动手）**：电池组、蓄电池、灯泡、开关、电阻（5 Ω）、滑变（0 ~ 10 Ω）、电流表、电压表，自由选取、连线搭建。',
     `**③ 电表规格**：电流表内阻 ${CFG.AMM_R} Ω、电压表内阻 10 MΩ；Tab1 按**理想电表**处理（对读数的影响 < 0.1%）。`,
     '**④ 滑变铭牌**：10 Ω 2 A —— 最大阻值 10 Ω，允许通过的最大电流 2 A（与引擎 CFG.RHEO_MAX 及 Tab2 器材同口径）。',
   ].join('\n'),
@@ -1431,7 +1431,6 @@ export default function PracticeRheostatScene() {
               { type: 'resistor5', name: '电阻', icon: thumb('resistor5') },
               { type: 'rheostat', name: '滑变', icon: thumb('rheostat') },
               { type: 'ammeter', name: '电流表', icon: thumb('ammeter') },
-              { type: 'ammeterA', name: '安培表', icon: thumb('ammeterA') },
               { type: 'voltmeter', name: '电压表', icon: thumb('voltmeter') },
             ]}
             wireColor={s.wireColor}

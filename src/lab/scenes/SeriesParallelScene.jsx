@@ -71,7 +71,7 @@ const STEP_CANVAS = [
     '串联：把 R₁、R₂ 首尾相接，电流只有一条路径',
     `电池组 E = ${f2(E)} V（内阻 r = ${rIn} Ω）提供电压，开关控制通断`,
     '电流表串联接入回路测电流；电压表并联在电阻两端测电压',
-    '现在开关断开：没有电流，I = 0.00 A，各电压表读数均为 0.00 V',
+    '先认识器材与接法：开关尚未闭合，暂不读数（第②③步再闭合开关观察各表）',
   ],
   [
     `闭合开关：R₁ = ${R1} Ω 与 R₂ = ${R2} Ω 串联，回路接通`,
@@ -103,7 +103,7 @@ const LESSON = {
     `④ 同一对电阻 \`R₁ = ${R1} Ω\`、\`R₂ = ${R2} Ω\`，电源 \`E = ${f2(E)} V\`（\`r = ${rIn} Ω\`），只改变接法（串联 ↔ 并联）做对比。`,
   apparatus:
     `① Tab1：电池组（E = ${f2(E)} V、r = ${rIn} Ω）、开关、定值电阻 R₁ = ${R1} Ω、R₂ = ${R2} Ω、电流表（${CFG.AMM_FS} A 量程）、电压表（${CFG.VOLT_FS} V 量程）、导线\n` +
-    `② Tab2：电池组、蓄电池、灯泡、开关、电阻（5 Ω）、滑变（0–10 Ω）、电流表、安培表、电压表，自由选取搭建\n` +
+    `② Tab2：电池组、蓄电池、灯泡、开关、电阻（5 Ω）、滑变（0–10 Ω）、电流表、电压表，自由选取搭建\n` +
     `③ 电表规格：电流表内阻 ${CFG.AMM_R} Ω、电压表内阻 10 MΩ；Tab1 按**理想电表**处理（影响 < 0.1%）\n` +
     `④ 电阻按**标注阻值恒定**处理，不计温度影响`,
   steps: [
@@ -111,7 +111,7 @@ const LESSON = {
       `看左侧：R₁ = ${R1} Ω 与 R₂ = ${R2} Ω **首尾相接**在上边，电源、开关在下面，组成只有**一条路径**的回路。`,
       '点「▶ 演示」：画面依次用虚线圈指出**电源 → 开关 → R₁ → R₂ → 电流表 → 电压表**。',
       '认清接法：**电流表串联**接在回路里（测通过它的电流）；**电压表并联**在电阻两端（V₁ 并 R₁、V₂ 并 R₂、V 并 R₁+R₂ 整段）。',
-      '现在开关**断开**：回路不完整，**I = 0.00 A**，U₁ = U₂ = U = 0.00 V（断路）。',
+      '第①步先认识串联电路的接法、暂不读数；开关在第②③步闭合后再观察电流表、电压表的示数。',
     ],
     [
       '点「▶ 演示」或直接点画面里的开关：闸刀落下，**回路接通**（串联，只有一条路径）。',
@@ -155,7 +155,7 @@ const LESSON = {
     ],
   ],
   conclusion: [
-    `**串联**：R₁、R₂ 首尾相接，只有**一条电流路径**；电流表串联接入、电压表并联接入；开关断开时 I = 0.00 A、U = 0.00 V。`,
+    `**串联**：R₁、R₂ 首尾相接，只有**一条电流路径**；电流表串联接入、电压表并联接入；闭合开关后由电表读数归纳串联规律。`,
     `**串联规律**：I₁ = I₂ = I₃ ≈ **${f2(I_S)} A**（处处相等）；U₁ ≈ ${f2(U1_S)} V、U₂ ≈ ${f2(U2_S)} V，**U = U₁ + U₂ ≈ ${f2(U_S)} V**；R = R₁ + R₂ = ${Rs} Ω。`,
     `**并联规律**：U₁ = U₂ = U ≈ **${f2(U_P)} V**（各支路相等）；I₁ ≈ ${f3(I1_P)} A、I₂ ≈ ${f3(I2_P)} A，**I = I₁ + I₂ ≈ ${f2(I_P)} A**；R并 = ${Rp} Ω。`,
     `**串联：I 等、U 和、R 和**；**并联：U 等、I 和、R 小**。串联电压按电阻正比分配，并联电流按电阻反比分配。`,
@@ -876,13 +876,16 @@ function drawCompare(ctx, G, t) {
 function readoutData(step, t, ui) {
   const blue = '#64B5F6', gold = '#FFD54F', green = '#81C784', grey = '#78909C'
   if (step === 0) {
+    const intro0 = !ui.manual
     return {
-      tiles: [
-        ['电流 I', `${f2(ui.I)} A`, ui.on ? blue : grey],
-        ['R₁ 电压 U₁', `${f2(ui.U1)} V`, ui.on ? gold : grey],
-        ['总电压 U', `${f2(ui.U)} V`, ui.on ? green : grey],
-      ],
-      status: ui.on ? '● 通路 · 开关闭合，串联回路接通' : '○ 开关断开 · 无电流，先认识串联电路',
+      tiles: intro0
+        ? [['电流 I', '—', grey], ['R₁ 电压 U₁', '—', grey], ['总电压 U', '—', grey]]
+        : [
+          ['电流 I', `${f2(ui.I)} A`, ui.on ? blue : grey],
+          ['R₁ 电压 U₁', `${f2(ui.U1)} V`, ui.on ? gold : grey],
+          ['总电压 U', `${f2(ui.U)} V`, ui.on ? green : grey],
+        ],
+      status: intro0 ? '— 待闭合开关 · 先认识串联电路' : ui.on ? '● 通路 · 开关闭合，串联回路接通' : '○ 开关断开 · 无电流，先认识串联电路',
       col: ui.on ? '#66BB6A' : '#90A4AE',
     }
   }
@@ -1320,11 +1323,18 @@ export default function SeriesParallelScene() {
   // 侧栏 live 卡（3 项，与画布读数同源；手机横屏用短标签）
   let liveItems
   if (step === 0) {
-    liveItems = [
-      ['电流 I', `${f2(ui.I)} A`, ui.on ? '#1565C0' : '#78909C', '电流 I'],
-      ['R₁ 电压 U₁', `${f2(ui.U1)} V`, ui.on ? GOLD_D : '#78909C', 'U₁'],
-      ['总电压 U', `${f2(ui.U)} V`, ui.on ? '#2E7D32' : '#78909C', '总电压 U'],
-    ]
+    const intro0 = !ui.manual
+    liveItems = intro0
+      ? [
+        ['电流 I', '—', '#78909C', '电流 I'],
+        ['R₁ 电压 U₁', '—', '#78909C', 'U₁'],
+        ['总电压 U', '—', '#78909C', '总电压 U'],
+      ]
+      : [
+        ['电流 I', `${f2(ui.I)} A`, ui.on ? '#1565C0' : '#78909C', '电流 I'],
+        ['R₁ 电压 U₁', `${f2(ui.U1)} V`, ui.on ? GOLD_D : '#78909C', 'U₁'],
+        ['总电压 U', `${f2(ui.U)} V`, ui.on ? '#2E7D32' : '#78909C', '总电压 U'],
+      ]
   } else if (step === 1) {
     liveItems = [
       ['电流 I（三处）', `${f2(ui.I)} A`, ui.on ? '#1565C0' : '#78909C', '电流 I'],
@@ -1377,7 +1387,6 @@ export default function SeriesParallelScene() {
               { type: 'resistor5', name: '电阻', icon: thumb('resistor5') },
               { type: 'rheostat', name: '滑变', icon: thumb('rheostat') },
               { type: 'ammeter', name: '电流表', icon: thumb('ammeter') },
-              { type: 'ammeterA', name: '安培表', icon: thumb('ammeterA') },
               { type: 'voltmeter', name: '电压表', icon: thumb('voltmeter') },
             ]}
             wireColor={s.wireColor}

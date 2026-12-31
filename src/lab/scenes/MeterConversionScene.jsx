@@ -1135,12 +1135,15 @@ export default function MeterConversionScene() {
             {compact && <div style={{ ...styles.footNote, fontSize: 9.5 }}>{footNote}</div>}
           </div>
 
-          <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 54px' } : null) }}>
-            <button type="button" data-act="primary" style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...(running ? styles.busy : null) }} disabled={running} onClick={primaryFn}>
-              {primaryLabel}
-            </button>
-            {!compact && <div style={styles.footNote}>{footNote}</div>}
-          </div>
+          {/* 手机横屏（compact）顶栏步骤条已有唯一 ▶ 演示入口；这一整块只在非 compact 显示 */}
+          {!compact && (
+            <div style={styles.sideFooter}>
+              <button type="button" data-act="primary" style={{ ...styles.primary, ...(running ? styles.busy : null) }} disabled={running} onClick={primaryFn}>
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>

@@ -267,17 +267,19 @@ const PW = 300
 function ecLayout(w, h) {
   const k = Math.min(h / 500, w / 700) || 1
   const W = w / k, H = h / k
-  return { k, W, H, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
+  const narrow = w < 760
+  return { k, W, H, narrow, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2 }
 }
 function ecGeom(L) {
-  const panelX = L.right - 16 - PW
+  const pw = L.narrow ? 0 : PW
+  const panelX = L.right - 16 - pw
   const x0 = L.left + 14
-  const stageRight = panelX - 14
+  const stageRight = L.narrow ? L.right - 16 : panelX - 14
   const stageTop = L.top + 84
   const stageBot = L.bottom - 50
   const stageW = stageRight - x0
   const cx = (x0 + stageRight) / 2
-  return { PW, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
+  return { PW: pw, narrow: !!L.narrow, k: L.k, W: L.W, H: L.H, left: L.left, right: L.right, top: L.top, bottom: L.bottom, panelX, x0, stageRight, stageTop, stageBot, stageW, cx }
 }
 
 /**
@@ -1250,7 +1252,7 @@ function drawScene(ctx, L, step, t, ui, clock, flow, flash) {
   const legY = Math.min(LG.yB + 44 * LG.s, G.stageBot - 2)
   drawLegend(ctx, G, legY, ui.on)
   if (step === 3 && t >= TL3.CONC) drawBanner(ctx, G, '电流 ↑ 转速 ↑ ｜ 只改电流方向或磁场方向之一 ⇒ 反转（两者同改 ⇒ 不变）', '#66BB6A')
-  drawPanel(ctx, G, step, t, ui)
+  if (!L.narrow) drawPanel(ctx, G, step, t, ui)
 }
 
 function thumb(type) {
@@ -1749,15 +1751,17 @@ export default function ElectricMotorScene() {
                 </button>
               </div>
             )}
-            <button
-              type="button"
-              data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
-             
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
+            {!compact && (
+  <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
+               
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
             <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
           </div>
         </aside>

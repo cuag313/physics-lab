@@ -1592,15 +1592,17 @@ export default function ElectromagneticInductionScene() {
                 {ui.closed ? '开关闭合' : '开关断开'}
               </button>
             </div>
-            <button
-              type="button"
-              data-act="primary"
-              style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
-             
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
+            {!compact && (
+  <button
+                type="button"
+                data-act="primary"
+                style={{ ...styles.primary, ...(compact ? { fontSize: 12.5, padding: '7px 10px' } : null), ...((running && !paused) ? styles.busy : null) }}
+               
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
             <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
           </div>
         </aside>

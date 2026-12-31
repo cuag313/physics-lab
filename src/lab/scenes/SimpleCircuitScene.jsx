@@ -126,7 +126,7 @@ function stateOf(step, t, userSw) {
 const LESSON = {
   purpose: '认识简单电路的四个组成部分，会连接简单电路；观察并区分 **通路、断路、短路** 三种状态，知道电流方向与自由电子移动方向相反。',
   principle: '① **四大组成**：电源（提供电压）、用电器（小灯泡，消耗电能）、开关（控制通断）、导线（连接电路）。\n② **电流的形成**：闭合回路中有电压 → 电荷定向移动形成电流；**电流方向**规定为正电荷定向移动的方向：电源外部 **+ 极 → − 极**；**自由电子**从 − 极 → + 极，与电流方向**相反**。\n③ **闭合电路欧姆定律**：`I = E/(R+r)`，端电压 `U = E − Ir = IR`。本电路 E = 3.0 V、r = 0.1 Ω、灯泡 R = 5.0 Ω → **I ≈ 0.59 A**、**U灯 ≈ 2.94 V**（略小于 3.0 V）。\n④ **三种状态**：**通路**（回路闭合，有电流）；**断路**（某处断开，I = 0）；**短路**（导线直接连通造成电阻极小，电流很大：`I = E/r = 30 A`，会烧坏电源，**现实中严禁**）。',
-  apparatus: '① 演示器材（Tab1 电路图）：电池组（E = 3.0 V、r = 0.1 Ω）、小灯泡（额定 3 V / 1.8 W，等效电阻 5.0 Ω）、开关、导线\n② 自己动手（Tab2）：右侧器材栏（电池组、蓄电池、灯泡、开关、电阻、滑变、电流表、安培表、电压表），点选或拖到台面、点接线柱连线\n③ 数值口径：`I = E/(R+r) = 3.0/(5.0+0.1) ≈ 0.59 A`，`U灯 = IR ≈ 2.94 V`，`P灯 = UI ≈ 1.73 W`；灯泡亮度 = P/P额 ≈ 96%；短路 `I = E/r = 30 A`\n④ 模型简化：灯泡按 **5.0 Ω 等效电阻恒定**处理，不计灯丝温度系数；短路导线电阻按 0 处理',
+  apparatus: '① 演示器材（Tab1 电路图）：电池组（E = 3.0 V、r = 0.1 Ω）、小灯泡（额定 3 V / 1.8 W，等效电阻 5.0 Ω）、开关、导线\n② 自己动手（Tab2）：右侧器材栏（电池组、蓄电池、灯泡、开关、电阻、滑变、电流表、电压表），点选或拖到台面、点接线柱连线\n③ 数值口径：`I = E/(R+r) = 3.0/(5.0+0.1) ≈ 0.59 A`，`U灯 = IR ≈ 2.94 V`，`P灯 = UI ≈ 1.73 W`；灯泡亮度 = P/P额 ≈ 96%；短路 `I = E/r = 30 A`\n④ 模型简化：灯泡按 **5.0 Ω 等效电阻恒定**处理，不计灯丝温度系数；短路导线电阻按 0 处理',
 }
 
 const STEPS = [
@@ -154,7 +154,7 @@ const STEP_CANVAS = [
     '简单电路由四部分组成：电源（电池组）、用电器（小灯泡）、开关和导线',
     `电源提供电压（E = ${V_S.toFixed(1)} V，内阻 r = ${R_IN.toFixed(1)} Ω）；用电器是小灯泡（3 V / 1.8 W）`,
     '开关控制电路的通断；导线把各元件连接成一个闭合回路（点一下开关可以手动通断）',
-    '现在开关断开 → 回路不完整：没有电流、灯泡不亮，这就是断路',
+    '先认识各元件：开关尚未闭合，暂不读数（后面第②③步再观察通路与断路）',
   ],
   [
     '闭合开关：回路接通，形成通路',
@@ -181,7 +181,7 @@ const STEP_GUIDE = [
     '看左侧：回路上面是**小灯泡**，下面是**电池组**与**开关**，四条边是**导线**（点一下开关可以手动通断）。',
     '按顺序认识四部分：**电源**（电池组 3.0 V）→ **用电器**（小灯泡 3 V / 1.8 W，等效电阻 5.0 Ω）→ **开关**（控制通断）→ **导线**（连接元件）。',
     '看电路图：电源符号**长线是正极（+）、短线是负极（−）**，灯泡是圆圈加叉丝 ⊗，开关“落下”是闭合、“抬起”是断开。',
-    '现在开关断开 → 回路不完整，没有电流：**I = 0.00 A、U = 0.00 V**，灯泡不亮（断路）。',
+    '第①步先认识元件、暂不读数；开关稍后在第②步闭合看通路，第③步断开看断路。',
   ],
   [
     '点「▶ 演示」或直接点画面里的开关：开关闸刀落下，**回路接通**（形成通路）。',
@@ -228,7 +228,7 @@ const STEP_NOTES = [
 ]
 
 const CONCLUSION = [
-  '简单电路由**电源、用电器、开关、导线**四部分组成；电路有**通路、断路、短路**三种状态。本电路 E = 3.0 V、r = 0.1 Ω、灯泡等效电阻 R = 5.0 Ω；开关断开时为**断路**：I = 0.00 A、U = 0.00 V。',
+  '简单电路由**电源、用电器、开关、导线**四部分组成；电路有**通路、断路、短路**三种状态。本电路 E = 3.0 V、r = 0.1 Ω、灯泡等效电阻 R = 5.0 Ω；第①步先认识元件，闭合/断开开关后的读数见第②③步。',
   `**通路**（开关闭合）：回路完整，有电流通过。**I = E/(R+r) = 3.0/(5.0+0.1) ≈ ${I_CLOSED.toFixed(2)} A**，**U灯 = IR ≈ ${U_BULB.toFixed(2)} V**，**P灯 = UI ≈ ${P_BULB.toFixed(2)} W**（额定 ${P_RATED.toFixed(1)} W，亮度约 ${Math.round(BRIGHT * 100)}%）。电源外部电流方向 + 极 → − 极，自由电子方向相反。`,
   '**断路**（开关断开）：回路不完整，**I = 0.00 A**，**U灯 = 0.00 V**，灯泡熄灭。判断电路状态要看回路是否闭合、有无电流，不能只凭“灯灭”。',
   `**短路警示**：导线并接灯泡两端（R ≈ 0）→ 灯泡被短接，**U灯 = 0、灯泡不亮**；电源短路电流 **I = E/r = 3.0/0.1 = ${I_SHORT.toFixed(0)} A**（约为正常电流的 ${SHORT_X} 倍），会烧坏电源 —— **现实中严禁！** 遇到短路应立即断开开关。`,
@@ -668,7 +668,7 @@ function headCard(ctx, G, step) {
   return y + 44 + 6
 }
 
-function drawReadout(ctx, G, ui, y) {
+function drawReadout(ctx, G, step, ui, y) {
   const x = G.panelX, w = G.PW, h = 116
   darkPanel(ctx, x, y, w, h)
   txt(ctx, '实时读数', x + 11, y + 14, { color: '#ECEFF1', fs: 9.6, weight: 900 })
@@ -677,14 +677,17 @@ function drawReadout(ctx, G, ui, y) {
   const by = y + 24
   const bh = 46
   const st = ui.status
+  const intro0 = step === 0 && !ui.manual
   const cI = st === 'short' ? '#FF5252' : st === 'closed' ? '#64B5F6' : '#78909C'
   const cU = st === 'short' ? '#78909C' : st === 'closed' ? '#FFD54F' : '#78909C'
   const cP = st === 'closed' ? '#FFB74D' : '#78909C'
-  const items = [
-    ['电流 I', st === 'open' ? '0.00 A' : `${ui.I.toFixed(2)} A`, cI],
-    ['灯泡电压 U', st === 'open' || st === 'short' ? '0.00 V' : `${ui.U.toFixed(2)} V`, cU],
-    ['灯泡功率 P', st === 'closed' ? `${ui.P.toFixed(2)} W` : '0.00 W', cP],
-  ]
+  const items = intro0
+    ? [['电流 I', '—', cI], ['灯泡电压 U', '—', cU], ['灯泡功率 P', '—', cP]]
+    : [
+      ['电流 I', st === 'open' ? '0.00 A' : `${ui.I.toFixed(2)} A`, cI],
+      ['灯泡电压 U', st === 'open' || st === 'short' ? '0.00 V' : `${ui.U.toFixed(2)} V`, cU],
+      ['灯泡功率 P', st === 'closed' ? `${ui.P.toFixed(2)} W` : '0.00 W', cP],
+    ]
   items.forEach(([lab, val, col], i) => {
     const bx = x + 11 + i * (bw + 6)
     rr(ctx, bx, by, bw, bh, 8)
@@ -697,11 +700,13 @@ function drawReadout(ctx, G, ui, y) {
   const sy = y + 78
   const sh = 26
   const stCol = st === 'closed' ? '#66BB6A' : st === 'short' ? '#FF5252' : '#90A4AE'
-  const stTxt = st === 'closed'
-    ? `● 通路 · 有电流 · 灯泡发光（亮度 ${Math.round(ui.bright * 100)}%）`
-    : st === 'short'
-      ? `▲ 短路 · 电流 ${I_SHORT.toFixed(0)} A · 灯泡被短接熄灭`
-      : '○ 断路 · 无电流 · 灯泡不亮'
+  const stTxt = intro0
+    ? '— 待闭合开关 · 先认识电源、灯泡、开关、导线'
+    : st === 'closed'
+      ? `● 通路 · 有电流 · 灯泡发光（亮度 ${Math.round(ui.bright * 100)}%）`
+      : st === 'short'
+        ? `▲ 短路 · 电流 ${I_SHORT.toFixed(0)} A · 灯泡被短接熄灭`
+        : '○ 断路 · 无电流 · 灯泡不亮'
   rr(ctx, x + 11, sy, w - 22, sh, 8)
   ctx.fillStyle = hexA(stCol, 0.16); ctx.fill()
   ctx.strokeStyle = hexA(stCol, 0.7); ctx.lineWidth = 1.1; ctx.stroke()
@@ -709,9 +714,16 @@ function drawReadout(ctx, G, ui, y) {
   return y + h + 6
 }
 
-function drawFormula(ctx, G, ui, y) {
+function drawFormula(ctx, G, step, ui, y) {
   let lines
-  if (ui.short) {
+  if (step === 0 && !ui.manual) {
+    lines = [
+      { t: '电源（电池组）→ 用电器（小灯泡）→ 开关 → 导线', col: '#90CAF9' },
+      { t: '四部分连成闭合回路，电路才能工作', col: '#CFD8DC' },
+      { t: '第①步先认元件，暂不读数', col: '#FFD54F' },
+      { t: '第②步闭合开关看通路，第③步断开看断路', col: '#78909C' },
+    ]
+  } else if (ui.short) {
     lines = [
       { t: '短接线并接灯泡两端：R外 ≈ 0（电流走“捷径”）', col: '#FF8A80' },
       { t: 'U灯 = 0.00 V → 灯泡被短接，熄灭', col: '#CFD8DC' },
@@ -737,10 +749,11 @@ function drawFormula(ctx, G, ui, y) {
   return y + h + 6
 }
 
-function drawStates(ctx, G, ui, y) {
+function drawStates(ctx, G, step, ui, y) {
   const x = G.panelX, w = G.PW, h = 64
   darkPanel(ctx, x, y, w, h)
   txt(ctx, '电路的三种状态', x + 11, y + 14, { color: '#ECEFF1', fs: 9.6, weight: 900 })
+  const intro0 = step === 0 && !ui.manual
   const states = [
     ['通路', 'closed', '#66BB6A', '回路闭合 · 有电流'],
     ['断路', 'open', '#90A4AE', '某处断开 · I = 0'],
@@ -751,7 +764,7 @@ function drawStates(ctx, G, ui, y) {
     const bx = x + 11 + i * (bw + 5)
     const by = y + 23
     const bh = 34
-    const active = ui.status === key
+    const active = !intro0 && ui.status === key
     rr(ctx, bx, by, bw, bh, 7)
     ctx.fillStyle = active ? hexA(col, 0.24) : 'rgba(255,255,255,0.04)'; ctx.fill()
     ctx.strokeStyle = active ? hexA(col, 0.95) : 'rgba(255,255,255,0.14)'; ctx.lineWidth = active ? 1.6 : 0.9; ctx.stroke()
@@ -779,12 +792,12 @@ function drawDirCard(ctx, G, ui, y) {
 
 function drawPanel(ctx, G, step, t, ui) {
   let y = headCard(ctx, G, step)
-  y = drawReadout(ctx, G, ui, y)
-  y = drawFormula(ctx, G, ui, y)
-  y = drawStates(ctx, G, ui, y)
+  y = drawReadout(ctx, G, step, ui, y)
+  y = drawFormula(ctx, G, step, ui, y)
+  y = drawStates(ctx, G, step, ui, y)
   y = drawDirCard(ctx, G, ui, y)
   let rb
-  if (step === 0) rb = t >= TL0.SUM ? { t: '四大组成齐全 → 回路（开关断开 = 断路）', col: '#FFD54F', on: true } : { t: '继续看：简单电路由哪几部分组成？', col: '#FFD54F', on: false }
+  if (step === 0) rb = t >= TL0.SUM ? { t: '四大组成齐全 → 形成回路（开关控制通断）', col: '#FFD54F', on: true } : { t: '继续看：简单电路由哪几部分组成？', col: '#FFD54F', on: false }
   else if (step === 1) rb = t >= TL1.CONC ? { t: '通路：I = 0.59 A，U灯 = 2.94 V，灯亮', col: '#66BB6A', on: true } : { t: '观察：闭合开关后，谁在流动？读数是多少？', col: '#FFD54F', on: false }
   else if (step === 2) rb = t >= TL2.CONC ? { t: '断路：I = 0.00 A，U灯 = 0.00 V，灯不亮', col: '#90A4AE', on: true } : { t: '观察：开关断开后，电流、电压怎样变化？', col: '#FFD54F', on: false }
   else rb = t >= TL3.CONC ? { t: '短路：I = E/r = 30 A，会烧坏电源！', col: '#FF5252', on: true } : (ui.short ? { t: '灯泡为什么反而熄灭？电流有多大？', col: '#FF8A80', on: false } : { t: '注意：导线并接灯泡两端会发生什么？', col: '#FFD54F', on: false })
@@ -984,15 +997,16 @@ export default function SimpleCircuitScene() {
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : (paused ? '▶ 继续演示' : '⏸ 暂停')
 
-  // 侧栏 live 卡（3 项，与画布读数同源；手机横屏用短标签）
+  // 侧栏 live 卡（3 项，与画布读数同源；手机横屏用短标签）；第①步未操作前不预报 0.00 A / 断路
   const GOLD_D = '#B26A00'
-  const iStr = ui.status === 'open' ? '0.00 A' : `${ui.I.toFixed(2)} A`
-  const uStr = ui.status === 'closed' ? `${ui.U.toFixed(2)} V` : '0.00 V'
-  const stStr = ui.status === 'closed' ? '● 通路' : ui.status === 'short' ? '▲ 短路' : '○ 断路'
+  const intro0 = step === 0 && !ui.manual
+  const iStr = intro0 ? '—' : ui.status === 'open' ? '0.00 A' : `${ui.I.toFixed(2)} A`
+  const uStr = intro0 ? '—' : ui.status === 'closed' ? `${ui.U.toFixed(2)} V` : '0.00 V'
+  const stStr = intro0 ? '— 待闭合' : ui.status === 'closed' ? '● 通路' : ui.status === 'short' ? '▲ 短路' : '○ 断路'
   const liveItems = [
-    ['电流 I', iStr, ui.status === 'short' ? '#C62828' : ui.status === 'closed' ? '#1565C0' : '#78909C', '电流 I'],
-    ['灯泡电压 U', uStr, ui.status === 'closed' ? GOLD_D : '#78909C', '电压 U'],
-    ['电路状态', stStr, ui.status === 'closed' ? '#2E7D32' : ui.status === 'short' ? '#C62828' : '#78909C', '状态'],
+    ['电流 I', iStr, intro0 ? '#78909C' : ui.status === 'short' ? '#C62828' : ui.status === 'closed' ? '#1565C0' : '#78909C', '电流 I'],
+    ['灯泡电压 U', uStr, intro0 ? '#78909C' : ui.status === 'closed' ? GOLD_D : '#78909C', '电压 U'],
+    ['电路状态', stStr, intro0 ? '#78909C' : ui.status === 'closed' ? '#2E7D32' : ui.status === 'short' ? '#C62828' : '#78909C', '状态'],
   ]
 
   const footNote = compact
@@ -1033,7 +1047,6 @@ export default function SimpleCircuitScene() {
               { type: 'resistor5', name: '电阻', icon: thumb('resistor5') },
               { type: 'rheostat', name: '滑变', icon: thumb('rheostat') },
               { type: 'ammeter', name: '电流表', icon: thumb('ammeter') },
-              { type: 'ammeterA', name: '安培表', icon: thumb('ammeterA') },
               { type: 'voltmeter', name: '电压表', icon: thumb('voltmeter') },
             ]}
             wireColor={s.wireColor}
