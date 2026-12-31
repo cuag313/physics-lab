@@ -540,11 +540,8 @@ export default function DensityMeasurementScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      /* 手机横屏（画布宽高比 > 2.2）按宽度定标铺满，裁掉上下装饰边；桌面/平板仍等比适配 */
-      const wide = width / height > 2.2
-      const k = (wide ? width / DESIGN_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
       R.k = k
-      R.wide = wide
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
       R.H = height / k
@@ -568,7 +565,7 @@ export default function DensityMeasurementScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.wide ? R.H - DESIGN_H / 2 : R.H / 2)
+      ctx.translate(R.W / 2, R.H / 2)
       drawScene(ctx, st, s.step, now / 1000)
       ctx.restore()
 

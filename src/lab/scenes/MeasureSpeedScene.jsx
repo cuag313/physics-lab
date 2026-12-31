@@ -868,7 +868,7 @@ export default function MeasureSpeedScene() {
     const canvas = canvasRef.current
     if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
-    const R = { W: DESIGN_W, H: DESIGN_H, k: 1, wide: false }
+    const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
     const resize = () => {
       const width = canvas.clientWidth
       const height = canvas.clientHeight
@@ -876,12 +876,8 @@ export default function MeasureSpeedScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      /* 手机横屏（画布宽高比 > 2.2）时按宽度定标铺满整幅，裁掉上方装饰标题与提示卡；
-         器材、桌面和底部结论条完整保留（步骤/注意事项在点右侧「📖 说明」的抽屉里）。桌面/平板仍按 min 等比缩放。 */
-      const wide = width / height > 2.2
-      const k = (wide ? width / DESIGN_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
+      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
       R.k = k
-      R.wide = wide
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
       R.H = height / k
@@ -905,7 +901,7 @@ export default function MeasureSpeedScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.wide ? R.H - DESIGN_H / 2 : R.H / 2)
+      ctx.translate(R.W / 2, R.H / 2)
       drawScene(ctx, st, s.step)
       ctx.restore()
 
