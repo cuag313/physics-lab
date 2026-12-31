@@ -299,14 +299,24 @@ function geom(hCm, ppc = PPC, bx = RAMP_BX, by = RAMP_BY) {
   return { th, cos, sin, tx, ty, pt, ppc, bx, by }
 }
 
-function drawBackdrop(ctx) {
-  const g = ctx.createLinearGradient(0, -190, 0, 190)
-  g.addColorStop(0, '#F7FAFD')
-  g.addColorStop(0.62, '#EEF3F8')
-  g.addColorStop(0.63, '#E6D2B0')
-  g.addColorStop(1, '#C9A876')
+function drawBackdrop(ctx, clean = false) {
+  const bottom = clean ? 340 : 190
+  const g = ctx.createLinearGradient(0, -190, 0, bottom)
+  if (clean) {
+    // 手机横屏纯演示：画布向下延伸到桌面木纹，避免底对齐缩放时下方露底
+    const t = (49 + 190) / (bottom + 190)
+    g.addColorStop(0, '#F7FAFD')
+    g.addColorStop(Math.max(0, t - 0.002), '#EEF3F8')
+    g.addColorStop(t, '#E6D2B0')
+    g.addColorStop(1, '#C9A876')
+  } else {
+    g.addColorStop(0, '#F7FAFD')
+    g.addColorStop(0.62, '#EEF3F8')
+    g.addColorStop(0.63, '#E6D2B0')
+    g.addColorStop(1, '#C9A876')
+  }
   ctx.fillStyle = g
-  ctx.fillRect(-310, -190, 620, 380)
+  ctx.fillRect(-310, -190, 620, bottom + 190)
   ctx.strokeStyle = '#A1887F'
   ctx.lineWidth = 1
   ctx.beginPath()
@@ -315,7 +325,8 @@ function drawBackdrop(ctx) {
   ctx.stroke()
   ctx.strokeStyle = 'rgba(120,85,45,0.10)'
   ctx.lineWidth = 1
-  for (let i = 0; i < 6; i++) {
+  const lines = clean ? 15 : 6
+  for (let i = 0; i < lines; i++) {
     const y = DESK_Y + 11 + i * 11
     ctx.beginPath()
     ctx.moveTo(-310, y)
@@ -850,7 +861,7 @@ function drawSummary(ctx, txt) {
 }
 
 function drawScene(ctx, st, step, clean = false) {
-  drawBackdrop(ctx)
+  drawBackdrop(ctx, clean)
   if (step === 0) drawStep0(ctx, st, clean)
   else if (step === 1) drawStep1(ctx, st, clean)
   else if (step === 2) drawStep2(ctx, st, clean)
@@ -882,7 +893,7 @@ export default function MeasureSpeedScene() {
     const canvas = canvasRef.current
     if (!canvas) return undefined
     const ctx = canvas.getContext('2d')
-    const R = { W: DESIGN_W, H: DESIGN_H, k: 1 }
+    const R = { W: DESIGN_W, H: DESIGN_H, k: 1, dpr: 1 }
     const resize = () => {
       const width = canvas.clientWidth
       const height = canvas.clientHeight
@@ -890,11 +901,10 @@ export default function MeasureSpeedScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      /* 手机横屏纯演示：画布只有器材，按宽度定标、底对齐，裁掉顶部天空空白，让斜面小车铺满演示区 */
-      const cleanWide = cleanRef.current && width / height > DESIGN_W / DESIGN_H
-      const k = (cleanWide ? width / DESIGN_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
+      /* 手机横屏纯演示：宽度定标；步骤①②③的取景由渲染循环按器材包围框再放大铺满 */
+      const k = (cleanRef.current ? width / DESIGN_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
-      R.cleanWide = cleanWide
+      R.dpr = dpr
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
       R.H = height / k
@@ -918,7 +928,29 @@ export default function MeasureSpeedScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.cleanWide ? R.H - DESIGN_H / 2 : R.H / 2)
+      if (cleanRef.current) {
+        const cw = canvas.clientWidth
+        const ch = canvas.clientHeight
+        const dpr = R.dpr || 1
+        if (s.step === 3) {
+          /* 步骤④：两张缓坡/陡坡小卡片本身几乎占满设计画幅，按宽度定标、底对齐 */
+          const kk = (cw / DESIGN_W) || 1
+          const rw = cw / kk
+          const rh = ch / kk
+          ctx.setTransform(dpr * kk, 0, 0, dpr * kk, 0, 0)
+          ctx.translate(rw / 2, rh - DESIGN_H / 2)
+        } else {
+          /* 步骤①②③：按器材包围框取景（设计 x -310..250、y 0..308），放大到铺满整个左侧演示区 */
+          const kk = Math.min(cw / 560, ch / 308) || 1
+          const vw = cw / kk
+          const vh = ch / kk
+          const cx = Math.max(-310 + vw / 2, Math.min(310 - vw / 2, -30))
+          ctx.setTransform(dpr * kk, 0, 0, dpr * kk, 0, 0)
+          ctx.translate(vw / 2 - cx, Math.min(0, 340 - vh))
+        }
+      } else {
+        ctx.translate(R.W / 2, R.H / 2)
+      }
       drawScene(ctx, st, s.step, cleanRef.current)
       ctx.restore()
 
@@ -1074,7 +1106,7 @@ export default function MeasureSpeedScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="ms-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="ms-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
+        <div className="ms-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
           {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
@@ -1098,7 +1130,7 @@ export default function MeasureSpeedScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
@@ -1194,9 +1226,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350,
