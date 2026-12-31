@@ -233,12 +233,13 @@ function rr(ctx, x, y, w, h, r) {
   ctx.roundRect(x, y, w, h, rad)
 }
 
-function text(ctx, s, x, y, { color = INK, fs = 10, weight = 600, align = 'left', baseline = 'alphabetic', font = FONT } = {}) {
+function text(ctx, s, x, y, { color = INK, fs = 10, weight = 600, align = 'left', baseline = 'alphabetic', font = FONT, maxWidth } = {}) {
   ctx.fillStyle = color
   ctx.font = `${weight} ${fs}px ${font}`
   ctx.textAlign = align
   ctx.textBaseline = baseline
-  ctx.fillText(s, x, y)
+  if (maxWidth) ctx.fillText(s, x, y, maxWidth)
+  else ctx.fillText(s, x, y)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 }
@@ -572,9 +573,11 @@ function drawRig(ctx, { hCm = H_DEFAULT_CM, carCm = START_CM, plateCm = PLATE_DE
   return g
 }
 
-function drawStopwatch(ctx, x, y, { t = 0, active = false } = {}) {
-  const w = 7 * PPC
-  const h = 6 * PPC
+function drawStopwatch(ctx, x, y, { t = 0, active = false, big = false } = {}) {
+  const w = big ? 56 : 7 * PPC
+  const h = big ? 34 : 6 * PPC
+  const faceH = big ? 17 : 12.5
+  const fs = big ? 10.8 : 8.2
   ctx.save()
   ctx.fillStyle = 'rgba(38,50,56,0.18)'
   ctx.beginPath()
@@ -584,25 +587,25 @@ function drawStopwatch(ctx, x, y, { t = 0, active = false } = {}) {
   g.addColorStop(0, '#4F5D68')
   g.addColorStop(1, '#2B363F')
   ctx.fillStyle = g
-  rr(ctx, x, y, w, h, 4)
+  rr(ctx, x, y, w, h, big ? 5 : 4)
   ctx.fill()
   ctx.strokeStyle = '#1C262D'
   ctx.lineWidth = 1
   ctx.stroke()
   ctx.fillStyle = '#FB8C00'
-  rr(ctx, x + 5, y - 2.6, 7.5, 3.2, 1.2)
+  rr(ctx, x + (big ? 7 : 5), y - 2.6, big ? 10 : 7.5, 3.2, 1.2)
   ctx.fill()
   ctx.fillStyle = '#B0BEC5'
-  rr(ctx, x + w - 12.5, y - 2.6, 7.5, 3.2, 1.2)
+  rr(ctx, x + w - (big ? 17 : 12.5), y - 2.6, big ? 10 : 7.5, 3.2, 1.2)
   ctx.fill()
   ctx.fillStyle = active ? '#C8F7C5' : '#BFE3C0'
-  rr(ctx, x + 3, y + 7, w - 6, 12.5, 1.6)
+  rr(ctx, x + (big ? 4 : 3), y + 7, w - (big ? 8 : 6), faceH, 1.8)
   ctx.fill()
   ctx.strokeStyle = 'rgba(0,0,0,0.25)'
   ctx.lineWidth = 0.7
   ctx.stroke()
-  text(ctx, formatStopwatch(t), x + w / 2, y + 13.6, { color: '#1B3A1B', fs: 8.2, weight: 800, align: 'center', baseline: 'middle', font: MONO })
-  text(ctx, '电子停表', x + w / 2, y + h - 4, { color: '#CFD8DC', fs: 5.8, weight: 700, align: 'center' })
+  text(ctx, formatStopwatch(t), x + w / 2, y + 7 + faceH / 2, { color: '#1B3A1B', fs, weight: 800, align: 'center', baseline: 'middle', font: MONO })
+  text(ctx, '电子停表', x + w / 2, y + h - (big ? 5.2 : 4), { color: '#CFD8DC', fs: big ? 6.6 : 5.8, weight: 700, align: 'center' })
   ctx.restore()
 }
 
@@ -654,7 +657,7 @@ function drawStep0(ctx, st, clean = false) {
   badge(ctx, g.tx + 3 * PPC, (g.ty + 3 + DESK_Y) / 2, 2, st.reveal > 1)
   const pp = g.pt(PLATE_DEFAULT_CM)
   badge(ctx, pp.x + 10, pp.y - PLATE_H - 9, 5, st.reveal > 4)
-  badge(ctx, -296 + 7 * PPC / 2 + 8, 124, 6, st.reveal > 5)
+  badge(ctx, clean ? -296 + 56 / 2 : -296 + 7 * PPC / 2 + 8, clean ? 122 : 124, 6, st.reveal > 5)
 
   // 右侧：路程要点卡（手机横屏演示区不放文字说明，内容见右栏操作步骤/结论）
   if (!clean) {
@@ -663,14 +666,14 @@ function drawStep0(ctx, st, clean = false) {
     text(ctx, '= 90.00 cm − 10.00 cm = 80.00 cm', 169, 54, { color: C_TEAL, fs: 11.5, weight: 800, align: 'center', font: MONO })
   }
 
-  drawStopwatch(ctx, -296, 132, { t: 0 })
+  drawStopwatch(ctx, -296, 132, { t: 0, big: clean })
 }
 
 /* —— 步骤② 测全程 —— */
 function drawStep1(ctx, st, clean = false) {
   const g = drawRig(ctx, { carCm: st.carCm, plateFlash: st.hit ? 1 - st.hitK : 0, wheelRot: st.carDist / WHEEL_R })
   if (!clean) drawInfoCard(ctx)
-  drawStopwatch(ctx, -296, 132, { t: st.stopT, active: st.running && !st.hit })
+  drawStopwatch(ctx, -296, 132, { t: st.stopT, active: st.running && !st.hit, big: clean })
   void g
   if (clean) return
 
@@ -861,13 +864,67 @@ function drawSummary(ctx, txt) {
   ctx.restore()
 }
 
+/* 手机横屏纯演示：用顶部两条轻提示卡 + 底部结论条做视觉平衡，不遮挡器材 */
+function drawCleanTopBar(ctx, st, step) {
+  let left = ''
+  let right = ''
+  if (step === 0) {
+    left = '认识 6 件器材 · 编号对应图中位置'
+    right = `h = ${H_DEFAULT_CM.toFixed(1)} cm · θ = ${TH_DEF.toFixed(1)}° · a = ${A_DEF.toFixed(2)} m/s²`
+  } else if (step === 1) {
+    left = '测全程 s₁ = 80.00 cm = 0.8000 m'
+    right = `t = ${formatStopwatch(st.stopT)} · s₁ = 80.00 cm`
+  } else if (step === 2) {
+    left = '上半程 s₂ = 40.00 cm · 下半程 s₃ = 40.00 cm'
+    right = `t₂ = ${st.midHit ? R_FULL.t2.toFixed(2) : '—'} s · t₁ = ${st.hit ? R_FULL.t1.toFixed(2) : '—'} s`
+  }
+  const drawChip = (x, w, txt, accent, fill, stroke) => {
+    card(ctx, x, 4, w, 27, { r: 13.5, fill, stroke })
+    ctx.fillStyle = accent
+    ctx.beginPath()
+    ctx.arc(x + 12, 17.5, 3.1, 0, Math.PI * 2)
+    ctx.fill()
+    text(ctx, txt, x + 20, 18, { color: '#37474F', fs: 10.2, weight: 800, baseline: 'middle', maxWidth: w - 28 })
+  }
+  drawChip(-302, 292, left, '#0E7490', 'rgba(255,255,255,0.94)', '#D6E4EC')
+  drawChip(-2, 244, right, '#F57C00', 'rgba(255,248,231,0.95)', '#E6C37A')
+}
+
+function drawCleanSummary(ctx, txt, centerX, top, maxW, fsBase = 12) {
+  if (!txt) return
+  let fs = fsBase
+  ctx.save()
+  ctx.font = `800 ${fs}px ${FONT}`
+  let tw = ctx.measureText(txt).width
+  if (tw + 38 > maxW) {
+    fs = Math.max(9.6, (fsBase * (maxW - 38)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${FONT}`
+    tw = ctx.measureText(txt).width
+  }
+  const w = Math.min(maxW, tw + 38)
+  rr(ctx, centerX - w / 2, top, w, 28, 14)
+  ctx.fillStyle = 'rgba(38,50,56,0.84)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  text(ctx, txt, centerX, top + 14.5, { color: '#FFFFFF', fs, weight: 800, align: 'center', baseline: 'middle' })
+  ctx.restore()
+}
+
 function drawScene(ctx, st, step, clean = false) {
   drawBackdrop(ctx, clean)
+  if (clean && step < 3) drawCleanTopBar(ctx, st, step)
   if (step === 0) drawStep0(ctx, st, clean)
   else if (step === 1) drawStep1(ctx, st, clean)
   else if (step === 2) drawStep2(ctx, st, clean)
   else drawStep3(ctx, st, clean)
-  if (!clean && step !== 3) drawSummary(ctx, summaryText(step, st))
+  if (clean) {
+    if (step < 3) drawCleanSummary(ctx, summaryText(step, st), -30, 268, 520, 12)
+    else drawCleanSummary(ctx, '坡度小 → 小车慢、t₁ 长 → δ = Δt / t₁ 小 → 计时更准；h ≤ 5 cm 时小车几乎不启动', 0, 152, 560, 10.8)
+  } else if (step !== 3) {
+    drawSummary(ctx, summaryText(step, st))
+  }
 }
 
 /* ============================ 组件 ============================ */
