@@ -25,14 +25,15 @@ import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import NbAtmosphericLab from './NbAtmosphericLab'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import {
-  altitudeInfo, formatKpa, formatHgMm, formatMmH, formatAlt, ALT_DEMO_STAGES, AIR_LEAK_PA,
+  altitudeInfo, altitudePressurePa, formatKpa, formatHgMm, formatMmH, formatAlt, ALT_DEMO_STAGES, AIR_LEAK_PA,
 } from './atmosphericModel'
 import {
   drawAtmRoom, drawTorricelli, drawAltSky, drawAltitudeScene, drawAltitudeCurve,
   drawMagdeburg, drawMagPump, drawMagHistory, MAG_PPC,
 } from './atmosphericRig'
-import { card, txt, tagC } from './densityRig'
+import { card, txt, rr, tagC } from './densityRig'
 
 const DESIGN_W = 720
 const DESIGN_H = 480
@@ -197,7 +198,7 @@ const LESSON = {
       [
         '合上两半球，装好密封圈，抽气筒接到右半球气阀。',
         '抽气：球内气压 101.3 kPa → **0 kPa（真空）**，紫色空气分子逐渐被抽走。',
-        '抽气后，外部大气压从四面八方把半球**压紧**（红色箭头）。',
+        '抽气后，外部大气压从四面八方把半球**压紧**（蓝色箭头）。',
       ],
       [
         '受力面积：S = πR² = π×(0.20 m)² ≈ **0.1257 m²**。',
@@ -354,7 +355,7 @@ const HL_TXT = {
   ruler: ['④ 刻度尺', ['0–100 cm 立在槽右侧', '读数：槽内液面 → 管内水银面的竖直高度 h']],
 }
 const T3_TXT = [
-  { t: '✗ 倾斜：h 变了吗？', l: ['竖直高度 h 仍是 760.2 mm', '变长的是斜长 L ≈ 928 mm', '读数只量竖直高度差 h'] },
+  { t: '✗ 倾斜：h 变了吗？', l: ['竖直高度 h 仍是 760.2 mm', '变长的是斜长 L ≈ 839 mm', '读数只量竖直高度差 h'] },
   { t: '✗ 换粗管：水银更多更高？', l: ['Ø8 / Ø16 / Ø24 mm：h 都是 760.2 mm', 'h = p外/(ρ汞 g)，与管粗细无关', '管粗只是水银更多、更重'] },
   { t: '✗ 管内混入空气', l: ['p外 = p气 + ρgh → h 变小', '示意 p气 = 20 kPa → h = 610.2 mm', '测得大气压偏小；管顶必须是真空'] },
 ]
@@ -578,7 +579,7 @@ function drawMagT1(ctx, st, step, clock) {
     drawBanner(ctx, '🕳 抽成真空：球内 101.3 → 0 kPa', '抽气筒把球内空气抽走；外部大气压从四面八方压紧半球', 400)
     drawPanel(ctx, 54, -20, 286, {
       title: st.pumping ? `抽气中… p内 = ${cur.toFixed(1)} kPa` : (cur <= 0.6 ? '已抽成真空：p内 ≈ 0 kPa' : '接好抽气筒，准备抽气'),
-      lines: [`球外大气压 p外 = 101.3 kPa（不变）`, `压强差 Δp = p外 − p内 = ${(101.325 - cur).toFixed(1)} kPa`, '紫色小点 = 球内空气分子，越抽越少', cur <= 0.6 ? '红色箭头：外部大气压把两半球压紧' : '球内还有空气时 Δp 较小，还压不紧'],
+      lines: [`球外大气压 p外 = 101.3 kPa（不变）`, `压强差 Δp = p外 − p内 = ${(101.325 - cur).toFixed(1)} kPa`, '紫色小点 = 球内空气分子，越抽越少', cur <= 0.6 ? '蓝色箭头：外部大气压把两半球压紧' : '球内还有空气时 Δp 较小，还压不紧'],
       bg: 'rgba(243,229,245,0.95)', stroke: '#CE93D8', color: '#4A148C',
     })
     return
@@ -617,7 +618,796 @@ function drawMagT1(ctx, st, step, clock) {
   }
 }
 
-function drawScene(ctx, st, sub, step, clock) {
+/* ==================== 手机横屏 clean 版式（640×352 视口 y=-126..226） ==================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_FONT = '"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif'
+
+function cleanTxt(ctx, s, x, y, { fs = 11.4, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || CLEAN_FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  ctx.fillText(s, x, y)
+  ctx.restore()
+}
+
+function cleanFitTxt(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.4
+  const minFs = opts.minFs || 10.2
+  const weight = opts.weight || 800
+  const font = opts.font || CLEAN_FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  cleanTxt(ctx, s, x, y, { ...opts, fs })
+}
+
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+}
+
+function drawCleanTop(ctx, left, right, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  card(ctx, -314, -123, 354, 28, { r: 10, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  cleanFitTxt(ctx, left, -302, -109, 330, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.2 })
+  card(ctx, 48, -123, 266, 28, { r: 10, fill: t.fill, stroke: t.stroke })
+  cleanFitTxt(ctx, right, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.0 })
+}
+
+function drawCleanSummary(ctx, text) {
+  if (!text) return
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.4, (12.2 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  rr(ctx, -w / 2, 198, w, 23.4, 11.7)
+  ctx.fillStyle = 'rgba(38,50,56,0.88)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+  ctx.restore()
+}
+
+function drawCleanCard(ctx, x, y, w, h, { fill = 'rgba(255,255,255,0.96)', stroke = '#D6E0EA', r = 14, lw = 1.3 } = {}) {
+  card(ctx, x, y, w, h, { r, fill, stroke, lw })
+}
+
+function drawCleanPill(ctx, cx, cy, text, { fs = 11.2, h = 24, padX = 11, bg = 'rgba(255,255,255,0.96)', stroke = '#D6E0EA', color = '#37474F', weight = 800 } = {}) {
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${CLEAN_FONT}`
+  const tw = ctx.measureText(text).width
+  ctx.restore()
+  const w = tw + padX * 2
+  rr(ctx, cx - w / 2, cy - h / 2, w, h, h / 2)
+  ctx.fillStyle = bg
+  ctx.fill()
+  ctx.strokeStyle = stroke
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  cleanTxt(ctx, text, cx, cy + 0.4, { fs, weight, color, align: 'center' })
+  return w
+}
+
+/* -------- A 托里拆利：clean -------- */
+const TORR_CLEAN_K = 0.78
+const TORR_CLEAN_TX = -220
+const TORR_CLEAN_TABLE = 186
+const TORR_CLEAN_TY = TORR_CLEAN_TABLE - 22 * TORR_CLEAN_K
+
+function drawTorrCleanBracket(ctx, TX, TY, K, geo) {
+  const sx = TX + geo.bracketX * K
+  const yBot = TY
+  const yTop = Math.max(-91, TY - geo.hPx * K)
+  ctx.save()
+  ctx.strokeStyle = 'rgba(198,40,40,0.42)'
+  ctx.lineWidth = 1.1
+  ctx.setLineDash([4, 3])
+  ctx.beginPath()
+  ctx.moveTo(TX, yTop)
+  ctx.lineTo(sx, yTop)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.strokeStyle = '#C62828'
+  ctx.fillStyle = '#C62828'
+  ctx.lineWidth = 1.7
+  ctx.beginPath()
+  ctx.moveTo(sx, yBot)
+  ctx.lineTo(sx, yTop)
+  ctx.moveTo(sx - 5, yBot)
+  ctx.lineTo(sx + 5, yBot)
+  ctx.moveTo(sx - 5, yTop)
+  ctx.lineTo(sx + 5, yTop)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawTorrCleanH(ctx, TX, TY, K, geo, hMm, tilt = 0) {
+  const sx = TX + geo.bracketX * K
+  const yTop = Math.max(-91, TY - geo.hPx * K)
+  const cy = Math.max(-44, Math.min(132, (yTop + TY) / 2))
+  const tilted = tilt > 0.5
+  const cx = tilted ? -255 : -140
+  const py = tilted ? 66 : cy
+  if (!tilted) {
+    ctx.save()
+    ctx.strokeStyle = 'rgba(198,40,40,0.6)'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(cx + 48, cy)
+    ctx.lineTo(sx, cy)
+    ctx.stroke()
+    ctx.restore()
+  }
+  drawCleanPill(ctx, cx, py, `h = ${formatMmH(hMm)}`, {
+    fs: 11.2, h: 24, bg: 'rgba(255,235,238,0.97)', stroke: '#EF9A9A', color: '#C62828',
+  })
+}
+
+function drawTorrCleanVac(ctx, TX, TY, K, geo, hMm, leak, gasPa) {
+  if (hMm > 990) return
+  const ax = TX + geo.topX * 0.9 * K + 11
+  const ay = TY + (9 + (geo.topY - 9) * 0.9) * K - 2
+  const cx = -150
+  const cy = -72
+  const text = leak ? `管顶：空气 ${(gasPa / 1000).toFixed(0)} kPa` : '管顶：真空'
+  ctx.save()
+  ctx.strokeStyle = leak ? '#8E24AA' : '#2F6FA8'
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.moveTo(cx, cy)
+  ctx.lineTo(ax, ay)
+  ctx.stroke()
+  ctx.restore()
+  drawCleanPill(ctx, cx, cy, text, leak
+    ? { fs: 10.8, h: 24, bg: 'rgba(243,229,245,0.97)', stroke: '#CE93D8', color: '#4A148C' }
+    : { fs: 10.8, h: 24, bg: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' })
+}
+
+function drawTorrClean(ctx, st, step, clock) {
+  drawAtmRoom(ctx, 644, 480, TORR_CLEAN_TABLE)
+  const K = TORR_CLEAN_K
+  const TX = TORR_CLEAN_TX
+  const TY = TORR_CLEAN_TY
+  const hMm = step === 0 || step === 2 ? TORR_H0 : st.h
+  let geo
+  ctx.save()
+  ctx.translate(TX, TY)
+  ctx.scale(K, K)
+  if (step === 0) {
+    geo = drawTorricelli(ctx, { hMm: TORR_H0, tubeMm: 16, tiltDeg: 0, clock, showRuler: true, showArrows: true, showLabels: false, hl: st.hl })
+  } else if (step === 1) {
+    geo = drawTorricelli(ctx, { hMm: st.h, tubeMm: 16, tiltDeg: 0, clock, showRuler: true, showArrows: true, showLabels: false })
+  } else if (step === 2) {
+    geo = drawTorricelli(ctx, { hMm: TORR_H0, tubeMm: st.tubeMm, tiltDeg: st.tilt, clock, showRuler: true, showArrows: true, showLabels: false })
+  } else {
+    geo = drawTorricelli(ctx, { hMm: st.h, tubeMm: st.tubeMm || 16, tiltDeg: st.tilt, leak: st.leak, gasPa: st.gasPa, clock, showRuler: true, showArrows: true, showLabels: false })
+  }
+  ctx.restore()
+
+  drawTorrCleanBracket(ctx, TX, TY, K, geo)
+  drawTorrCleanH(ctx, TX, TY, K, geo, hMm, step === 2 || step === 3 ? (st.tilt || 0) : 0)
+  drawTorrCleanVac(ctx, TX, TY, K, geo, hMm, step === 3 && st.leak, st.gasPa || 0)
+
+  if (step === 0) {
+    drawCleanTop(ctx, '🔬 托里拆利：认器材', '1 标准大气压 = 760 mmHg', 'info')
+    const info = HL_TXT[st.hl]
+    drawCleanCard(ctx, -54, -88, 368, 156)
+    cleanTxt(ctx, '认器材 · 按顺序逐项点亮', -40, -68, { fs: 10.8, weight: 700, color: '#607D8B', align: 'left' })
+    cleanTxt(ctx, info[0], -40, -40, { fs: 16.6, weight: 900, color: C_ORANGE, align: 'left' })
+    cleanFitTxt(ctx, info[1][0], -40, -10, 344, { fs: 12.0, weight: 700, color: '#37474F', align: 'left', minFs: 10.4 })
+    cleanFitTxt(ctx, info[1][1], -40, 12, 344, { fs: 12.0, weight: 700, color: '#37474F', align: 'left', minFs: 10.4 })
+    const names = ['水银槽', '玻璃管', '水银', '刻度尺']
+    const keys = ['trough', 'tube', 'mercury', 'ruler']
+    const curIdx = Math.max(0, keys.indexOf(st.hl))
+    for (let i = 0; i < 4; i += 1) {
+      const cx = -40 + i * 86 + 41
+      const on = i === curIdx
+      rr(ctx, -40 + i * 86, 33, 82, 24, 12)
+      ctx.fillStyle = on ? 'rgba(255,243,224,0.98)' : 'rgba(248,250,252,0.96)'
+      ctx.fill()
+      ctx.strokeStyle = on ? '#FB8C00' : '#CFD8DC'
+      ctx.lineWidth = on ? 1.5 : 1
+      ctx.stroke()
+      cleanTxt(ctx, names[i], cx, 45.4, { fs: 10.8, weight: on ? 900 : 700, color: on ? C_ORANGE : '#78909C' })
+    }
+    drawCleanSummary(ctx, '认器材：水银槽 + 玻璃管 + 水银 + 刻度尺 → 管内水银柱竖直高度 h = 760.2 mm')
+    return
+  }
+
+  if (step === 1) {
+    drawCleanTop(ctx, '② 灌满 → 放开：水银降到 760 mm', st.settled ? '静止：h = 760.2 mm' : `下降中… h = ${st.h.toFixed(0)} mm`, st.done ? 'ok' : 'info')
+    drawCleanCard(ctx, -54, -88, 368, 152, { stroke: '#CFE0EE' })
+    cleanTxt(ctx, '管内水银柱竖直高度 h', -40, -68, { fs: 11.0, weight: 700, color: '#546E7A', align: 'left' })
+    cleanTxt(ctx, st.settled ? '760.2 mm' : `${st.h.toFixed(0)} mm`, -40, -28, { fs: 34, weight: 900, color: st.settled ? C_RED : C_BLUE, align: 'left', font: MONO })
+    cleanTxt(ctx, st.settled ? '静止：ρ汞 g h = p外（大气压托住液柱）' : '重力使水银下落，大气压托住液柱 → 越降越慢', -40, 6, { fs: 11.6, weight: 700, color: '#37474F', align: 'left' })
+    const p = clamp((1000 - st.h) / (1000 - TORR_H0))
+    rr(ctx, -40, 22, 340, 8, 4)
+    ctx.fillStyle = '#E3EAF2'
+    ctx.fill()
+    if (p > 0.001) {
+      rr(ctx, -40, 22, Math.max(4, 340 * p), 8, 4)
+      ctx.fillStyle = 'rgba(21,101,192,0.68)'
+      ctx.fill()
+    }
+    cleanTxt(ctx, '灌满 1000 mm', -40, 47, { fs: 10.4, weight: 700, color: '#78909C', align: 'left' })
+    cleanTxt(ctx, '停在 760 mm', 300, 47, { fs: 10.4, weight: 700, color: C_RED, align: 'right' })
+
+    drawCleanCard(ctx, -54, 74, 368, 94, { fill: 'rgba(227,242,253,0.95)', stroke: '#90CAF9' })
+    cleanTxt(ctx, 'p外 = ρ汞 g h', -40, 94, { fs: 14.2, weight: 900, color: C_BLUE, align: 'left' })
+    cleanFitTxt(ctx, '= 13600×9.8×0.760 ≈ 1.013×10⁵ Pa', -40, 118, 344, { fs: 11.6, weight: 800, color: '#37474F', align: 'left', minFs: 10.4 })
+    cleanFitTxt(ctx, '管顶空出的一段没有空气 → 真空', -40, 143, 344, { fs: 11.4, weight: 800, color: C_PURPLE, align: 'left', minFs: 10.4 })
+    drawCleanSummary(ctx, '放开后水银下降，停在 760 mm：p外 = ρ汞 g h ≈ 1.013×10⁵ Pa，管顶为真空')
+    return
+  }
+
+  if (step === 2) {
+    const L = st.tilt > 0.5 ? TORR_H0 / Math.cos((st.tilt * Math.PI) / 180) : TORR_H0
+    drawCleanTop(ctx, '③ 换管径 / 倾斜：h 会变吗？', '竖直高度 h 恒为 760.2 mm', 'info')
+    drawCleanCard(ctx, -54, -88, 368, 112, { stroke: '#CFE0EE' })
+    cleanTxt(ctx, '当前条件', -40, -70, { fs: 10.8, weight: 700, color: '#607D8B', align: 'left' })
+    cleanTxt(ctx, st.tilt > 0.5 ? `Ø${st.tubeMm} mm · 倾斜 θ = ${st.tilt.toFixed(0)}°` : `玻璃管 Ø${st.tubeMm} mm（管长 1000 mm）`, -40, -46, { fs: 16.4, weight: 900, color: '#263238', align: 'left' })
+    cleanTxt(ctx, '竖直高度 h', -40, -12, { fs: 10.8, weight: 700, color: '#546E7A', align: 'left' })
+    cleanTxt(ctx, '760.2 mm', -40, 10, { fs: 15.4, weight: 900, color: C_BLUE, align: 'left', font: MONO })
+    cleanTxt(ctx, '斜长 L', 146, -12, { fs: 10.8, weight: 700, color: '#546E7A', align: 'left' })
+    cleanTxt(ctx, formatMmH(L), 146, 10, { fs: 15.4, weight: 900, color: C_ORANGE, align: 'left', font: MONO })
+
+    drawCleanCard(ctx, -54, 32, 368, 136)
+    cleanTxt(ctx, '对比：换管径，h 都不变', -40, 52, { fs: 12.2, weight: 800, color: '#263238', align: 'left' })
+    const tubes = [8, 16, 24]
+    for (let i = 0; i < 3; i += 1) {
+      const on = tubes[i] === st.tubeMm
+      const yy = 66 + i * 26
+      rr(ctx, -42, yy, 344, 23, 8)
+      ctx.fillStyle = on ? 'rgba(255,243,224,0.96)' : 'rgba(248,250,252,0.92)'
+      ctx.fill()
+      ctx.strokeStyle = on ? '#FB8C00' : '#E3EAF2'
+      ctx.lineWidth = on ? 1.3 : 0.9
+      ctx.stroke()
+      cleanTxt(ctx, `Ø${tubes[i]} mm`, -30, yy + 11.7, { fs: 11.6, weight: 800, color: on ? C_ORANGE : '#546E7A', align: 'left' })
+      cleanTxt(ctx, 'h = 760.2 mm', 288, yy + 11.7, { fs: 11.6, weight: 800, color: on ? C_BLUE : '#455A64', align: 'right', font: MONO })
+    }
+    cleanFitTxt(ctx, st.tilt > 0.5
+      ? `倾斜 ${st.tilt.toFixed(0)}°：L = h/cosθ ≈ ${formatMmH(L)}（变长的是 L）`
+      : '接着倾斜到 30°：变长的是斜长 L，不是 h',
+    -40, 150, 344, { fs: 11.0, weight: 800, color: C_ORANGE, align: 'left', minFs: 10.2 })
+    if (st.tilt > 0.5) {
+      const ax = TX + (geo.topX * 0.45) * K
+      const ay = TY + (9 + (geo.topY - 9) * 0.45) * K
+      ctx.save()
+      ctx.strokeStyle = '#EF6C00'
+      ctx.lineWidth = 1.2
+      ctx.beginPath()
+      ctx.moveTo(-255, 28)
+      ctx.lineTo(ax, ay)
+      ctx.stroke()
+      ctx.restore()
+      drawCleanPill(ctx, -255, 28, `斜长 L ≈ ${formatMmH(L)}`, {
+        fs: 10.8, h: 24, bg: 'rgba(255,243,224,0.97)', stroke: '#FFB74D', color: '#BF360C',
+      })
+    }
+    drawCleanSummary(ctx, 'h 只由 p外、ρ汞、g 决定：换管径 Ø8/16/24 mm 或倾斜，竖直高度 h 都是 760.2 mm')
+    return
+  }
+
+  const info = T3_TXT[st.idx]
+  drawCleanTop(ctx, '④ 易错辨析：斜长、粗管、混空气', `易错点 ${st.idx + 1}/3`, 'warn')
+  drawCleanCard(ctx, -54, -88, 368, 180, { fill: 'rgba(255,245,245,0.97)', stroke: '#EF9A9A' })
+  cleanTxt(ctx, `易错辨析 · 第 ${st.idx + 1}/3 点`, -40, -68, { fs: 10.8, weight: 700, color: '#8A5A00', align: 'left' })
+  cleanFitTxt(ctx, info.t, -40, -38, 344, { fs: 14.2, weight: 900, color: C_RED, align: 'left', minFs: 12.2 })
+  for (let i = 0; i < info.l.length; i += 1) {
+    cleanFitTxt(ctx, info.l[i], -40, -6 + i * 26, 344, { fs: 12.0, weight: 700, color: '#37474F', align: 'left', minFs: 10.4 })
+  }
+  drawCleanCard(ctx, -54, 100, 368, 68, { fill: 'rgba(243,229,245,0.95)', stroke: '#CE93D8' })
+  cleanTxt(ctx, '关键：p外 = p气 + ρgh（真空时 p气 = 0）', 130, 119, { fs: 12.6, weight: 900, color: '#4A148C', align: 'center' })
+  const subKey = st.idx === 0
+    ? '读数只量竖直高度 h，不量斜长 L'
+    : st.idx === 1 ? 'h = p外/(ρ汞 g)：与玻璃管粗细无关' : '混入空气 → 测得大气压偏小（h 变小）'
+  cleanFitTxt(ctx, subKey, 130, 144, 340, { fs: 11.2, weight: 800, color: '#37474F', align: 'center', minFs: 10.4 })
+  drawCleanSummary(ctx, st.idx === 0
+    ? '斜长≠竖直高度：倾斜 25° 时 L≈839 mm，但竖直高度 h 仍为 760.2 mm'
+    : st.idx === 1 ? '换粗管：Ø8/16/24 mm 的 h 都是 760.2 mm，与管径粗细无关' : '混入空气：p外 = p气 + ρgh → h 降到 610.2 mm，测得值偏小')
+}
+
+/* -------- B 海拔与气压：clean -------- */
+const ALT_CLEAN_K = 0.79
+const ALT_CLEAN_TX = 14
+const ALT_CLEAN_TY = 43
+
+function drawAltCleanBackdrop(ctx) {
+  drawAltSky(ctx)
+  const gy = ALT_CLEAN_TY + 168 * ALT_CLEAN_K
+  ctx.fillStyle = '#8FAE7C'
+  ctx.fillRect(-322, gy, 644, 12 * ALT_CLEAN_K)
+  ctx.fillStyle = 'rgba(60,90,60,0.25)'
+  ctx.fillRect(-322, gy + 9 * ALT_CLEAN_K, 644, 3 * ALT_CLEAN_K)
+}
+
+function drawAltCleanScaleBadge(ctx) {
+  rr(ctx, -28, -96, 46, 27, 7)
+  ctx.fillStyle = 'rgba(255,255,255,0.95)'
+  ctx.fill()
+  ctx.strokeStyle = '#CBD8E2'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, '海拔/m', -5, -86.6, { fs: 8.4, weight: 700, color: '#607D8B' })
+  cleanTxt(ctx, '9000', -5, -76.2, { fs: 10.2, weight: 900, color: '#263238', font: MONO })
+}
+
+function drawAltCleanGaugeTags(ctx, info) {
+  const gx = ALT_CLEAN_TX + 262 * ALT_CLEAN_K
+  // 用 clean 标题盖住缩放后发虚且相互挤压的挂板内置小字
+  rr(ctx, 198, -89, 66, 22, 6)
+  ctx.fillStyle = 'rgba(255,255,255,0.98)'
+  ctx.fill()
+  ctx.strokeStyle = '#CBD8E2'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  cleanTxt(ctx, '水银气压计', 231, -78, { fs: 10.4, weight: 800, color: '#37474F' })
+  // 盖掉内置极小 “真空” 标注（真空区本就应该留白）
+  rr(ctx, 210, -68, 22, 13, 2)
+  ctx.fillStyle = 'rgba(255,255,255,0.98)'
+  ctx.fill()
+  ctx.save()
+  ctx.strokeStyle = 'rgba(21,101,192,0.55)'
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.moveTo(150, 118)
+  ctx.lineTo(gx - 4, 118)
+  ctx.moveTo(150, 146)
+  ctx.lineTo(gx - 4, 146)
+  ctx.stroke()
+  ctx.restore()
+  drawCleanPill(ctx, 88, 118, `水银气压计 ${formatKpa(info.pressurePa)}`, {
+    fs: 11.0, h: 24, bg: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1',
+  })
+  drawCleanPill(ctx, 88, 146, `水银柱 ${formatHgMm(info.hgMm)}`, {
+    fs: 11.0, h: 24, bg: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00',
+  })
+}
+
+function drawAltCleanReadCard(ctx, info, kicker) {
+  drawCleanCard(ctx, -314, -88, 266, 152, { stroke: '#CFE0EE' })
+  cleanTxt(ctx, kicker, -298, -68, { fs: 11.0, weight: 700, color: '#546E7A', align: 'left' })
+  cleanTxt(ctx, formatAlt(info.altM), -298, -30, { fs: 31, weight: 900, color: C_TEAL, align: 'left', font: MONO })
+  ctx.save()
+  ctx.strokeStyle = '#E3EAF2'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(-298, -4)
+  ctx.lineTo(-64, -4)
+  ctx.stroke()
+  ctx.restore()
+  cleanTxt(ctx, '大气压', -298, 16, { fs: 11.2, weight: 700, color: '#546E7A', align: 'left' })
+  cleanTxt(ctx, formatKpa(info.pressurePa), -64, 16, { fs: 16.4, weight: 900, color: C_BLUE, align: 'right' })
+  cleanTxt(ctx, '水银柱', -298, 42, { fs: 11.2, weight: 700, color: '#546E7A', align: 'left' })
+  cleanTxt(ctx, formatHgMm(info.hgMm), -64, 42, { fs: 16.4, weight: 900, color: C_ORANGE, align: 'right' })
+}
+
+function drawAltCleanChart(ctx) {
+  drawCleanCard(ctx, -314, -88, 300, 266)
+  drawCleanCard(ctx, -4, -88, 318, 266)
+  cleanTxt(ctx, 'ISA 标准大气：p 随海拔升高而降低', -300, -71, { fs: 11.4, weight: 800, color: '#263238', align: 'left' })
+  const x0 = -292
+  const x1 = -34
+  const y0 = -44
+  const y1 = 134
+  const px = (m) => x0 + (Math.min(9000, Math.max(0, m)) / 9000) * (x1 - x0)
+  const py = (kpa) => y1 - (Math.min(110, Math.max(0, kpa)) / 110) * (y1 - y0)
+  ctx.save()
+  // 网格
+  ctx.strokeStyle = 'rgba(144,164,174,0.45)'
+  ctx.lineWidth = 1
+  ctx.setLineDash([3, 3])
+  for (const k of [0, 25, 50, 75, 100]) {
+    const yy = py(k)
+    ctx.beginPath()
+    ctx.moveTo(x0, yy)
+    ctx.lineTo(x1, yy)
+    ctx.stroke()
+    cleanTxt(ctx, `${k}`, x0 - 7, yy, { fs: 10.2, weight: 700, color: '#78909C', align: 'right' })
+  }
+  for (const m of [3000, 6000]) {
+    const xx = px(m)
+    ctx.beginPath()
+    ctx.moveTo(xx, y0)
+    ctx.lineTo(xx, y1)
+    ctx.stroke()
+  }
+  ctx.setLineDash([])
+  // 坐标轴
+  ctx.strokeStyle = '#78909C'
+  ctx.lineWidth = 1.3
+  ctx.beginPath()
+  ctx.moveTo(x0, y0 - 2)
+  ctx.lineTo(x0, y1)
+  ctx.lineTo(x1 + 2, y1)
+  ctx.stroke()
+  // 曲线与填充
+  ctx.beginPath()
+  for (let m = 0; m <= 9000; m += 120) {
+    const xx = px(m)
+    const yy = py(altitudePressurePa(m) / 1000)
+    if (m === 0) ctx.moveTo(xx, yy)
+    else ctx.lineTo(xx, yy)
+  }
+  ctx.strokeStyle = C_BLUE
+  ctx.lineWidth = 2.4
+  ctx.stroke()
+  ctx.lineTo(x1, y1)
+  ctx.lineTo(x0, y1)
+  ctx.closePath()
+  ctx.fillStyle = 'rgba(21,101,192,0.10)'
+  ctx.fill()
+  ctx.restore()
+  cleanTxt(ctx, 'kPa', x0 - 7, y0 - 11, { fs: 10.2, weight: 700, color: '#78909C', align: 'right' })
+  for (const m of [0, 3000, 6000, 9000]) {
+    cleanTxt(ctx, `${m}`, px(m), y1 + 15, { fs: 10.2, weight: 700, color: '#607D8B', align: 'center' })
+  }
+  cleanTxt(ctx, '海拔/m', (x0 + x1) / 2, y1 + 35, { fs: 10.4, weight: 700, color: '#607D8B', align: 'center' })
+
+  // 右侧读数表
+  cleanTxt(ctx, '五个海拔的读数', 12, -71, { fs: 12.0, weight: 800, color: '#263238', align: 'left' })
+  cleanTxt(ctx, '按海拔由低到高', 298, -71, { fs: 10.2, weight: 700, color: '#78909C', align: 'right' })
+  cleanTxt(ctx, '海拔', 24, -46, { fs: 10.6, weight: 700, color: '#607D8B', align: 'left' })
+  cleanTxt(ctx, '气压', 152, -46, { fs: 10.6, weight: 700, color: '#607D8B', align: 'center' })
+  cleanTxt(ctx, '水银柱', 258, -46, { fs: 10.6, weight: 700, color: '#607D8B', align: 'center' })
+  return [
+    [0, '101.3 kPa', '760 mmHg'],
+    [3000, '70.1 kPa', '526 mmHg'],
+    [6000, '47.2 kPa', '354 mmHg'],
+    [8848, '31.4 kPa', '236 mmHg'],
+    [9000, '30.7 kPa', '231 mmHg'],
+  ]
+}
+
+function drawAltCleanStep3(ctx, idx, info) {
+  drawCleanTop(ctx, '④ 应用与易错：海拔越高 → 气压越低', `易错点 ${idx + 1}/3`, 'warn')
+  const tabs = ['① 规律方向', '② 12 m 口诀', '③ 生活应用']
+  for (let i = 0; i < 3; i += 1) {
+    const on = i === idx
+    const x = -314 + i * 212
+    drawCleanCard(ctx, x, -88, 204, 42, {
+      r: 11, fill: on ? 'rgba(255,243,224,0.98)' : 'rgba(255,255,255,0.92)', stroke: on ? '#FB8C00' : '#D6E0EA', lw: on ? 1.6 : 1.1,
+    })
+    cleanTxt(ctx, tabs[i], x + 102, -66.4, { fs: 12.0, weight: on ? 900 : 700, color: on ? C_ORANGE : '#78909C' })
+  }
+  drawCleanCard(ctx, -314, -34, 628, 206)
+  cleanTxt(ctx, `易错辨析 · 第 ${idx + 1}/3 点`, -298, -14, { fs: 10.8, weight: 700, color: '#8A5A00', align: 'left' })
+  cleanFitTxt(ctx, info.t, -298, 13, 326, { fs: 13.4, weight: 900, color: C_RED, align: 'left', minFs: 11.2 })
+  ctx.save()
+  ctx.strokeStyle = '#E3EAF2'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(34, -22)
+  ctx.lineTo(34, 156)
+  ctx.stroke()
+  ctx.restore()
+  for (let i = 0; i < info.l.length; i += 1) {
+    cleanFitTxt(ctx, info.l[i], -298, 52 + i * 28, 320, { fs: 12.0, weight: 700, color: '#37474F', align: 'left', minFs: 10.4 })
+  }
+  // 右侧示意区
+  drawCleanCard(ctx, 46, -12, 252, 166, { r: 12, fill: 'rgba(248,250,252,0.96)', stroke: '#DDE5ED' })
+  if (idx === 0) {
+    drawCleanCard(ctx, 62, 0, 220, 42, { r: 10, fill: 'rgba(255,243,224,0.96)', stroke: '#FFB74D' })
+    cleanTxt(ctx, '8848 m · 珠峰', 72, 12, { fs: 10.6, weight: 700, color: '#8A5A00', align: 'left' })
+    cleanTxt(ctx, '31.4 kPa', 272, 30, { fs: 16.0, weight: 900, color: C_ORANGE, align: 'right' })
+    ctx.save()
+    ctx.strokeStyle = C_BLUE
+    ctx.fillStyle = C_BLUE
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(86, 100)
+    ctx.lineTo(86, 52)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(86, 47)
+    ctx.lineTo(80, 57)
+    ctx.lineTo(92, 57)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+    cleanTxt(ctx, '海拔 ↑', 100, 64, { fs: 11.0, weight: 800, color: C_BLUE, align: 'left' })
+    cleanTxt(ctx, '气压 ↓', 100, 84, { fs: 11.0, weight: 800, color: C_RED, align: 'left' })
+    drawCleanCard(ctx, 62, 108, 220, 42, { r: 10, fill: 'rgba(227,242,253,0.96)', stroke: '#90CAF9' })
+    cleanTxt(ctx, '0 m · 海平面', 72, 120, { fs: 10.6, weight: 700, color: '#0D47A1', align: 'left' })
+    cleanTxt(ctx, '101.3 kPa', 272, 138, { fs: 16.0, weight: 900, color: C_BLUE, align: 'right' })
+  } else if (idx === 1) {
+    cleanTxt(ctx, '珠峰 8848 m 的气压', 172, 6, { fs: 11.0, weight: 800, color: '#37474F', align: 'center' })
+    drawCleanCard(ctx, 60, 22, 224, 54, { r: 10, fill: 'rgba(232,245,233,0.96)', stroke: '#81C784' })
+    cleanTxt(ctx, '实际（ISA 标准大气）', 72, 38, { fs: 10.4, weight: 700, color: '#1B5E20', align: 'left' })
+    cleanTxt(ctx, '236 mmHg', 272, 60, { fs: 16.4, weight: 900, color: C_GREEN, align: 'right' })
+    drawCleanCard(ctx, 60, 86, 224, 54, { r: 10, fill: 'rgba(255,235,238,0.96)', stroke: '#EF9A9A' })
+    cleanTxt(ctx, '按“12 m/mmHg”线性算', 72, 102, { fs: 10.4, weight: 700, color: '#B71C1C', align: 'left' })
+    cleanTxt(ctx, '22 mmHg', 272, 124, { fs: 16.4, weight: 900, color: C_RED, align: 'right' })
+    cleanTxt(ctx, '✗ 错算约 10 倍', 172, 148, { fs: 10.2, weight: 800, color: C_RED, align: 'center' })
+  } else {
+    cleanTxt(ctx, '大气压的应用', 172, 6, { fs: 11.0, weight: 800, color: '#37474F', align: 'center' })
+    const apps = [
+      ['🍲 高压锅', '气压高 → 沸点高'], ['🥤 吸管', '大气压压入'],
+      ['🫙 拔火罐', '罐内气压低'], ['🖋 钢笔吸墨', '挤出空气再吸墨'],
+    ]
+    for (let i = 0; i < 4; i += 1) {
+      const col = i % 2
+      const row = Math.floor(i / 2)
+      const x = 58 + col * 116
+      const y = 22 + row * 64
+      drawCleanCard(ctx, x, y, 110, 54, { r: 10, fill: 'rgba(255,255,255,0.98)', stroke: '#CFD8DC' })
+      cleanTxt(ctx, apps[i][0], x + 55, y + 18, { fs: 11.6, weight: 800, color: '#263238', align: 'center' })
+      cleanFitTxt(ctx, apps[i][1], x + 55, y + 38, 100, { fs: 10.2, weight: 700, color: '#546E7A', align: 'center', minFs: 9.9 })
+    }
+  }
+}
+
+function drawAltClean(ctx, st, step, clock) {
+  drawAltCleanBackdrop(ctx)
+  const info = altitudeInfo(st.altM)
+  if (step === 0 || step === 1) {
+    ctx.save()
+    ctx.translate(ALT_CLEAN_TX, ALT_CLEAN_TY)
+    ctx.scale(ALT_CLEAN_K, ALT_CLEAN_K)
+    drawAltitudeScene(ctx, { altM: st.altM, clock, showGauge: true, showScale: true })
+    ctx.restore()
+    drawAltCleanScaleBadge(ctx)
+    drawAltCleanGaugeTags(ctx, info)
+    if (step === 0) {
+      drawCleanTop(ctx, '⛰ 同一只气压计，读数会变吗？', '当前：海平面 0 m', 'info')
+      drawAltCleanReadCard(ctx, info, '情境 · 海平面')
+      drawCleanCard(ctx, -314, 74, 266, 94, { fill: 'rgba(255,248,231,0.96)', stroke: '#E6C37A' })
+      cleanFitTxt(ctx, '🤔 带到珠峰，读数怎么变？', -298, 94, 238, { fs: 12.5, weight: 900, color: C_ORANGE, align: 'left', minFs: 11.0 })
+      cleanTxt(ctx, '同一只气压计，只改海拔', -298, 120, { fs: 11.4, weight: 700, color: '#455A64', align: 'left' })
+      cleanTxt(ctx, '0 → 8848 m，猜变大还是变小？', -298, 144, { fs: 11.4, weight: 800, color: '#263238', align: 'left' })
+      drawCleanSummary(ctx, '情境：同一只气压计从海平面带到珠峰，只改海拔，读数会变大还是变小？')
+    } else {
+      drawCleanTop(ctx, '⛰ 逐档升高海拔：观察读数', `第 ${st.idx + 1}/5 档`, st.done ? 'ok' : 'info')
+      drawAltCleanReadCard(ctx, info, `逐档升高 · 第 ${st.idx + 1} / 5 档`)
+      drawCleanCard(ctx, -314, 74, 266, 94, st.done
+        ? { fill: 'rgba(232,245,233,0.96)', stroke: '#81C784' }
+        : { fill: 'rgba(227,242,253,0.95)', stroke: '#90CAF9' })
+      cleanFitTxt(ctx, st.done ? '结果：海拔越高，气压越低' : '观察：水银柱怎样变化？', -298, 94, 238, { fs: 12.5, weight: 900, color: st.done ? '#1B5E20' : '#0D47A1', align: 'left', minFs: 11.0 })
+      cleanTxt(ctx, '空气柱越短、越稀薄 → 气压越低', -298, 120, { fs: 11.0, weight: 700, color: '#455A64', align: 'left' })
+      cleanTxt(ctx, '0 → 9000 m：101.3 → 30.7 kPa', -298, 144, { fs: 11.4, weight: 800, color: C_BLUE, align: 'left', font: MONO })
+      drawCleanSummary(ctx, '逐档升高：0→9000 m，气压 101.3→30.7 kPa（水银柱 760→231 mmHg）')
+    }
+    return
+  }
+  if (step === 2) {
+    drawCleanTop(ctx, '📉 读数据：海拔越高，气压越低', '5 个海拔 · ISA 标准大气', 'info')
+    const rows = drawAltCleanChart(ctx)
+    const n = st.shown
+    for (let i = 0; i < rows.length; i += 1) {
+      if (i >= n) continue
+      const yy = -16 + i * 40
+      rr(ctx, 8, yy - 16, 296, 32, 8)
+      ctx.fillStyle = i === n - 1 ? 'rgba(227,242,253,0.94)' : (i % 2 ? 'rgba(248,250,252,0.94)' : 'rgba(255,255,255,0.96)')
+      ctx.fill()
+      ctx.strokeStyle = i === n - 1 ? '#90CAF9' : '#EEF2F6'
+      ctx.lineWidth = 1
+      ctx.stroke()
+      cleanTxt(ctx, `${rows[i][0]} m`, 22, yy, { fs: 12.6, weight: 800, color: C_TEAL, align: 'left', font: MONO })
+      cleanTxt(ctx, rows[i][1], 152, yy, { fs: 12.6, weight: 900, color: C_BLUE, align: 'center', font: MONO })
+      cleanTxt(ctx, rows[i][2], 258, yy, { fs: 12.2, weight: 800, color: C_ORANGE, align: 'center', font: MONO })
+    }
+    // 曲线上的读数点
+    const x0 = -292
+    const x1 = -34
+    const y0 = -44
+    const y1 = 134
+    for (let i = 0; i < rows.length; i += 1) {
+      if (i >= n) continue
+      const xx = x0 + (rows[i][0] / 9000) * (x1 - x0)
+      const kpa = parseFloat(rows[i][1])
+      const yy = y1 - (Math.min(110, kpa) / 110) * (y1 - y0)
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(xx, yy, 4.2, 0, Math.PI * 2)
+      ctx.fillStyle = C_ORANGE
+      ctx.fill()
+      ctx.strokeStyle = '#FFFFFF'
+      ctx.lineWidth = 1.6
+      ctx.stroke()
+      ctx.restore()
+    }
+    drawCleanSummary(ctx, '读数规律：0→9000 m 气压 101.3→30.7 kPa；低处降得快，高处降得慢（非线性）')
+    return
+  }
+  drawAltCleanStep3(ctx, st.idx, ALT3_TXT[st.idx])
+  drawCleanSummary(ctx, st.idx === 0
+    ? '规律：海拔越高，大气压越低（空气柱变短、变稀薄）'
+    : st.idx === 1 ? '注意：“每 12 m 降 1 mmHg”只适合近地面；8848 m 实际 236 mmHg'
+      : '应用：高原用高压锅；吸管、拔火罐、钢笔吸墨都靠大气压')
+}
+
+/* -------- C 马德堡半球：clean -------- */
+const MAG_CLEAN_TABLE = 162
+const MAG1_CX = -150
+const MAG1_CY = 55
+const MAG1_K = 1.12
+const MAG_R20 = 20 * MAG_PPC
+const MAG_HOOK = { x: MAG_R20 * 0.64, y: -MAG_R20 * 0.68 }
+
+function drawMagPumpBlock(ctx, K, cy) {
+  const px = MAG_HOOK.x + 46
+  const py = MAG_HOOK.y + 54
+  const top = py + 29
+  const bottom = (MAG_CLEAN_TABLE - cy) / K
+  ctx.save()
+  const g = ctx.createLinearGradient(px - 25, 0, px + 25, 0)
+  g.addColorStop(0, '#C99A61')
+  g.addColorStop(0.5, '#E3BE89')
+  g.addColorStop(1, '#B8874E')
+  rr(ctx, px - 25, top, 50, bottom - top, 4)
+  ctx.fillStyle = g
+  ctx.fill()
+  ctx.strokeStyle = '#9A6E38'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  rr(ctx, px - 28, top - 1, 56, 6, 2)
+  ctx.fillStyle = '#EBCB9B'
+  ctx.fill()
+  ctx.strokeStyle = '#9A6E38'
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawMagClean(ctx, st, step, clock) {
+  if (step === 0) {
+    ctx.save()
+    ctx.translate(0, -4)
+    ctx.scale(1.08, 1.08)
+    drawMagHistory(ctx, { clock, pull: st.pull, showAll: true })
+    ctx.restore()
+    drawCleanTop(ctx, '🐴 1654 年：16 匹马才拉开', '马德堡半球 · Ø35.5 cm', 'info')
+    drawCleanPill(ctx, 0, -76.5, '两只直径 35.5 cm 铜半球合拢抽成真空 · 每边 8 匹共 16 匹', {
+      fs: 11.0, h: 24, bg: 'rgba(255,248,231,0.96)', stroke: '#E6C37A', color: '#8A5A00',
+    })
+    drawCleanSummary(ctx, '1654 年马德堡实验：直径 35.5 cm 铜半球抽成真空，每边 8 匹共 16 匹马才拉开')
+    return
+  }
+  drawAtmRoom(ctx, 644, 480, MAG_CLEAN_TABLE)
+  if (step === 1) {
+    const cur = st.curKpa
+    const K = MAG1_K
+    const cx = MAG1_CX
+    const cy = MAG1_CY
+    ctx.save()
+    ctx.translate(cx, cy)
+    ctx.scale(K, K)
+    drawMagdeburg(ctx, {
+      rCm: 20, clock, pressureArrows: true, cutaway: true,
+      showAir: cur > 0.6, airFrac: cur / 101.325, vacuum: cur <= 0.6,
+    })
+    drawMagPumpBlock(ctx, K, cy)
+    drawMagPump(ctx, MAG_HOOK.x, MAG_HOOK.y, { pump: st.pump, clock })
+    ctx.restore()
+    drawCleanTop(ctx, '② 抽成真空：球内 101.3 → 0 kPa', st.done ? '已抽成真空 · p内 = 0 kPa' : `抽气中… p内 = ${cur.toFixed(1)} kPa`, st.done ? 'ok' : 'info')
+    drawCleanPill(ctx, cx - 4, -77, '外部大气压 101.3 kPa（不变）', {
+      fs: 11.0, h: 24, bg: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1',
+    })
+    drawCleanCard(ctx, -16, -88, 330, 154, { stroke: '#D9C2E2' })
+    cleanTxt(ctx, '球内气压 p内（紫色点 = 空气分子）', -2, -68, { fs: 11.0, weight: 700, color: '#6A1B9A', align: 'left' })
+    cleanTxt(ctx, `${cur.toFixed(1)} kPa`, -2, -25, { fs: 33, weight: 900, color: C_PURPLE, align: 'left', font: MONO })
+    cleanTxt(ctx, '球外大气压 p外 = 101.3 kPa（不变）', -2, 8, { fs: 11.2, weight: 700, color: '#37474F', align: 'left' })
+    rr(ctx, -2, 24, 298, 8, 4)
+    ctx.fillStyle = '#ECEFF1'
+    ctx.fill()
+    const ratio = clamp(cur / 101.325)
+    if (ratio > 0.002) {
+      rr(ctx, -2, 24, Math.max(3, 298 * ratio), 8, 4)
+      ctx.fillStyle = 'rgba(106,27,154,0.72)'
+      ctx.fill()
+    }
+    cleanTxt(ctx, '初始 101.3 kPa', -2, 47, { fs: 10.4, weight: 700, color: '#78909C', align: 'left' })
+    cleanTxt(ctx, '真空 0 kPa', 296, 47, { fs: 10.4, weight: 700, color: C_PURPLE, align: 'right' })
+
+    drawCleanCard(ctx, -16, 76, 330, 92, { fill: 'rgba(243,229,245,0.95)', stroke: '#CE93D8' })
+    cleanTxt(ctx, '压强差 Δp = p外 − p内', -2, 96, { fs: 12.2, weight: 800, color: '#4A148C', align: 'left' })
+    cleanTxt(ctx, `= ${(101.325 - cur).toFixed(1)} kPa`, -2, 119, { fs: 19, weight: 900, color: C_BLUE, align: 'left', font: MONO })
+    cleanFitTxt(ctx, '紫色小点 = 球内空气，越抽越少；外部箭头把半球压紧', -2, 144, 300, { fs: 10.6, weight: 700, color: '#455A64', align: 'left', minFs: 10.0 })
+    drawCleanSummary(ctx, cur <= 0.6 ? '抽成真空：球内 101.3 → 0 kPa，外部大气压从四面八方把两半球压紧' : '抽气中：球内空气分子逐渐减少，外部大气压始终把两半球压紧')
+    return
+  }
+
+  const K = step === 2 ? 1.2 : 1.1
+  const cx = step === 2 ? -162 : -175
+  const cy = step === 2 ? 48 : 57.5
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.scale(K, K)
+  drawMagdeburg(ctx, { rCm: 20, clock, pressureArrows: true, cutaway: true, vacuum: true })
+  ctx.restore()
+
+  if (step === 2) {
+    drawCleanTop(ctx, '③ 算一算：拉开需要多大拉力？', `R = 20 cm · 真空 · ${st.rows}/4 步`, st.done ? 'ok' : 'info')
+    drawCleanCard(ctx, -28, -88, 342, 256)
+    cleanTxt(ctx, 'F = Δp·S = (p外 − p内)·πR²', 143, -66, { fs: 14.0, weight: 900, color: '#263238', align: 'center' })
+    cleanTxt(ctx, 'R = 0.20 m · 真空 p内 = 0 · S = πR²', 143, -46, { fs: 10.6, weight: 700, color: '#607D8B', align: 'center' })
+    const rows = [
+      ['① 受力面积 S = πR²', 'S ≈ 0.1257 m² = 1256.64 cm²'],
+      ['② 压强差 Δp = p外 − p内', 'Δp = 101325 Pa − 0 = 101325 Pa'],
+      ['③ 拉力 F = Δp · S', 'F ≈ 101325 × 0.1257 ≈ 12733 N ≈ 12.7 kN'],
+      ['④ 相当于多重？', '≈ 1.27 t 物体的重力（g = 10 N/kg）'],
+    ]
+    for (let i = 0; i < rows.length; i += 1) {
+      if (i >= st.rows) continue
+      const yy = -20 + i * 42
+      cleanTxt(ctx, rows[i][0], -10, yy, { fs: 11.2, weight: 800, color: i === 3 ? C_ORANGE : '#00695C', align: 'left' })
+      cleanFitTxt(ctx, rows[i][1], -10, yy + 18, 306, {
+        fs: 10.8, weight: i === 2 || i === 3 ? 900 : 800,
+        color: i === 3 ? C_ORANGE : i === 2 ? C_BLUE : '#37474F', align: 'left', minFs: 10.2,
+        font: i === 3 ? CLEAN_FONT : MONO,
+      })
+    }
+    if (st.rows === 4) {
+      cleanFitTxt(ctx, '理想模型：不计摩擦与自重；吨按 g = 10 N/kg 折算', 143, 148, 310, { fs: 10.2, weight: 700, color: '#8A5A00', align: 'center', minFs: 9.8 })
+    }
+    drawCleanSummary(ctx, 'F = Δp·S = 101325 Pa × 0.1257 m² ≈ 12733 N ≈ 12.7 kN')
+    return
+  }
+
+  const info = MAG3_TXT[st.idx]
+  drawCleanTop(ctx, '④ 易错辨析：是“压”不是“吸”', `易错点 ${st.idx + 1}/3`, 'warn')
+  drawCleanCard(ctx, -50, -88, 364, 256, { fill: 'rgba(255,245,245,0.97)', stroke: '#EF9A9A' })
+  const tabs = ['压不是吸', 'F ∝ R²', '不真空']
+  for (let i = 0; i < 3; i += 1) {
+    const on = i === st.idx
+    const x = -40 + i * 115
+    rr(ctx, x, -76, 110, 26, 13)
+    ctx.fillStyle = on ? 'rgba(255,243,224,0.98)' : 'rgba(255,255,255,0.9)'
+    ctx.fill()
+    ctx.strokeStyle = on ? '#FB8C00' : '#E0E7EE'
+    ctx.lineWidth = on ? 1.5 : 1
+    ctx.stroke()
+    cleanTxt(ctx, tabs[i], x + 55, -62.6, { fs: 11.0, weight: on ? 900 : 700, color: on ? C_ORANGE : '#78909C' })
+  }
+  cleanFitTxt(ctx, info.t, -36, -27, 332, { fs: 14.0, weight: 900, color: C_RED, align: 'left', minFs: 12.0 })
+  for (let i = 0; i < info.l.length; i += 1) {
+    cleanFitTxt(ctx, info.l[i], -36, 10 + i * 23, 332, { fs: 11.8, weight: 700, color: '#37474F', align: 'left', minFs: 10.4 })
+  }
+  drawCleanCard(ctx, -38, 72, 340, 84, { r: 11, fill: 'rgba(227,242,253,0.82)', stroke: '#BBDEFB' })
+  if (st.idx === 0) {
+    cleanTxt(ctx, 'Δp = p外 − p内 ≈ 101.3 kPa', 132, 95, { fs: 13.6, weight: 900, color: C_BLUE, align: 'center' })
+    cleanTxt(ctx, '外部大气压从四面八方压紧半球', 132, 119, { fs: 11.6, weight: 800, color: '#37474F', align: 'center' })
+    cleanTxt(ctx, '内部真空，没有气体从里面“吸”', 132, 140, { fs: 11.0, weight: 700, color: C_PURPLE, align: 'center' })
+  } else if (st.idx === 1) {
+    cleanTxt(ctx, 'R×2 → S×4 → F×4', 132, 95, { fs: 15.0, weight: 900, color: C_ORANGE, align: 'center' })
+    cleanFitTxt(ctx, 'R = 10/20/30 cm → F = 3.2/12.7/28.6 kN', 132, 119, 316, { fs: 11.0, weight: 800, color: C_BLUE, align: 'center', minFs: 10.2 })
+    cleanTxt(ctx, 'F = Δp·πR² ∝ R²', 132, 140, { fs: 11.6, weight: 900, color: '#37474F', align: 'center' })
+  } else {
+    cleanTxt(ctx, 'p内 ↑ → Δp ↓ → F ↓', 132, 95, { fs: 15.0, weight: 900, color: C_PURPLE, align: 'center' })
+    cleanTxt(ctx, 'Δp = p外 − p内 变小', 132, 119, { fs: 11.6, weight: 800, color: C_BLUE, align: 'center' })
+    cleanTxt(ctx, '没抽成真空也能拉开；抽得越空 F 越大', 132, 140, { fs: 10.8, weight: 800, color: '#37474F', align: 'center' })
+  }
+  drawCleanSummary(ctx, st.idx === 0
+    ? '半球不是被“吸”住：是外部大气压从四面八方把它压紧'
+    : st.idx === 1 ? 'F = Δp·πR² ∝ R²：R×2 → 面积×4 → 拉力×4（3.2/12.7/28.6 kN）'
+      : '没抽成真空：Δp = p外 − p内 变小 → F 变小；抽得越空 F 越大')
+}
+
+function drawScene(ctx, st, sub, step, clock, clean = false) {
+  if (clean) {
+    if (sub === 'torricelli') drawTorrClean(ctx, st, step, clock)
+    else if (sub === 'altitude') drawAltClean(ctx, st, step, clock)
+    else drawMagClean(ctx, st, step, clock)
+    return
+  }
   if (sub === 'torricelli') drawTorrT1(ctx, st, step, clock)
   else if (sub === 'altitude') drawAltT1(ctx, st, step, clock)
   else drawMagT1(ctx, st, step, clock)
@@ -626,6 +1416,10 @@ function drawScene(ctx, st, sub, step, clock) {
 /* ================================================================== */
 export default function AtmosphericPressureScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -652,7 +1446,7 @@ export default function AtmosphericPressureScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = (cleanRef.current ? width / CLEAN_VIEW_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -677,15 +1471,16 @@ export default function AtmosphericPressureScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, { ...st, t: s.t }, s.sub, s.step, now / 1000)
+      if (cleanRef.current) ctx.translate(R.W / 2, -CLEAN_TOP)
+      else ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, { ...st, t: s.t }, s.sub, s.step, now / 1000, cleanRef.current)
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
         s.dinged = true
         ding(1)
       }
-      const key = `${s.sub}|${s.step}|${st.done ? 1 : 0}|${st.hl || ''}|${st.idx != null ? st.idx : ''}|${st.settled ? 1 : 0}|${st.rows != null ? st.rows : ''}|${st.shown != null ? st.shown : ''}|${Math.floor(s.t * 8)}`
+      const key = `${s.sub}|${s.step}|${st.done ? 1 : 0}|${st.hl || ''}|${st.idx != null ? st.idx : ''}|${st.settled ? 1 : 0}|${st.rows != null ? st.rows : ''}|${st.shown != null ? st.shown : ''}|${Math.floor(s.t * 60)}`
       if (key !== lastKey.current) {
         lastKey.current = key
         bump()
@@ -808,6 +1603,57 @@ export default function AtmosphericPressureScene() {
     liveItems = [['易错点', `${st.idx + 1}/3`, C_RED], ['本质', '大气压“压”紧', C_RED], ['F = Δp·πR²', 'F ∝ R²', C_ORANGE]]
   }
 
+  let liveItemsClean
+  if (sub === 'torricelli') {
+    if (step === 0) {
+      liveItemsClean = [['① 水银槽', 'Ø200 mm', C_TEAL], ['② 玻璃管', '1000 mm', C_BLUE], ['③ 水银', 'ρ = 13.6 g/cm³', C_ORANGE], ['④ 刻度尺', '0–100 cm', C_PURPLE]]
+    } else if (step === 1) {
+      liveItemsClean = [['竖直高度 h', st.settled ? '760.2 mm' : `${st.h.toFixed(0)} mm`, C_BLUE], ['管顶', '真空', C_PURPLE], ['外界气压', '101.3 kPa', C_RED], ['状态', st.settled ? '静止' : '下降中', C_TEAL]]
+    } else if (step === 2) {
+      const Ls = st.tilt > 0.5 ? TORR_H0 / Math.cos((st.tilt * Math.PI) / 180) : TORR_H0
+      liveItemsClean = [['管径', `Ø${st.tubeMm} mm`, C_TEAL], ['倾角 θ', `${st.tilt.toFixed(0)}°`, C_ORANGE], ['竖直高度 h', '760.2 mm', C_BLUE], ['斜长 L', formatMmH(Ls), C_PURPLE]]
+    } else {
+      liveItemsClean = [['易错点', `${st.idx + 1}/3`, C_RED], ['竖直高度 h', formatMmH(st.h), C_BLUE], ['管内', st.leak ? '混入空气' : '真空', C_PURPLE], ['气体压强', st.leak ? '20 kPa' : '0 kPa', C_ORANGE]]
+    }
+  } else if (sub === 'altitude') {
+    const info = altitudeInfo(st.altM)
+    if (step === 0) {
+      liveItemsClean = [['海拔', '0 m', C_TEAL], ['大气压', formatKpa(info.pressurePa), C_BLUE], ['水银柱', formatHgMm(info.hgMm), C_ORANGE], ['温度', 'ISA 15 ℃', C_PURPLE]]
+    } else if (step === 1) {
+      liveItemsClean = [['海拔', formatAlt(info.altM), C_TEAL], ['档位', `${st.idx + 1}/5 档`, C_PURPLE], ['大气压', formatKpa(info.pressurePa), C_BLUE], ['水银柱', formatHgMm(info.hgMm), C_ORANGE]]
+    } else if (step === 2) {
+      liveItemsClean = [['读点数', `${st.shown}/5`, C_ORANGE], ['海拔点', '8848 m', C_TEAL], ['大气压', '31.4 kPa', C_BLUE], ['水银柱', '236 mmHg', C_PURPLE]]
+    } else {
+      liveItemsClean = [['规律', '海拔↑ → 气压↓', C_BLUE], ['近地面', '≈12 m/mmHg', C_ORANGE], ['珠峰实际', '236 mmHg', C_PURPLE], ['应用', '高压锅 / 吸管', C_GREEN]]
+    }
+  } else if (step === 0) {
+    liveItemsClean = [['年份', '1654 年', C_TEAL], ['直径', '35.5 cm', C_ORANGE], ['每边', '8 匹', C_PURPLE], ['共', '16 匹马', C_RED]]
+  } else if (step === 1) {
+    const cur = st.curKpa
+    liveItemsClean = [['球内气压', `${cur.toFixed(1)} kPa`, C_PURPLE], ['外界气压', '101.3 kPa', C_RED], ['压强差 Δp', `${(101.325 - cur).toFixed(1)} kPa`, C_BLUE], ['球内空气', `${Math.round((cur / 101.325) * 100)}%`, C_TEAL]]
+  } else if (step === 2) {
+    liveItemsClean = [['面积 S', '0.1257 m²', C_PURPLE], ['压强差 Δp', '101325 Pa', C_BLUE], ['拉力 F', '12.7 kN', C_ORANGE], ['约', '1.27 t', C_GREEN]]
+  } else {
+    liveItemsClean = [['本质', '大气压“压”紧', C_RED], ['关系', 'F ∝ R²', C_ORANGE], ['真空 Δp', '101.3 kPa', C_BLUE], ['易错点', `${st.idx + 1}/3`, C_PURPLE]]
+  }
+
+  const CLEAN_SUB_PILL = {
+    torricelli: 'A 托里拆利',
+    altitude: 'B 海拔气压',
+    magdeburg: 'C 马德堡',
+  }
+  const CLEAN_IDLE = {
+    torricelli: ['▶ 演示：逐项认器材', '▶ 演示：水银降到 760 mm', '▶ 演示：换管径 → 倾斜', '▶ 演示：三个易错点'],
+    altitude: ['▶ 演示：海拔与气压情境', '▶ 演示：海拔逐档升高', '▶ 演示：读数据找规律', '▶ 演示：应用与易错'],
+    magdeburg: ['▶ 演示：1654 年历史', '▶ 演示：抽气 → 真空', '▶ 演示：算一算拉力', '▶ 演示：三个易错点'],
+  }
+  const CLEAN_RUN = {
+    torricelli: ['演示中：点亮器材…', '演示中：下降 → 760 mm…', '演示中：换管径 / 倾斜…', '演示中：易错点…'],
+    altitude: ['演示中：海平面情境…', '演示中：逐档升高…', '演示中：读出五个读数…', '演示中：应用与易错…'],
+    magdeburg: ['演示中：历史场景…', '演示中：抽气 → 真空…', '演示中：计算拉力…', '演示中：易错点…'],
+  }
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[sub][step] : done ? '↺ 再演示一次' : CLEAN_RUN[sub][step]
+
   const title = '大气压强'
   const subName = SUBS.find((x) => x.key === sub).name
   const compactLive = compact ? liveItems.map(([k, v, c]) => [k, v, c]) : liveItems
@@ -838,8 +1684,8 @@ export default function AtmosphericPressureScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow} data-role="sub-rail">
               <div style={styles.subRail}>
                 {SUBS.map((x) => (
@@ -878,52 +1724,74 @@ export default function AtmosphericPressureScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 12.8 } : null) }}>{compact ? '🧪 大气压强' : `🧪 大气压强 · ${subName}`}</div>
-                <div style={styles.panelSub}>{compact ? `${subName} · 第 ${step + 1}/4 步` : `${subName} · 第 ${step + 1}/4 步 · 控制变量法`}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 12.8 } : null), ...(cleanLandscape ? { fontSize: 14 } : null) }}>{cleanLandscape ? '🧪 大气压强' : compact ? '🧪 大气压强' : `🧪 大气压强 · ${subName}`}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>{compact ? `${subName} · 第 ${step + 1}/4 步` : `${subName} · 第 ${step + 1}/4 步 · 控制变量法`}</div>}
               </div>
               <span style={styles.badge}>八年级</span>
             </div>
 
-            <div style={styles.subRow} data-role="subs">
+            <div style={{ ...styles.subRow, ...(cleanLandscape ? styles.subRowClean : null) }} data-role="subs">
               {SUBS.map((x) => (
                 <button
                   key={x.key}
                   type="button"
                   data-sub={x.key}
-                  style={{ ...styles.subBtn, ...(sub === x.key ? styles.subOn : null), ...(compact ? styles.subBtnCompact : null) }}
+                  style={{
+                    ...styles.subBtn, ...(sub === x.key ? styles.subOn : null),
+                    ...(compact ? styles.subBtnCompact : null), ...(cleanLandscape ? styles.subBtnClean : null),
+                  }}
                   onClick={() => chooseSub(x.key)}
                 >
-                  {x.pill}
+                  {cleanLandscape ? CLEAN_SUB_PILL[x.key] : x.pill}
                 </button>
               ))}
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowClean } : styles.stepRow}>
                 {STEPS[sub].map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button
+                    key={item.short}
+                    type="button"
+                    data-step={i}
+                    style={i === step
+                      ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                      : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {compactLive.map(([k, v, color]) => (
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : compactLive).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5, whiteSpace: compact ? 'nowrap' : 'normal' }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.6 : compact ? 10 : 11.5, whiteSpace: cleanLandscape ? 'nowrap' : compact ? 'nowrap' : 'normal' }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryCompact, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -945,17 +1813,19 @@ export default function AtmosphericPressureScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={L.conclusion[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{L.foot}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{L.foot}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -975,9 +1845,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 5, marginBottom: 6, flex: '0 0 auto' },
   subRail: { display: 'flex', gap: 4, flexWrap: 'wrap' },
   side: {
@@ -987,18 +1859,25 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 8 },
+  panelHeadCompact: { marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   subRow: { display: 'flex', gap: 5, marginBottom: 8, flexWrap: 'wrap' },
+  subRowClean: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)', gap: 4, marginBottom: 6 },
   subBtn: { flex: '1 1 30%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 10.4, cursor: 'pointer', whiteSpace: 'nowrap' },
   subBtnCompact: { flex: '1 1 0', minWidth: 0, fontSize: 9.2, padding: '6px 1px' },
+  subBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '6px 0', fontSize: 10.4, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
   subOn: { flex: '1 1 30%', border: '1.5px solid #00897B', background: '#E0F2F1', color: '#00695C', borderRadius: 7, padding: '6px 2px', fontSize: 10.4, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepRowClean: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginBottom: 8 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepBtnClean: { flex: 'none', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, boxSizing: 'border-box' },
+  stepOnClean: { flex: 'none', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, boxSizing: 'border-box' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
@@ -1006,11 +1885,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4, marginBottom: 6 },
   liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardClean4: { gridTemplateColumns: '1fr 1fr', gap: 4, padding: '7px 7px' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryCompact: { padding: '8px 6px', fontSize: 11.5, lineHeight: 1.35, boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
