@@ -16,6 +16,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import NbLeverBalanceLab from './NbLeverBalanceLab'
 import { leverState, scaleState } from './leverModel'
@@ -702,6 +703,439 @@ function drawScene(ctx, step, t, clock, compact) {
   void compact
 }
 
+/* ================================================================== */
+/* 手机横屏 clean：左侧演示区铺满画布（顶部双轻卡 + 底部结论条）          */
+/* ================================================================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_FONT = '"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif'
+/* 杠杆 rig 放大后放在左侧：支点 x=-145，木台 y=186，右侧留给主信息卡 */
+const CLEAN_RIG_K = 0.78
+const CLEAN_RIG_TX = -145
+const CLEAN_RIG_TY = 186 - 196 * CLEAN_RIG_K
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+}
+const CLEAN_TITLES = [
+  '① 调水平·读力臂：杠杆静止在倾斜位置，是平衡吗？',
+  '② 四组钩码数据：F₁l₁ 与 F₂l₂ 相等吗？',
+  '③ 测力计斜拉：倾角 α 变大，示数为什么变大？',
+  '④ 易错辨析：力臂、加挂钩码、多次实验',
+]
+const CLEAN_FOOT = [
+  '调水平：平衡螺母向较高的一端调；钩码竖直下拉时力臂 = 格数×5 cm，F₁l₁ = F₂l₂ = 10 N·cm',
+  '四组都满足 F₁l₁ = F₂l₂（10 · 15 · 7.5 · 20 N·cm）→ 杠杆平衡条件：F₁l₁ = F₂l₂',
+  '斜拉：l₂′ = l₂·cos α 变短 → 示数变大；竖直 2.00 N → 60° 4.00 N，F₂×l₂′ 恒为 30 N·cm',
+  '力臂是垂线段 · 两边各加 1 个钩码乘积大端下沉 · 多次实验避免偶然性，结论才有普遍性',
+]
+const CLEAN_ERR_TOPIC = ['力臂的定义', '各加 1 个钩码', '多次实验目的']
+const CLEAN_ERR_KEY = ['垂线段是力臂', '乘积大端下沉', '避免偶然性']
+
+function cleanTxt2(ctx, s, x, y, { fs = 11.2, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || CLEAN_FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  ctx.fillText(s, x, y)
+  ctx.restore()
+}
+function cleanFitTxt2(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.2
+  const minFs = opts.minFs || 10.4
+  const weight = opts.weight || 800
+  const font = opts.font || CLEAN_FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  cleanTxt2(ctx, s, x, y, { ...opts, fs })
+}
+function cleanWrap(ctx, text, maxW, fs, weight) {
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${CLEAN_FONT}`
+  const out = []
+  for (const para of String(text).split('\n')) {
+    let cur = ''
+    for (const ch of para) {
+      if (cur && ctx.measureText(cur + ch).width > maxW) {
+        out.push(cur)
+        cur = ch
+      } else cur += ch
+    }
+    out.push(cur)
+  }
+  ctx.restore()
+  return out
+}
+function cleanPara(ctx, text, x, y, maxW, { fs = 10.4, color = '#455A64', weight = 700, lh = 15 } = {}) {
+  const lines = cleanWrap(ctx, text, maxW, fs, weight)
+  lines.forEach((ln, i) => cleanTxt2(ctx, ln, x, y + i * lh, { color, fs, weight, align: 'left' }))
+  return y + lines.length * lh
+}
+function cleanBox(ctx, x, y, w, h, { fill = '#F8FAFC', stroke = '#E3EAF2', lw = 1.2, r = 9 } = {}) {
+  card(ctx, x, y, w, h, { r, fill, stroke, lw })
+}
+
+/* 左栏 2×2 小读数卡（与 HTML 右栏同一份 cleanLive） */
+function drawCleanStats(ctx, items) {
+  card(ctx, -314, -86, 226, 52, { r: 10, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  items.forEach(([label, value, color], i) => {
+    const col = i % 2
+    const row = Math.floor(i / 2)
+    const x = -314 + col * 113
+    const y = -86 + row * 26
+    if (col === 1) {
+      ctx.save()
+      ctx.strokeStyle = '#EEF2F6'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(x, y + 4)
+      ctx.lineTo(x, y + 22)
+      ctx.stroke()
+      ctx.restore()
+    }
+    cleanTxt2(ctx, label, x + 9, y + 8.5, { fs: 10.0, weight: 700, color: '#78909C', align: 'left' })
+    cleanFitTxt2(ctx, value, x + 9, y + 19.2, 96, { fs: 11.4, weight: 900, color, align: 'left', minFs: 10.2 })
+  })
+}
+
+function drawCleanTop2(ctx, left, right, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  card(ctx, -314, -123, 354, 28, { r: 10, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  cleanFitTxt2(ctx, left, -302, -109, 330, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.4 })
+  card(ctx, 48, -123, 266, 28, { r: 10, fill: t.fill, stroke: t.stroke })
+  cleanFitTxt2(ctx, right, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.2 })
+}
+
+function drawCleanSummary2(ctx, text) {
+  if (!text) return
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.4, (12.2 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  rr(ctx, -w / 2, 198, w, 23.4, 11.7)
+  ctx.fillStyle = 'rgba(38,50,56,0.88)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt2(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+  ctx.restore()
+}
+
+function cleanLever(ctx, v, o = {}) {
+  ctx.save()
+  ctx.translate(CLEAN_RIG_TX, CLEAN_RIG_TY)
+  ctx.scale(CLEAN_RIG_K, CLEAN_RIG_K)
+  drawLeverScene(ctx, v, o)
+  ctx.restore()
+}
+
+/* 与 HTML 右栏实时读数同一份派生 */
+function cleanLive(step, t) {
+  if (step === 0) {
+    const v = step0View(t)
+    let stateTxt = '水平平衡 ✓'
+    let stateCol = C_GREEN
+    if (t < 0.7) { stateTxt = '倾斜静止'; stateCol = C_ORANGE }
+    else if (t < 2.2) { stateTxt = '调螺母中'; stateCol = C_ORANGE }
+    else if (t < 2.5) { stateTxt = '水平平衡 ✓'; stateCol = C_GREEN }
+    else if (t < 3.1) { stateTxt = '左端下沉'; stateCol = C_ORANGE }
+    else if (t < 3.5) { stateTxt = '挂右侧中'; stateCol = C_BLUE }
+    return [
+      ['杠杆状态', stateTxt, stateCol],
+      ['F₁ / l₁', v.settled ? '1.0N/10cm' : '—', C_RED],
+      ['F₂ / l₂', v.settled ? '2.0N/5cm' : '—', C_BLUE],
+      ['F₁l₁=F₂l₂', v.settled ? '10 = 10' : '—', C_GREEN],
+    ]
+  }
+  if (step === 1) {
+    const v = step1View(t)
+    const allDone = t >= (TRIALS.length - 1) * S1_SD + S1_SETTLE
+    return [
+      ['当前组', `${v.idx + 1}/4 组`, C_BLUE],
+      ['F₁l₁', v.settled ? `${v.lsBoth.M1.toFixed(1)} N·cm` : '—', C_ORANGE],
+      ['F₂l₂', v.settled ? `${v.lsBoth.M2.toFixed(1)} N·cm` : '—', C_TEAL],
+      ['规律', allDone ? 'F₁l₁=F₂l₂' : (v.settled ? '本组相等' : '—'), C_GREEN],
+    ]
+  }
+  if (step === 2) {
+    const v = step2View(t)
+    return [
+      ['倾角 α', v.settled ? `${v.alpha}°` : '—', C_PURPLE],
+      ['力臂 l₂′', v.settled ? `${v.ss.l2Eff.toFixed(1)} cm` : '—', C_TEAL],
+      ['示数 F₂', v.settled ? `${v.ss.F2.toFixed(2)} N` : '—', C_RED],
+      ['F₂×l₂′', v.settled ? `${(v.ss.F2 * v.ss.l2Eff).toFixed(1)} N·cm` : '—', C_GREEN],
+    ]
+  }
+  const v = step3View(t)
+  return [
+    ['当前误区', ['A 力臂定义', 'B 加钩码', 'C 多组实验'][v.idx], C_BLUE],
+    ['判断', '✗ 说法错误', C_RED],
+    ['关键', CLEAN_ERR_KEY[v.idx], C_GREEN],
+    ['易错点', '先算乘积再判断', C_TEAL],
+  ]
+}
+
+function cleanStatus(step, t) {
+  if (step === 0) {
+    if (t < 0.7) return ['杠杆左端下沉 · 静止', 'warn']
+    if (t < 2.2) return ['平衡螺母向右调 →', 'warn']
+    if (t < 2.5) return ['水平平衡 ✓', 'ok']
+    if (t < 3.1) return ['挂左侧 2 个 → 左端下沉 ↓', 'warn']
+    if (t < 3.5) return ['挂右侧 4 个 → 回水平', 'info']
+    return ['水平平衡 ✓ F₁l₁=F₂l₂=10', 'ok']
+  }
+  if (step === 1) {
+    if (t < 0.35) return ['准备：左侧 1 个@4 格', 'info']
+    const v = step1View(t)
+    if (v.settled) return [`水平平衡 ✓ 第 ${v.idx + 1} 组 / 4`, 'ok']
+    if (v.v.badge.includes('右侧')) return ['挂上右侧钩码…', 'info']
+    return ['先挂左侧 → 左端下沉 ↓', 'warn']
+  }
+  if (step === 2) {
+    const v = step2View(t)
+    if (t < 0.35) return ['准备：左侧 4 个@3 格', 'info']
+    const tone = v.settled ? 'ok' : (v.v.badge.includes('下沉') ? 'warn' : 'info')
+    return [v.v.badge, tone]
+  }
+  const v = step3View(t)
+  return [`易错 ${v.card.short} · ${CLEAN_ERR_TOPIC[v.idx]}`, 'warn']
+}
+
+/* ---------------- clean ① 调水平·读力臂 ---------------- */
+function drawCleanStep0(ctx, t) {
+  const { v } = step0View(t)
+  cleanLever(ctx, { ...v, badge: '' })
+  const PX = 28
+  const PY = -86
+  const PW = 286
+  const PH = 276
+  card(ctx, PX, PY, PW, PH, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanTxt2(ctx, '① 调水平 · 读力臂', PX + 12, PY + 16, { fs: 11.8, weight: 800, color: '#263238', align: 'left' })
+
+  if (t < 2.25) {
+    cleanBox(ctx, PX + 12, PY + 30, PW - 24, 46, { fill: '#FFF8E1', stroke: '#FFE082', r: 8 })
+    cleanTxt2(ctx, '🤔 杠杆静止在倾斜位置（左端下沉），', PX + 22, PY + 43, { color: '#6A4A12', fs: 10.6, weight: 800, align: 'left' })
+    cleanTxt2(ctx, '它是平衡状态吗？', PX + 22, PY + 60, { color: '#6A4A12', fs: 10.6, weight: 800, align: 'left' })
+    const opts = [
+      ['A', '不是平衡，杠杆歪了'],
+      ['B', '是平衡，静止就是平衡状态'],
+      ['C', '只有水平静止才是平衡'],
+    ]
+    opts.forEach(([k, s], i) => {
+      const y = PY + 86 + i * 28
+      const on = i === 1 && t >= 1.6
+      cleanBox(ctx, PX + 12, y, PW - 24, 24, { fill: on ? '#E8F5E9' : '#FAFCFE', stroke: on ? '#66BB6A' : '#DDE5ED', r: 7, lw: 1 })
+      cleanTxt2(ctx, k, PX + 28, y + 12.5, { color: on ? C_GREEN : '#546E7A', fs: 10.6, weight: 800 })
+      cleanTxt2(ctx, s, PX + 42, y + 12.5, { color: on ? '#1B5E20' : '#455A64', fs: 10.4, weight: 700, align: 'left' })
+    })
+    cleanFitTxt2(ctx, t >= 1.6 ? '💡 先记住 B：静止就是平衡状态' : '💭 想一想：静止的杠杆算不算平衡？', PX + 14, PY + 183, PW - 28, {
+      color: t >= 1.6 ? C_GREEN : '#78909C', fs: 10.2, weight: 800, align: 'left', minFs: 10.0,
+    })
+    cleanBox(ctx, PX + 12, PY + 196, PW - 24, 68, { fill: '#F8FAFC', stroke: '#E3EAF2', r: 8 })
+    cleanTxt2(ctx, '实验前为什么要调水平？', PX + 22, PY + 210, { color: '#263238', fs: 10.6, weight: 800, align: 'left' })
+    cleanPara(ctx, '钩码竖直下拉，调水平后力臂正好落在杠杆尺上，可直接从刻度读出；也排除杠杆自重的影响。', PX + 22, PY + 225, PW - 44, { fs: 10.2, color: '#546E7A', lh: 13.5 })
+  } else if (t < 3.95) {
+    cleanBox(ctx, PX + 12, PY + 30, PW - 24, 48, { fill: '#E8F5E9', stroke: '#A5D6A7', r: 8 })
+    cleanTxt2(ctx, '✓ 揭晓：B 正确', PX + 22, PY + 45, { color: '#1B5E20', fs: 11.4, weight: 800, align: 'left' })
+    cleanTxt2(ctx, '倾斜静止也是平衡状态（静止 = 平衡）', PX + 22, PY + 63, { color: '#2E7D32', fs: 10.4, weight: 700, align: 'left' })
+    cleanTxt2(ctx, '实验前先调水平，是为了——', PX + 14, PY + 96, { color: '#263238', fs: 10.8, weight: 800, align: 'left' })
+    cleanTxt2(ctx, '• 力臂正好在杠杆尺上，可从刻度直接读', PX + 14, PY + 114, { color: '#37474F', fs: 10.4, weight: 700, align: 'left' })
+    cleanTxt2(ctx, '• 先调平杠杆，排除杠杆自重的影响', PX + 14, PY + 130, { color: '#37474F', fs: 10.4, weight: 700, align: 'left' })
+    cleanBox(ctx, PX + 12, PY + 146, PW - 24, 64, { fill: '#FFF3E0', stroke: '#FFCC80', r: 8 })
+    cleanTxt2(ctx, '平衡螺母：向较高的一端调', PX + 22, PY + 160, { color: '#E65100', fs: 10.8, weight: 800, align: 'left' })
+    cleanFitTxt2(ctx, '左端下沉 → 右端较高 → 螺母向右调', PX + 22, PY + 177, PW - 44, { color: '#8D4E00', fs: 10.4, weight: 700, align: 'left', minFs: 10.2 })
+    cleanFitTxt2(ctx, t < 2.9 ? '正在调平衡螺母…' : '水平平衡 ✓ 调好了', PX + 22, PY + 194, PW - 44, { color: t < 2.9 ? '#8D4E00' : C_GREEN, fs: 10.6, weight: 800, align: 'left', minFs: 10.2 })
+  } else {
+    cleanTxt2(ctx, '挂钩码：左 2 个@2 格 · 右 4 个@1 格', PX + 14, PY + 38, { color: '#546E7A', fs: 10.4, weight: 800, align: 'left' })
+    const rows = [
+      { c: C_ORANGE, side: '左侧 · 动力 F₁', line2: `F₁=1.0 N · l₁=${S0_BOTH.l1} cm`, line3: `F₁l₁ = 1.0×${S0_BOTH.l1} = ${S0_BOTH.M1.toFixed(1)} N·cm` },
+      { c: C_BLUE, side: '右侧 · 阻力 F₂', line2: `F₂=2.0 N · l₂=${S0_BOTH.l2} cm`, line3: `F₂l₂ = 2.0×${S0_BOTH.l2} = ${S0_BOTH.M2.toFixed(1)} N·cm` },
+    ]
+    rows.forEach((r, i) => {
+      const yy = PY + 50 + i * 64
+      cleanBox(ctx, PX + 12, yy, PW - 24, 58, { fill: '#FAFCFE', stroke: '#DDE5ED', r: 8 })
+      ctx.fillStyle = r.c
+      rr(ctx, PX + 12, yy + 8, 4, 42, 2)
+      ctx.fill()
+      cleanTxt2(ctx, r.side, PX + 26, yy + 14, { color: r.c, fs: 10.6, weight: 800, align: 'left' })
+      cleanTxt2(ctx, r.line2, PX + 26, yy + 32, { color: '#263238', fs: 11.4, weight: 800, align: 'left', font: MONO })
+      cleanTxt2(ctx, r.line3, PX + 26, yy + 48, { color: r.c, fs: 10.4, weight: 800, align: 'left', font: MONO })
+    })
+    cleanBox(ctx, PX + 12, PY + 182, PW - 24, 34, { fill: '#E8F5E9', stroke: '#A5D6A7', r: 8 })
+    cleanFitTxt2(ctx, 'F₁l₁ = F₂l₂ = 10 N·cm ✓', PX + PW / 2, PY + 199, PW - 36, { color: '#1B5E20', fs: 13.4, weight: 900, align: 'center', font: MONO, minFs: 11 })
+    cleanBox(ctx, PX + 12, PY + 222, PW - 24, 42, { fill: '#FFF8E1', stroke: '#FFE082', r: 8 })
+    cleanTxt2(ctx, '⚠ 挂钩码后不再调平衡螺母', PX + 22, PY + 236, { color: '#6A4A12', fs: 10.4, weight: 800, align: 'left' })
+    cleanTxt2(ctx, '只改钩码个数或悬挂位置', PX + 22, PY + 252, { color: '#6A4A12', fs: 10.4, weight: 700, align: 'left' })
+  }
+}
+
+/* ---------------- clean ② 四组钩码数据 ---------------- */
+function drawCleanStep1(ctx, t) {
+  const { v } = step1View(t)
+  cleanLever(ctx, { ...v, badge: '' })
+  const PX = 28
+  const PY = -86
+  const PW = 286
+  card(ctx, PX, PY, PW, 276, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanFitTxt2(ctx, '② 四组数据（0.5 N/个 · 5 cm/格）', PX + 12, PY + 16, PW - 24, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.4 })
+
+  const cols = ['次数', 'F₁/N', 'l₁/cm', 'F₁l₁', 'F₂/N', 'l₂/cm', 'F₂l₂']
+  const widths = [34, 38, 38, 42, 38, 38, 42]
+  const xs = []
+  let cx0 = PX + (PW - 270) / 2
+  widths.forEach((wd) => { xs.push(cx0 + wd / 2); cx0 += wd })
+  cleanBox(ctx, PX + 10, PY + 28, PW - 20, 20, { fill: '#F4F7FA', stroke: '#E3EAF2', r: 6 })
+  cols.forEach((c, i) => cleanTxt2(ctx, c, xs[i], PY + 38.5, { color: '#546E7A', fs: 10.0, weight: 800, align: 'center', font: MONO }))
+
+  const idx = Math.min(TRIALS.length - 1, Math.floor(t / S1_SD))
+  TRIALS.forEach((tr, r) => {
+    const rr0 = leverState(tr)
+    const y = PY + 62 + r * 25
+    const done = t >= r * S1_SD + S1_SETTLE
+    const cur = r === idx && t < TRIALS.length * S1_SD
+    if (cur) cleanBox(ctx, PX + 10, y - 10, PW - 20, 21, { fill: '#FFF3E0', stroke: '#FFCC80', r: 6, lw: 1.1 })
+    const cText = done ? '#263238' : '#B0BEC5'
+    const cHi = done ? (r === idx ? C_ORANGE : C_TEAL) : '#B0BEC5'
+    const vals = done
+      ? [`#${r + 1}`, rr0.F1.toFixed(1), String(rr0.l1), rr0.M1.toFixed(1), rr0.F2.toFixed(1), String(rr0.l2), rr0.M2.toFixed(1)]
+      : [`#${r + 1}`, '…', '…', '…', '…', '…', '…']
+    vals.forEach((s, i) => {
+      const isProd = i === 3 || i === 6
+      cleanTxt2(ctx, s, xs[i], y + 0.5, { color: isProd ? cHi : cText, fs: isProd ? 10.8 : 10.2, weight: isProd ? 800 : 700, align: 'center', font: MONO })
+    })
+  })
+
+  const allDone = t >= (TRIALS.length - 1) * S1_SD + S1_SETTLE
+  const yBox = PY + 160
+  if (allDone) {
+    cleanBox(ctx, PX + 12, yBox, PW - 24, 104, { fill: '#E8F5E9', stroke: '#A5D6A7', r: 8 })
+    cleanTxt2(ctx, '观察四组数据：', PX + 22, yBox + 15, { color: '#1B5E20', fs: 10.8, weight: 800, align: 'left' })
+    cleanTxt2(ctx, 'F₁l₁：10 → 15 → 7.5 → 20 N·cm', PX + 22, yBox + 33, { color: '#2E7D32', fs: 10.4, weight: 700, align: 'left' })
+    cleanTxt2(ctx, 'F₂l₂：10 → 15 → 7.5 → 20 N·cm', PX + 22, yBox + 50, { color: '#2E7D32', fs: 10.4, weight: 700, align: 'left' })
+    cleanTxt2(ctx, '每组都相等 ✓', PX + 22, yBox + 67, { color: '#2E7D32', fs: 10.4, weight: 700, align: 'left' })
+    cleanFitTxt2(ctx, 'F₁l₁ = F₂l₂', PX + PW / 2, yBox + 89, PW - 40, { color: '#1B5E20', fs: 14.4, weight: 900, align: 'center', font: MONO, minFs: 12 })
+  } else {
+    cleanBox(ctx, PX + 12, yBox, PW - 24, 104, { fill: '#F8FAFC', stroke: '#E3EAF2', r: 8 })
+    cleanTxt2(ctx, '每做完一组，算一算：', PX + 22, yBox + 17, { color: '#37474F', fs: 10.8, weight: 800, align: 'left' })
+    let yy = cleanPara(ctx, '动力×动力臂与阻力×阻力臂各是多少？它们相等吗？', PX + 22, yBox + 38, PW - 44, { fs: 10.4, color: '#546E7A', lh: 14.5 })
+    cleanPara(ctx, '换不同的钩码个数、不同的悬挂位置再做下一组。', PX + 22, yy + 9, PW - 44, { fs: 10.4, color: '#78909C', lh: 14.5 })
+  }
+}
+
+/* ---------------- clean ③ 弹簧测力计斜拉 ---------------- */
+function drawCleanStep2(ctx, t) {
+  const { v, alpha, ss, settled } = step2View(t)
+  cleanLever(ctx, { ...v, badge: '' })
+  const PX = 28
+  const PY = -86
+  const PW = 286
+  card(ctx, PX, PY, PW, 276, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanFitTxt2(ctx, '③ 测力计斜向下拉（右侧第 3 格）', PX + 12, PY + 16, PW - 24, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.4 })
+
+  cleanBox(ctx, PX + 12, PY + 28, PW - 24, 36, { fill: '#FFF3E0', stroke: '#FFCC80', r: 8 })
+  cleanFitTxt2(ctx, '左侧固定：4 个@3 格 → F₁=2.0 N，l₁=15 cm', PX + 22, PY + 42, PW - 44, { color: '#8D4E00', fs: 10.4, weight: 700, align: 'left', minFs: 10.2 })
+  cleanFitTxt2(ctx, `F₁l₁ = 2.0×15 = ${S2_M1.toFixed(0)} N·cm（右侧测 F₂、l₂′）`, PX + 22, PY + 57, PW - 44, { color: '#8D4E00', fs: 10.4, weight: 800, align: 'left', minFs: 10.2 })
+
+  const bw = (PW - 36) / 3
+  const bgy = PY + 72
+  const live = [
+    { k: '倾角 α', v: settled ? `${alpha}°` : '—', c: C_PURPLE },
+    { k: '力臂 l₂′', v: settled ? `${ss.l2Eff.toFixed(1)} cm` : '—', c: C_TEAL },
+    { k: '示数 F₂', v: settled ? `${ss.F2.toFixed(2)} N` : '—', c: C_RED },
+  ]
+  live.forEach((b, i) => {
+    const bx = PX + 12 + i * (bw + 6)
+    cleanBox(ctx, bx, bgy, bw, 42, { fill: '#F8FAFC', stroke: '#E3EAF2', r: 8 })
+    cleanTxt2(ctx, b.k, bx + bw / 2, bgy + 13, { color: '#78909C', fs: 10.0, weight: 800 })
+    cleanFitTxt2(ctx, b.v, bx + bw / 2, bgy + 30, bw - 8, { color: settled ? b.c : '#B0BEC5', fs: i === 2 ? 14 : 12.4, weight: 900, align: 'center', font: MONO, minFs: 10.4 })
+  })
+
+  const cols = ['α', 'l₂′ = l₂·cos α', '示数 F₂', 'F₂×l₂′']
+  const widths = [34, 88, 66, 74]
+  const xs = []
+  let cx0 = PX + (PW - 262) / 2
+  widths.forEach((wd) => { xs.push(cx0 + wd / 2); cx0 += wd })
+  cleanBox(ctx, PX + 10, PY + 122, PW - 20, 18, { fill: '#F4F7FA', stroke: '#E3EAF2', r: 5 })
+  cols.forEach((c, i) => cleanTxt2(ctx, c, xs[i], PY + 131.5, { color: '#546E7A', fs: 9.8, weight: 800, align: 'center' }))
+
+  let activeRow = -1
+  SNAP.forEach((row, i) => { if (t >= row.t) activeRow = i })
+  SNAP.forEach((row, i) => {
+    const y = PY + 154 + i * 20
+    const lit = t >= row.t
+    if (i === activeRow) cleanBox(ctx, PX + 10, y - 9.5, PW - 20, 19, { fill: '#FFF3E0', stroke: '#FFCC80', r: 5, lw: 1.1 })
+    const cTxt = lit ? '#263238' : '#B0BEC5'
+    const vals = lit
+      ? [`${row.a}°`, `${row.l2.toFixed(1)} cm`, `${row.F.toFixed(2)} N`, `${row.M.toFixed(1)} N·cm`]
+      : ['…', '…', '…', '…']
+    vals.forEach((s, j) => cleanTxt2(ctx, s, xs[j], y + 0.5, {
+      color: j === 2 && lit ? C_RED : cTxt, fs: j === 3 ? 9.8 : 10.2, weight: j === 2 ? 800 : 700, align: 'center', font: j === 0 ? CLEAN_FONT : MONO,
+    }))
+  })
+
+  const yBox = PY + 234
+  if (t >= S2_T1) {
+    cleanBox(ctx, PX + 12, yBox, PW - 24, 30, { fill: '#E8F5E9', stroke: '#A5D6A7', r: 8 })
+    cleanFitTxt2(ctx, 'α↑ → l₂′↓ → F₂↑；F₂×l₂′ 恒 = 30 N·cm', PX + PW / 2, yBox + 15.5, PW - 36, { color: '#1B5E20', fs: 10.8, weight: 800, minFs: 10.2 })
+  } else {
+    cleanBox(ctx, PX + 12, yBox, PW - 24, 30, { fill: '#F8FAFC', stroke: '#E3EAF2', r: 8 })
+    cleanFitTxt2(ctx, '观察：斜拉后 l₂′ 怎么变？示数 F₂ 怎么变？', PX + PW / 2, yBox + 15.5, PW - 36, { color: '#546E7A', fs: 10.6, weight: 700, minFs: 10.2 })
+  }
+}
+
+/* ---------------- clean ④ 易错辨析 ---------------- */
+function drawCleanStep3(ctx, t) {
+  const { idx, card: c3 } = step3View(t)
+  const base = c3.scene
+  cleanLever(ctx, { ...base, badge: '', badgeColor: undefined })
+  const PX = 28
+  const PY = -86
+  const PW = 286
+  card(ctx, PX, PY, PW, 276, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanTxt2(ctx, '④ 易错辨析（答案常显 · 当前高亮）', PX + 12, PY + 16, { fs: 11.4, weight: 800, color: '#263238', align: 'left' })
+
+  const items = [
+    { tag: 'A 力臂', q: '力臂 = 支点到作用点的距离？', ans: '✗ 错：力臂是支点到作用线的垂线段', key: '斜拉 l′=l·cos α 变短 → 示数变大', c: C_ORANGE },
+    { tag: 'B 加钩码', q: '两边各加 1 个钩码，仍平衡？', ans: '✗ 错：左 1.5×15=22.5 > 右 2.0×10=20', key: '乘积大的左端下沉 ↓', c: C_RED },
+    { tag: 'C 多组实验', q: '只做 1 组数据就够了吗？', ans: '✗ 错：要多改变力和力臂做几次', key: '目的：避免偶然性，结论有普遍性', c: C_BLUE },
+  ]
+  items.forEach((it, i) => {
+    const top = PY + 28 + i * 80
+    const on = i === idx
+    cleanBox(ctx, PX + 12, top, PW - 24, 74, { fill: on ? '#FFF8E1' : '#FAFCFE', stroke: on ? '#FB8C00' : '#E3EAF2', lw: on ? 1.8 : 1.1, r: 9 })
+    cleanFitTxt2(ctx, it.tag, PX + 22, top + 16, 58, { color: it.c, fs: 10.4, weight: 800, align: 'left', minFs: 10.2 })
+    cleanFitTxt2(ctx, it.q, PX + 86, top + 16, PW - 110, { color: '#263238', fs: 10.4, weight: 800, align: 'left', minFs: 10.2 })
+    cleanFitTxt2(ctx, it.ans, PX + 22, top + 36, PW - 44, { color: '#B71C1C', fs: 10.4, weight: 800, align: 'left', minFs: 10.2 })
+    cleanFitTxt2(ctx, it.key, PX + 22, top + 55, PW - 44, { color: '#2E7D32', fs: 10.4, weight: 700, align: 'left', minFs: 10.2 })
+  })
+}
+
+function drawCleanScene(ctx, step, t) {
+  if (step === 0) drawCleanStep0(ctx, t)
+  else if (step === 1) drawCleanStep1(ctx, t)
+  else if (step === 2) drawCleanStep2(ctx, t)
+  else drawCleanStep3(ctx, t)
+  const [status, tone] = cleanStatus(step, t)
+  drawCleanTop2(ctx, CLEAN_TITLES[step], status, tone)
+  drawCleanStats(ctx, cleanLive(step, t))
+  drawCleanSummary2(ctx, CLEAN_FOOT[step])
+}
+
 function demoState(step, t, run) {
   const done = run && t >= DUR[step]
   return { done }
@@ -710,6 +1144,10 @@ function demoState(step, t, run) {
 /* ================================================================== */
 export default function LeverBalanceScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -736,7 +1174,7 @@ export default function LeverBalanceScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = (cleanRef.current ? width / CLEAN_VIEW_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -761,17 +1199,21 @@ export default function LeverBalanceScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, s.step, s.t, now / 1000, compactRef.current)
+      if (cleanRef.current) ctx.translate(R.W / 2, -CLEAN_TOP)
+      else ctx.translate(R.W / 2, R.H / 2)
+      if (cleanRef.current) drawCleanScene(ctx, s.step, s.t)
+      else drawScene(ctx, s.step, s.t, now / 1000, compactRef.current)
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
         s.dinged = true
         ding(1)
       }
-      const key = s.step === 2
-        ? `${s.step}|${st.done ? 1 : 0}|${step2View(s.t).alpha}`
-        : `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 4)}`
+      const key = cleanRef.current
+        ? `${s.step}|${st.done ? 1 : 0}|${s.run ? Math.floor(s.t * 24) : Math.floor(s.t * 4)}`
+        : s.step === 2
+          ? `${s.step}|${st.done ? 1 : 0}|${step2View(s.t).alpha}`
+          : `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 4)}`
       if (key !== lastKey.current) {
         lastKey.current = key
         // 第③步斜拉时倾角逐度变化：同步刷新右侧栏，保证与画布/面板同一帧、同一组读数
@@ -851,6 +1293,20 @@ export default function LeverBalanceScene() {
     '正在演示：三个易错说法辨析…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：调水平读力臂',
+    '▶ 演示：四组钩码数据',
+    '▶ 演示：测力计斜拉',
+    '▶ 演示：三个易错点',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：调螺母、挂钩码…',
+    '正在演示：四组逐组落账…',
+    '正在演示：竖直拉到 60°…',
+    '正在演示：逐一辨析…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
+  const liveItemsClean = cleanLive(step, s.t)
 
   // 侧栏实时读数（与画布同一节拍，未测到显示「—」）
   const v0 = step0View(s.t)
@@ -920,8 +1376,8 @@ export default function LeverBalanceScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -945,38 +1401,57 @@ export default function LeverBalanceScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '探究杠杆平衡条件' : '⚖️ 探究杠杆平衡条件（F₁l₁ = F₂l₂）'}</div>
-                <div style={styles.panelSub}>{compact ? '调水平 · 四组数据 · 斜拉 · 易错辨析' : '调水平读力臂 + 四组钩码数据 + 测力计斜拉 + 易错辨析'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{cleanLandscape ? '⚖️ 探究杠杆平衡条件' : compact ? '探究杠杆平衡条件' : '⚖️ 探究杠杆平衡条件（F₁l₁ = F₂l₂）'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>{compact ? '调水平 · 四组数据 · 斜拉 · 易错辨析' : '调水平读力臂 + 四组钩码数据 + 测力计斜拉 + 易错辨析'}</div>}
               </div>
               <span style={styles.badge}>九年级</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button
+                    key={item.short}
+                    type="button"
+                    data-step={i}
+                    style={i === step
+                      ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                      : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {liveItems.map(([k, v, color]) => (
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : liveItems).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.6 : compact ? 10 : 11, whiteSpace: cleanLandscape || compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -998,17 +1473,19 @@ export default function LeverBalanceScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -1028,9 +1505,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
@@ -1039,14 +1518,19 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadCompact: { marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 8 },
+  stepBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
+  stepOnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
@@ -1054,11 +1538,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
   liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardClean4: { gridTemplateColumns: '1fr 1fr', gap: 4, padding: '7px 7px' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryClean: { padding: '8px 6px', fontSize: 11.5, lineHeight: '1.3', boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
