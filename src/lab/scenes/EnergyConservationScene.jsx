@@ -16,6 +16,7 @@ import React, { useRef, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import NbEnergyLab from './NbEnergyLab'
 import {
@@ -119,7 +120,7 @@ const TOP_TITLE = [
 ]
 const RIGHT_TIP = ['自由落体法 · 先通电后释放 · 13 个点', `${TAPE_DOTS} 个点 · T = 0.02 s · 重锤 ${MASS_DEFAULT} g`, '中间时刻法 v = Δs / (2T) · E–h 三线', `误差 ≤ ${TOL_PCT}% · 至少 ${MIN_TRIALS} 组合格`]
 const CHIPS = [
-  ['50 Hz · T = 0.02 s', `重锤 ${MASS_DEFAULT} g`, '铁架台 + 计时器 + 电源'],
+  ['50 Hz · T = 0.02 s', `重锤 ${MASS_DEFAULT} g`, '铁架台+计时器'],
   ['A = 点 2', 'B = 点 10', 'Δh = 18.47 cm'],
   ['Ek 升 · Ep 降', 'E总 近水平', '斜率 9.63 ≈ g'],
   ['① 先通电后释放', '② 中间时刻法', '③ m 约去不必测'],
@@ -225,9 +226,11 @@ function drawTopBar(ctx, L, title, chips, tip) {
   ctx.font = `800 ${cs}px ${FONT}`
   chips.forEach((s) => {
     const tw = ctx.measureText(s).width + (big ? 22 : 18)
+    const limit = big && L.panelX != null ? L.panelX - 10 : L.right - 10
+    if (cx + tw > limit) return
     rr(ctx, cx, cy - ph / 2, tw, ph, ph / 2)
-    ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill()
-    ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1; ctx.stroke()
+    ctx.fillStyle = big ? 'rgba(46,52,58,0.94)' : 'rgba(255,255,255,0.14)'; ctx.fill()
+    ctx.strokeStyle = big ? 'rgba(255,255,255,0.36)' : 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1; ctx.stroke()
     rawTxt(ctx, s, cx + tw / 2, cy + 0.5, { color: '#ECEFF1', fs: cs, weight: 800, align: 'center' })
     cx += tw + 6
   })
@@ -250,7 +253,11 @@ function wrap(ctx, text, maxW, fs, weight = 700) {
   const out = []
   let line = ''
   for (const ch of text) {
-    if (ctx.measureText(line + ch).width > maxW && line) { out.push(line); line = ch } else line += ch
+    const test = line + ch
+    if (ctx.measureText(test).width > maxW && line) {
+      // 句末标点不单独掉到下一行
+      if ('。，、；：！？）'.includes(ch)) { out.push(test); line = '' } else { out.push(line); line = ch }
+    } else line = test
   }
   if (line) out.push(line)
   ctx.restore()
@@ -280,7 +287,7 @@ function drawStep0(ctx, L, t, clock) {
     disp = p >= 1 ? S_MAX : 0.5 * A_DEMO * simT * simT
   }
   const dots = t >= T_REL ? TAPE.dots.filter((d) => d.s <= disp + 1e-6).map((d) => ({ i: d.i, s: d.s })) : []
-  drawEnergyApparatus(ctx, L, { parts: ALL_PARTS, powered, disp, dots, massG: MASS_DEFAULT, clock, hand })
+  drawEnergyApparatus(ctx, L, { parts: ALL_PARTS, powered, disp, dots, massG: MASS_DEFAULT, clock, hand, showHandLabel: !L.tab1Wide })
   const P = tabPanel(L)
   const wide = UI > 1
   let y = L.top + 62
@@ -352,7 +359,7 @@ function drawStep1(ctx, L, t, clock) {
   const B = t >= T1.B ? 10 : null
   const dots = TAPE.dots.map((d) => ({ i: d.i, s: d.s, big: d.i === 2 || d.i === 10 }))
   drawEnergyApparatus(ctx, L, { parts: ALL_PARTS, powered: false, disp: S_MAX, dots, massG: MASS_DEFAULT, clock, hand: false })
-  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, A == null ? '纸带：从点 0 向下数' : B == null ? '已选 A = 点 2，再选 B' : 'A = 点 2 · B = 点 10', { bg: 'rgba(255,248,231,0.95)', fs: 9 })
+  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, A == null ? '纸带：从点 0 向下数' : B == null ? '已选 A = 点 2，再选 B' : 'A = 点 2 · B = 点 10', { bg: 'rgba(255,248,231,0.95)', fs: 9, maxRight: tabPanel(L).x - 12 })
   const P = tabPanel(L)
   const wide = UI > 1
   const sw = wide ? P.w - 24 : Math.min(P.w, 400)
@@ -418,7 +425,7 @@ function drawStep2(ctx, L, t, clock) {
     dots: TAPE.dots.map((d) => ({ i: d.i, s: d.s, big: d.i === 2 || d.i === 10 })),
     massG: MASS_DEFAULT, clock, hand: false,
   })
-  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, '同一条纸带：Ek、Ep、E总', { fs: 9 })
+  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, '同一条纸带：Ek、Ep、E总', { fs: 9, maxRight: tabPanel(L).x - 12 })
   const P = tabPanel(L)
   const wide = UI > 1
   let y = L.top + 60
@@ -478,7 +485,7 @@ function drawStep3(ctx, L, t, clock) {
     dots: TAPE.dots.map((d) => ({ i: d.i, s: d.s, big: d.i === 2 || d.i === 10 })),
     massG: MASS_DEFAULT, clock, hand: false,
   })
-  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, `对照纸带：${MASS_DEFAULT} g · 点 2–10`, { fs: 9 })
+  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, `对照：${MASS_DEFAULT} g · 点 2–10`, { fs: 9, maxRight: tabPanel(L).x - 12 })
   const P = tabPanel(L)
   const wide = UI > 1
   let y = L.top + 60
@@ -564,6 +571,9 @@ function drawScene(ctx, L, step, t, clock) {
 /* ================================================================== */
 export default function EnergyConservationScene() {
   const { compact, portrait } = useStageLayout()
+  // 与力学第 14–18 项一致：手机横屏用 clean 版式——演示区去掉上方步骤条/按钮，画布占满左侧，步骤与演示按钮收入右侧栏
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -699,7 +709,14 @@ export default function EnergyConservationScene() {
     '正在演示：逐点落账 + E–h 三线（Ek 升、Ep 降、E总 近水平）…',
     '正在演示：易错 ①→②→③ 逐条揭晓 + 结论…',
   ]
+  const CLEAN_IDLE = [
+    '▶ 演示：接通电源 → 释放纸带',
+    '▶ 演示：放大纸带 → 取点求 v',
+    '▶ 演示：逐点算 → 作 E–h 三线',
+    '▶ 演示：易错辨析 → 得出结论',
+  ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
 
   // 侧栏 live 卡（3 项）
   let liveItems
@@ -765,8 +782,8 @@ export default function EnergyConservationScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -790,37 +807,48 @@ export default function EnergyConservationScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollClean : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadClean : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5 } : null) }}>{compact ? '验证机械能守恒定律' : '⚙️ 验证机械能守恒定律'}</div>
-                <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '打点计时器 · 纸带 · 中间时刻法' : '铁架台 + 打点计时器 + 重锤 + 纸带 · 中间时刻法 · E–h 三线'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5 } : null), ...(cleanLandscape ? styles.panelTitleClean : null) }}>{compact ? '验证机械能守恒定律' : '⚙️ 验证机械能守恒定律'}</div>
+                {!cleanLandscape && <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '打点计时器 · 纸带 · 中间时刻法' : '铁架台 + 打点计时器 + 重锤 + 纸带 · 中间时刻法 · E–h 三线'}</div>}
               </div>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowClean } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button key={item.short} type="button" data-step={i} style={i === step ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) } : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }} onClick={() => chooseStep(i)}>
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean : null) }}>
               {liveItems.map(([k, v, color]) => (
-                <div key={k} style={styles.liveItem}>
+                <div key={k} style={{ ...styles.liveItem, ...(cleanLandscape ? styles.liveItemClean : null) }}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 15, whiteSpace: 'normal', lineHeight: 1.35 }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.5 : compact ? 10.2 : 15, whiteSpace: 'normal', lineHeight: 1.3 }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -842,6 +870,7 @@ export default function EnergyConservationScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
+          {!cleanLandscape && (
           <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
             <button
               type="button"
@@ -852,7 +881,7 @@ export default function EnergyConservationScene() {
               {primaryLabel}
             </button>
             <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
-          </div>
+          </div>)}
         </aside>
       </div>
     </SceneShell>
@@ -878,9 +907,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#2B3136', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
@@ -890,14 +921,19 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideScrollClean: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelHeadClean: { alignItems: 'center', marginBottom: 6 },
   panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  panelTitleClean: { fontSize: 15, lineHeight: 1.25, whiteSpace: 'nowrap' },
   panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
-  badge: { fontSize: 11, fontWeight: 700, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
   stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
+  stepRowClean: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 7 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  stepBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 34, borderRadius: 8, overflow: 'hidden' },
+  stepOnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 34, borderRadius: 8, overflow: 'hidden' },
   section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
   sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
   sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
@@ -906,11 +942,14 @@ const styles = {
   ul: { margin: 0, paddingLeft: 19 },
   liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '11px 13px', marginTop: 2, marginBottom: 4 },
   liveCardCompact: { gridTemplateColumns: 'repeat(3, 1fr)', padding: '7px 9px', gap: 6 },
+  liveCardClean: { padding: '7px 8px', gap: 5, marginBottom: 0 },
+  liveItemClean: { fontSize: 10, gap: 2, whiteSpace: 'nowrap' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EC,#FFEFD6)', color: '#E65100', borderRadius: 11, padding: '12px 10px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 10px rgba(251,140,0,0.16)', lineHeight: 1.45 },
+  primaryClean: { marginTop: 5, marginBottom: 7, padding: '8px 6px', fontSize: 11.5, lineHeight: 1.3, borderRadius: 9, boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 8, fontSize: 11, lineHeight: 1.6, color: '#90A4AE', textAlign: 'left' },
 }

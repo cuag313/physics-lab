@@ -48,9 +48,10 @@ export function energyLayout(w, h) {
 
 /** 场景关键锚点：xs 立杆 x、xt 纸带/计时器中心 x、psuX 电源左沿、panelX 右侧面板左沿 */
 export function eGeom(L) {
-  // 宽屏手机横屏（Tab1 专有）：把整套器材从左上角移到文字区右侧、左侧演示区中部
+  // 宽屏手机横屏（Tab1 专有）：把整套器材从左上角移到文字区右侧；同时保证器材右侧标注
+  //（重锤/刻度尺/电源等）不会被右侧白色信息面板裁掉（右侧最远标注约在 xs+117）
   const xs = L.tab1Wide && L.panelX != null
-    ? L.left + (L.panelX - L.left) * 0.745
+    ? Math.min(L.left + (L.panelX - L.left) * 0.745, L.panelX - 134)
     : L.left + 136
   const xt = xs + 30
   const psuX = xs - 126
@@ -426,7 +427,7 @@ export function drawEnergyApparatus(ctx, L, o = {}) {
       ctx.strokeStyle = 'rgba(150,95,50,0.6)'; ctx.lineWidth = 0.9; ctx.stroke()
     }
     ctx.restore()
-    txt(ctx, '手竖直提住纸带', G.xt + 14, y - 8, { color: '#FFE0B2', fs: 8.8, weight: 800 })
+    if (o.showHandLabel !== false) txt(ctx, '手竖直提住纸带', G.xt + 14, y - 8, { color: '#FFE0B2', fs: 8.8, weight: 800 })
   }
 }
 
@@ -743,18 +744,19 @@ export function drawEGhost(ctx, box, label, clock) {
 }
 
 /** 小标题药丸（用于步骤分区的画布标注） */
-export function drawETag(ctx, x, y, text, { bg = 'rgba(255,248,231,0.96)', bd = '#E6C37A', fg = '#8A5A00', fs = 8.8 } = {}) {
+export function drawETag(ctx, x, y, text, { bg = 'rgba(255,248,231,0.96)', bd = '#E6C37A', fg = '#8A5A00', fs = 8.8, maxRight = null } = {}) {
   const fsz = fs * UI_SCALE
   const big = UI_SCALE > 1
   const hh = big ? fsz + 8 : 18
   ctx.save()
   ctx.font = `800 ${fsz}px ${FONT}`
   const tw = ctx.measureText(text).width + (big ? 22 : 14)
-  rr(ctx, x, y - hh / 2, tw, hh, hh / 2)
+  ctx.restore()
+  const px = maxRight != null ? Math.min(x, maxRight - tw) : x
+  rr(ctx, px, y - hh / 2, tw, hh, hh / 2)
   ctx.fillStyle = bg; ctx.fill()
   ctx.strokeStyle = bd; ctx.lineWidth = 1; ctx.stroke()
-  ctx.restore()
-  txt(ctx, text, x + tw / 2, y + 0.5, { color: fg, fs: fsz, weight: 800, align: 'center' })
+  txt(ctx, text, px + tw / 2, y + 0.5, { color: fg, fs: fsz, weight: 800, align: 'center' })
   return tw
 }
 
