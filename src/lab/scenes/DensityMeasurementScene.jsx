@@ -12,17 +12,20 @@ import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import NbDensityLab from './NbDensityLab'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import {
   STONE, BRINE, STONE_DEFAULT, BRINE_DEFAULT, weightValue,
 } from './densityModel'
 import {
   DESK_Y, BX, WBX, CYX, BKX, STX, BRX, CYL_TOP, CYL_Y0,
   drawRoom, drawBalance, drawWeightBox, drawCylinder, drawBeaker, drawStone, drawBrineBottle,
-  drawPouringBeaker, pourFlowFraction, cylY, card, txt, rr, solveBalance,
+  drawPouringBeaker, pourFlowFraction, cylY, card, txt, rr, solveBalance, FONT,
 } from './densityRig'
 
 const DESIGN_W = 720
 const DESIGN_H = 480
+const CLEAN_TOP = -104
+const CLEAN_VIEW_W = 660
 const MONO = 'Consolas, "Courier New", monospace'
 const C_RED = '#C62828'
 const C_BLUE = '#1565C0'
@@ -274,9 +277,82 @@ function drawRing(ctx, x, y, w, h, clock) {
   ctx.restore()
 }
 
+/* ---------------- 手机横屏纯演示：顶部要点卡 + 底部结论条 ---------------- */
+function cleanTxt(ctx, s, x, y, { fs = 12.5, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', maxWidth, font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  if (maxWidth) ctx.fillText(s, x, y, maxWidth)
+  else ctx.fillText(s, x, y)
+  ctx.restore()
+}
+
+function drawCleanHeader(ctx, st, step) {
+  let left = ''
+  let right = ''
+  if (step === 0) {
+    left = '认识器材 · 名称见图'
+    right = '天平 200 g/0.2 g · 量筒 100 mL/1 mL'
+  } else if (step === 1) {
+    left = '② 测石块密度 · 排水法（先质量→后体积）'
+    if (st.tt < 0.8) right = '调平：游码归零…'
+    else if (st.tt < 2.6) right = st.balanced ? '指针居中 ✓ m = 52.0 g' : '称质量中…'
+    else if (st.tt < 4.0) right = 'V₁ = 40.0 mL'
+    else if (st.tt < 5.6) right = st.fallK > 0.01 ? 'V₂ = 60.0 mL' : '读 V₁ = 40.0 mL'
+    else right = 'ρ = 2.60 g/cm³'
+  } else if (step === 2) {
+    left = '③ 测盐水密度 · 剩余法'
+    if (st.tt < 0.2) right = '调平：游码归零…'
+    else if (st.phase === 'A') right = st.balancedA ? 'm₁ = 90.0 g ✓' : '称 m₁ 中…'
+    else if (st.phase === 'B') right = st.tt >= 3.2 ? 'V = 40.0 mL' : '倒液读 V…'
+    else if (st.phase === 'C') right = st.balancedC ? 'm₂ = 46.0 g ✓' : '称 m₂ 中…'
+    else right = 'ρ = 1.10 g/cm³'
+    if (st.done) right = 'ρ = 1.10 g/cm³'
+  } else {
+    left = '④ 误差辨析 · 先测质量后测体积'
+    right = '沾水 +2.0 mL → m 偏大 → ρ 偏大 3.8%'
+  }
+  const chip = (x, w, txt, accent, fill, stroke) => {
+    card(ctx, x, -99, w, 28, { r: 14, fill, stroke, lw: 1.1 })
+    ctx.fillStyle = accent
+    ctx.beginPath()
+    ctx.arc(x + 12, -85, 3.1, 0, Math.PI * 2)
+    ctx.fill()
+    cleanTxt(ctx, txt, x + 20, -84.4, { fs: 12.2, weight: 800, color: '#37474F', align: 'left', maxWidth: w - 28 })
+  }
+  chip(-326, 322, left, '#0E7490', 'rgba(255,255,255,0.95)', '#D6E4EC')
+  chip(4, 322, right, '#E65100', 'rgba(255,248,231,0.95)', '#E6C37A')
+}
+
+function drawCleanSummary(ctx, text) {
+  if (!text) return
+  const maxW = 620
+  let fs = 13
+  ctx.save()
+  ctx.font = `800 ${fs}px ${FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.6, (13 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  rr(ctx, -w / 2, 220, w, 30, 15)
+  ctx.fillStyle = 'rgba(38,50,56,0.85)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, text, 0, 235.2, { fs, weight: 800, color: '#FFFFFF', align: 'center', baseline: 'middle' })
+  ctx.restore()
+}
+
 /* ---------------- 步骤 ① 认器材 ---------------- */
-function drawStep0(ctx, st, clock) {
-  drawRoom(ctx, DESIGN_W, DESIGN_H)
+function drawStep0(ctx, st, clock, clean = false) {
+  drawRoom(ctx, DESIGN_W, clean ? 560 : DESIGN_H)
+  if (clean) drawCleanHeader(ctx, st, 0)
   drawBalance(ctx, { riderG: 0, weightIds: [], showLabels: true, forceAng: 0 })
   drawWeightBox(ctx, { placedIds: [] })
   drawCylinder(ctx, { vMl: 0 })
@@ -285,18 +361,23 @@ function drawStep0(ctx, st, clock) {
   drawStone(ctx, STX, DESK_Y - 1, { withString: true })
 
   // 器材名称（除天平 5 处引线标注外的其余器材）
-  txt(ctx, '砝码盒（镊子夹取）', WBX, 58, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
-  txt(ctx, '量筒 100 mL · 分度 1 mL', CYX, CYL_TOP - 14, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
-  txt(ctx, '烧杯 250 mL', BKX, 55, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
-  txt(ctx, '盐水', BRX, 22, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
-  txt(ctx, '石块（细线）', STX + 2, 102, { color: '#37474F', fs: 8.4, weight: 800, align: 'center' })
+  const lfs = clean ? 11 : 8.4
+  txt(ctx, '砝码盒（镊子夹取）', WBX, 58, { color: '#37474F', fs: lfs, weight: 800, align: 'center' })
+  txt(ctx, '量筒 100 mL · 分度 1 mL', CYX, CYL_TOP - 14, { color: '#37474F', fs: lfs, weight: 800, align: 'center' })
+  txt(ctx, '烧杯 250 mL', BKX, 55, { color: '#37474F', fs: lfs, weight: 800, align: 'center' })
+  txt(ctx, '盐水', BRX, 22, { color: '#37474F', fs: lfs, weight: 800, align: 'center' })
+  if (clean) txt(ctx, '石块（细线）', STX + 8, 86, { color: '#37474F', fs: 10.2, weight: 800, align: 'center' })
+  else txt(ctx, '石块（细线）', STX + 2, 102, { color: '#37474F', fs: lfs, weight: 800, align: 'center' })
 
-  // 顶部规格卡
-  card(ctx, -344, -224, 688, 62, { r: 12 })
-  txt(ctx, '⚖ 托盘天平：最大称量 200 g，感量 0.2 g · 砝码 100/50/20/20/10/5 g · 游码 0–5 g（分度 0.2 g）', -330, -206, { color: '#263238', fs: 10.8, weight: 800 })
-  txt(ctx, '🧪 量筒：量程 100 mL，分度 1 mL · 1 mL = 1 cm³ · 读数时视线与凹液面最低处相平', -330, -183, { color: '#37474F', fs: 10.8, weight: 800 })
+  // 顶部规格卡（手机横屏由 clean 顶部要点卡代替）
+  if (!clean) {
+    card(ctx, -344, -224, 688, 62, { r: 12 })
+    txt(ctx, '⚖ 托盘天平：最大称量 200 g，感量 0.2 g · 砝码 100/50/20/20/10/5 g · 游码 0–5 g（分度 0.2 g）', -330, -206, { color: '#263238', fs: 10.8, weight: 800 })
+    txt(ctx, '🧪 量筒：量程 100 mL，分度 1 mL · 1 mL = 1 cm³ · 读数时视线与凹液面最低处相平', -330, -183, { color: '#37474F', fs: 10.8, weight: 800 })
+  }
 
   // 逐项点亮
+  let bottom = '天平称质量（g）· 量筒测体积（mL = cm³）· 读数平视凹液面最低处'
   if (st.hl >= 0) {
     const rings = [
       [BX - 94, DESK_Y - 108, 188, 112],
@@ -314,16 +395,18 @@ function drawStep0(ctx, st, clock) {
     ]
     const r = rings[st.hl]
     drawRing(ctx, r[0], r[1], r[2], r[3], clock)
-    drawBottom(ctx, `👀 认器材 ${st.hl + 1}/5：${centers[st.hl][0]}`, 'warn')
-  } else {
-    drawBottom(ctx, '👀 认器材：托盘天平（称质量）+ 砝码盒 + 量筒（测体积）+ 烧杯、盐水、石块（细线）', 'info')
+    bottom = `👀 认器材 ${st.hl + 1}/5：${centers[st.hl][0]}`
   }
+  if (clean) drawCleanSummary(ctx, bottom)
+  else if (st.hl >= 0) drawBottom(ctx, bottom, 'warn')
+  else drawBottom(ctx, '👀 认器材：托盘天平（称质量）+ 砝码盒 + 量筒（测体积）+ 烧杯、盐水、石块（细线）', 'info')
 }
 
 /* ---------------- 步骤 ② 测石块（排水法） ---------------- */
-function drawStep1(ctx, st, clock) {
-  drawRoom(ctx, DESIGN_W, DESIGN_H)
-  drawTopBar(ctx, CHIPS[1], st.stage, '② 测石块密度（排水法）', '先测质量 → 再测体积')
+function drawStep1(ctx, st, clock, clean = false) {
+  drawRoom(ctx, DESIGN_W, clean ? 560 : DESIGN_H)
+  if (clean) drawCleanHeader(ctx, st, 1)
+  if (!clean) drawTopBar(ctx, CHIPS[1], st.stage, '② 测石块密度（排水法）', '先测质量 → 再测体积')
 
   const placed = st.weights
   const leftItem = st.stoneOn ? 'stone' : null
@@ -362,14 +445,14 @@ function drawStep1(ctx, st, clock) {
   drawBalance(ctx, { riderG: st.rider, weightIds: placed, leftItem, forceAng: st.ang })
   drawWeightBox(ctx, { placedIds: placed })
 
-  // 指针提示（称量阶段）
-  if (st.tt >= 0.8 && st.tt < 2.6) {
+  // 指针提示（称量阶段；手机横屏改由顶部右卡显示状态）
+  if (!clean && st.tt >= 0.8 && st.tt < 2.6) {
     const tip = st.balanced ? '指针居中 · 横梁平衡 ✓' : (st.wSum + st.rider) < STONE.massG ? '指针偏左（左盘重）→ 加砝码 / 调大游码' : '指针偏右（右盘重）→ 减砝码 / 调小游码'
     card(ctx, -64, -128, 196, 24, { r: 12, fill: st.balanced ? '#E8F5E9' : '#FFF3E0', stroke: st.balanced ? '#66BB6A' : '#FFB74D', lw: 1.1 })
     txt(ctx, tip, 34, -115.6, { color: st.balanced ? C_GREEN : C_ORANGE, fs: 9.2, weight: 800, align: 'center' })
   }
 
-  if (st.done) drawRhoBadge(ctx, STONE_DEFAULT.rho, C_ORANGE, -86)
+  if (st.done && !clean) drawRhoBadge(ctx, STONE_DEFAULT.rho, C_ORANGE, -86)
 
   let bottom = ''
   let tone = 'info'
@@ -378,14 +461,16 @@ function drawStep1(ctx, st, clock) {
   else if (st.tt < 4.0) bottom = '③ 量筒倒入适量水（能浸没石块、不超量程）→ 平视凹液面读 V₁ = 40.0 mL'
   else if (st.tt < 5.6) bottom = '④ 细线拴石块缓慢浸没：水面升高到 V₂ = 60.0 mL'
   if (st.done) { bottom = '✓ V = V₂ − V₁ = 60.0 − 40.0 = 20.0 cm³ → ρ = m / V = 52.0 g ÷ 20.0 cm³ = 2.60 g/cm³'; tone = 'ok' }
-  drawBottom(ctx, bottom, tone)
+  if (clean) drawCleanSummary(ctx, bottom)
+  else drawBottom(ctx, bottom, tone)
   void clock
 }
 
 /* ---------------- 步骤 ③ 测盐水（剩余法） ---------------- */
-function drawStep2(ctx, st, clock) {
-  drawRoom(ctx, DESIGN_W, DESIGN_H)
-  drawTopBar(ctx, CHIPS[2], st.stage, '③ 测盐水密度（剩余法）', 'm₁ → 倒一部分读 V → m₂')
+function drawStep2(ctx, st, clock, clean = false) {
+  drawRoom(ctx, DESIGN_W, clean ? 560 : DESIGN_H)
+  if (clean) drawCleanHeader(ctx, st, 2)
+  if (!clean) drawTopBar(ctx, CHIPS[2], st.stage, '③ 测盐水密度（剩余法）', 'm₁ → 倒一部分读 V → m₂')
 
   // 先画天平与砝码盒，再画量筒 / 倒液烧杯：量筒液面标签（如 V = 11.2 mL）贴筒左侧，
   // 会压到砝码盒右上角，必须先画盒、后画标签，避免标签被盒遮住半截
@@ -413,20 +498,20 @@ function drawStep2(ctx, st, clock) {
   drawStone(ctx, STX, DESK_Y - 1, { withString: true })
   drawBrineBottle(ctx, BRX, DESK_Y)
 
-  // 指针提示
-  if (st.phase === 'A' && st.tt >= 0.4) {
+  // 指针提示（手机横屏改由顶部右卡显示状态）
+  if (!clean && st.phase === 'A' && st.tt >= 0.4) {
     const ok = st.balancedA
     const tip = ok ? '指针居中 · m₁ = 90.0 g ✓' : '指针偏移：加砝码 / 调游码使横梁平衡'
     card(ctx, -64, -128, 196, 24, { r: 12, fill: ok ? '#E8F5E9' : '#FFF3E0', stroke: ok ? '#66BB6A' : '#FFB74D', lw: 1.1 })
     txt(ctx, tip, 34, -115.6, { color: ok ? C_GREEN : C_ORANGE, fs: 9.2, weight: 800, align: 'center' })
-  } else if (st.phase === 'C' && st.tt >= 4.0) {
+  } else if (!clean && st.phase === 'C' && st.tt >= 4.0) {
     const ok = st.balancedC
     const tip = ok ? '指针居中 · m₂ = 46.0 g ✓' : '指针偏移：加砝码 / 调游码使横梁平衡'
     card(ctx, -64, -128, 196, 24, { r: 12, fill: ok ? '#E8F5E9' : '#FFF3E0', stroke: ok ? '#66BB6A' : '#FFB74D', lw: 1.1 })
     txt(ctx, tip, 34, -115.6, { color: ok ? C_GREEN : C_ORANGE, fs: 9.2, weight: 800, align: 'center' })
   }
 
-  if (st.done) drawRhoBadge(ctx, BRINE_DEFAULT.rho, C_TEAL, -86)
+  if (st.done && !clean) drawRhoBadge(ctx, BRINE_DEFAULT.rho, C_TEAL, -86)
 
   let bottom = ''
   let tone = 'info'
@@ -435,12 +520,13 @@ function drawStep2(ctx, st, clock) {
   else if (st.phase === 'B') bottom = '② 把一部分盐水倒入量筒 → 平视凹液面读 V = 40.0 mL'
   else if (st.tt < 5.8) bottom = '③ 烧杯 + 剩余盐水放回左盘，m₂ = 20 + 20 + 5 + 游码 1.0 = 46.0 g'
   if (st.done) { bottom = '✓ m盐水 = m₁ − m₂ = 90.0 − 46.0 = 44.0 g → ρ = m / V = 44.0 g ÷ 40.0 mL = 1.10 g/cm³'; tone = 'ok' }
-  drawBottom(ctx, bottom, tone)
+  if (clean) drawCleanSummary(ctx, bottom)
+  else drawBottom(ctx, bottom, tone)
   void clock
 }
 
 /* ---------------- 步骤 ④ 误差辨析 ---------------- */
-function drawWetStone(ctx, cx, cy, wet) {
+function drawWetStone(ctx, cx, cy, wet, hideText = false) {
   drawStone(ctx, cx, cy, { scale: 1.9, withString: true, sink: 0.2 })
   if (wet <= 0) return
   const drops = Math.round(wet * 3)
@@ -456,11 +542,59 @@ function drawWetStone(ctx, cx, cy, wet) {
     ctx.fill()
   }
   ctx.restore()
-  txt(ctx, `表面沾水 +${(wet * 2).toFixed(1)} mL（质量多读 +${(wet * 2).toFixed(1)} g）`, cx, cy + 49, { color: C_BLUE, fs: 9.4, weight: 800, align: 'center' })
+  if (!hideText) txt(ctx, `表面沾水 +${(wet * 2).toFixed(1)} mL（质量多读 +${(wet * 2).toFixed(1)} g）`, cx, cy + 49, { color: C_BLUE, fs: 9.4, weight: 800, align: 'center' })
 }
 
-function drawStep3(ctx, st, clock) {
-  drawRoom(ctx, DESIGN_W, DESIGN_H)
+/* 手机横屏步骤④：两张对比卡压缩到可见画幅内，避免旧卡上下被裁 */
+function drawStep3Clean(ctx, st) {
+  const wetRho = STONE_DEFAULT.wetRho
+  const err = STONE_DEFAULT.wetErrPct
+  drawCleanHeader(ctx, st, 3)
+  const top = -54
+  const h = 250
+  // 左：正确顺序
+  card(ctx, -324, top, 316, h, { r: 14, fill: 'rgba(255,255,255,0.97)', stroke: '#A5D6A7', lw: 1.6 })
+  cleanTxt(ctx, '✓ 正确：先测质量，后测体积', -308, -31, { color: C_GREEN, fs: 14, weight: 900, align: 'left' })
+  drawStone(ctx, -166, 46, { scale: 1.9, withString: true, sink: 0.2 })
+  cleanTxt(ctx, '干石块（不沾水）', -166, 72, { fs: 11.2, color: '#607D8B' })
+  cleanTxt(ctx, 'm = 52.0 g', -166, 100, { color: C_BLUE, fs: 16.5, weight: 800, font: MONO })
+  cleanTxt(ctx, 'V = 20.0 cm³', -166, 123, { color: C_TEAL, fs: 16.5, weight: 800, font: MONO })
+  rr(ctx, -308, 134, 284, 46, 10)
+  ctx.fillStyle = '#E8F5E9'
+  ctx.fill()
+  ctx.strokeStyle = '#A5D6A7'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+  cleanTxt(ctx, 'ρ = 52.0 g ÷ 20.0 cm³ = 2.60 g/cm³', -166, 151, { color: C_GREEN, fs: 13, weight: 900, font: MONO, maxWidth: 272 })
+  cleanTxt(ctx, '与密度表 2.6 g/cm³ 一致 ✓', -166, 168, { color: '#33691E', fs: 10.2 })
+  cleanTxt(ctx, '先测体积后测质量，石块会带水！', -166, 188, { color: '#607D8B', fs: 10.8 })
+
+  // 右：错误顺序
+  card(ctx, 8, top, 316, h, { r: 14, fill: 'rgba(255,255,255,0.97)', stroke: '#EF9A9A', lw: 1.6 })
+  cleanTxt(ctx, '✗ 易错：先测体积，后测质量', 24, -31, { color: C_RED, fs: 14, weight: 900, align: 'left' })
+  drawWetStone(ctx, 166, 46, st.wet, true)
+  cleanTxt(ctx, `湿石块（表面沾水 +${(st.wet * 2).toFixed(1)} mL）`, 166, 72, { fs: 11.2, color: '#607D8B' })
+  cleanTxt(ctx, `m = ${lerp(52, STONE_DEFAULT.wetMass, st.wet).toFixed(1)} g`, 166, 100, { color: C_RED, fs: 16.5, weight: 800, font: MONO })
+  cleanTxt(ctx, 'V = 20.0 cm³（不变）', 166, 123, { color: C_TEAL, fs: 15.5, weight: 800, font: MONO })
+  rr(ctx, 24, 134, 284, 46, 10)
+  ctx.fillStyle = st.wet > 0.5 ? '#FFEBEE' : '#F4F7FA'
+  ctx.fill()
+  ctx.strokeStyle = st.wet > 0.5 ? '#EF9A9A' : '#DDE5ED'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+  cleanTxt(ctx, `ρ = ${lerp(52, STONE_DEFAULT.wetMass, st.wet).toFixed(1)} g ÷ 20.0 cm³ = ${lerp(2.6, wetRho, st.wet).toFixed(2)} g/cm³`, 166, 151, { color: st.wet > 0.5 ? C_RED : '#78909C', fs: 12.4, weight: 900, font: MONO, maxWidth: 272 })
+  cleanTxt(ctx, st.wet > 0.5 ? `比真实值偏大 ${err.toFixed(1)}% ✗` : '沾水后质量读数偏大…', 166, 168, { color: st.wet > 0.5 ? C_RED : '#90A4AE', fs: 10.4 })
+  cleanTxt(ctx, '沾水 2.0 mL → 质量多读 2.0 g', 166, 188, { color: '#607D8B', fs: 10.8 })
+
+  drawCleanSummary(ctx, '先测质量、后测体积：沾水使 m 偏大 → ρ 偏大；液体用剩余法，避免烧杯残留使 V 偏小')
+}
+
+function drawStep3(ctx, st, clock, clean = false) {
+  drawRoom(ctx, DESIGN_W, clean ? 560 : DESIGN_H)
+  if (clean) {
+    drawStep3Clean(ctx, st)
+    return
+  }
   const wetRho = STONE_DEFAULT.wetRho
   const err = STONE_DEFAULT.wetErrPct
 
@@ -506,16 +640,20 @@ function drawStep3(ctx, st, clock) {
   void clock
 }
 
-function drawScene(ctx, st, step, clock) {
-  if (step === 0) drawStep0(ctx, st, clock)
-  else if (step === 1) drawStep1(ctx, st, clock)
-  else if (step === 2) drawStep2(ctx, st, clock)
-  else drawStep3(ctx, st, clock)
+function drawScene(ctx, st, step, clock, clean = false) {
+  if (step === 0) drawStep0(ctx, st, clock, clean)
+  else if (step === 1) drawStep1(ctx, st, clock, clean)
+  else if (step === 2) drawStep2(ctx, st, clock, clean)
+  else drawStep3(ctx, st, clock, clean)
 }
 
 /* ================================================================== */
 export default function DensityMeasurementScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -540,7 +678,7 @@ export default function DensityMeasurementScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = (cleanRef.current ? width / CLEAN_VIEW_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -565,8 +703,9 @@ export default function DensityMeasurementScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, st, s.step, now / 1000)
+      if (cleanRef.current) ctx.translate(R.W / 2, -CLEAN_TOP)
+      else ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, st, s.step, now / 1000, cleanRef.current)
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
@@ -705,8 +844,8 @@ export default function DensityMeasurementScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -729,22 +868,22 @@ export default function DensityMeasurementScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
             <div style={styles.panelHead}>
               <div>
                 <div style={styles.panelTitle}>⚖️ 测量物质密度</div>
-                <div style={styles.panelSub}>托盘天平 + 量筒 · 排水法 / 剩余法 · ρ = m/V</div>
+                {!cleanLandscape && <div style={styles.panelSub}>托盘天平 + 量筒 · 排水法 / 剩余法 · ρ = m/V</div>}
               </div>
               <span style={styles.badge}>八年级</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
                   <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
                     {item.short}
@@ -757,10 +896,21 @@ export default function DensityMeasurementScene() {
               {liveItems.map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: 11.5 }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 11.5, whiteSpace: 'nowrap' }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryCompact, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -782,17 +932,19 @@ export default function DensityMeasurementScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -812,9 +964,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
@@ -823,12 +977,14 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginBottom: 8 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
@@ -837,12 +993,13 @@ const styles = {
   ol: { margin: 0, paddingLeft: 17 },
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
-  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1fr', gap: 4, padding: '7px 7px' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryCompact: { padding: '7px 6px', fontSize: 11.5, lineHeight: 1.35 },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
