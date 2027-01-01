@@ -12,6 +12,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import NbBernoulliLab from './NbBernoulliLab'
 import {
@@ -687,7 +688,501 @@ function drawStep3(ctx, st, t) {
   }
 }
 
-function drawScene(ctx, st, step, clock) {
+/* ================================================================== */
+/* 手机横屏 clean：左侧演示区铺满画布（顶部双轻卡 + 底部深色结论条）      */
+/* ================================================================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_FONT = '"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif'
+const BC0 = { K: 0.8, TX: -68, TY: 16 }
+const BC1 = { K: 0.76, TX: 2.3, TY: 178 - 182 * 0.76 }
+const BC2 = { K: 1.03, TX: -3.1, TY: 177 - 182 * 1.03 }
+
+function cleanTxt(ctx, s, x, y, { fs = 11.4, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || CLEAN_FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  ctx.fillText(s, x, y)
+  ctx.restore()
+}
+
+function cleanFitTxt(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.4
+  const minFs = opts.minFs || 10.2
+  const weight = opts.weight || 800
+  const font = opts.font || CLEAN_FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  cleanTxt(ctx, s, x, y, { ...opts, fs })
+}
+
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+}
+
+function drawBernCleanTop(ctx, left, right, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  card(ctx, -314, -123, 354, 28, { r: 10, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  cleanFitTxt(ctx, left, -302, -109, 330, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.2 })
+  card(ctx, 48, -123, 266, 28, { r: 10, fill: t.fill, stroke: t.stroke })
+  cleanFitTxt(ctx, right, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.0 })
+}
+
+function drawBernCleanSummary(ctx, text) {
+  if (!text) return
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.4, (12.2 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  rr(ctx, -w / 2, 198, w, 23.4, 11.7)
+  ctx.fillStyle = 'rgba(38,50,56,0.88)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+  ctx.restore()
+}
+
+function drawBernCleanBg(ctx, cfg, benchNat = 182) {
+  const { K, TX, TY } = cfg
+  const bench = TY + benchNat * K
+  const y0 = TY - 240 * K
+  const bottom = TY + 240 * K
+  ctx.save()
+  const g = ctx.createLinearGradient(0, y0, 0, bench)
+  g.addColorStop(0, '#EDF4FA')
+  g.addColorStop(1, '#F8FBFD')
+  ctx.fillStyle = g
+  ctx.fillRect(-340, -150, 680, bench + 150)
+  ctx.strokeStyle = 'rgba(180,200,214,0.18)'
+  ctx.lineWidth = 1
+  for (let nx = -300; nx <= 600; nx += 120) {
+    const x = TX + nx * K
+    if (x < -330 || x > 330) continue
+    ctx.beginPath()
+    ctx.moveTo(x, -150)
+    ctx.lineTo(x, bench)
+    ctx.stroke()
+  }
+  const tg = ctx.createLinearGradient(0, bench, 0, bench + 10 * K)
+  tg.addColorStop(0, '#E6C591')
+  tg.addColorStop(0.5, '#D2A870')
+  tg.addColorStop(1, '#B98B52')
+  ctx.fillStyle = tg
+  ctx.fillRect(-340, bench, 680, 10 * K)
+  ctx.fillStyle = 'rgba(255,255,255,0.32)'
+  ctx.fillRect(-340, bench, 680, 1.8 * K)
+  const fg = ctx.createLinearGradient(0, bench + 10 * K, 0, bottom)
+  fg.addColorStop(0, '#AD7F49')
+  fg.addColorStop(0.5, '#9A6D3A')
+  fg.addColorStop(1, '#805A2B')
+  ctx.fillStyle = fg
+  ctx.fillRect(-340, bench + 10 * K, 680, Math.max(0, 235 - (bench + 10 * K)))
+  ctx.strokeStyle = 'rgba(80,50,18,0.16)'
+  ctx.lineWidth = 1
+  for (let i = 0; i < 3; i += 1) {
+    const y = bench + (22 + i * 16) * K
+    ctx.beginPath()
+    ctx.moveTo(-340, y)
+    ctx.bezierCurveTo(TX - 120 * K, y + 2 * K, TX + 120 * K, y - 2 * K, 340, y + 1)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function withBernRig(ctx, cfg, fn) {
+  ctx.save()
+  ctx.translate(cfg.TX, cfg.TY)
+  ctx.scale(cfg.K, cfg.K)
+  fn()
+  ctx.restore()
+}
+
+/* ---------------- ① 吹纸钩子：主问题卡 + 微压计读数卡 ---------------- */
+function drawBernCleanStep0Cards(ctx, st, ps) {
+  // 主卡：猜一猜 / 揭晓（放在两张纸与 U 形管之间的留白里，不压器材）
+  card(ctx, -142, -84, 214, 252, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  if (!st.showAns) {
+    cleanTxt(ctx, '🤔', -35, -52, { fs: 25 })
+    cleanTxt(ctx, '纸会分开，还是靠拢？', -35, -18, { fs: 13.6, weight: 900, color: '#455A64' })
+    rr(ctx, -130, 2, 86, 32, 8)
+    ctx.fillStyle = '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = '#CFD8DC'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    cleanTxt(ctx, 'A 分开', -87, 18.5, { fs: 11.6, weight: 800, color: '#607D8B' })
+    rr(ctx, -36, 2, 86, 32, 8)
+    ctx.fillStyle = '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = '#CFD8DC'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    cleanTxt(ctx, 'B 靠拢', 7, 18.5, { fs: 11.6, weight: 800, color: '#607D8B' })
+    cleanTxt(ctx, '先猜一猜，再点右侧「演示」→', -35, 54, { fs: 10.2, weight: 700, color: '#90A4AE' })
+    rr(ctx, -124, 84, 178, 28, 9)
+    ctx.fillStyle = '#F1F8FE'
+    ctx.fill()
+    ctx.strokeStyle = '#CFE3F5'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    cleanTxt(ctx, '两纸自然下垂 · 间距 4.0 cm', -35, 98.5, { fs: 10.6, weight: 800, color: '#1565C0' })
+    rr(ctx, -124, 122, 178, 28, 9)
+    ctx.fillStyle = '#FFF8E1'
+    ctx.fill()
+    ctx.strokeStyle = '#FFE082'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    cleanTxt(ctx, '纸间吹气 · 风速 v = 10.0 m/s', -35, 136.5, { fs: 10.6, weight: 800, color: '#8A5A00' })
+    cleanTxt(ctx, '只吹两纸中间，不要斜吹纸面', -35, 160, { fs: 10.0, weight: 700, color: '#90A4AE' })
+  } else {
+    ctx.save()
+    ctx.globalAlpha = Math.max(0.15, st.reveal)
+    cleanTxt(ctx, '纸靠拢了！', -35, -56, { fs: 18.5, weight: 900, color: '#E65100' })
+    cleanTxt(ctx, '✓ B 靠拢（不是分开）', -35, -31, { fs: 11.4, weight: 800, color: '#2E7D32' })
+    cleanTxt(ctx, '纸间：流速大 → 压强小', -35, -6, { fs: 11.4, weight: 900, color: '#B3321F' })
+    cleanTxt(ctx, '外侧：流速小 → 压强大', -35, 14, { fs: 11.4, weight: 900, color: '#14508F' })
+    cleanTxt(ctx, '外侧大气压把两纸压向中间', -35, 34, { fs: 10.4, weight: 800, color: '#37474F' })
+    rr(ctx, -130, 48, 190, 78, 8)
+    ctx.fillStyle = '#FFF8E1'
+    ctx.fill()
+    ctx.strokeStyle = '#FFD54F'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    cleanTxt(ctx, 'Δp = ½ρv²', -35, 61, { fs: 13.2, weight: 900, color: '#8A5A00', font: MONO })
+    cleanTxt(ctx, '= 0.5×1.225×10² = 61.25 Pa', -35, 78, { fs: 10.4, weight: 800, color: '#6A4A12', font: MONO })
+    cleanTxt(ctx, 'F = Δp·S ≈ 1.23 N', -35, 95, { fs: 11.0, weight: 900, color: '#6A4A12', font: MONO })
+    cleanTxt(ctx, '（单张纸 S = 0.02 m²）', -35, 112, { fs: 9.8, weight: 700, color: '#8D6E63' })
+    cleanTxt(ctx, '纸间气压 p内 = 101.26 kPa', -35, 144, { fs: 10.8, weight: 800, color: '#6A1B9A' })
+    cleanTxt(ctx, '低于外侧大气压 p₀ = 101.33 kPa', -35, 160, { fs: 9.8, weight: 700, color: '#78909C' })
+    ctx.restore()
+  }
+
+  // 右上读数卡：U 形微压计（液柱差放大 4× 示意）
+  const k = clamp(st.blow)
+  const dpNow = ps.deltaPPa * k
+  const dhNow = ps.deltaHMm * k
+  const pInNow = ps.pOutPa - dpNow
+  card(ctx, 120, -84, 194, 174, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanFitTxt(ctx, '📟 U 形微压计（液柱差放大 4×）', 217, -66, 178, { fs: 10.2, weight: 800, color: '#263238' })
+  cleanTxt(ctx, '纸间压强降低 Δp', 132, -44, { fs: 10.0, weight: 800, color: '#78909C', align: 'left' })
+  cleanTxt(ctx, `${dpNow.toFixed(2)} Pa`, 217, -23, { fs: 19.5, weight: 900, color: '#C62828', font: MONO })
+  ctx.strokeStyle = '#EEF2F6'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(132, -8)
+  ctx.lineTo(302, -8)
+  ctx.stroke()
+  cleanTxt(ctx, '液柱差 Δh（实际）', 132, 7, { fs: 10.0, weight: 700, color: '#546E7A', align: 'left' })
+  cleanTxt(ctx, `${dhNow.toFixed(1)} mm`, 302, 7, { fs: 11.4, weight: 900, color: '#E65100', align: 'right', font: MONO })
+  cleanTxt(ctx, '纸间气压 p内', 132, 26, { fs: 10.0, weight: 700, color: '#546E7A', align: 'left' })
+  cleanTxt(ctx, formatKpa1(pInNow), 302, 26, { fs: 11.4, weight: 900, color: '#6A1B9A', align: 'right', font: MONO })
+  rr(ctx, 130, 40, 174, 38, 8)
+  ctx.fillStyle = '#FFF8E1'
+  ctx.fill()
+  ctx.strokeStyle = '#FFD54F'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, 'Δp = ½ρv²（ρ空气 = 1.225）', 217, 51, { fs: 9.8, weight: 800, color: '#8A5A00' })
+  cleanTxt(ctx, '液柱差 Δh 放大 4× 仅示意', 217, 67, { fs: 9.6, weight: 700, color: '#6A4A12' })
+}
+
+function drawBernCleanStep0(ctx, st, clock) {
+  const ps = paperState({ v: PAPER_V_DEFAULT })
+  drawBernCleanBg(ctx, BC0, 196)
+  withBernRig(ctx, BC0, () => {
+    drawPaperScene(ctx, ps, { parts: ALL_PAPER, blow: st.blow, t: clock, showLabels: false, showFoot: false })
+  })
+  drawBernCleanStep0Cards(ctx, st, ps)
+}
+
+/* ---------------- ② 变截面管道：满幅器材 + 内嵌读数面板 ---------------- */
+function drawBernCleanStep1(ctx, st, clock) {
+  const idx = st.stage ?? 0
+  const v1 = PIPE_STAGES[idx]
+  const ps = pipeState({ v1, d2Mm: PIPE_D2_DEFAULT })
+  const K = BC1.K
+  const TX = BC1.TX
+  drawBernCleanBg(ctx, BC1, 182)
+  withBernRig(ctx, BC1, () => {
+    drawPipeScene(ctx, ps, { parts: ALL_PIPE, flow: st.flow, grow: st.grow, t: clock, showLabels: false, showFoot: false })
+  })
+
+  const idle = !(st.flow > 0.001)
+  const h1Now = PIPE_HEAD_CM + (ps.h1Cm - PIPE_HEAD_CM) * st.grow
+  const h2Now = PIPE_HEAD_CM + (ps.h2Cm - PIPE_HEAD_CM) * st.grow
+  const dhNow = h1Now - h2Now
+  const dpNow = ps.deltaPPa * st.grow
+  const xA = TX + PIPE_TUBE_A_X * K
+  const xB = TX + PIPE_TUBE_B_X * K
+  const yTag = -80
+  tagC(ctx, xA, yTag, `h₁ = ${formatHeadCm(h1Now)}`, {
+    bg: 'rgba(255,255,255,0.97)', stroke: '#8FBAD4', color: '#0D4B6E', fs: 10.6, h: 22, padX: 10,
+  })
+  tagC(ctx, xB, yTag, `h₂ = ${formatHeadCm(h2Now)}`, {
+    bg: st.settled ? 'rgba(255,243,224,0.98)' : 'rgba(255,255,255,0.97)',
+    stroke: st.settled ? '#F0A858' : '#8FBAD4', color: st.settled ? '#A84300' : '#0D4B6E', fs: 10.6, h: 22, padX: 10,
+  })
+  tagC(ctx, -152, 150, `粗段 v₁ = ${formatSpeed(ps.v1)}`, {
+    bg: 'rgba(255,255,255,0.96)', stroke: '#BFD3E0', color: '#1B4F6E', fs: 10.2, h: 22, padX: 10,
+  })
+  tagC(ctx, 62, 150, `细段 v₂ = ${formatSpeed(ps.v2)}`, {
+    bg: 'rgba(255,243,224,0.98)', stroke: '#F0A858', color: '#A84300', fs: 10.2, h: 22, padX: 10,
+  })
+
+  // 读数面板：放在管道上方右侧留白（不遮挡 U 形管/水箱/烧杯）
+  const px = 48
+  const py = -60
+  const pw = 262
+  const ph = 162
+  card(ctx, px, py, pw, ph, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanTxt(ctx, '📊 测压管液柱（cm）', px + 14, py + 15, { fs: 10.4, weight: 800, color: '#263238', align: 'left' })
+  cleanTxt(ctx, idle ? '未通水' : st.settled ? `第 ${idx + 1}/4 档稳定` : '通水中…', px + pw - 14, py + 15, {
+    fs: 10.0, weight: 800, color: idle ? '#78909C' : st.settled ? '#E65100' : '#1565C0', align: 'right',
+  })
+  const cols = [
+    { cx: 92, label: 'h₁ 粗段', value: formatHeadCm(h1Now), color: '#1565C0' },
+    { cx: 177, label: 'h₂ 细段', value: formatHeadCm(h2Now), color: '#E65100' },
+    { cx: 267, label: 'Δh = h₁ − h₂', value: formatHeadCm(dhNow, 1), color: '#C62828' },
+  ]
+  cols.forEach((c) => {
+    cleanTxt(ctx, c.label, c.cx, py + 35, { fs: 9.6, weight: 700, color: '#78909C' })
+    cleanTxt(ctx, c.value, c.cx, py + 55, { fs: 14.8, weight: 900, color: c.color, font: MONO })
+  })
+  ctx.strokeStyle = '#EEF2F6'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(px + 12, py + 70)
+  ctx.lineTo(px + pw - 12, py + 70)
+  ctx.stroke()
+  cleanTxt(ctx, `Δp = ${formatPa(dpNow)}`, px + 14, py + 85, { fs: 12.8, weight: 900, color: '#C62828', align: 'left' })
+  cleanTxt(ctx, '= ½ρ(v₂² − v₁²)', px + pw - 14, py + 85, { fs: 10.0, weight: 800, color: '#6A1B9A', align: 'right' })
+  cleanTxt(ctx, 'h = H − v²/(2g)：v 越大，h 越小', px + 14, py + 102, { fs: 9.8, weight: 700, color: '#546E7A', align: 'left' })
+  cleanTxt(ctx, 'h₂ 记录（cm）', px + 14, py + 121, { fs: 9.4, weight: 800, color: '#78909C', align: 'left' })
+  for (let i = 0; i < 4; i += 1) {
+    const pi = pipeState({ v1: PIPE_STAGES[i], d2Mm: PIPE_D2_DEFAULT })
+    const vis = i < idx || (i === idx && st.grow > 0.05)
+    const cx = px + 12 + i * 60
+    rr(ctx, cx, py + 131, 55, 21, 6)
+    ctx.fillStyle = !vis ? '#F4F7FA' : i === idx ? '#FFF3E0' : '#E3F2FD'
+    ctx.fill()
+    ctx.strokeStyle = !vis ? '#E3EAF2' : i === idx ? '#FB8C00' : '#90CAF9'
+    ctx.lineWidth = 1
+    ctx.stroke()
+    cleanTxt(ctx, vis ? pi.h2Cm.toFixed(1) : '—', cx + 27.5, py + 142, {
+      fs: 10.4, weight: 800, align: 'center', color: !vis ? '#B0BEC5' : i === idx ? '#E65100' : '#1565C0', font: MONO,
+    })
+  }
+}
+
+/* ---------------- ③ 机翼升力：满幅器材 + 顶部读数卡 ---------------- */
+function drawBernCleanStep2ReadCard(ctx, st, ws, liftNow, readingN) {
+  const x = 96
+  const y = -90
+  const w = 218
+  const h = 80
+  card(ctx, x, y, w, h, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: st.settled ? '#F0A858' : '#DDE5ED', lw: st.settled ? 1.5 : 1 })
+  const cells = [
+    { cx: 135, label: '风速 v∞', value: formatSpeed(ws.v, 1), color: '#1565C0' },
+    { cx: 205, label: '升力 F', value: formatForceN(liftNow), color: '#C62828' },
+    { cx: 275, label: '示数 N', value: formatForceN(readingN), color: '#00695C' },
+  ]
+  cells.forEach((c) => {
+    cleanTxt(ctx, c.label, c.cx, y + 14, { fs: 9.6, weight: 700, color: '#78909C' })
+    cleanTxt(ctx, c.value, c.cx, y + 33, { fs: 12.6, weight: 900, color: c.color, font: MONO })
+  })
+  ctx.strokeStyle = '#EEF2F6'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(x + 12, y + 45)
+  ctx.lineTo(x + w - 12, y + 45)
+  ctx.stroke()
+  cleanTxt(ctx, `F = ½ρv∞²·S·C_L（C_L = ${formatCl(ws.cl)}）`, x + w / 2, y + 56, { fs: 9.8, weight: 800, color: '#6A1B9A' })
+  cleanTxt(ctx, '上流速大→压强小 · 下流速小→压强大', x + w / 2, y + 70, { fs: 9.4, weight: 800, color: '#37474F' })
+}
+
+function drawBernCleanStep2(ctx, st, clock) {
+  const idx = st.stage ?? 0
+  const v = WING_STAGES[idx]
+  const ws = wingState({ v, alphaDeg: WING_ALPHA_DEFAULT, typeId: WING_TYPE_DEFAULT })
+  const kF = st.flow
+  const liftNow = ws.liftN * kF
+  const readingN = ws.weightN - liftNow
+  const spin = clock * (3 + v * 2.4) * Math.max(0.05, kF)
+  drawBernCleanBg(ctx, BC2, 182)
+  withBernRig(ctx, BC2, () => {
+    drawWingScene(ctx, ws, { parts: ALL_WING, flow: kF, t: clock, spin, showLabels: false, showFoot: false })
+  })
+
+  const fanX = BC2.TX - 238 * BC2.K
+  tagC(ctx, Math.max(-238, fanX), -44, `风扇风速 v∞ = ${formatSpeed(ws.v, 1)}`, {
+    bg: 'rgba(255,255,255,0.97)', stroke: '#BFD3E0', color: '#0D4B6E', fs: 10.2, h: 22, padX: 10,
+  })
+  if (kF > 0.04) {
+    const ax = 12
+    const y0 = 6
+    const len = (16 + 30 * Math.min(1, liftNow / 1.5)) * Math.min(1, kF * 1.3)
+    const y1 = y0 - len
+    ctx.save()
+    ctx.globalAlpha = Math.min(1, kF * 1.5)
+    ctx.strokeStyle = '#D32F2F'
+    ctx.fillStyle = '#D32F2F'
+    ctx.lineWidth = 3.4
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(ax, y0)
+    ctx.lineTo(ax, y1 + 5)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(ax, y1 - 4)
+    ctx.lineTo(ax - 6.4, y1 + 6)
+    ctx.lineTo(ax + 6.4, y1 + 6)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+    tagC(ctx, -48, y1 + 1, `F升 = ${formatForceN(liftNow)}`, {
+      bg: 'rgba(255,235,238,0.97)', stroke: '#E57373', color: '#B71C1C', fs: 10.2, h: 22, padX: 10,
+    })
+  }
+  drawBernCleanStep2ReadCard(ctx, st, ws, liftNow, readingN)
+}
+
+/* ---------------- ④ 易错辨析：三张并排卡片 + 金句条 ---------------- */
+const BERN_CLEAN_ERR = [
+  { title: '✗ A 倒置漏斗吹球', lines: ['球下方：流速小、压强大', '向上的压力差托住球'], pill: '是「压」不是「吸」' },
+  { title: '✗ B 站台安全线 / 两船', lines: ['人与车之间：流速大、压强小', '外侧压强大 → 推人向车'], pill: '候车站在黄线外' },
+  { title: '✗ C 误讲「路程长→流速大」', lines: ['“上方路程长所以流速大”不严谨', '真实：上下压强差产生升力'], pill: '不要写“空气吸住机翼”' },
+]
+
+function drawBernCleanWingErrSketch(ctx, cx, cy) {
+  ctx.save()
+  ctx.translate(cx, cy)
+  // 机翼剖面：上凸下平
+  ctx.beginPath()
+  ctx.moveTo(-38, 4)
+  ctx.quadraticCurveTo(-12, -22, 38, 1)
+  ctx.lineTo(38, 6)
+  ctx.lineTo(-38, 6)
+  ctx.closePath()
+  ctx.fillStyle = '#DCEBF6'
+  ctx.fill()
+  ctx.strokeStyle = '#5C7C93'
+  ctx.lineWidth = 1.8
+  ctx.stroke()
+  // 上下气流线
+  ctx.strokeStyle = '#2B7CC4'
+  ctx.lineWidth = 1.8
+  ctx.lineCap = 'round'
+  for (let i = 0; i < 3; i += 1) {
+    const yy = -11 + i * 4.6
+    ctx.beginPath()
+    ctx.moveTo(-52, yy + 4)
+    ctx.quadraticCurveTo(0, yy - 10, 52, yy + 2)
+    ctx.stroke()
+  }
+  for (let i = 0; i < 2; i += 1) {
+    const yy = 16 + i * 7
+    ctx.beginPath()
+    ctx.moveTo(-52, yy)
+    ctx.lineTo(52, yy)
+    ctx.stroke()
+  }
+  // 红色叉：误讲不严谨
+  ctx.strokeStyle = '#D32F2F'
+  ctx.lineWidth = 3.2
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(42, -27)
+  ctx.lineTo(55, -14)
+  ctx.moveTo(55, -27)
+  ctx.lineTo(42, -14)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawBernCleanStep3(ctx, t, clock) {
+  drawBernCleanBg(ctx, BC0, 196)
+  const active = t > 0.02 && t < 6.1
+    ? (t >= 3.9 ? 2 : t >= 1.9 ? 1 : 0)
+    : -1
+  const W = 202
+  BERN_CLEAN_ERR.forEach((c, i) => {
+    const x = -310 + i * 209
+    const isOn = active === i
+    card(ctx, x, -88, W, 204, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: isOn ? '#FB8C00' : '#E3EAF2', lw: isOn ? 2.2 : 1.3 })
+    rr(ctx, x + 9, -80, W - 18, 25, 8)
+    ctx.fillStyle = '#FFEBEE'
+    ctx.fill()
+    cleanFitTxt(ctx, c.title, x + W / 2, -67.2, W - 24, { fs: 11.2, weight: 900, color: '#B71C1C' })
+    if (i === 0) {
+      drawFunnelBallSketch(ctx, x + W / 2, -17, 0.82, 1, clock)
+    } else if (i === 1) {
+      drawPlatformSketch(ctx, x + W / 2, -16, 0.76, clock)
+    } else {
+      drawBernCleanWingErrSketch(ctx, x + W / 2, -16)
+    }
+    c.lines.forEach((ln, k) => {
+      cleanFitTxt(ctx, ln, x + W / 2, 58 + k * 19, W - 22, { fs: 10.2, weight: 700, color: '#37474F', minFs: 9.6 })
+    })
+    rr(ctx, x + 12, 90, W - 24, 24, 12)
+    ctx.fillStyle = '#FFEBEE'
+    ctx.fill()
+    ctx.strokeStyle = '#EF9A9A'
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    cleanFitTxt(ctx, c.pill, x + W / 2, 102.2, W - 36, { fs: 10.4, weight: 900, color: '#B71C1C', minFs: 9.8 })
+  })
+  card(ctx, -311, 128, 622, 52, { r: 10, fill: '#FFF8E1', stroke: '#FFD54F', lw: 1.4 })
+  cleanFitTxt(ctx, '💡 金句：流体流速越大 → 压强越小（是「压」不是「吸」）', 0, 146, 596, { fs: 13.2, weight: 900, color: '#8A5A00' })
+  cleanFitTxt(ctx, '升力 = 上下表面的压力差 · A₁v₁ = A₂v₂ · p₁ + ½ρv₁² = p₂ + ½ρv₂² · Δp = ½ρv²', 0, 166, 596, { fs: 9.8, weight: 800, color: '#6A4A12', minFs: 9.0 })
+}
+
+function drawBernCleanScene(ctx, st, step, clock) {
+  if (step === 0) {
+    drawBernCleanStep0(ctx, st, clock)
+    drawBernCleanTop(ctx, '① 吹纸钩子：纸会分开，还是靠拢？', !st.showAns ? '先猜一猜：A 分开 / B 靠拢' : '纸靠拢了！Δp = ½ρv² = 61.25 Pa', st.showAns ? 'warn' : 'info')
+    drawBernCleanSummary(ctx, '吹气 → 纸间流速大、压强小；外侧压强大 → 两纸靠拢（Δp = ½ρv²）')
+  } else if (step === 1) {
+    drawBernCleanStep1(ctx, st, clock)
+    const idx = st.stage ?? 0
+    const ps = pipeState({ v1: PIPE_STAGES[idx], d2Mm: PIPE_D2_DEFAULT })
+    drawBernCleanTop(ctx, '② 变截面管道：只改粗段流速 v₁，看 h₂ 怎么变', `第 ${idx + 1}/4 档 · v₂ = 4v₁ = ${formatSpeed(ps.v2)}`, 'info')
+    drawBernCleanSummary(ctx, 'A₁v₁ = A₂v₂：截面小处流速大；流速大处压强小（测压管液柱 h = p/ρg 更矮）')
+  } else if (step === 2) {
+    drawBernCleanStep2(ctx, st, clock)
+    const idx = st.stage ?? 0
+    const ws = wingState({ v: WING_STAGES[idx], alphaDeg: WING_ALPHA_DEFAULT, typeId: WING_TYPE_DEFAULT })
+    drawBernCleanTop(ctx, '③ 机翼升力：只改风速 v∞，看升力 F 和示数 N', `第 ${idx + 1}/3 档 · v∞ = ${formatSpeed(ws.v, 1)}`, 'info')
+    drawBernCleanSummary(ctx, 'F = ½ρv∞²·S·C_L：风速 ×2 → 升力 ×4（F ∝ v∞²）；托盘示数 N = G − F')
+  } else {
+    drawBernCleanStep3(ctx, st.t || 0, clock)
+    drawBernCleanTop(ctx, '④ 易错辨析：三个常考易错点', '理想模型：是「压」不是「吸」', 'warn')
+    drawBernCleanSummary(ctx, '易错：漏斗球不落 · 站台线外 · 机翼升力，都是压强大的一侧把物体压向流速大的一侧')
+  }
+}
+
+function drawScene(ctx, st, step, clock, clean = false) {
+  if (clean) {
+    drawBernCleanScene(ctx, st, step, clock)
+    return
+  }
   // 先画各步场景（rig 内 drawLabWall 为不透明全幅墙面），再画顶栏与底栏，避免墙面盖住 chips 行
   let foot = ''
   if (step === 0) {
@@ -710,6 +1205,10 @@ function drawScene(ctx, st, step, clock) {
 /* ================================================================== */
 export default function BernoulliPrincipleScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -734,7 +1233,7 @@ export default function BernoulliPrincipleScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = (cleanRef.current ? width / CLEAN_VIEW_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -759,15 +1258,16 @@ export default function BernoulliPrincipleScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, { ...st, t: s.t }, s.step, now / 1000)
+      if (cleanRef.current) ctx.translate(R.W / 2, -CLEAN_TOP)
+      else ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, { ...st, t: s.t }, s.step, now / 1000, cleanRef.current)
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
         s.dinged = true
         ding(1)
       }
-      const key = `${s.step}|${st.done ? 1 : 0}|${st.stage != null ? st.stage : ''}|${st.settled ? 1 : 0}|${st.showAns ? 1 : 0}`
+      const key = `${s.step}|${st.done ? 1 : 0}|${st.stage != null ? st.stage : ''}|${st.settled ? 1 : 0}|${st.showAns ? 1 : 0}|${s.run ? Math.floor(s.t * 24) : 0}`
       if (key !== lastKey.current) {
         lastKey.current = key
         bump()
@@ -845,6 +1345,19 @@ export default function BernoulliPrincipleScene() {
     '正在演示：易错点辨析…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：往纸间吹气',
+    '▶ 演示：4 档流速看液柱',
+    '▶ 演示：3 档风速看升力',
+    '▶ 演示：三个易错点',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：纸靠拢…',
+    '正在演示：4 档液柱…',
+    '正在演示：3 档升力…',
+    '正在演示：易错辨析…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
 
   const ps0 = paperState({ v: PAPER_V_DEFAULT })
   const ps1 = pipeState({ v1: PIPE_STAGES[st.stage ?? 0], d2Mm: PIPE_D2_DEFAULT })
@@ -898,6 +1411,37 @@ export default function BernoulliPrincipleScene() {
             ['本质', '流速大 → 压强小（压不是吸）', C_GREEN],
           ])
 
+  const kFnow = st.flow ?? 0
+  const liftNow = ws2.liftN * kFnow
+  const readNow2 = ws2.weightN - liftNow
+  const liveItemsClean = step === 0
+    ? [
+      ['纸间风速', formatSpeed(PAPER_V_DEFAULT, 1), C_BLUE],
+      ['纸间 Δp', st.showAns ? `${ps0.deltaPPa.toFixed(2)} Pa` : '—', C_RED],
+      ['现象', st.showAns ? '靠拢' : '—', C_ORANGE],
+      ['单张压力差', st.showAns ? '≈ 1.23 N' : '—', C_TEAL],
+    ]
+    : step === 1
+      ? [
+        ['v₁ 粗段', formatSpeed(ps1.v1), C_BLUE],
+        ['v₂ 细段', formatSpeed(ps1.v2), C_ORANGE],
+        ['h₂ 液柱', st.settled ? formatHeadCm(ps1.h2Cm) : '—', C_RED],
+        ['Δp', st.settled ? formatPa(ps1.deltaPPa) : '—', '#6A1B9A'],
+      ]
+      : step === 2
+        ? [
+          ['风速 v∞', formatSpeed(ws2.v, 1), C_BLUE],
+          ['升力 F', formatForceN(liftNow), C_RED],
+          ['示数 N', formatForceN(readNow2), C_TEAL],
+          ['规律', 'F ∝ v∞²', C_GREEN],
+        ]
+        : [
+          ['漏斗球', '不掉', C_BLUE],
+          ['安全线', '站线外', C_ORANGE],
+          ['本质', '流速大压强小', C_GREEN],
+          ['关键', '是压不是吸', C_RED],
+        ]
+
   const footNote = compact
     ? '口径：理想液体（g=10，ρ水=1000，H=55 cm）· ρ空气=1.225 kg/m³ · 理想薄翼 C_L=2π·sin(α+α₀) · 射流 Δp=½ρv²（U 形管液柱差放大 4× 示意）'
     : '口径：理想液体不可压缩、不计损失，g = 10 N/kg，ρ水 = 1000 kg/m³，H = 55 cm 恒定（h = H − v²/2g）· 气体按低速不可压缩处理，ρ空气 = 1.225 kg/m³ · 理想薄翼 C_L = 2π·sin(α + α₀)（上凸下平 α₀ = 2°，对称翼 α₀ = 0°，失速前）· 射流 Δp = ½ρv²（U 形管液柱差放大 4× 仅示意）'
@@ -929,8 +1473,8 @@ export default function BernoulliPrincipleScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -954,38 +1498,57 @@ export default function BernoulliPrincipleScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '流体压强与流速' : '🧪 流体压强与流速（伯努利原理）'}</div>
-                <div style={styles.panelSub}>{compact ? '吹纸 · 变截面管 · 机翼升力' : '吹纸钩子 + 变截面管道 + 机翼升力 + 易错辨析 · 控制变量法'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{cleanLandscape ? '🧪 流体压强与流速' : compact ? '流体压强与流速' : '🧪 流体压强与流速（伯努利原理）'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>{compact ? '吹纸 · 变截面管 · 机翼升力' : '吹纸钩子 + 变截面管道 + 机翼升力 + 易错辨析 · 控制变量法'}</div>}
               </div>
               <span style={styles.badge}>八年级</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button
+                    key={item.short}
+                    type="button"
+                    data-step={i}
+                    style={i === step
+                      ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                      : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {liveItems.map(([k, v, color]) => (
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : liveItems).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5, whiteSpace: compact ? 'nowrap' : 'normal' }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.6 : compact ? 10 : 11.5, whiteSpace: cleanLandscape ? 'nowrap' : compact ? 'nowrap' : 'normal' }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -1007,17 +1570,19 @@ export default function BernoulliPrincipleScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -1037,9 +1602,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
@@ -1048,14 +1615,19 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadCompact: { marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 8 },
+  stepBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
+  stepOnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
@@ -1063,11 +1635,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
   liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardClean4: { gridTemplateColumns: '1fr 1fr', gap: 4, padding: '7px 7px' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryClean: { padding: '8px 6px', fontSize: 11.5, lineHeight: '1.3', boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
