@@ -1138,7 +1138,7 @@ export default function ParallelogramRuleScene() {
       if (cleanRef.current) {
         const cw = canvas.width
         const k = canvas.clientWidth / CLEAN_VIEW_W
-        const sc = k * (window.devicePixelRatio || 1)
+        const sc = k * Math.min(window.devicePixelRatio || 1, 2)
         ctx.setTransform(sc, 0, 0, sc, cw / 2, -CLEAN_TOP * sc)
         try {
           drawCleanScene(ctx, s.step, drawT, now / 1000)
