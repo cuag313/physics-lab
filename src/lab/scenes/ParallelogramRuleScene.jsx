@@ -21,10 +21,12 @@ import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import NbParallelogramLab from './NbParallelogramLab'
-import { SOLVED } from './parallelogramModel'
+import { useHideMobileFit } from '../ui/MobileZoom'
+import { SOLVED, PR_PPU } from './parallelogramModel'
 import {
-  PR_A, PR_O, PR_O0, clamp01, lerp, easeOut, pillTag,
-  drawPrBoard, drawPrBand, drawPrString, drawPrTrial, drawPrTargetO,
+  PR_A, PR_O, PR_O0, PR_STRING, PR_COL, clamp01, lerp, easeOut, pillTag, haloText,
+  drawPrBoard, drawPrBand, drawPrString, drawPrTrial, drawPrTargetO, drawPrDynamometer, drawPrRay,
+  drawPrDiag, drawPrArrow, diagTips,
 } from './parallelogramRig'
 import { card, txt, rr, tagC, FONT, MONO } from './densityRig'
 
@@ -620,6 +622,447 @@ function drawScene(ctx, step, t, clock) {
   else drawStep3(ctx, t, clock)
 }
 
+/* ================================================================== */
+/* 手机横屏 clean 版（640×352 设计区，铺满 604×332 画布）               */
+/* ================================================================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_TITLES = [
+  '① 器材与固定：为什么两次都要到 O？',
+  '② 两力拉 O：读 F₁、F₂，描 O 点与两绳方向',
+  '③ 一力拉回 O：一个力能替代两个力吗？',
+  '④ 作平行四边形：对角线与 F′ 相等吗？',
+]
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  calc: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+}
+const CLEAN_CONDS = [
+  '两次都把结点拉到同一位置 O · 等效替代法',
+  '方案 A：F₁ = 3.0 N（左）· F₂ = 4.0 N（右）· 夹角 φ = 90°',
+  '一只测力计沿 AO 延长线拉回同一位置 O · 读数 F′',
+  '同一标度 1 N = 32 px · 比较 F（作图）与 F′（实测）',
+]
+const CLEAN_P01 = { k: 0.58, tx: -78.47, ty: 61 }
+const CLEAN_P2 = { k: 0.58, tx: -93.84, ty: 48.82 }
+const CLEAN_P3 = { k: 0.74, tx: -77.5, ty: 72.8 }
+function mapRig(T, x, y) { return { x: T.tx + T.k * x, y: T.ty + T.k * y } }
+
+function cFit(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.2
+  const minFs = opts.minFs || 10.0
+  const weight = opts.weight || 800
+  const font = opts.font || FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.2
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  txt(ctx, s, x, y, { ...opts, fs, align: opts.align || 'left', weight, font })
+}
+function cPanel(ctx, x, y, w, h, { fill = 'rgba(255,255,255,0.97)', stroke = '#DDE5ED', lw = 1.1, r = 10 } = {}) {
+  ctx.save()
+  rr(ctx, x, y, w, h, r)
+  ctx.fillStyle = fill
+  ctx.fill()
+  if (stroke) {
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = lw
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+function drawCleanBg(ctx) {
+  const g = ctx.createLinearGradient(0, CLEAN_TOP, 0, 226)
+  g.addColorStop(0, '#F3F7FB')
+  g.addColorStop(1, '#E9EFF6')
+  ctx.fillStyle = g
+  ctx.fillRect(-320, CLEAN_TOP, 640, 352)
+}
+function drawCleanTop(ctx, step, status, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  cPanel(ctx, -314, -123, 354, 28, { fill: 'rgba(20,27,34,0.90)', stroke: 'rgba(255,255,255,0.20)', r: 10 })
+  cFit(ctx, CLEAN_TITLES[step], -302, -109, 330, { fs: 11.5, weight: 900, color: '#ECEFF1', minFs: 10.2 })
+  cPanel(ctx, 48, -123, 266, 28, { fill: t.fill, stroke: t.stroke, r: 10 })
+  cFit(ctx, status, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.0 })
+}
+function drawCleanCond(ctx, text) {
+  ctx.save()
+  ctx.font = `800 10.6px ${FONT}`
+  const w = Math.min(604, ctx.measureText(text).width + 28)
+  cPanel(ctx, -w / 2, -91, w, 20, { fill: 'rgba(255,255,255,0.82)', stroke: '#C9D6E2', r: 10 })
+  cFit(ctx, text, 0, -81, w - 16, { fs: 10.6, weight: 800, color: '#37474F', align: 'center', minFs: 10.0 })
+  ctx.restore()
+}
+function drawCleanFoot(ctx, text) {
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${FONT}`
+  const tw = ctx.measureText(text).width
+  if (tw + 36 > maxW) fs = Math.max(10.2, (12.2 * (maxW - 36)) / Math.max(1, tw))
+  ctx.restore()
+  cPanel(ctx, -maxW / 2, 198, maxW, 23.4, { fill: 'rgba(18,24,30,0.90)', stroke: 'rgba(255,255,255,0.16)', r: 11.7 })
+  cFit(ctx, text, 0, 209.8, maxW - 24, { fs, weight: 800, color: '#FFFFFF', align: 'center', minFs: 10.0 })
+}
+
+/* 暗场器材块（322×242，坐标 x −314..8，y −60..182） */
+function drawCleanPane(ctx, fn) {
+  const x = -314; const y = -60; const w = 322; const h = 242
+  ctx.save()
+  rr(ctx, x, y, w, h, 10)
+  ctx.clip()
+  const g = ctx.createLinearGradient(0, y, 0, y + h)
+  g.addColorStop(0, '#3E444B'); g.addColorStop(0.55, '#31373D'); g.addColorStop(1, '#252A2F')
+  ctx.fillStyle = g
+  ctx.fillRect(x, y, w, h)
+  const rg = ctx.createRadialGradient(-120, -20, 20, -120, -20, 250)
+  rg.addColorStop(0, 'rgba(255,214,150,0.10)'); rg.addColorStop(1, 'rgba(255,214,150,0)')
+  ctx.fillStyle = rg
+  ctx.fillRect(x, y, w, h)
+  fn()
+  ctx.restore()
+  ctx.save()
+  rr(ctx, x, y, w, h, 10)
+  ctx.strokeStyle = '#263238'; ctx.lineWidth = 1.4; ctx.stroke()
+  ctx.restore()
+}
+
+/* rig 内部小件：目标 O 环 / O 点圆点（字号由 clean 层另画） */
+function cleanTargetRing(ctx) {
+  ctx.save()
+  ctx.setLineDash([4, 3.5])
+  ctx.beginPath()
+  ctx.arc(PR_O.x, PR_O.y, 11, 0, Math.PI * 2)
+  ctx.strokeStyle = '#FFB300'
+  ctx.lineWidth = 2.4
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.moveTo(PR_O.x - 15, PR_O.y)
+  ctx.lineTo(PR_O.x + 15, PR_O.y)
+  ctx.moveTo(PR_O.x, PR_O.y - 15)
+  ctx.lineTo(PR_O.x, PR_O.y + 15)
+  ctx.strokeStyle = 'rgba(255,179,0,0.8)'
+  ctx.lineWidth = 1.9
+  ctx.stroke()
+  ctx.restore()
+}
+function cleanDot(ctx, r = 4.6) {
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(PR_O.x, PR_O.y, r, 0, Math.PI * 2)
+  ctx.fillStyle = '#263238'
+  ctx.fill()
+  ctx.restore()
+}
+
+/* ---------- ① 器材与固定 ---------- */
+function drawCleanStep0(ctx, t) {
+  const inst = S0_MARKS.filter((m) => t >= m).length
+  const T = CLEAN_P01
+  drawCleanPane(ctx, () => {
+    ctx.save()
+    ctx.translate(T.tx, T.ty)
+    ctx.scale(T.k, T.k)
+    drawPrBoard(ctx, { paper: inst >= 1, pins: inst >= 1 })
+    if (inst >= 2) drawPrBand(ctx, PR_O0, { pin: true })
+    if (inst >= 3) {
+      drawPrString(ctx, PR_O0.x, PR_O0.y, PR_O0.x + SA.d1.x * 46, PR_O0.y + SA.d1.y * 46)
+      drawPrString(ctx, PR_O0.x, PR_O0.y, PR_O0.x + SA.d2.x * 46, PR_O0.y + SA.d2.y * 46)
+    }
+    if (inst >= 4) {
+      const H1x = PR_O0.x + PR_STRING * SA.d1.x
+      const H1y = PR_O0.y + PR_STRING * SA.d1.y
+      const H2x = PR_O0.x + PR_STRING * SA.d2.x
+      const H2y = PR_O0.y + PR_STRING * SA.d2.y
+      drawPrString(ctx, PR_O0.x, PR_O0.y, H1x, H1y)
+      drawPrString(ctx, PR_O0.x, PR_O0.y, H2x, H2y)
+      drawPrDynamometer(ctx, { hookX: H1x, hookY: H1y, towardX: PR_O0.x, towardY: PR_O0.y, reading: 0, label: null })
+      drawPrDynamometer(ctx, { hookX: H2x, hookY: H2y, towardX: PR_O0.x, towardY: PR_O0.y, reading: 0, label: null })
+      cleanTargetRing(ctx)
+    }
+    ctx.restore()
+    // clean 层大字号标注
+    if (inst >= 2) {
+      const a = mapRig(T, PR_A.x, PR_A.y)
+      const o0 = mapRig(T, PR_O0.x, PR_O0.y)
+      pillTag(ctx, 'A（固定端）', -146, a.y + 1, { color: '#BF360C', fs: 10.0, align: 'right', stroke: '#FFCC80', padX: 6 })
+      pillTag(ctx, 'O₀（自然位置）', -146, o0.y + 8, { color: '#37474F', fs: 10.0, align: 'right', stroke: '#B0BEC5', padX: 6 })
+    }
+    if (inst >= 4) {
+      const tg = mapRig(T, PR_O.x, PR_O.y)
+      pillTag(ctx, '目标 O', -146, tg.y + 1, { color: '#E65100', fs: 10.0, align: 'right', stroke: '#FFB300', bg: 'rgba(255,246,225,0.96)', padX: 6 })
+    }
+  })
+
+  const x = 16; const y = -60; const w = 298; const h = 242
+  cPanel(ctx, x, y, w, h)
+  txt(ctx, '① 器材与固定', x + 12, y + 16, { color: '#263238', fs: 11.4, weight: 900 })
+  txt(ctx, '认识器材 · 两次都把结点拉到同一位置 O', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
+  const rows = [
+    [inst >= 1, COL.blue, '方木板 + 白纸：四角图钉钉牢', 'O 点、两绳方向和力的图示都画在纸上'],
+    [inst >= 2, COL.orange, '橡皮条 A 端固定，结点在 O₀', '另一端小圆环（结点）+ 两个细绳套'],
+    [inst >= 3, COL.teal, '两个细绳套：套住测力计挂钩', '细绳稍长些，描方向更准确'],
+    [inst >= 4, COL.purple, '两只测力计 0–5 N · 拉前校零', '分度 0.2 N，读数估读到 0.1 N'],
+  ]
+  rows.forEach(([lit, accent, main, sub], i) => {
+    const ry = y + 40 + i * 31
+    cPanel(ctx, x + 10, ry, w - 20, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, main, x + 18, ry + 10, w - 40, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 10.0 })
+    cFit(ctx, sub, x + 18, ry + 21.5, w - 40, { color: lit ? '#607D8B' : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.8 })
+  })
+  const top = y + 170
+  cPanel(ctx, x + 10, top, w - 20, 62, { fill: '#FFF8E1', stroke: '#FFD54F', lw: 1.2, r: 8 })
+  cFit(ctx, inst < 4 ? `装配进度：${inst}/4` : '关键：两次都把结点拉到同一位置 O', x + 19, top + 14, w - 38, { color: '#8A5A00', fs: 10.0, weight: 800, minFs: 9.8 })
+  txt(ctx, 'O₀ → O', x + 18, top + 38, { color: inst >= 4 ? COL.orange : '#90A4AE', fs: 12.8, weight: 900, font: MONO })
+  txt(ctx, inst >= 4 ? '✓ 器材就位' : '装配中…', x + w - 18, top + 38, { color: inst >= 4 ? COL.green : '#90A4AE', fs: 10.6, weight: 900, align: 'right' })
+  cFit(ctx, inst >= 4 ? '等效替代：两次都把结点拉到同一位置 O' : '按顺序：白纸 → 橡皮条 → 绳套 → 测力计', x + 18, top + 53, w - 36, { color: '#8A5A00', fs: 10.0, weight: 700, minFs: 9.6 })
+}
+
+/* ---------- ② 两力拉 O ---------- */
+function drawCleanStep1(ctx, t) {
+  const p = easeOut(clamp01((t - S1_P0) / ANIM))
+  const tDone = t >= S1_P0 + ANIM
+  const T = CLEAN_P01
+  drawCleanPane(ctx, () => {
+    ctx.save()
+    ctx.translate(T.tx, T.ty)
+    ctx.scale(T.k, T.k)
+    const knot = { x: PR_O0.x, y: lerp(PR_O0.y, PR_O.y, p) }
+    if (tDone) {
+      drawPrRay(ctx, SA.d1, PR_STRING - 6)
+      drawPrRay(ctx, SA.d2, PR_STRING - 6)
+    }
+    drawPrBand(ctx, knot)
+    if (tDone) cleanDot(ctx, 5.2)
+    if (!tDone && t >= S1_P0) cleanTargetRing(ctx)
+    const H1x = knot.x + PR_STRING * SA.d1.x
+    const H1y = knot.y + PR_STRING * SA.d1.y
+    const H2x = knot.x + PR_STRING * SA.d2.x
+    const H2y = knot.y + PR_STRING * SA.d2.y
+    drawPrString(ctx, knot.x, knot.y, H1x, H1y)
+    drawPrString(ctx, knot.x, knot.y, H2x, H2y)
+    drawPrDynamometer(ctx, { hookX: H1x, hookY: H1y, towardX: knot.x, towardY: knot.y, reading: SA.F1 * p, label: null })
+    drawPrDynamometer(ctx, { hookX: H2x, hookY: H2y, towardX: knot.x, towardY: knot.y, reading: SA.F2 * p, label: null })
+    ctx.restore()
+    // 顶部左右大字号读数（不压器材）+ 夹角药丸 + O 标签
+    pillTag(ctx, `F₁ = ${(SA.F1 * p).toFixed(1)} N`, -310, -47, { color: '#BF360C', fs: 10.2, align: 'left', stroke: '#FFCC80', padX: 7 })
+    pillTag(ctx, `F₂ = ${(SA.F2 * p).toFixed(1)} N`, 4, -47, { color: '#00695C', fs: 10.2, align: 'right', stroke: '#80CBC4', padX: 7 })
+    if (tDone) {
+      const o = mapRig(T, PR_O.x, PR_O.y)
+      haloText(ctx, 'O', o.x - 7, o.y - 10, { color: '#263238', fs: 11.2, align: 'right', weight: 900 })
+      pillTag(ctx, 'φ = 90°', o.x + 55, o.y + 3, { color: '#37474F', fs: 10.0, align: 'center', stroke: '#B0BEC5', padX: 6 })
+    }
+  })
+  drawCleanReadCard(ctx, '② 两力拉 O', '读数并描下 O 点与两绳方向', [
+    [t >= S1_P0, COL.orange, `F₁ = ${(SA.F1 * p).toFixed(1)} N · 左测力计`, '竖直方向左偏 53.13°（沿左绳方向）'],
+    [tDone, COL.teal, `F₂ = ${(SA.F2 * p).toFixed(1)} N · 右测力计`, '竖直方向右偏 36.87°（沿右绳方向）'],
+    [tDone, COL.blue, '描下结点位置 O', '换一只测力计时，结点还要回到这里'],
+    [tDone, COL.purple, '记下两条细绳的方向', '沿细绳描两点 → 过 O 作直线定方向'],
+  ], {
+    title: '两只测力计读数 · 两绳夹角 φ = 90°',
+    left: `F₁ = ${(SA.F1 * p).toFixed(1)} N`, right: `F₂ = ${(SA.F2 * p).toFixed(1)} N`,
+    leftColor: COL.orange, rightColor: COL.teal,
+    note: tDone ? '✓ 已描下 O 点与两绳方向' : '结点从 O₀ 向 O 移动中…',
+    noteColor: tDone ? COL.green : '#FB8C00', fill: '#FFF8E1', stroke: '#FFD54F',
+  })
+}
+
+/* ---------- ③ 一力拉回 O ---------- */
+function drawCleanStep2(ctx, t) {
+  const p = easeOut(clamp01((t - S2_P0) / ANIM))
+  const tDone = t >= S2_P0 + ANIM
+  const fpArrow = clamp01((t - 2.7) / 0.6)
+  const T = CLEAN_P2
+  drawCleanPane(ctx, () => {
+    ctx.save()
+    ctx.translate(T.tx, T.ty)
+    ctx.scale(T.k, T.k)
+    const knot = { x: PR_O0.x, y: lerp(PR_O0.y, PR_O.y, p) }
+    drawPrRay(ctx, SA.d1, PR_STRING - 6)
+    drawPrRay(ctx, SA.d2, PR_STRING - 6)
+    if (tDone) drawPrRay(ctx, { x: 0, y: 1 }, PR_STRING)
+    drawPrBand(ctx, knot)
+    cleanDot(ctx, 5.2)
+    if (!tDone && t >= S2_P0) cleanTargetRing(ctx)
+    if (fpArrow > 0) {
+      const L = SA.Fp * PR_PPU * fpArrow
+      drawPrArrow(ctx, PR_O.x, PR_O.y, PR_O.x, PR_O.y + L, PR_COL.Fp, { width: 4.2, head: 13 })
+    }
+    const Hx = knot.x
+    const Hy = knot.y + PR_STRING
+    drawPrString(ctx, knot.x, knot.y, Hx, Hy)
+    drawPrDynamometer(ctx, { hookX: Hx, hookY: Hy, towardX: knot.x, towardY: knot.y, reading: SA.Fp * p, label: null })
+    ctx.restore()
+    const o = mapRig(T, PR_O.x, PR_O.y)
+    haloText(ctx, 'O', o.x - 8, o.y - 9, { color: '#263238', fs: 11.2, align: 'right', weight: 900 })
+    pillTag(ctx, `F′ = ${(SA.Fp * p).toFixed(1)} N`, 4, -40, { color: '#B71C1C', fs: 10.2, align: 'right', stroke: '#EF9A9A', padX: 6 })
+    if (tDone) pillTag(ctx, '结点回到 O', 4, 92, { color: '#1B5E20', fs: 10.0, align: 'right', stroke: '#81C784', bg: 'rgba(232,245,233,0.96)', padX: 6 })
+  })
+  drawCleanReadCard(ctx, '③ 一力拉回 O', '等效替代：效果与两个力相同', [
+    [t >= S2_P0, COL.red, `F′ = ${(SA.Fp * p).toFixed(1)} N · 一只测力计`, '沿 AO 延长线竖直向下'],
+    [tDone, COL.green, '结点仍回到同一位置 O', '橡皮条形变与 F₁、F₂ 共同作用时相同'],
+    [tDone, COL.red, 'F′ 是实验测得的合力', '不是作图画出的 F，别写反'],
+    [tDone, COL.purple, '等效替代：一个力替代两个力', '两次作用效果相同 → F′ 等于合力'],
+  ], {
+    title: '一只测力计（等效替代）· 沿 AO 延长线',
+    left: `F′ = ${(SA.Fp * p).toFixed(1)} N`, right: tDone ? '✓ 回到 O' : '—',
+    leftColor: COL.red, rightColor: COL.green,
+    note: tDone ? '✓ 结点仍在 O：与两个力效果相同' : '结点向 O 移动中…',
+    noteColor: tDone ? COL.green : '#FB8C00', fill: '#FFF3E0', stroke: '#FFCC80',
+  })
+}
+
+/* ---------- 通用右侧信息卡（298×242） ---------- */
+function drawCleanReadCard(ctx, title, sub, rows, bottom) {
+  const x = 16; const y = -60; const w = 298; const h = 242
+  cPanel(ctx, x, y, w, h)
+  txt(ctx, title, x + 12, y + 16, { color: '#263238', fs: 11.4, weight: 900 })
+  txt(ctx, sub, x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
+  rows.forEach(([lit, accent, main, subline], i) => {
+    const ry = y + 40 + i * 31
+    cPanel(ctx, x + 10, ry, w - 20, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, main, x + 18, ry + 10, w - 40, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 10.0 })
+    cFit(ctx, subline, x + 18, ry + 21.5, w - 40, { color: lit ? '#607D8B' : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.8 })
+  })
+  const top = y + 170
+  cPanel(ctx, x + 10, top, w - 20, 62, { fill: bottom.fill, stroke: bottom.stroke, lw: 1.2, r: 8 })
+  cFit(ctx, bottom.title, x + 19, top + 14, w - 38, { color: '#8A5A00', fs: 10.0, weight: 800, minFs: 9.8 })
+  txt(ctx, bottom.left, x + 18, top + 38, { color: bottom.leftColor, fs: 12.4, weight: 900, font: MONO })
+  txt(ctx, bottom.right, x + w - 18, top + 38, { color: bottom.rightColor, fs: 10.8, weight: 900, align: 'right' })
+  cFit(ctx, bottom.note, x + 18, top + 53, w - 36, { color: bottom.noteColor, fs: 10.0, weight: 800, minFs: 9.6 })
+}
+
+/* ---------- ④ 作平行四边形对比 ---------- */
+function drawCleanStep3(ctx, t) {
+  const dp = clamp01((t - S3_P0) / S3_SPAN)
+  const diagDone = dp >= 1
+  const T = CLEAN_P3
+  const pA = clamp01(dp / 0.30)
+  const pB = clamp01((dp - 0.30) / 0.25)
+  const pE = clamp01((dp - 0.78) / 0.22)
+  drawCleanPane(ctx, () => {
+    ctx.save()
+    ctx.translate(T.tx, T.ty)
+    ctx.scale(T.k, T.k)
+    drawPrBoard(ctx)
+    drawPrRay(ctx, SA.d1, PR_STRING - 6)
+    drawPrRay(ctx, SA.d2, PR_STRING - 6)
+    drawPrRay(ctx, { x: 0, y: 1 }, PR_STRING)
+    drawPrBand(ctx, PR_O)
+    cleanDot(ctx, 4.2)
+    // F′ 实测箭头（红实线）
+    drawPrArrow(ctx, PR_O.x, PR_O.y, PR_O.x, PR_O.y + SA.Fp * PR_PPU, PR_COL.Fp, { width: 4.2, head: 13 })
+    // 作图：F₁/F₂ 图示 → 虚线补全 → 对角线 F
+    if (dp > 0) drawPrDiag(ctx, SA, dp, { labels: false })
+    // 夹角弧
+    if (t >= S3_P0) {
+      const a1 = Math.atan2(SA.d1.y, SA.d1.x)
+      const a2 = Math.atan2(SA.d2.y, SA.d2.x)
+      ctx.save()
+      ctx.beginPath()
+      ctx.arc(PR_O.x, PR_O.y, 24, a2, a1, false)
+      ctx.strokeStyle = '#607D8B'
+      ctx.lineWidth = 1.9
+      ctx.stroke()
+      ctx.restore()
+    }
+    ctx.restore()
+
+    const tips = diagTips(SA)
+    const O = mapRig(T, PR_O.x, PR_O.y)
+    const E1 = mapRig(T, tips.E1.x, tips.E1.y)
+    const E2 = mapRig(T, tips.E2.x, tips.E2.y)
+    const FT = mapRig(T, tips.FT.x, tips.FT.y)
+    const FTp = mapRig(T, PR_O.x, PR_O.y + SA.Fp * PR_PPU)
+    haloText(ctx, 'O', O.x - 8, O.y - 10, { color: '#263238', fs: 11.2, align: 'right', weight: 900 })
+    if (t >= S3_P0) {
+      pillTag(ctx, `φ = ${SA.phi}°`, O.x + 44 * T.k + 12, O.y + 6 * T.k, { color: '#37474F', fs: 10.0, align: 'left', stroke: '#B0BEC5', padX: 6 })
+    }
+    if (pA >= 0.99) pillTag(ctx, `F₁ = ${SA.F1.toFixed(1)} N`, E1.x - 8, E1.y, { color: '#BF360C', fs: 10.4, align: 'right', stroke: '#FFCC80', padX: 6 })
+    if (pB >= 0.99) pillTag(ctx, `F₂ = ${SA.F2.toFixed(1)} N`, E2.x + 8, E2.y, { color: '#00695C', fs: 10.4, align: 'left', stroke: '#80CBC4', padX: 6 })
+    if (pE >= 0.99) pillTag(ctx, `F（作图）= ${SA.F.toFixed(2)} N`, FT.x + 8, FT.y + 10, { color: '#4A148C', fs: 10.4, align: 'left', stroke: '#CE93D8', padX: 6 })
+    pillTag(ctx, `F′（实测）= ${SA.Fp.toFixed(1)} N`, FTp.x - 8, FTp.y + 10, { color: '#B71C1C', fs: 10.4, align: 'right', stroke: '#EF9A9A', padX: 6 })
+  })
+  drawCleanReadCard(ctx, '④ 作平行四边形对比', '标度 1 N = 32 px · 虚线补全 → 对角线 F', [
+    [t >= S3_P0, COL.orange, '① 选标度，从 O 画 F₁、F₂ 图示', '同一标度：1 N = 32 px（本台）'],
+    [t >= S3_P0 + 1.4, COL.purple, '② 虚线补全平行四边形', '过 F₁、F₂ 末端作对方的平行线'],
+    [t >= S3_P0 + 2.4, COL.purple, '③ 对角线即合力 F（作图）', 'F = 5.00 N，方向竖直向下'],
+    [diagDone, COL.green, '④ 比较 F 与 F′（实测）', 'ΔF/F = 0.0% ≤ 5%、Δθ = 0° ≤ 5% ✓'],
+  ], {
+    title: '对比：F（作图）与 F′（实测）',
+    left: `F = ${dp >= 0.78 ? `${SA.F.toFixed(2)} N` : '…'}`, right: `F′ = ${SA.Fp.toFixed(1)} N`,
+    leftColor: COL.purple, rightColor: COL.red,
+    note: diagDone ? '✓ 大小相等、方向相同（误差允许）' : (dp >= 0.55 ? '正在补全平行四边形…' : '正在画 F₁、F₂ 的图示…'),
+    noteColor: diagDone ? COL.green : '#FB8C00', fill: diagDone ? '#E8F5E9' : '#F3E5F5', stroke: diagDone ? '#A5D6A7' : '#CE93D8',
+  })
+}
+
+function cleanStatus(step, t) {
+  if (step === 0) {
+    const inst = S0_MARKS.filter((m) => t >= m).length
+    if (inst === 0) return ['待演示：先认识实验器材', 'info']
+    if (inst < 4) return [`装配 ${inst}/4：${['铺白纸钉图钉', '固定橡皮条 A 端', '系两个细绳套', '挂测力计并校零'][inst - 1]}`, 'calc']
+    return ['✓ 器材就位：两次都到同一位置 O', 'ok']
+  }
+  if (step === 1) {
+    if (t < S1_P0) return ['待演示：两只测力计拉结点', 'info']
+    if (t < S1_P0 + ANIM) return ['两只测力计拉：结点移向 O…', 'calc']
+    return ['✓ F₁ = 3.0 N · F₂ = 4.0 N · φ = 90°', 'ok']
+  }
+  if (step === 2) {
+    if (t < S2_P0) return ['待演示：换一只测力计拉回 O', 'info']
+    if (t < S2_P0 + ANIM) return ['一只测力计沿 AO 向下拉…', 'calc']
+    return ['✓ 结点回到 O · F′ = 5.0 N', 'ok']
+  }
+  if (t < S3_P0) return ['待演示：作平行四边形对比', 'info']
+  if (t < S3_P0 + S3_SPAN) return ['按标度作图：F₁ → F₂ → 虚线 → F', 'calc']
+  return ['✓ F = 5.00 N 与 F′ = 5.0 N 重合', 'ok']
+}
+function cleanFoot(step, t) {
+  if (step === 0) {
+    const inst = S0_MARKS.filter((m) => t >= m).length
+    if (inst === 0) return '🤔 先看器材：木板、白纸、图钉、橡皮条、两个绳套、两只弹簧测力计'
+    if (inst === 1) return '把白纸铺在方木板上，四角用图钉钉牢：O 点、两绳方向和力的图示都画在纸上'
+    if (inst === 2) return '橡皮条一端固定在 A 点，另一端是小圆环（结点），自然伸长到 O₀'
+    if (inst === 3) return '在结点上系两个细绳套，测力计的挂钩就钩在绳套上'
+    return '两只测力计先校零（0–5 N，分度 0.2 N）；两次都把结点拉到同一位置 O'
+  }
+  if (step === 1) {
+    if (t < S1_P0) return '🤔 两只测力计互成角度拉橡皮条，结点会停在哪？'
+    if (t < S1_P0 + ANIM) return '两只测力计互成角度拉橡皮条：结点从 O₀ 移向 O…'
+    return 'F₁ = 3.0 N、F₂ = 4.0 N（估读到 0.1 N）；描下 O 点，记下两条细绳的方向'
+  }
+  if (step === 2) {
+    if (t < S2_P0) return '🤔 只用一只测力计，怎样让它与两个力的效果相同？'
+    if (t < S2_P0 + ANIM) return '一只测力计沿 AO 延长线拉橡皮条：结点从 O₀ 回到 O…'
+    return '结点仍在 O：F′ = 5.0 N 沿 AO 延长线向下，与两个力共同作用效果相同'
+  }
+  if (t < S3_P0) return '🤔 以 F₁、F₂ 为邻边作平行四边形，对角线与 F′ 相等吗？'
+  if (t < S3_P0 + S3_SPAN) return '按标度作图：F₁、F₂ 图示 → 虚线补全平行四边形 → 对角线 F…'
+  return 'F（作图）= 5.00 N 与 F′（实测）= 5.0 N 重合：ΔF/F = 0.0% ≤ 5%、Δθ = 0° ≤ 5°'
+}
+
+function drawCleanScene(ctx, step, t, clock) {
+  drawCleanBg(ctx)
+  if (step === 0) drawCleanStep0(ctx, t)
+  else if (step === 1) drawCleanStep1(ctx, t)
+  else if (step === 2) drawCleanStep2(ctx, t)
+  else drawCleanStep3(ctx, t)
+  void clock
+  const [status, tone] = cleanStatus(step, t)
+  drawCleanTop(ctx, step, status, tone)
+  drawCleanCond(ctx, CLEAN_CONDS[step])
+  drawCleanFoot(ctx, cleanFoot(step, t))
+}
+
 function demoState(step, t, run) {
   const done = run && t >= DUR[step]
   return { done }
@@ -628,12 +1071,14 @@ function demoState(step, t, run) {
 /* ================================================================== */
 export default function ParallelogramRuleScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
   const [labKey, setLabKey] = useState(0)
   // eslint-disable-next-line no-unused-vars
-  const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false })
+  const S = useRef({ tab: initialTab, step: 0, t: 0, dispT: 0, run: false, dinged: false })
   const canvasRef = useRef(null)
   const animRef = useRef(0)
   const lastKey = useRef('')
@@ -641,6 +1086,8 @@ export default function ParallelogramRuleScene() {
   const bump = () => setTick((x) => x + 1)
   const compactRef = useRef(compact)
   compactRef.current = compact
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   useEffect(() => {
     if (tab !== 1) return undefined
@@ -673,24 +1120,48 @@ export default function ParallelogramRuleScene() {
         if (s.t >= dur) s.t = dur
       }
       const st = demoState(s.step, s.t, s.run)
+      if (cleanRef.current) {
+        const key = `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 24)}`
+        if (key !== lastKey.current) {
+          lastKey.current = key
+          s.dispT = s.t
+          flushSync(bump)
+        }
+      }
+      const drawT = cleanRef.current ? (s.dispT ?? s.t) : s.t
       ctx.save()
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
       ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, s.step, s.t, now / 1000)
+      if (cleanRef.current) {
+        const cw = canvas.width
+        const k = canvas.clientWidth / CLEAN_VIEW_W
+        const sc = k * (window.devicePixelRatio || 1)
+        ctx.setTransform(sc, 0, 0, sc, cw / 2, -CLEAN_TOP * sc)
+        try {
+          drawCleanScene(ctx, s.step, drawT, now / 1000)
+        } catch (err) {
+          ctx.fillStyle = '#B71C1C'
+          ctx.font = '12px sans-serif'
+          ctx.fillText(String(err && err.message ? err.message : err), -300, -100)
+        }
+      } else {
+        drawScene(ctx, s.step, drawT, now / 1000)
+      }
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
         s.dinged = true
         ding(1)
       }
-      // 每 0.1 s 或状态切换时刷新右侧栏：画布与 DOM 同帧同值
-      const key = `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 10)}`
-      if (key !== lastKey.current) {
-        lastKey.current = key
-        flushSync(bump)
+      if (!cleanRef.current) {
+        const key = `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 10)}`
+        if (key !== lastKey.current) {
+          lastKey.current = key
+          flushSync(bump)
+        }
       }
       animRef.current = requestAnimationFrame(loop)
     }
@@ -709,6 +1180,7 @@ export default function ParallelogramRuleScene() {
     const s = S.current
     s.step = i
     s.t = 0
+    s.dispT = 0
     s.run = false
     s.dinged = false
     lastKey.current = ''
@@ -733,7 +1205,7 @@ export default function ParallelogramRuleScene() {
 
   const s = S.current
   const step = s.step
-  const st = demoState(step, s.t, s.run)
+  const st = demoState(step, cleanLandscape ? (s.dispT ?? s.t) : s.t, s.run)
   const { done } = st
   const running = s.run && !done
 
@@ -749,6 +1221,7 @@ export default function ParallelogramRuleScene() {
       cur.t = d
       cur.run = true
     }
+    cur.dispT = cur.t
     bump()
   }
 
@@ -765,8 +1238,21 @@ export default function ParallelogramRuleScene() {
     '正在演示：作 F₁、F₂ 图示与平行四边形，对比 F 与 F′…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：装配器材，认准 O₀ 与 O',
+    '▶ 演示：两力拉 O，读 F₁ F₂',
+    '▶ 演示：一力拉回 O，读 F′',
+    '▶ 演示：作图对比 F 与 F′',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：装配器材…',
+    '正在演示：两力拉 O、读数…',
+    '正在演示：一力拉回 O…',
+    '正在演示：作图并对比 F 与 F′…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
 
-  const t = s.t
+  const t = cleanLandscape ? (s.dispT ?? s.t) : s.t
   const instCnt = S0_MARKS.filter((m) => t >= m).length
   const p1 = easeOut(clamp01((t - S1_P0) / ANIM))
   const t1Done = t >= S1_P0 + ANIM
@@ -776,11 +1262,18 @@ export default function ParallelogramRuleScene() {
   const diagDone = dp >= 1
 
   let liveItems
+  let liveItemsClean
   if (step === 0) {
     liveItems = [
       ['当前步骤', instCnt === 0 ? '看器材' : instCnt < 4 ? `装配 ${instCnt}/4` : '器材就位 ✓', instCnt >= 4 ? COL.green : COL.orange],
       ['结点位置', '自然位置 O₀', COL.blue],
       ['关键', '两次都要到 O', COL.green],
+    ]
+    liveItemsClean = [
+      ['当前步骤', instCnt === 0 ? '看器材' : instCnt < 4 ? `装配 ${instCnt}/4` : '就位 ✓', instCnt >= 4 ? COL.green : COL.orange],
+      ['结点位置', '自然位置 O₀', COL.blue],
+      ['关键', '两次都到 O', COL.green],
+      ['量程', '0–5 N · 分度0.2', COL.purple],
     ]
   } else if (step === 1) {
     liveItems = [
@@ -788,16 +1281,34 @@ export default function ParallelogramRuleScene() {
       ['F₁ 读数', `${(SA.F1 * p1).toFixed(1)} N`, COL.orange],
       ['F₂ 读数', `${(SA.F2 * p1).toFixed(1)} N`, COL.teal],
     ]
+    liveItemsClean = [
+      ['结点状态', t1Done ? '到达 O ✓' : t >= S1_P0 ? '移向 O…' : '自然位置 O₀', t1Done ? COL.green : COL.orange],
+      ['F₁ 读数', `${(SA.F1 * p1).toFixed(1)} N`, COL.orange],
+      ['F₂ 读数', `${(SA.F2 * p1).toFixed(1)} N`, COL.teal],
+      ['两绳夹角', 'φ = 90°', COL.purple],
+    ]
   } else if (step === 2) {
     liveItems = [
       ['结点状态', t2Done ? '回到 O ✓' : t >= S2_P0 ? '移动中…' : '自然位置 O₀', t2Done ? COL.green : COL.orange],
       ['F′ 实测', `${(SA.Fp * p2).toFixed(1)} N`, COL.red],
       ['效果', t2Done ? '与两力相同' : '—', COL.green],
     ]
+    liveItemsClean = [
+      ['结点状态', t2Done ? '回到 O ✓' : t >= S2_P0 ? '移回 O…' : '自然位置 O₀', t2Done ? COL.green : COL.orange],
+      ['F′ 实测', `${(SA.Fp * p2).toFixed(1)} N`, COL.red],
+      ['效果', t2Done ? '与两力相同' : '—', COL.green],
+      ['方向', '沿 AO 延长线', COL.purple],
+    ]
   } else {
     liveItems = [
       ['作图进度', diagDone ? '完成 ✓' : `${Math.round(dp * 100)}%`, COL.purple],
       ['F（作图）', dp >= 0.78 ? '5.00 N' : '—', COL.purple],
+      ['比较结果', diagDone ? '与 F′ 重合 ✓' : '—', COL.green],
+    ]
+    liveItemsClean = [
+      ['作图进度', diagDone ? '完成 ✓' : `${Math.round(dp * 100)}%`, COL.purple],
+      ['F（作图）', dp >= 0.78 ? '5.00 N' : '—', COL.purple],
+      ['F′（实测）', '5.0 N', COL.red],
       ['比较结果', diagDone ? '与 F′ 重合 ✓' : '—', COL.green],
     ]
   }
@@ -833,8 +1344,8 @@ export default function ParallelogramRuleScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -858,38 +1369,49 @@ export default function ParallelogramRuleScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollClean : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadClean : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '验证力的平行四边形定则' : '⚙️ 验证力的平行四边形定则'}</div>
-                <div style={styles.panelSub}>{compact ? '木板 · 橡皮条 · 两测力计 · 等效替代' : '方木板 + 白纸 + 橡皮条 + 两只测力计 + 作图对比'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null), ...(cleanLandscape ? styles.panelTitleClean : null) }}>{compact ? '验证力的平行四边形定则' : '⚙️ 验证力的平行四边形定则'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>{compact ? '木板 · 橡皮条 · 两测力计 · 等效替代' : '方木板 + 白纸 + 橡皮条 + 两只测力计 + 作图对比'}</div>}
               </div>
-              <span style={styles.badge}>高一必修一</span>
+              <span style={{ ...styles.badge, ...(cleanLandscape ? styles.badgeClean : null) }}>{cleanLandscape ? '高一' : '高一必修一'}</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowClean } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button key={item.short} type="button" data-step={i} style={i === step ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) } : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }} onClick={() => chooseStep(i)}>
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {liveItems.map(([k, v, color]) => (
+            <div data-live-card="1" style={{ ...styles.liveCard, ...(compact && !cleanLandscape ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : liveItems).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
-                  <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 9.2 : 11, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</b>
+                  <span style={cleanLandscape ? { fontSize: 10.0, color: '#78909C' } : null}>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.8 : compact ? 9.2 : 11, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: cleanLandscape ? 1.3 : 1.35 }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -911,17 +1433,19 @@ export default function ParallelogramRuleScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -942,24 +1466,33 @@ const styles = {
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
+  demoPaneClean: { padding: 0 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#EEF3F8', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0, background: '#EEF3F8' },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
     boxShadow: '-6px 0 18px rgba(38,50,56,0.04)', display: 'flex', flexDirection: 'column',
   },
-  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideCompact: { width: 240, flex: '0 0 240px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollClean: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadClean: { alignItems: 'center', marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelTitleClean: { fontSize: 15, lineHeight: 1.25, whiteSpace: 'nowrap' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  badgeClean: { fontSize: 10, padding: '3px 8px', flex: '0 0 auto' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepRowClean: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 7 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 34, borderRadius: 8, overflow: 'hidden' },
+  stepOnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 34, borderRadius: 8, overflow: 'hidden' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
@@ -967,11 +1500,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
   liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardClean4: { gridTemplateColumns: 'repeat(2, minmax(0,1fr))', padding: '7px 7px', gap: 4, marginBottom: 7 },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryClean: { padding: '8px 6px', fontSize: 11.5, lineHeight: '1.3', borderRadius: 9, boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
