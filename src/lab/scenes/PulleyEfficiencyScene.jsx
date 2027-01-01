@@ -16,6 +16,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import NbPulleyLab from './NbPulleyLab'
 import { pulleyState, fmtN, fmtCm, fmtJ, fmtPct } from './pulleyModel'
@@ -697,6 +698,425 @@ function drawScene(ctx, step, t, clock, compact) {
   void compact
 }
 
+/* ================================================================== */
+/* 手机横屏 clean：左侧演示区铺满画布（顶部双轻卡 + 底部结论条）          */
+/* ================================================================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_FONT = '"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif'
+const CLEAN_RIG_K = 0.60
+const CLEAN_BENCH_Y = 186
+const CLEAN_RIG_TY = CLEAN_BENCH_Y - 214 * CLEAN_RIG_K
+const CLEAN_RIG_TX = -72
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+}
+const CLEAN_TITLES = [
+  '① 数绳段 n：几段绳在提动滑轮和重物？',
+  '② 测 G → 匀速拉 → 读 F → 算 η',
+  '③ 变量扫描：物重、动滑轮重对 η 的影响',
+  '④ 易错辨析：绳段数 · 匀速读数 · 效率上限',
+]
+const CLEAN_FOOT = [
+  'n 只数与动滑轮相连的绳段：固定端系动滑轮 → n=3（s=3h）；系定滑轮 → n=2（s=2h）',
+  '竖直匀速拉动中读 F=0.6 N：h=5.0 cm，s=15.0 cm → W有=0.05 J，W总=0.09 J，η=55.6%',
+  '物重越大 η 越高（55.6→66.7→71.4%）；动滑轮越重 η 越低（66.7→55.6→47.6%）',
+  'n 数动滑轮侧承重绳 · 竖直匀速运动中读 F · η<100% 且同一物重与 h 无关',
+]
+const CLEAN_ERR_TOPIC = ['绳段数 n', '何时读数', '效率上限']
+const CLEAN_ERR_TAG = ['A 绳段数', 'B 何时读数', 'C 效率上限']
+const CLEAN_ERR_KEY = ['数动滑轮侧绳段', '匀速运动中读数', 'η<100%·与h无关']
+
+function cleanTxt2(ctx, s, x, y, { fs = 11.2, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || CLEAN_FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  ctx.fillText(s, x, y)
+  ctx.restore()
+}
+function cleanFitTxt2(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.2
+  const minFs = opts.minFs || 10.4
+  const weight = opts.weight || 800
+  const font = opts.font || CLEAN_FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  cleanTxt2(ctx, s, x, y, { ...opts, fs })
+}
+function cleanBox(ctx, x, y, w, h, { fill = '#F8FAFC', stroke = '#E3EAF2', lw = 1.2, r = 9 } = {}) {
+  card(ctx, x, y, w, h, { r, fill, stroke, lw })
+}
+function drawCleanRoom(ctx) {
+  const g = ctx.createLinearGradient(0, CLEAN_TOP, 0, CLEAN_BENCH_Y)
+  g.addColorStop(0, '#D5E3EF')
+  g.addColorStop(0.55, '#E6EEF5')
+  g.addColorStop(1, '#F0F4F8')
+  ctx.fillStyle = g
+  ctx.fillRect(-320, CLEAN_TOP, 640, CLEAN_BENCH_Y - CLEAN_TOP)
+  for (let i = 0; i < 6; i += 1) {
+    const x = -300 + i * 112
+    const lg = ctx.createLinearGradient(x, 0, x + 44, 0)
+    lg.addColorStop(0, 'rgba(255,255,255,0)')
+    lg.addColorStop(0.5, 'rgba(255,255,255,0.22)')
+    lg.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = lg
+    ctx.fillRect(x, CLEAN_TOP, 44, CLEAN_BENCH_Y - CLEAN_TOP)
+  }
+  const tg = ctx.createLinearGradient(0, CLEAN_BENCH_Y, 0, CLEAN_BENCH_Y + 14)
+  tg.addColorStop(0, '#D3A26B')
+  tg.addColorStop(0.35, '#C08B52')
+  tg.addColorStop(1, '#A8753F')
+  ctx.fillStyle = tg
+  ctx.fillRect(-320, CLEAN_BENCH_Y, 640, 14)
+  ctx.strokeStyle = 'rgba(255,235,205,0.75)'
+  ctx.lineWidth = 1.4
+  ctx.beginPath()
+  ctx.moveTo(-320, CLEAN_BENCH_Y + 0.8)
+  ctx.lineTo(320, CLEAN_BENCH_Y + 0.8)
+  ctx.stroke()
+  const fg = ctx.createLinearGradient(0, CLEAN_BENCH_Y + 14, 0, 226)
+  fg.addColorStop(0, '#8D5C31')
+  fg.addColorStop(1, '#6B431F')
+  ctx.fillStyle = fg
+  ctx.fillRect(-320, CLEAN_BENCH_Y + 14, 640, 226 - CLEAN_BENCH_Y - 14)
+}
+
+function drawCleanTop2(ctx, left, right, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  card(ctx, -314, -123, 354, 28, { r: 10, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  cleanFitTxt2(ctx, left, -302, -109, 330, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.4 })
+  card(ctx, 48, -123, 266, 28, { r: 10, fill: t.fill, stroke: t.stroke })
+  cleanFitTxt2(ctx, right, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.2 })
+}
+function drawCleanSummary2(ctx, text) {
+  if (!text) return
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.4, (12.2 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  rr(ctx, -w / 2, 198, w, 23.4, 11.7)
+  ctx.fillStyle = 'rgba(38,50,56,0.88)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt2(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+  ctx.restore()
+}
+function cleanPulley(ctx, v, o = {}) {
+  ctx.save()
+  ctx.translate(CLEAN_RIG_TX, CLEAN_RIG_TY)
+  ctx.scale(CLEAN_RIG_K, CLEAN_RIG_K)
+  drawPulleyScene(ctx, v, o)
+  ctx.restore()
+}
+
+function cleanLive(step, t) {
+  if (step === 0) {
+    const v = step0View(t)
+    const n = v.n
+    const counted = v.k === n && v.k > 0
+    return [
+      ['当前绕法', `n=${n} · ${n === 3 ? '向上拉' : '向下拉'}`, n === 3 ? COL.orange : COL.teal],
+      ['承重绳段数', counted ? `${n} 段` : v.k > 0 ? `数到 ${v.k} 段` : '—', COL.orangeLt],
+      ['绳端距离 s', counted ? `s=${n}h=${5 * n}cm` : '—', COL.green],
+      ['绕法对比', t >= S0_T2 ? 'η 相同' : '—', COL.purple],
+    ]
+  }
+  if (step === 1) {
+    const v = step1View(t)
+    const state = t < S1_WEIGH ? '测物重 G…' : t < S1_PULL0 ? '记初始位置' : t < S1_PULL1 ? '匀速拉动中' : '拉动完成 ✓'
+    return [
+      ['当前状态', state, t >= S1_PULL1 ? COL.green : COL.blue],
+      ['G 物重', '1.0 N', COL.orange],
+      ['F 示数', t >= S1_F ? fmtN(v.st.F) : '—', COL.red],
+      ['η = G/(nF)', t >= S1_ROWS[4] ? fmtPct(v.st.eta) : '—', COL.green],
+    ]
+  }
+  if (step === 2) {
+    const v = step2View(t)
+    const st = v.row.st
+    return [
+      ['当前组', `${v.idx + 1}/5 · G=${st.G.toFixed(1)}N`, v.idx < 3 ? COL.orange : COL.purple],
+      ['G动', `${st.gm.toFixed(1)} N`, COL.purple],
+      ['F 示数', v.landed ? fmtN(st.F) : '—', COL.red],
+      ['η', v.landed ? fmtPct(st.eta) : '—', COL.green],
+    ]
+  }
+  const v = step3View(t)
+  return [
+    ['当前误区', CLEAN_ERR_TAG[v.idx], COL.blue],
+    ['判断', '✗ 说法错误', COL.red],
+    ['关键', v.reveal ? CLEAN_ERR_KEY[v.idx] : '—', COL.green],
+    ['本组', 'n=3 · η=55.6%', COL.teal],
+  ]
+}
+function cleanStatus(step, t) {
+  if (step === 0) {
+    const v = step0View(t)
+    if (t < S0_T1) {
+      if (v.k === 0) return ['数一数：几段绳提动滑轮？', 'info']
+      if (v.k < 3) return [`n=3：已数到 ${v.k} 段…`, 'warn']
+      return ['n=3 ✓ 3 段承重绳（向上拉）', 'ok']
+    }
+    if (t < S0_T2) {
+      if (!v.freeX) return [`换成 n=2：已数 ${Math.min(v.k, 2)} 段…`, 'info']
+      return ['n=2 ✓ 自由端向下拉不算 n', 'ok']
+    }
+    return ['✓ 对比：n=3 s=3h · n=2 s=2h', 'ok']
+  }
+  if (step === 1) {
+    if (t < S1_WEIGH) return ['测物重：2 钩码 × 0.5 N = 1.0 N', 'info']
+    if (t < S1_PULL0) return ['记初始位置：钩码/绳端 0 刻度', 'info']
+    if (t < S1_F) return ['竖直向上匀速拉动中…', 'info']
+    if (t < S1_PULL1) return ['匀速运动中读 F = 0.6 N', 'info']
+    if (t < S1_ROWS[4]) return ['拉完：h=5.0 cm · s=15.0 cm', 'info']
+    return ['η = 55.6% < 100% ✓', 'ok']
+  }
+  if (step === 2) {
+    const v = step2View(t)
+    if (!v.landed) return [`第 ${v.idx + 1}/5 组：匀速拉动中…`, 'info']
+    if (!v.allDone) return [`第 ${v.idx + 1} 组：F=${fmtN(v.row.st.F)} · η=${fmtPct(v.row.st.eta)}`, v.idx < 3 ? 'warn' : 'info']
+    return ['5 组完成 ✓ 物重↑η↑ · G动↑η↓', 'ok']
+  }
+  const v = step3View(t)
+  return [`易错 ${v.card.short} · ${CLEAN_ERR_TOPIC[v.idx]}`, 'warn']
+}
+
+/* ---------------- clean ① 数绳段 n ---------------- */
+function drawCleanStep0(ctx, t) {
+  const v = step0View(t)
+  const st = pulleyState({ n: v.n, gh: 2, gm: 0.5 })
+  cleanPulley(ctx, { n: v.n, gh: 2, gm: 0.5, liftPx: 0, F: st.F }, { hl: { k: v.k, freeX: v.freeX } })
+  const PX = 28
+  const PY = -86
+  const PW = 286
+  card(ctx, PX, PY, PW, 276, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanTxt2(ctx, '① 数绳段 n · 逐段点亮承重绳', PX + 12, PY + 16, { fs: 11.4, weight: 800, color: '#263238', align: 'left' })
+
+  if (t < S0_T1) {
+    const litAt = [0.6, 1.1, 1.6]
+    const rows = [
+      '① 固定端系动滑轮上端挂钩 ✓',
+      '② 绕过定滑轮从左边下来 ✓',
+      '③ 自由端向上拉也提着动滑轮 ✓',
+    ]
+    cleanBox(ctx, PX + 12, PY + 30, PW - 24, 38, { fill: '#FFF8E1', stroke: '#FFE082', r: 8 })
+    cleanFitTxt2(ctx, '🤔 自由端向上拉，几段绳在提动滑轮？', PX + 22, PY + 49, PW - 44, { color: '#6A4A12', fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+    const done = v.k === 3
+    cleanBox(ctx, PX + 12, PY + 74, PW - 24, 48, { fill: done ? '#E8F5E9' : '#F8FAFC', stroke: done ? '#66BB6A' : '#E3EAF2', lw: 1.4, r: 8 })
+    cleanTxt2(ctx, v.k === 0 ? 'n = ？' : v.k < 3 ? `n = ${v.k} … 还没数完` : 'n = 3 ✓', PX + PW / 2, PY + 98, {
+      color: v.k === 0 ? '#90A4AE' : done ? COL.greenDk : COL.orangeLt, fs: done ? 21 : 16, weight: 900, align: 'center',
+    })
+    rows.forEach((s, i) => {
+      const lit = t >= litAt[i]
+      const y = PY + 132 + i * 29
+      cleanBox(ctx, PX + 12, y, PW - 24, 25, { fill: lit ? '#FAFCFE' : '#F8FAFC', stroke: lit ? '#FFCC80' : '#E3EAF2', r: 7, lw: 1 })
+      cleanFitTxt2(ctx, lit ? s : `… ${['① 固定端', '② 绕回来的一段', '③ 自由端'][i]}（还没数到）`, PX + 20, y + 13, PW - 38, {
+        color: lit ? '#37474F' : '#B0BEC5', fs: 10.2, weight: lit ? 800 : 700, align: 'left', minFs: 10.0,
+      })
+    })
+    cleanBox(ctx, PX + 12, PY + 223, PW - 24, 44, { fill: '#E3F2FD', stroke: '#90CAF9', r: 8 })
+    cleanFitTxt2(ctx, '隔离定滑轮，只看动滑轮这一侧', PX + 22, PY + 237, PW - 44, { color: '#0D47A1', fs: 10.2, weight: 800, align: 'left', minFs: 10.0 })
+    cleanFitTxt2(ctx, 'n = 3 → 绳端移动距离 s = 3h', PX + 22, PY + 254, PW - 44, { color: '#0D47A1', fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+  } else if (t < S0_T2) {
+    const litAt = [2.6, 3.2, 3.6]
+    const rows = [
+      '① 固定端系定滑轮框架下钩 ✓',
+      '② 动滑轮左侧绕回定滑轮 ✓',
+      '③ 自由端向下拉 ✗ 不算 n',
+    ]
+    cleanBox(ctx, PX + 12, PY + 30, PW - 24, 38, { fill: '#E0F2F1', stroke: '#80CBC4', r: 8 })
+    cleanFitTxt2(ctx, '换成 n = 2 绕法：自由端向下拉', PX + 22, PY + 49, PW - 44, { color: '#00695C', fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+    const done = v.freeX
+    cleanBox(ctx, PX + 12, PY + 74, PW - 24, 48, { fill: done ? '#E8F5E9' : '#F8FAFC', stroke: done ? '#66BB6A' : '#E3EAF2', lw: 1.4, r: 8 })
+    cleanTxt2(ctx, v.k === 0 && !done ? 'n = ？' : !done ? `n = ${Math.max(1, v.k)} … 再看自由端` : 'n = 2 ✓', PX + PW / 2, PY + 98, {
+      color: v.k === 0 && !done ? '#90A4AE' : done ? COL.greenDk : COL.orangeLt, fs: done ? 21 : 16, weight: 900, align: 'center',
+    })
+    rows.forEach((s, i) => {
+      const lit = t >= litAt[i]
+      const y = PY + 132 + i * 29
+      cleanBox(ctx, PX + 12, y, PW - 24, 25, { fill: lit ? '#FAFCFE' : '#F8FAFC', stroke: lit ? (i === 2 ? '#EF9A9A' : '#FFCC80') : '#E3EAF2', r: 7, lw: 1 })
+      cleanFitTxt2(ctx, lit ? s : `… ${['① 固定端', '② 绕回来的一段', '③ 自由端'][i]}（还没数到）`, PX + 20, y + 13, PW - 38, {
+        color: lit ? (i === 2 ? '#B71C1C' : '#37474F') : '#B0BEC5', fs: 10.2, weight: lit ? 800 : 700, align: 'left', minFs: 10.0,
+      })
+    })
+    cleanBox(ctx, PX + 12, PY + 223, PW - 24, 44, { fill: '#FFF3E0', stroke: '#FFCC80', r: 8 })
+    cleanFitTxt2(ctx, '自由端只改变拉力方向，不算 n', PX + 22, PY + 237, PW - 44, { color: '#B71C1C', fs: 10.2, weight: 800, align: 'left', minFs: 10.0 })
+    cleanFitTxt2(ctx, 'n = 2 → 绳端移动距离 s = 2h', PX + 22, PY + 254, PW - 44, { color: '#00695C', fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+  } else {
+    const c3 = pulleyState({ n: 3, gh: 2, gm: 0.5 })
+    const c2 = pulleyState({ n: 2, gh: 2, gm: 0.5 })
+    const cards = [
+      { c: COL.orange, bg: '#FFF3E0', st: '#FFCC80', title: 'n = 3 · 自由端向上拉', l1: '固定端系动滑轮上端挂钩', l2: '3 段承重绳 → s = 3h（15 cm）', l3: `G=1.0N/G动=0.5N：F=${fmtN(c3.F)} η=${fmtPct(c3.eta)}` },
+      { c: COL.teal, bg: '#E0F2F1', st: '#80CBC4', title: 'n = 2 · 自由端向下拉', l1: '固定端系定滑轮框架下钩', l2: '2 段承重绳 → s = 2h（10 cm）', l3: `同一滑轮：F=${fmtN(c2.F)} η=${fmtPct(c2.eta)}` },
+    ]
+    cards.forEach((cd, i) => {
+      const y = PY + 30 + i * 86
+      cleanBox(ctx, PX + 12, y, PW - 24, 80, { fill: cd.bg, stroke: cd.st, lw: 1.3, r: 8 })
+      ctx.fillStyle = cd.c
+      rr(ctx, PX + 12, y + 8, 4, 64, 2)
+      ctx.fill()
+      cleanTxt2(ctx, cd.title, PX + 26, y + 16, { color: cd.c, fs: 10.8, weight: 800, align: 'left' })
+      cleanTxt2(ctx, cd.l1, PX + 26, y + 34, { color: '#455A64', fs: 10.0, weight: 700, align: 'left' })
+      cleanFitTxt2(ctx, cd.l2, PX + 26, y + 50, PW - 44, { color: '#263238', fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+      cleanFitTxt2(ctx, cd.l3, PX + 26, y + 67, PW - 44, { color: cd.c, fs: 10.0, weight: 800, align: 'left', minFs: 10.0 })
+    })
+    cleanBox(ctx, PX + 12, PY + 206, PW - 24, 58, { fill: '#E8F5E9', stroke: '#A5D6A7', r: 8 })
+    cleanTxt2(ctx, '✓ 数 n 口诀', PX + 22, PY + 220, { color: COL.greenDk, fs: 10.4, weight: 800, align: 'left' })
+    cleanFitTxt2(ctx, '只数与动滑轮相连的绳段，与滑轮个数无关', PX + 22, PY + 235, PW - 44, { color: '#2E7D32', fs: 10.0, weight: 700, align: 'left', minFs: 10.0 })
+    cleanFitTxt2(ctx, '同一滑轮组换绕法：η 相同（与 n、h 无关）', PX + 22, PY + 251, PW - 44, { color: '#2E7D32', fs: 10.0, weight: 800, align: 'left', minFs: 10.0 })
+  }
+}
+
+/* ---------------- clean ② 测 G·匀速拉·读 F ---------------- */
+function drawCleanStep1(ctx, t) {
+  const v = step1View(t)
+  const st = v.st
+  cleanPulley(ctx, { n: 3, gh: 2, gm: 0.5, liftPx: v.lift * PULLEY_LIFT_PX, F: st.F, weigh: v.weigh ? 2 : null })
+  const PX = 28
+  const PY = -86
+  const PW = 286
+  card(ctx, PX, PY, PW, 276, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanTxt2(ctx, '② 测 G → 竖直匀速拉 → 读 F', PX + 12, PY + 16, { fs: 11.4, weight: 800, color: '#263238', align: 'left' })
+  cleanBox(ctx, PX + 12, PY + 28, PW - 24, 26, { fill: '#FFF3E0', stroke: '#FFCC80', r: 7 })
+  cleanFitTxt2(ctx, '固定：n=3 · G动=0.5N · 提升 h=5 cm', PX + 22, PY + 41.5, PW - 44, { color: '#8D4E00', fs: 10.2, weight: 800, align: 'left', minFs: 10.0 })
+
+  const rows = [
+    ['① 测物重：G = 1.0 N（静止时读）', '2 个钩码 × 0.5 N，竖直挂稳后读数'],
+    ['② 匀速拉：运动中读 F = 0.6 N', '竖直匀速拉动，示数稳定 = 绳的拉力'],
+    ['③ 量距离：h = 5.0 cm，s = 15.0 cm', 's = 3h；化单位 h=0.05 m，s=0.15 m'],
+    ['④ W有 = Gh = 0.05 J，W总 = Fs = 0.09 J', 'W有 = 1.0×0.05；W总 = 0.6×0.15'],
+  ]
+  rows.forEach(([main, sub], i) => {
+    const lit = t >= S1_ROWS[i]
+    const y = PY + 60 + i * 38
+    cleanBox(ctx, PX + 12, y, PW - 24, 34, { fill: lit ? '#FAFCFE' : '#F8FAFC', stroke: lit ? '#DDE5ED' : '#EEF2F6', r: 8, lw: 1.1 })
+    if (lit) {
+      ctx.fillStyle = i === 1 ? COL.blue : COL.orange
+      rr(ctx, PX + 12, y + 6, 4, 22, 2)
+      ctx.fill()
+    }
+    cleanFitTxt2(ctx, lit ? main : '…', PX + 24, y + 12, PW - 48, { color: lit ? '#263238' : '#B0BEC5', fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+    if (lit) cleanFitTxt2(ctx, sub, PX + 24, y + 25, PW - 48, { color: '#546E7A', fs: 9.8, weight: 700, align: 'left', minFs: 9.8 })
+  })
+
+  const done = t >= S1_ROWS[4]
+  const yR = PY + 214
+  cleanBox(ctx, PX + 12, yR, PW - 24, 58, { fill: done ? '#E8F5E9' : '#F8FAFC', stroke: done ? '#A5D6A7' : '#E3EAF2', lw: 1.4, r: 8 })
+  if (done) {
+    cleanFitTxt2(ctx, `η = W有 / W总 = ${fmtPct(st.eta)}`, PX + PW / 2, yR + 17, PW - 40, { color: COL.greenDk, fs: 15.4, weight: 900, align: 'center', minFs: 12 })
+    cleanFitTxt2(ctx, '= 0.05 J ÷ 0.09 J = G/(nF)', PX + PW / 2, yR + 35, PW - 40, { color: '#2E7D32', fs: 10.0, weight: 700, align: 'center', minFs: 10.0 })
+    if (t >= S1_ROWS[5]) cleanFitTxt2(ctx, '⚠ 匀速运动中读数；W总 > W有 → η < 100%', PX + PW / 2, yR + 50, PW - 40, { color: '#BF360C', fs: 9.8, weight: 800, align: 'center', minFs: 9.8 })
+  } else {
+    cleanFitTxt2(ctx, 'η = W有 / W总 = Gh/(Fs) = G/(nF)', PX + PW / 2, yR + 21, PW - 40, { color: '#78909C', fs: 10.4, weight: 800, align: 'center', minFs: 10.0 })
+    cleanFitTxt2(ctx, '先测 G → 匀速拉读 F → 量出 h 与 s', PX + PW / 2, yR + 40, PW - 40, { color: '#90A4AE', fs: 10.0, weight: 700, align: 'center', minFs: 10.0 })
+  }
+}
+
+/* ---------------- clean ③ 变量扫描 5 组 ---------------- */
+function drawCleanStep2(ctx, t) {
+  const v = step2View(t)
+  const { idx, row, st, landed, allDone } = v
+  cleanPulley(ctx, { n: 3, gh: row.gh, gm: row.gm, liftPx: v.lift * PULLEY_LIFT_PX, F: st.F })
+  const PX = 28
+  const PY = -86
+  const PW = 286
+  card(ctx, PX, PY, PW, 276, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanTxt2(ctx, '③ 数据记录表（5 组 · 控制变量）', PX + 12, PY + 16, { fs: 11.4, weight: 800, color: '#263238', align: 'left' })
+  cleanTxt2(ctx, '每组 n=3 · h=5 cm · s=15 cm', PX + 12, PY + 33, { color: '#78909C', fs: 10.0, weight: 700, align: 'left' })
+
+  const cols = ['次', 'G/N', 'G动/N', 'F/N', 's/cm', 'η']
+  const widths = [30, 44, 46, 42, 44, 52]
+  const xs = []
+  let cx0 = PX + (PW - 258) / 2
+  widths.forEach((wd) => { xs.push(cx0 + wd / 2); cx0 += wd })
+  cleanBox(ctx, PX + 10, PY + 43, PW - 20, 19, { fill: '#F4F7FA', stroke: '#E3EAF2', r: 6 })
+  cols.forEach((c, i) => cleanTxt2(ctx, c, xs[i], PY + 53, { color: '#546E7A', fs: 10.0, weight: 800, align: 'center', font: MONO }))
+
+  SCAN.forEach((r, i) => {
+    const y = PY + 66 + i * 26
+    const cur = i === idx
+    const lit = i < idx || (i === idx && landed)
+    const ac = i < 3 ? COL.orange : COL.purple
+    if (cur && !allDone) cleanBox(ctx, PX + 10, y, PW - 20, 24, { fill: i < 3 ? '#FFF3E0' : '#F3E5F5', stroke: i < 3 ? '#FFCC80' : '#CE93D8', r: 6, lw: 1.1 })
+    const s = r.st
+    const vals = lit
+      ? [`#${i + 1}`, s.G.toFixed(1), s.gm.toFixed(1), s.F.toFixed(1), s.sCm.toFixed(1), fmtPct(s.eta)]
+      : [`#${i + 1}`, '…', '…', '…', '…', '…']
+    vals.forEach((tx, j) => {
+      const hot = j === 3 || j === 5
+      cleanTxt2(ctx, tx, xs[j], y + 12.6, { color: lit ? (hot ? ac : '#37474F') : '#B0BEC5', fs: j === 5 ? 10.8 : hot ? 10.4 : 10.0, weight: hot ? 800 : 700, align: 'center', font: j === 0 ? CLEAN_FONT : MONO })
+    })
+  })
+
+  const yB = PY + 204
+  if (allDone) {
+    cleanBox(ctx, PX + 12, yB, PW - 24, 64, { fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.4, r: 8 })
+    cleanTxt2(ctx, '✓ 控制变量结论', PX + 22, yB + 13, { color: COL.greenDk, fs: 10.4, weight: 800, align: 'left' })
+    cleanFitTxt2(ctx, 'G动不变：G↑ → η↑（55.6→71.4%）', PX + 22, yB + 31, PW - 44, { color: COL.orange, fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+    cleanFitTxt2(ctx, 'G不变：G动↑ → η↓（66.7→47.6%）', PX + 22, yB + 48, PW - 44, { color: COL.purple, fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+  } else {
+    cleanBox(ctx, PX + 12, yB, PW - 24, 64, { fill: '#F8FAFC', stroke: '#E3EAF2', r: 8 })
+    cleanTxt2(ctx, '边看边想（只改一个条件）：', PX + 22, yB + 12, { color: '#37474F', fs: 10.2, weight: 800, align: 'left' })
+    cleanFitTxt2(ctx, '#1→#2→#3：G动不变，只增钩码，η？', PX + 22, yB + 29, PW - 44, { color: '#546E7A', fs: 10.0, weight: 700, align: 'left', minFs: 10.0 })
+    cleanFitTxt2(ctx, '#2→#4→#5：G不变，只换动滑轮，η？', PX + 22, yB + 45, PW - 44, { color: '#546E7A', fs: 10.0, weight: 700, align: 'left', minFs: 10.0 })
+  }
+}
+
+/* ---------------- clean ④ 易错辨析 ---------------- */
+function drawCleanStep3(ctx, t) {
+  const { idx, card: c3 } = step3View(t)
+  cleanPulley(ctx, { ...c3.scene, F: S1_ST.F })
+  const PX = 28
+  const PY = -86
+  const PW = 286
+  card(ctx, PX, PY, PW, 276, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED' })
+  cleanTxt2(ctx, '④ 易错辨析（答案常显 · 当前高亮）', PX + 12, PY + 16, { fs: 11.4, weight: 800, color: '#263238', align: 'left' })
+
+  const items = [
+    { tag: CLEAN_ERR_TAG[0], c: COL.orange, q: 'n 就是滑轮的个数？', ans: '✗ 错：n 是与动滑轮相连的承重绳段数', key: '固定端系动滑轮上挂钩 → n=3，s=3h' },
+    { tag: CLEAN_ERR_TAG[1], c: COL.blue, q: '停稳再读，比匀速时更准？', ans: '✗ 错：要竖直匀速拉动、在运动中读数', key: '本组 G=1.0N、G动=0.5N → F=0.6N' },
+    { tag: CLEAN_ERR_TAG[2], c: COL.purple, q: 'η 能超 100%？与 h 有关？', ans: '✗ 错：η<100%；同一物重 η 与 h 无关', key: 'h 从 5→10 cm，η 仍为 55.6%' },
+  ]
+  items.forEach((it, i) => {
+    const top = PY + 28 + i * 80
+    const on = i === idx
+    cleanBox(ctx, PX + 12, top, PW - 24, 74, { fill: on ? '#FFF8E1' : '#FAFCFE', stroke: on ? '#FB8C00' : '#E3EAF2', lw: on ? 1.8 : 1.1, r: 9 })
+    cleanFitTxt2(ctx, it.tag, PX + 22, top + 16, 68, { color: it.c, fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+    cleanFitTxt2(ctx, it.q, PX + 94, top + 16, PW - 118, { color: '#263238', fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+    cleanFitTxt2(ctx, it.ans, PX + 22, top + 36, PW - 44, { color: '#B71C1C', fs: 10.4, weight: 800, align: 'left', minFs: 10.0 })
+    cleanFitTxt2(ctx, it.key, PX + 22, top + 55, PW - 44, { color: '#2E7D32', fs: 10.4, weight: 700, align: 'left', minFs: 10.0 })
+  })
+}
+
+function drawCleanScene(ctx, step, t) {
+  drawCleanRoom(ctx)
+  if (step === 0) drawCleanStep0(ctx, t)
+  else if (step === 1) drawCleanStep1(ctx, t)
+  else if (step === 2) drawCleanStep2(ctx, t)
+  else drawCleanStep3(ctx, t)
+  const [status, tone] = cleanStatus(step, t)
+  drawCleanTop2(ctx, CLEAN_TITLES[step], status, tone)
+  drawCleanSummary2(ctx, CLEAN_FOOT[step])
+}
+
 function demoState(step, t, run) {
   const done = run && t >= DUR[step]
   return { done }
@@ -705,6 +1125,10 @@ function demoState(step, t, run) {
 /* ================================================================== */
 export default function PulleyEfficiencyScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -731,7 +1155,7 @@ export default function PulleyEfficiencyScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = (cleanRef.current ? width / CLEAN_VIEW_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -756,8 +1180,10 @@ export default function PulleyEfficiencyScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, s.step, s.t, now / 1000, compactRef.current)
+      if (cleanRef.current) ctx.translate(R.W / 2, -CLEAN_TOP)
+      else ctx.translate(R.W / 2, R.H / 2)
+      if (cleanRef.current) drawCleanScene(ctx, s.step, s.t)
+      else drawScene(ctx, s.step, s.t, now / 1000, compactRef.current)
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
@@ -765,10 +1191,13 @@ export default function PulleyEfficiencyScene() {
         ding(1)
       }
       // 每 0.1 s 或状态切换时刷新右侧栏：画布与 DOM 同帧同值（阈值时刻误差 ≤ 0.1 s）
-      const key = `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 10)}`
+      const key = cleanRef.current
+        ? `${s.step}|${st.done ? 1 : 0}|${s.run ? Math.floor(s.t * 24) : Math.floor(s.t * 4)}`
+        : `${s.step}|${st.done ? 1 : 0}|${Math.floor(s.t * 10)}`
       if (key !== lastKey.current) {
         lastKey.current = key
-        flushSync(bump)
+        if (cleanRef.current || s.step === 2) flushSync(bump)
+        else bump()
       }
       animRef.current = requestAnimationFrame(loop)
     }
@@ -843,6 +1272,20 @@ export default function PulleyEfficiencyScene() {
     '正在演示：三个易错说法辨析…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：数绳段 n（n=3 与 n=2）',
+    '▶ 演示：测 G·匀速拉·读 F',
+    '▶ 演示：5 组扫描看 η 变化',
+    '▶ 演示：三个易错说法辨析',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：逐段数承重绳…',
+    '正在演示：测 G、匀速拉、读 F…',
+    '正在演示：5 组逐组匀速拉动…',
+    '正在演示：逐一辨析…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
+  const liveItemsClean = cleanLive(step, s.t)
 
   // 侧栏实时读数（与画布同一节拍，未测到显示「—」）
   const v0 = step0View(s.t)
@@ -918,8 +1361,8 @@ export default function PulleyEfficiencyScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -943,38 +1386,57 @@ export default function PulleyEfficiencyScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '测量滑轮组机械效率' : '⚙️ 测量滑轮组的机械效率'}</div>
-                <div style={styles.panelSub}>{compact ? '数绳段 n · 测 G 与 F · 变量扫描 · 易错' : '数绳段 n + 测 G 与 F + 变量扫描 + 易错辨析'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{cleanLandscape ? '测量滑轮组机械效率' : compact ? '测量滑轮组机械效率' : '⚙️ 测量滑轮组的机械效率'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>{compact ? '数绳段 n · 测 G 与 F · 变量扫描 · 易错' : '数绳段 n + 测 G 与 F + 变量扫描 + 易错辨析'}</div>}
               </div>
               <span style={styles.badge}>八年级下</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button
+                    key={item.short}
+                    type="button"
+                    data-step={i}
+                    style={i === step
+                      ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                      : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {liveItems.map(([k, v, color]) => (
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : liveItems).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 9.2 : 11, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.6 : compact ? 9.2 : 11, whiteSpace: cleanLandscape || compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -996,17 +1458,19 @@ export default function PulleyEfficiencyScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -1026,9 +1490,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
@@ -1037,14 +1503,19 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadCompact: { marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 8 },
+  stepBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
+  stepOnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
@@ -1052,11 +1523,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
   liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardClean4: { gridTemplateColumns: '1fr 1fr', gap: 4, padding: '7px 7px' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryClean: { padding: '8px 6px', fontSize: 11.5, lineHeight: '1.3', boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
