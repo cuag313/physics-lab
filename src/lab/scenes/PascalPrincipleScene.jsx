@@ -14,6 +14,7 @@ import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import NbPascalLab from './NbPascalLab'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import {
   SMALL_D_CM, SMALL_AREA_CM2, STROKE_CM, BIG_CYLS, bigOf, ratioOf, pressurePa, outputForceN,
   strokeUpMm, workInJ, formatPressure, formatN, formatCm, formatMm, formatArea, formatJ, formatRatio,
@@ -161,7 +162,8 @@ function easeInOut(p) { return p < 0.5 ? 2 * p * p : 1 - 2 * (1 - p) * (1 - p) }
 
 function demoState(step, t, run) {
   if (step === 0) {
-    return { hl: Math.min(3, Math.floor(t / 0.9) % 4), done: run && t >= DUR[0] }
+    // 四件器材各 0.9 s，最后一件保持到演示结束（原先取模会跳回第一件）
+    return { hl: Math.min(3, Math.floor(t / 0.9)), done: run && t >= DUR[0], started: run }
   }
   if (step === 1) {
     const idx = Math.min(2, Math.floor(t / STEP1_SD))
@@ -194,7 +196,7 @@ function demoState(step, t, run) {
       done: run && t >= DUR[2],
     }
   }
-  return { done: run && t >= DUR[3] }
+  return { done: run && t >= DUR[3], started: run }
 }
 
 /* ================================================================== */
@@ -629,7 +631,299 @@ function drawStep3(ctx, st, t) {
   drawBottom(ctx, '帕斯卡原理：压强大小不变传递 · 放大倍数 = 面积比 · 省力不省功', 'good')
 }
 
-function drawScene(ctx, st, step, clock) {
+/* ================================================================== */
+/* 手机横屏 clean：左侧演示区铺满画布（顶部双轻卡 + 底部深色结论条）      */
+/* ================================================================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_TX = 2
+const CLEAN_TY = -10
+const CLEAN_BENCH_K = 1
+const CLEAN_FONT = '"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif'
+
+function cleanTxt(ctx, s, x, y, { fs = 11.4, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || CLEAN_FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  ctx.fillText(s, x, y)
+  ctx.restore()
+}
+
+function cleanFitTxt(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.4
+  const minFs = opts.minFs || 10.2
+  const weight = opts.weight || 800
+  const font = opts.font || CLEAN_FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  cleanTxt(ctx, s, x, y, { ...opts, fs })
+}
+
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+}
+
+function drawCleanTop(ctx, left, right, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  card(ctx, -314, -123, 354, 28, { r: 10, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  cleanFitTxt(ctx, left, -302, -109, 330, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.2 })
+  card(ctx, 48, -123, 266, 28, { r: 10, fill: t.fill, stroke: t.stroke })
+  cleanFitTxt(ctx, right, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.0 })
+}
+
+function drawCleanSummary(ctx, text) {
+  if (!text) return
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.4, (12.2 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  rr(ctx, -w / 2, 198, w, 23.4, 11.7)
+  ctx.fillStyle = 'rgba(38,50,56,0.88)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+  ctx.restore()
+}
+
+function drawCleanBackdrop(ctx) {
+  ctx.save()
+  ctx.translate(CLEAN_TX, CLEAN_TY)
+  ctx.scale(CLEAN_BENCH_K, CLEAN_BENCH_K)
+  drawPascalRoom(ctx, 720, 480, TABLE_Y)
+  ctx.restore()
+}
+
+function drawCleanBench(ctx, st, dId, f1, withRing = false, clock = 0) {
+  ctx.save()
+  ctx.translate(CLEAN_TX, CLEAN_TY)
+  ctx.scale(CLEAN_BENCH_K, CLEAN_BENCH_K)
+  drawPascalBench(ctx, { dId, f1, smallDown: st.smallDown || 0, bigUp: st.bigUp || 0, labels: true, room: false })
+  if (withRing && st.hl != null) drawRing(ctx, HL_RINGS[st.hl], clock)
+  ctx.restore()
+}
+
+function drawCleanAreaPills(ctx, dId) {
+  const b = bigOf(dId)
+  tagC(ctx, -262, 116, `S₁ = ${formatArea(SMALL_AREA_CM2)}`, {
+    bg: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1', fs: 10.6, h: 19, padX: 7,
+  })
+  tagC(ctx, 254, 118, `S₂ = ${formatArea(b.areaCm2)}`, {
+    bg: 'rgba(224,242,241,0.97)', stroke: '#80CBC4', color: '#00695C', fs: 10.6, h: 19, padX: 7,
+  })
+}
+
+function drawCleanDataStrip(ctx, kind, st) {
+  const sx = -314
+  const sw = 628
+  const gap = 6
+  const cw = (sw - gap * 2) / 3
+  const y0 = -90
+  for (let i = 0; i < 3; i += 1) {
+    const x = sx + i * (cw + gap)
+    const cur = i === st.stage
+    const on = i <= st.stage
+    card(ctx, x, y0, cw, 42, {
+      r: 9,
+      fill: cur ? 'rgba(255,248,231,0.98)' : on ? 'rgba(241,248,241,0.95)' : 'rgba(255,255,255,0.82)',
+      stroke: cur ? '#FB8C00' : on ? '#A5D6A7' : '#CFD8DC',
+      lw: cur ? 1.5 : 1.1,
+    })
+    const xl = x + 8
+    const xr = x + cw - 8
+    const y1 = y0 + 15
+    const y2 = y0 + 31.5
+    const dim = '#90A4AE'
+    if (kind === 1) {
+      const fv = F1_STAGES[i]
+      cleanTxt(ctx, `F₁ = ${fv} N`, xl, y1, { fs: 10.8, weight: 800, color: cur ? C_ORANGE : on ? '#2E7D32' : '#607D8B', align: 'left' })
+      cleanTxt(ctx, on ? `F₂ = ${formatN(outputForceN(fv, 'd9'))}` : 'F₂ = —', xr, y1, {
+        fs: 10.8, weight: 900, color: on ? (cur ? C_RED : '#2E7D32') : '#B0BEC5', align: 'right', font: MONO,
+      })
+      cleanTxt(ctx, on ? `p = ${formatPressure(pressurePa(fv))}` : 'p = —', xl, y2, { fs: 10.6, weight: 700, color: on ? '#455A64' : dim, align: 'left' })
+      cleanTxt(ctx, on ? `Δh₂ = ${formatMm(strokeUpMm('d9'))}` : '', xr, y2, { fs: 10.6, weight: 700, color: '#546E7A', align: 'right' })
+    } else {
+      const b = BIG_CYLS[i]
+      cleanTxt(ctx, `${b.short} cm · 放大 ${b.ratio} 倍`, xl, y1, { fs: 10.8, weight: 800, color: cur ? C_ORANGE : on ? '#00695C' : '#607D8B', align: 'left' })
+      cleanTxt(ctx, on ? `F₂ = ${formatN(outputForceN(F1_FIXED, b.id))}` : 'F₂ = —', xr, y1, {
+        fs: 10.8, weight: 900, color: on ? (cur ? C_RED : '#2E7D32') : '#B0BEC5', align: 'right', font: MONO,
+      })
+      cleanTxt(ctx, `S₂ = ${formatArea(b.areaCm2)}`, xl, y2, { fs: 10.6, weight: 700, color: on ? '#455A64' : dim, align: 'left' })
+      cleanTxt(ctx, on ? `Δh₂ = ${formatMm(strokeUpMm(b.id))}` : 'Δh₂ = —', xr, y2, { fs: 10.6, weight: 700, color: on ? '#546E7A' : dim, align: 'right' })
+    }
+  }
+}
+
+function drawCleanStep0(ctx, st, clock) {
+  drawCleanBackdrop(ctx)
+  drawCleanBench(ctx, st, 'd9', 20, true, clock)
+  const done = st.done
+  drawCleanTop(ctx, '🤔 20 N 的力，凭什么举起 180 N？',
+    done ? '✓ 4 件器材已认全' : st.started ? `认器材 ${st.hl + 1}/4` : '① 认器材',
+    done ? 'ok' : st.started ? 'warn' : 'info')
+  tagC(ctx, 0, -68, HL_NAMES[st.hl], {
+    bg: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00', fs: 12.0, h: 32, padX: 14,
+  })
+  drawCleanSummary(ctx, '认器材：小活塞 + 大活塞 + 密闭液压油 + 刻度尺（密闭液体传压强）')
+}
+
+function drawCleanStep1(ctx, st) {
+  drawCleanBackdrop(ctx)
+  drawCleanBench(ctx, st, 'd9', st.f1)
+  drawCleanAreaPills(ctx, 'd9')
+  drawCleanTop(ctx, '② 压力放大 · 同一大活塞只改 F₁', 'S₂/S₁ = 9 不变', st.done ? 'ok' : 'info')
+  drawCleanDataStrip(ctx, 1, st)
+  drawCleanSummary(ctx, '比较三次：F₁ 越大 → p、F₂ 成比例越大；F₂/F₁ = S₂/S₁ = 9 不变')
+}
+
+function drawCleanStep2(ctx, st) {
+  drawCleanBackdrop(ctx)
+  drawCleanBench(ctx, st, st.dId || 'd6', F1_FIXED)
+  drawCleanAreaPills(ctx, st.dId || 'd6')
+  drawCleanTop(ctx, '③ 换大活塞 · 小活塞 F₁ = 20 N 不变', `p 恒为 ${formatPressure(pressurePa(F1_FIXED))}`, st.done ? 'ok' : 'info')
+  drawCleanDataStrip(ctx, 2, st)
+  drawCleanSummary(ctx, 'F₁ 不变：S₂/S₁ 越大 → 放大倍数越大；直径 ×2，面积 ×4')
+}
+
+function drawCleanStep3(ctx, st, t) {
+  drawCleanBackdrop(ctx)
+  const started = !!st.started
+  const pA = started ? clamp((t - 0.1) / 0.5) : 1
+  const pB = started ? clamp((t - 2.0) / 0.5) : 1
+  const pC = started ? clamp((t - 3.8) / 0.5) : 1
+  const gK = started ? clamp((t - 5.3) / 0.5) : 1
+  drawCleanTop(ctx, '④ 易错辨析：省力不省功 + 必须密闭', 'S₂/S₁ = 直径比的平方', 'warn')
+
+  // 面板 A：省功吗？
+  const yA = -90
+  const xA = -314
+  const wA = 310
+  if (pA > 0) {
+    ctx.save()
+    ctx.globalAlpha = pA
+    card(ctx, xA, yA, wA, 134, { r: 11, fill: 'rgba(255,235,238,0.94)', stroke: '#EF9A9A', lw: 1.4 })
+    cleanTxt(ctx, '✗ 液压机省功？不省！', xA + 12, yA + 15.5, { fs: 12.2, weight: 800, color: '#C62828', align: 'left' })
+    // 小活塞 → 大活塞 示意图
+    const sCx = xA + 46
+    const bCx = xA + 106
+    miniCylinder(ctx, sCx, yA + 24, 10, 6, yA + 50, yA + 68, yA + 44, '')
+    miniCylinder(ctx, bCx, yA + 24, 22, 17, yA + 42, yA + 68, yA + 36, '')
+    ctx.strokeStyle = '#C9A25E'
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.moveTo(sCx, yA + 65)
+    ctx.lineTo(bCx, yA + 65)
+    ctx.stroke()
+    cleanTxt(ctx, '↓', sCx, yA + 32, { fs: 13.5, weight: 900, color: '#C62828' })
+    cleanTxt(ctx, '↑', bCx, yA + 32, { fs: 13.5, weight: 900, color: '#D84315' })
+    const xR = xA + 150
+    cleanTxt(ctx, 'F₁ = 20 N', xR, yA + 35, { fs: 10.6, weight: 800, color: '#C62828', align: 'left' })
+    cleanTxt(ctx, 'Δh₁ = 4.0 cm', xR, yA + 49, { fs: 10.6, weight: 700, color: '#455A64', align: 'left' })
+    cleanTxt(ctx, 'F₂ = 180 N', xR, yA + 64, { fs: 10.6, weight: 800, color: '#D84315', align: 'left' })
+    cleanTxt(ctx, 'Δh₂ = 4.4 mm', xR, yA + 78, { fs: 10.6, weight: 700, color: '#455A64', align: 'left' })
+    cleanTxt(ctx, 'W₁ = F₁Δh₁ = 20×0.04 = 0.80 J', xA + 12, yA + 93, { fs: 10.6, weight: 800, color: '#37474F', align: 'left' })
+    cleanTxt(ctx, 'W₂ = F₂Δh₂ ≈ 180×0.0044 = 0.80 J', xA + 12, yA + 107, { fs: 10.6, weight: 800, color: '#37474F', align: 'left' })
+    cleanTxt(ctx, '省力 9 倍，距离只走 1/9 → 不省功', xA + 12, yA + 121, { fs: 10.8, weight: 800, color: '#C62828', align: 'left' })
+    ctx.restore()
+  }
+
+  // 面板 B：必须密闭
+  const yB = -90
+  const xB = 4
+  const wB = 310
+  if (pB > 0) {
+    ctx.save()
+    ctx.globalAlpha = pB
+    card(ctx, xB, yB, wB, 134, { r: 11, fill: 'rgba(232,245,233,0.94)', stroke: '#A5D6A7', lw: 1.4 })
+    cleanTxt(ctx, '✓ 必须密闭：压强向各方向传递', xB + 12, yB + 15.5, { fs: 12.0, weight: 800, color: '#2E7D32', align: 'left' })
+    const sCx = xB + 42
+    const bCx = xB + 98
+    miniCylinder(ctx, sCx, yB + 27, 10, 6, yB + 51, yB + 66, yB + 44, '')
+    miniCylinder(ctx, bCx, yB + 27, 20, 15, yB + 45, yB + 66, yB + 38, '')
+    ctx.strokeStyle = '#C9A25E'
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.moveTo(sCx, yB + 63)
+    ctx.lineTo(bCx, yB + 63)
+    ctx.stroke()
+    cleanTxt(ctx, '↓', sCx, yB + 33, { fs: 13.5, weight: 900, color: '#C62828' })
+    cleanTxt(ctx, '↑', bCx, yB + 33, { fs: 13.5, weight: 900, color: '#D84315' })
+    cleanTxt(ctx, 'p₁ = p₂', xB + 140, yB + 34, { fs: 14.4, weight: 900, color: '#1565C0', align: 'left' })
+    cleanTxt(ctx, '大小不变 · 各向传递', xB + 140, yB + 53, { fs: 10.6, weight: 700, color: '#37474F', align: 'left' })
+    cleanTxt(ctx, '与容器形状无关', xB + 140, yB + 69, { fs: 10.6, weight: 800, color: '#2E7D32', align: 'left' })
+    cleanTxt(ctx, '✗ 有气泡 / 漏油 → 大活塞不动', xB + 12, yB + 92, { fs: 10.8, weight: 800, color: '#C62828', align: 'left' })
+    cleanTxt(ctx, '条件：液体必须密闭且不可压缩', xB + 12, yB + 111, { fs: 10.6, weight: 700, color: '#455A64', align: 'left' })
+    ctx.restore()
+  }
+
+  // 面板 C：面积比 = 直径比的平方
+  const yC = 50
+  if (pC > 0) {
+    ctx.save()
+    ctx.globalAlpha = pC
+    card(ctx, -314, yC, 628, 88, { r: 11, fill: 'rgba(255,255,255,0.96)', stroke: '#B2DFDB', lw: 1.3 })
+    cleanTxt(ctx, '🔎 面积比 = 直径比的平方（直径 ×2 → 面积 ×4）', -302, yC + 17, { fs: 12.0, weight: 800, color: '#263238', align: 'left' })
+    const cyC = yC + 57
+    const circ = [
+      { cx: -274, r: 10, d: 'Ø6', fs: 10.2, color: '#80cbc4' },
+      { cx: -226, r: 15, d: 'Ø9', fs: 10.6, color: '#4db6ac' },
+      { cx: -164, r: 21, d: 'Ø12', fs: 10.8, color: '#26a69a' },
+    ]
+    circ.forEach((c) => {
+      ctx.beginPath()
+      ctx.arc(c.cx, cyC, c.r, 0, Math.PI * 2)
+      ctx.fillStyle = c.color
+      ctx.fill()
+      ctx.strokeStyle = '#00695C'
+      ctx.lineWidth = 1.4
+      ctx.stroke()
+      cleanTxt(ctx, c.d, c.cx, cyC + 0.3, { fs: c.fs, weight: 900, color: '#004D40' })
+    })
+    const xT = -114
+    cleanTxt(ctx, 'Ø6 cm → 28.27 cm²（放大 4 倍）', xT, yC + 41, { fs: 10.6, weight: 700, color: '#37474F', align: 'left' })
+    cleanTxt(ctx, 'Ø9 cm → 63.62 cm²（放大 9 倍）', xT, yC + 57, { fs: 10.6, weight: 700, color: '#37474F', align: 'left' })
+    cleanTxt(ctx, 'Ø12 cm → 113.10 cm²（放大 16 倍）', xT, yC + 73, { fs: 10.6, weight: 800, color: '#00695C', align: 'left' })
+    ctx.restore()
+  }
+
+  // 金句卡
+  if (gK > 0) {
+    ctx.save()
+    ctx.globalAlpha = gK
+    card(ctx, -314, 144, 628, 48, { r: 11, fill: '#FFF8E1', stroke: '#FFD54F', lw: 1.4 })
+    cleanTxt(ctx, '💡 密闭液体传压强：p₁ = p₂ → F₁/S₁ = F₂/S₂ → F₂/F₁ = S₂/S₁', 0, 160.5, { fs: 11.4, weight: 900, color: '#8A5A00' })
+    cleanTxt(ctx, 'F₁Δh₁ = F₂Δh₂：省力不省功 · 液压机、千斤顶、液压刹车都靠它', 0, 179, { fs: 10.6, weight: 800, color: '#6A4A12' })
+    ctx.restore()
+  }
+
+  drawCleanSummary(ctx, '帕斯卡原理：压强大小不变传递 · 放大倍数 = 面积比 · 省力不省功')
+}
+
+function drawScene(ctx, st, step, clock, clean = false) {
+  if (clean) {
+    if (step === 0) drawCleanStep0(ctx, st, clock)
+    else if (step === 1) drawCleanStep1(ctx, st)
+    else if (step === 2) drawCleanStep2(ctx, st)
+    else drawCleanStep3(ctx, st, st.t || 0)
+    return
+  }
   if (step === 0) drawStep0(ctx, st, clock)
   else if (step === 1) drawStep1(ctx, st)
   else if (step === 2) drawStep2(ctx, st)
@@ -639,6 +933,10 @@ function drawScene(ctx, st, step, clock) {
 /* ================================================================== */
 export default function PascalPrincipleScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -663,7 +961,7 @@ export default function PascalPrincipleScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = (cleanRef.current ? width / CLEAN_VIEW_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -688,8 +986,9 @@ export default function PascalPrincipleScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, { ...st, t: s.t }, s.step, now / 1000)
+      if (cleanRef.current) ctx.translate(R.W / 2, -CLEAN_TOP)
+      else ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, { ...st, t: s.t }, s.step, now / 1000, cleanRef.current)
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
@@ -775,6 +1074,46 @@ export default function PascalPrincipleScene() {
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
 
+  const CLEAN_IDLE = [
+    '▶ 演示：认器材 + 传压强',
+    '▶ 演示：F₁ 10→20→40 N',
+    '▶ 演示：Ø6→Ø9→Ø12 cm',
+    '▶ 演示：易错辨析与金句',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：逐项认器材…',
+    '正在演示：F₁ 增大…',
+    '正在演示：换大活塞…',
+    '正在演示：逐条辨析…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
+  const liveItemsClean = step === 0
+    ? [
+      ['小活塞', 'Ø3.0 cm', C_BLUE],
+      ['大活塞', 'Ø9 cm', C_TEAL],
+      ['液压油', '不可压缩', C_ORANGE],
+      ['刻度尺', '0–4 cm', '#6D4C41'],
+    ]
+    : step === 1
+      ? [
+        ['施加力 F₁', formatN(st.f1 ?? 10), C_RED],
+        ['压强 p', formatPressure(pressurePa(st.f1 ?? 10)), C_PURPLE],
+        ['大活塞 F₂', formatN(outputForceN(st.f1 ?? 10, 'd9')), C_ORANGE],
+        ['面积比', 'S₂/S₁ = 9', C_BLUE],
+      ]
+      : step === 2
+        ? [
+          ['大活塞', bigOf(st.dId || 'd6').short, C_TEAL],
+          ['面积比', `S₂/S₁ = ${formatRatio(ratioOf(st.dId || 'd6'))}`, C_ORANGE],
+          ['大活塞 F₂', formatN(outputForceN(F1_FIXED, st.dId || 'd6')), C_RED],
+          ['面积 S₂', formatArea(bigOf(st.dId || 'd6').areaCm2), C_PURPLE],
+        ]
+        : [
+          ['传压强', 'p₁ = p₂', C_BLUE],
+          ['放大倍数', 'S₂/S₁', C_ORANGE],
+          ['功', 'W₁ = W₂', C_GREEN],
+          ['条件', '液体必须密闭', '#2E7D32'],
+        ]
   const liveItems = compact
     ? (step === 0
       ? [
@@ -854,8 +1193,8 @@ export default function PascalPrincipleScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -878,38 +1217,56 @@ export default function PascalPrincipleScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '帕斯卡原理（液压机）' : '🧪 帕斯卡原理（液压机）'}</div>
-                <div style={styles.panelSub}>{compact ? '液压机模型 · 帕斯卡原理 · 控制变量法' : '液压机模型 + 液压油 + 刻度尺 · 帕斯卡原理 · 控制变量法'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{cleanLandscape ? '⚙ 帕斯卡原理' : compact ? '帕斯卡原理（液压机）' : '🧪 帕斯卡原理（液压机）'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>{compact ? '液压机模型 · 帕斯卡原理 · 控制变量法' : '液压机模型 + 液压油 + 刻度尺 · 帕斯卡原理 · 控制变量法'}</div>}
               </div>
               <span style={styles.badge}>八年级</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button
+                    key={item.short}
+                    type="button"
+                    style={i === step
+                      ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                      : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {liveItems.map(([k, v, color]) => (
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : liveItems).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5, whiteSpace: compact ? 'nowrap' : 'normal' }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.6 : compact ? 10 : 11.5, whiteSpace: cleanLandscape ? 'nowrap' : compact ? 'nowrap' : 'normal' }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryCompact, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -931,17 +1288,19 @@ export default function PascalPrincipleScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -961,9 +1320,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
@@ -972,14 +1333,19 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadCompact: { marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginBottom: 8 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepBtnClean: { flex: 'none', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, boxSizing: 'border-box' },
+  stepOnClean: { flex: 'none', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, boxSizing: 'border-box' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
@@ -987,11 +1353,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
   liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardClean4: { gridTemplateColumns: '1fr 1fr', gap: 4, padding: '7px 7px' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryCompact: { padding: '8px 6px', fontSize: 11.5, lineHeight: 1.35, boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
