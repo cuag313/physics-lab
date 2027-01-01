@@ -12,6 +12,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import NbLiquidPressureLab from './NbLiquidPressureLab'
 import {
@@ -20,7 +21,7 @@ import {
 import {
   drawLiquidRoom, drawLiquidBench,
   BEAKER_X, BEAKER_R, BEAKER_TOP, BEAKER_H, RULER_X, BOARD_L, BOARD_W,
-  TABLE_Y,
+  TABLE_Y, WATER_Y, ZERO_Y, PPC,
 } from './liquidPressureRig'
 import { card, txt, rr, tagC } from './densityRig'
 
@@ -52,6 +53,16 @@ const TABLE_Y12 = TY12 + TABLE_Y * K12 // 177.3：桌面线与缩放后器材底
 const ROOM_W = 760
 const ROOM_H = 640
 const DY0 = -20 // 步骤① 整台器材上移 20 px，给底部结论条让位
+
+/* ---------------- 手机横屏 clean 版式（左侧演示区铺满画布） ---------------- */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_K = 0.76
+const CLEAN_TY = 34
+const CLEAN_TABLE_Y = CLEAN_TY + TABLE_Y * CLEAN_K // 197.8
+const CLEAN_TX_CENTER = 30 // 步骤①：无数据卡，器材居中
+const CLEAN_TX_PANEL = 86 // 步骤②③：左侧数据对比卡，器材靠右
+const CLEAN_FONT = '"Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif'
 
 /* ---------------- 音效（叮） ---------------- */
 let audioCtx = null
@@ -194,13 +205,18 @@ function demoState(step, t, run) {
   if (step === 2) {
     const tt = Math.min(t, STEP2_TOTAL)
     let acc = 0
-    let stage = STEP2_STAGES.length - 1
+    let stage = -1
+    let local = 0
     for (let i = 0; i < STEP2_STAGES.length; i += 1) {
-      if (tt < acc + STEP2_STAGES[i].dur) { stage = i; break }
+      if (tt < acc + STEP2_STAGES[i].dur) { stage = i; local = tt - acc; break }
       acc += STEP2_STAGES[i].dur
     }
+    if (stage < 0) {
+      // t 到达总时长：停在最后一种液体（盐水 h=4.0 cm）的稳定读数，不能回到「换液体」起始帧
+      stage = STEP2_STAGES.length - 1
+      local = STEP2_STAGES[stage].dur
+    }
     const sc = STEP2_STAGES[stage]
-    const local = tt - acc
     let depthNow
     let diffK = 1
     let barK
@@ -831,7 +847,575 @@ function drawStep3(ctx) {
   drawBottom(ctx, '转换法 + 控制变量法：同一支压强计 Δh 越大 → 压强越大；压强大小只与深度、液体密度有关', 'ok')
 }
 
-function drawScene(ctx, st, step, clock) {
+/* ================================================================== */
+/* 手机横屏 clean：左侧演示区铺满画布（顶部双轻卡 + 底部深色结论条）      */
+/* ================================================================== */
+function cleanTxt(ctx, s, x, y, { fs = 11.4, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || CLEAN_FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  ctx.fillText(s, x, y)
+  ctx.restore()
+}
+
+function cleanFitTxt(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.4
+  const minFs = opts.minFs || 10.2
+  const weight = opts.weight || 800
+  const font = opts.font || CLEAN_FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  cleanTxt(ctx, s, x, y, { ...opts, fs })
+}
+
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+}
+
+function drawCleanTop(ctx, left, right, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  card(ctx, -314, -123, 354, 28, { r: 10, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  cleanFitTxt(ctx, left, -302, -109, 330, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.2 })
+  card(ctx, 48, -123, 266, 28, { r: 10, fill: t.fill, stroke: t.stroke })
+  cleanFitTxt(ctx, right, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.0 })
+}
+
+function drawCleanSummary(ctx, text) {
+  if (!text) return
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.4, (12.2 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  rr(ctx, -w / 2, 198, w, 23.4, 11.7)
+  ctx.fillStyle = 'rgba(38,50,56,0.88)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+  ctx.restore()
+}
+
+function drawCleanBench(ctx, opts, tx) {
+  ctx.save()
+  ctx.translate(tx, CLEAN_TY)
+  ctx.scale(CLEAN_K, CLEAN_K)
+  drawLiquidBench(ctx, { ...opts, labels: false, room: false, W: 720, H: 480 })
+  ctx.restore()
+}
+
+/* 深度 h 标注：按缩放后的真实位置画，比 rig 内 5.8px 小字清楚 */
+function drawCleanDepthMark(ctx, tx, depthCm, withTag) {
+  if (!(depthCm > 0.05)) return
+  const yW = CLEAN_TY + CLEAN_K * WATER_Y
+  const yP = CLEAN_TY + CLEAN_K * (WATER_Y + depthCm * PPC)
+  const xA = tx + CLEAN_K * (-238)
+  const xCup = tx + CLEAN_K * (BEAKER_X - BEAKER_R)
+  ctx.save()
+  ctx.strokeStyle = 'rgba(21,101,192,0.62)'
+  ctx.lineWidth = 1.05
+  ctx.setLineDash([3, 2.4])
+  ctx.beginPath()
+  ctx.moveTo(xA - 10, yW)
+  ctx.lineTo(xCup, yW)
+  ctx.moveTo(xA - 10, yP)
+  ctx.lineTo(xCup, yP)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.strokeStyle = '#1565C0'
+  ctx.fillStyle = '#1565C0'
+  ctx.lineWidth = 1.45
+  ctx.beginPath()
+  ctx.moveTo(xA, yW)
+  ctx.lineTo(xA, yP)
+  ctx.stroke()
+  triangle(ctx, xA, yW, 'up', 4.2)
+  triangle(ctx, xA, yP, 'down', 4.2)
+  ctx.restore()
+  if (withTag) {
+    tagC(ctx, xA - 52, (yW + yP) / 2, `h = ${formatCm(depthCm)}`, {
+      bg: 'rgba(232,244,253,0.97)', stroke: '#64B5F6', color: '#0D47A1', fs: 11, h: 21, padX: 8,
+    })
+  }
+}
+
+/* U形管 Δh 浮签（跟着真实液面差不缩放，字号放大） */
+function drawCleanDhTag(ctx, tx, diffCm) {
+  const mid = CLEAN_TY + CLEAN_K * ZERO_Y
+  if (diffCm > 0.05) {
+    tagC(ctx, tx + CLEAN_K * 232, mid, `Δh = ${formatCm(diffCm)}`, {
+      bg: 'rgba(255,241,240,0.98)', stroke: '#E57373', color: '#B71C1C', fs: 11, h: 21.5, padX: 8,
+    })
+  } else {
+    tagC(ctx, tx + CLEAN_K * 220, mid, '两管相平', {
+      bg: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32', fs: 10.6, h: 20.5, padX: 8,
+    })
+  }
+}
+
+function drawCleanRings(ctx, tx, hl, clock) {
+  const sr = (x, y, w, h) => [tx + CLEAN_K * x, CLEAN_TY + CLEAN_K * y, CLEAN_K * w, CLEAN_K * h]
+  const rings = [
+    sr(BEAKER_X - BEAKER_R - 8, BEAKER_TOP - 6, 2 * BEAKER_R + 16, BEAKER_H + 16),
+    sr(BOARD_L - 10, -154, BOARD_W + 20, 350),
+    sr(BEAKER_X - 22, 128, 44, 36),
+    sr(RULER_X - 6, 79, 24.6, 117),
+  ]
+  const r = rings[hl]
+  if (r) drawRing(ctx, r[0], r[1], r[2], r[3], clock)
+}
+
+/* ---------------- clean：步骤 ① 认器材 + 气密性 ---------------- */
+const CLEAN_HL_TEXT = [
+  '👀 认器材 1/4：烧杯 500 mL（盛液，液深 8.5 cm）',
+  '👀 认器材 2/4：微小压强计（U形管装染红的水，不是水银）',
+  '👀 认器材 3/4：金属盒探头（Ø3.4 cm 红色橡皮膜 + 软管）',
+  '👀 认器材 4/4：直尺（0 刻度在桌面，量深度 h）',
+]
+
+function drawStep0Clean(ctx, st, clock) {
+  drawLiquidRoom(ctx, 760, 760, CLEAN_TABLE_Y)
+  const tx = CLEAN_TX_CENTER
+  drawCleanBench(ctx, { liquidId: 'water', depthCm: 3.0, dirId: 'down', clock }, tx)
+  drawCleanDepthMark(ctx, tx, 3.0, true)
+  drawCleanDhTag(ctx, tx, manometerDiffCm('water', 3.0) ?? 0)
+  if (st.hl >= 0 && st.hl <= 3) drawCleanRings(ctx, tx, st.hl, clock)
+  drawCleanTop(ctx, '🤔 探头换朝向，U形管液面差会变吗？', '① 认器材 · 查气密性', 'info')
+  let bottom = '👀 先认器材：烧杯 · 压强计 · 探头 · 直尺（U形管内是染红的水）'
+  if (st.hl >= 0 && st.hl <= 3) bottom = CLEAN_HL_TEXT[st.hl]
+  else if (st.done) bottom = '✅ 气密性良好：轻按橡皮膜 → 左管↓右管↑；松手回到相平'
+  drawCleanSummary(ctx, bottom)
+}
+
+/* ---------------- clean：步骤 ②③ 左侧数据对比卡 ---------------- */
+function drawCleanPanelBg(ctx) {
+  card(ctx, -314, -88, 212, 270, { r: 12, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+}
+
+function drawPanelDepthClean(ctx, st) {
+  const x = -314
+  const y = -88
+  const w = 212
+  drawCleanPanelBg(ctx)
+  cleanTxt(ctx, '📊 深度 h 与液面差 Δh', x + 11, y + 17, { fs: 11.1, color: '#263238', align: 'left' })
+  cleanTxt(ctx, '水 · 朝下 · 只改深度 h', x + 11, y + 33, { fs: 10.0, weight: 700, color: '#78909C', align: 'left' })
+  DEPTH_STAGES.forEach((hcm, i) => {
+    const top = y + 44 + i * 59
+    const cur = i === st.stage
+    const on = i < st.stage || (cur && st.settled)
+    const rowX = x + 9
+    rr(ctx, rowX, top, w - 18, 52, 8)
+    ctx.fillStyle = cur ? 'rgba(255,243,224,0.96)' : on ? 'rgba(232,245,233,0.78)' : 'rgba(244,247,250,0.86)'
+    ctx.fill()
+    ctx.strokeStyle = cur ? '#FB8C00' : on ? '#A5D6A7' : '#E3EAF2'
+    ctx.lineWidth = cur ? 1.5 : 1
+    ctx.stroke()
+    cleanTxt(ctx, `h = ${hcm.toFixed(1)} cm`, rowX + 11, top + 16, {
+      fs: 10.7, weight: 800, color: cur ? '#E65100' : '#37474F', align: 'left', font: MONO,
+    })
+    // 小进度条：压强与深度成正比
+    const frac = i < st.stage ? 1 : cur ? st.barK : 0
+    rr(ctx, rowX + 11, top + 34, 68, 5, 2.5)
+    ctx.fillStyle = '#EDE7F6'
+    ctx.fill()
+    if (frac > 0.01) {
+      rr(ctx, rowX + 11, top + 34, Math.max(2, 68 * (hcm / 6.0) * frac), 5, 2.5)
+      ctx.fillStyle = cur ? '#7E57C2' : '#9575CD'
+      ctx.fill()
+    }
+    const p = pressurePa('water', hcm) ?? 0
+    const diff = manometerDiffCm('water', hcm) ?? 0
+    cleanTxt(ctx, on ? `Δh = ${formatCm(diff)}` : 'Δh = —', rowX + w - 29, top + 16, {
+      fs: 10.2, weight: 800, color: on ? (cur ? C_RED : '#00695C') : '#B0BEC5', align: 'right', font: MONO,
+    })
+    cleanTxt(ctx, on ? `p = ${formatPa(p)}` : 'p = —', rowX + w - 29, top + 35, {
+      fs: 10.1, weight: 800, color: on ? (cur ? '#6A1B9A' : '#455A64') : '#B0BEC5', align: 'right', font: MONO,
+    })
+  })
+  const lastSettled = st.stage === DEPTH_STAGES.length - 1 && st.settled
+  rr(ctx, x + 9, y + 219, w - 18, 43, 8)
+  ctx.fillStyle = 'rgba(243,229,245,0.78)'
+  ctx.fill()
+  ctx.strokeStyle = '#E1BEE7'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  if (lastSettled) {
+    cleanFitTxt(ctx, 'h 2→6 cm：Δh 2→6 cm', x + w / 2, y + 235, 186, { fs: 10.2, color: '#6A1B9A', align: 'center' })
+    cleanFitTxt(ctx, '同种液体，深度越大压强越大', x + w / 2, y + 251, 186, { fs: 10.2, color: '#4A148C', align: 'center' })
+  } else {
+    cleanFitTxt(ctx, '探头越深 → U形管液面差越大', x + w / 2, y + 235, 186, { fs: 10.1, color: '#6A1B9A', align: 'center' })
+    cleanFitTxt(ctx, 'Δh 越大 → 压强越大', x + w / 2, y + 251, 186, { fs: 10.1, color: '#6A1B9A', align: 'center' })
+  }
+}
+
+function drawPanelDirClean(ctx, st) {
+  const x = -314
+  const y = -88
+  const w = 212
+  drawCleanPanelBg(ctx)
+  cleanTxt(ctx, '📊 朝向不同，Δh 变吗？', x + 11, y + 17, { fs: 11.1, color: '#263238', align: 'left' })
+  cleanTxt(ctx, '水 · h = 4.0 cm · 只改朝向', x + 11, y + 33, { fs: 10.0, weight: 700, color: '#78909C', align: 'left' })
+  const arrowOf = { down: '↓', up: '↑', left: '←', right: '→' }
+  DIR_STAGES.forEach((id, i) => {
+    const top = y + 43 + i * 45
+    const cur = i === st.groupIdx
+    const on = i < st.groupIdx || (cur && st.settled)
+    const rowX = x + 9
+    rr(ctx, rowX, top, w - 18, 40, 8)
+    ctx.fillStyle = cur ? 'rgba(255,243,224,0.96)' : on ? 'rgba(232,245,233,0.78)' : 'rgba(244,247,250,0.86)'
+    ctx.fill()
+    ctx.strokeStyle = cur ? '#FB8C00' : on ? '#A5D6A7' : '#E3EAF2'
+    ctx.lineWidth = cur ? 1.5 : 1
+    ctx.stroke()
+    cleanTxt(ctx, `${arrowOf[id]} ${dirOf(id).name}`, rowX + 11, top + 20, {
+      fs: 11.4, weight: 800, color: cur ? '#E65100' : '#37474F', align: 'left',
+    })
+    cleanTxt(ctx, on ? `Δh = ${formatCm(manometerDiffCm('water', 4.0))}` : 'Δh = —', rowX + w - 29, top + 13, {
+      fs: 10.2, weight: 800, color: on ? (cur ? C_RED : '#00695C') : '#B0BEC5', align: 'right', font: MONO,
+    })
+    cleanTxt(ctx, on ? `p = ${formatPa(pressurePa('water', 4.0))}` : 'p = —', rowX + w - 29, top + 29, {
+      fs: 10.0, weight: 800, color: on ? (cur ? '#6A1B9A' : '#455A64') : '#B0BEC5', align: 'right', font: MONO,
+    })
+  })
+  const lastSettled = st.groupIdx === DIR_STAGES.length - 1 && st.settled
+  rr(ctx, x + 9, y + 222, w - 18, 40, 8)
+  ctx.fillStyle = 'rgba(232,245,233,0.8)'
+  ctx.fill()
+  ctx.strokeStyle = '#A5D6A7'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  if (lastSettled) {
+    cleanFitTxt(ctx, '四个朝向 Δh 都 = 4.0 cm', x + w / 2, y + 236, 186, { fs: 10.2, color: '#2E6B23', align: 'center' })
+    cleanFitTxt(ctx, '同一深度，各方向压强相等', x + w / 2, y + 251, 186, { fs: 10.2, color: '#1B5E20', align: 'center' })
+  } else {
+    cleanFitTxt(ctx, '同一深度，只改橡皮膜朝向', x + w / 2, y + 236, 186, { fs: 10.0, color: '#2E6B23', align: 'center' })
+    cleanFitTxt(ctx, '看 Δh 是否改变', x + w / 2, y + 251, 186, { fs: 10.1, color: '#2E6B23', align: 'center' })
+  }
+}
+
+const RHO_DOT = { alcohol: '#8E6FD8', water: '#2F8FE0', saltwater: '#128F8F' }
+
+function drawPanelRhoClean(ctx, st) {
+  const x = -314
+  const y = -88
+  const w = 212
+  drawCleanPanelBg(ctx)
+  cleanTxt(ctx, '📊 液体密度不同，Δh 呢？', x + 11, y + 17, { fs: 11.1, color: '#263238', align: 'left' })
+  cleanTxt(ctx, 'h = 4.0 cm · 朝下 · 只改液体', x + 11, y + 33, { fs: 10.0, weight: 700, color: '#78909C', align: 'left' })
+  RHO_STAGES.forEach((id, i) => {
+    const top = y + 44 + i * 59
+    const cur = i === st.groupIdx
+    const on = i < st.groupIdx || (cur && st.settled)
+    const rowX = x + 9
+    const l = liquidOf(id)
+    rr(ctx, rowX, top, w - 18, 52, 8)
+    ctx.fillStyle = cur ? 'rgba(255,243,224,0.96)' : on ? 'rgba(232,245,233,0.78)' : 'rgba(244,247,250,0.86)'
+    ctx.fill()
+    ctx.strokeStyle = cur ? '#FB8C00' : on ? '#A5D6A7' : '#E3EAF2'
+    ctx.lineWidth = cur ? 1.5 : 1
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(rowX + 12, top + 16, 3.3, 0, Math.PI * 2)
+    ctx.fillStyle = RHO_DOT[id]
+    ctx.fill()
+    cleanTxt(ctx, l.name, rowX + 21, top + 16, { fs: 11.5, weight: 800, color: cur ? '#E65100' : '#37474F', align: 'left' })
+    cleanTxt(ctx, `ρ=${(l.rho / 1000).toFixed(1)}×10³ kg/m³`, rowX + 11, top + 36, {
+      fs: 9.8, weight: 700, color: '#607D8B', align: 'left',
+    })
+    const diff = manometerDiffCm(id, 4.0) ?? 0
+    const p = pressurePa(id, 4.0) ?? 0
+    cleanTxt(ctx, on ? `Δh = ${formatCm(diff)}` : 'Δh = —', rowX + w - 29, top + 16, {
+      fs: 10.2, weight: 800, color: on ? (cur ? C_RED : '#00695C') : '#B0BEC5', align: 'right', font: MONO,
+    })
+    cleanTxt(ctx, on ? `p = ${formatPa(p)}` : 'p = —', rowX + w - 29, top + 35, {
+      fs: 10.0, weight: 800, color: on ? (cur ? '#6A1B9A' : '#455A64') : '#B0BEC5', align: 'right', font: MONO,
+    })
+  })
+  const lastSettled = st.groupIdx === RHO_STAGES.length - 1 && st.settled
+  rr(ctx, x + 9, y + 219, w - 18, 43, 8)
+  ctx.fillStyle = 'rgba(243,229,245,0.78)'
+  ctx.fill()
+  ctx.strokeStyle = '#E1BEE7'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  if (lastSettled) {
+    cleanFitTxt(ctx, '密度越大，Δh 越大', x + w / 2, y + 235, 186, { fs: 10.3, color: '#6A1B9A', align: 'center' })
+    cleanFitTxt(ctx, '同一深度，密度越大压强越大', x + w / 2, y + 251, 186, { fs: 10.1, color: '#4A148C', align: 'center' })
+  } else {
+    cleanFitTxt(ctx, 'h、朝向不变，只换液体', x + w / 2, y + 235, 186, { fs: 10.1, color: '#6A1B9A', align: 'center' })
+    cleanFitTxt(ctx, '比较 Δh 与水的 4.0 cm', x + w / 2, y + 251, 186, { fs: 10.1, color: '#6A1B9A', align: 'center' })
+  }
+}
+
+function drawStep1Clean(ctx, st, clock) {
+  drawLiquidRoom(ctx, 760, 760, CLEAN_TABLE_Y)
+  const tx = CLEAN_TX_PANEL
+  drawCleanBench(ctx, { liquidId: 'water', depthCm: st.depthCm, dirId: 'down', diffCm: st.diffCm, clock }, tx)
+  drawCleanDhTag(ctx, tx, st.diffCm)
+  drawCleanDepthMark(ctx, tx, st.depthCm, false)
+  drawPanelDepthClean(ctx, st)
+  const hNow = DEPTH_STAGES[st.stage]
+  let right
+  let tone = 'info'
+  if (st.settled) {
+    right = `第 ${st.stage + 1} 组 h=${formatCm(hNow)} → Δh=${formatCm(st.diffCm)}`
+    tone = 'ok'
+  } else if (st.local >= 0.2) {
+    right = `第 ${st.stage + 1} 组：下放探头到 h=${formatCm(hNow)}…`
+    tone = 'warn'
+  } else {
+    right = `第 ${st.stage + 1} 组：水、朝下 h=${formatCm(hNow)}`
+  }
+  drawCleanTop(ctx, '② 探究深度 · 水 · 朝下', right, tone)
+  let bottom
+  if (st.settled) {
+    if (st.stage === st.n - 1) {
+      bottom = '深度越大，压强越大：h 2→6 cm，Δh 2→6 cm，p 200→600 Pa'
+    } else {
+      bottom = `第 ${st.stage + 1} 组：h=${formatCm(hNow)} → Δh=${formatCm(st.diffCm)}，p=${formatPa(pressurePa('water', hNow))}`
+    }
+  } else if (st.local >= 0.2) {
+    bottom = `第 ${st.stage + 1} 组：下放探头中… 看 U 形管液面差 Δh 怎么变`
+  } else {
+    bottom = `第 ${st.stage + 1} 组：水、朝下不变，把探头下放到 h = ${formatCm(hNow)}`
+  }
+  drawCleanSummary(ctx, bottom)
+}
+
+function drawStep2Clean(ctx, st, clock) {
+  drawLiquidRoom(ctx, 760, 760, CLEAN_TABLE_Y)
+  const tx = CLEAN_TX_PANEL
+  drawCleanBench(ctx, { liquidId: st.liquidId, depthCm: st.depthCm, dirId: st.dirId, diffCm: st.diffCm, clock }, tx)
+  drawCleanDhTag(ctx, tx, st.diffCm)
+  drawCleanDepthMark(ctx, tx, st.depthCm, false)
+  if (st.group === 'dir') drawPanelDirClean(ctx, st)
+  else drawPanelRhoClean(ctx, st)
+
+  const l = liquidOf(st.liquidId)
+  const d = dirOf(st.dirId)
+  const p = pressurePa(st.liquidId, st.depthCm) ?? pressurePa(st.liquidId, 4.0)
+  let left
+  let right
+  let tone = 'info'
+  if (st.group === 'dir') {
+    left = '③ 探究方向 · 水 · h=4.0 cm'
+    if (st.settled) {
+      right = `第 ${st.groupIdx + 1} 组 ${d.name} → Δh=${formatCm(st.diffCm)}`
+      tone = 'ok'
+    } else if (st.local < 0.1) {
+      right = `水 h=4.0 cm · 橡皮膜${d.name}`
+    } else {
+      right = `把橡皮膜转向「${d.name}」…`
+      tone = 'warn'
+    }
+  } else {
+    left = `③ 探究密度 · ${l.name} · h=4.0 cm`
+    if (st.settled) {
+      right = `第 ${st.groupIdx + 1} 组 ${l.name} → Δh=${formatCm(st.diffCm)}`
+      tone = 'ok'
+    } else if (st.lifting) {
+      right = '换液体：先提出探头…'
+      tone = 'warn'
+    } else if (st.local < 0.4) {
+      right = `倒入${l.name}，准备浸入 4.0 cm`
+    } else {
+      right = `下放${l.name} 到 h=4.0 cm…`
+      tone = 'warn'
+    }
+  }
+  drawCleanTop(ctx, left, right, tone)
+
+  let bottom
+  if (st.group === 'dir') {
+    if (st.settled) {
+      if (st.groupIdx === DIR_STAGES.length - 1) {
+        bottom = '四个朝向 Δh 都是 4.0 cm → 同一深度，各方向压强相等'
+      } else {
+        bottom = `第 ${st.groupIdx + 1} 组：水·h=4.0 cm·${d.name} → Δh=4.0 cm（与朝下相同）`
+      }
+    } else {
+      bottom = `水、h=4.0 cm 不变，只把橡皮膜转向「${d.name}」，看 Δh 变不变`
+    }
+  } else if (st.settled) {
+    if (st.groupIdx === RHO_STAGES.length - 1) {
+      bottom = '密度越大，压强越大：Δh 3.2→4.4 cm（p 320→440 Pa）'
+    } else {
+      bottom = `${l.name}：h=4.0 cm → Δh=${formatCm(st.diffCm)}，p=${formatPa(p)}`
+    }
+  } else if (st.lifting || st.depthCm <= 0) {
+    bottom = `换液体：先提出探头 → 倒入${l.name} → 再浸入 4.0 cm`
+  } else {
+    bottom = `${l.name}：把探头下放到 4.0 cm，看 Δh 是多少`
+  }
+  drawCleanSummary(ctx, bottom)
+}
+
+/* ---------------- clean：步骤 ④ 易错辨析（2 张大卡 + 1 张金句卡） ---------------- */
+function drawStep3Clean(ctx) {
+  drawLiquidRoom(ctx, 760, 760, CLEAN_TABLE_Y)
+  drawCleanTop(ctx, '④ 易错辨析：U形管压强计', '转换法 · 不是连通器', 'info')
+
+  /* A：不是连通器 */
+  card(ctx, -314, -88, 306, 154, { r: 12, fill: 'rgba(255,235,238,0.80)', stroke: '#EF9A9A' })
+  cleanTxt(ctx, '✗ U形管压强计是连通器？不是！', -300, -70, { fs: 11.3, color: '#B71C1C', align: 'left' })
+  cleanFitTxt(ctx, '左管经软管连探头（密闭），只有右管开口', -300, -51, 280, { fs: 10.4, weight: 700, color: '#37474F', align: 'left', minFs: 10.0 })
+  cleanFitTxt(ctx, '连通器要「上端都开口、底部连通」→ 不符合', -300, -34, 280, { fs: 10.3, weight: 700, color: '#37474F', align: 'left', minFs: 10.0 })
+  // 迷你压强计（左管有橡胶塞，右管开口）
+  ctx.save()
+  rr(ctx, -302, -24, 56, 78, 5)
+  ctx.fillStyle = '#FFFCF0'
+  ctx.fill()
+  ctx.strokeStyle = '#C2AE86'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  drawMiniU(ctx, -274, 30, 10, -9, 15, 3, 2.8, 1.85)
+  rr(ctx, -288, -18, 7.4, 10.5, 2)
+  ctx.fillStyle = '#5D4037'
+  ctx.fill()
+  ctx.strokeStyle = '#C0703F'
+  ctx.lineWidth = 2.8
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(-284.3, -18)
+  ctx.quadraticCurveTo(-278, -34, -252, -29)
+  ctx.stroke()
+  ctx.restore()
+  cleanTxt(ctx, '左管：连探头（密闭）', -236, -8, { fs: 10.5, color: '#B71C1C', align: 'left' })
+  cleanTxt(ctx, '右管：开口通大气', -236, 8, { fs: 10.4, color: '#1565C0', align: 'left' })
+  cleanTxt(ctx, '上端不全开口 →', -236, 26, { fs: 10.2, weight: 700, color: '#455A64', align: 'left' })
+  cleanTxt(ctx, '不是连通器 ✗', -236, 43, { fs: 10.8, color: '#B71C1C', align: 'left' })
+
+  /* B：转换法 */
+  card(ctx, 2, -88, 312, 154, { r: 12, fill: 'rgba(241,248,233,0.82)', stroke: '#A5D6A7' })
+  cleanTxt(ctx, '✓ 转换法：Δh 越大，压强越大', 16, -70, { fs: 11.3, color: '#2E6B23', align: 'left' })
+  cleanFitTxt(ctx, '橡皮膜受压 → 密闭空气被压 → 左管↓、右管↑', 16, -51, 286, { fs: 10.4, weight: 700, color: '#37474F', align: 'left', minFs: 10.0 })
+  cleanFitTxt(ctx, '同一支压强计：Δh 越大 → 压强越大', 16, -34, 286, { fs: 10.3, weight: 700, color: '#37474F', align: 'left', minFs: 10.0 })
+  // 迷你探头（橡皮膜朝下，受向上压强）
+  ctx.save()
+  const py0 = 2
+  const pgrad = ctx.createLinearGradient(0, py0 - 2, 0, py0 + 15)
+  pgrad.addColorStop(0, '#F4F7F9')
+  pgrad.addColorStop(1, '#8B9AA5')
+  rr(ctx, 22, py0, 42, 15, 2.6)
+  ctx.fillStyle = pgrad
+  ctx.fill()
+  ctx.strokeStyle = '#6E828E'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(22, py0 + 15)
+  ctx.quadraticCurveTo(43, py0 + 10.6, 64, py0 + 15)
+  ctx.quadraticCurveTo(43, py0 + 17.4, 22, py0 + 15)
+  ctx.closePath()
+  ctx.fillStyle = '#E53935'
+  ctx.fill()
+  ctx.strokeStyle = '#8E1B1B'
+  ctx.lineWidth = 0.9
+  ctx.stroke()
+  // 向上压力箭头
+  ctx.strokeStyle = '#C62828'
+  ctx.fillStyle = '#C62828'
+  ctx.lineWidth = 2.3
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(43, py0 + 42)
+  ctx.lineTo(43, py0 + 24)
+  ctx.stroke()
+  triangle(ctx, 43, py0 + 20, 'up', 5.2)
+  cleanTxt(ctx, '受压', 43, py0 + 52, { fs: 9.8, color: '#C62828', align: 'center' })
+  // 软管 → U 形管左管
+  ctx.strokeStyle = '#C0703F'
+  ctx.lineWidth = 2.7
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(43, py0)
+  ctx.quadraticCurveTo(81, -22, 121, -18)
+  ctx.stroke()
+  // 迷你 U 形管
+  rr(ctx, 102, -24, 56, 78, 5)
+  ctx.fillStyle = '#FFFCF0'
+  ctx.fill()
+  ctx.strokeStyle = '#C2AE86'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  rr(ctx, 117.4, -19, 7.2, 10.2, 2)
+  ctx.fillStyle = '#5D4037'
+  ctx.fill()
+  drawMiniU(ctx, 130, 32, 9, -10, 17, 2, 2.7, 1.8)
+  // Δh 标注
+  ctx.strokeStyle = '#C62828'
+  ctx.fillStyle = '#C62828'
+  ctx.lineWidth = 1.05
+  ctx.setLineDash([2.2, 1.8])
+  ctx.beginPath()
+  ctx.moveTo(139, 2)
+  ctx.lineTo(165, 2)
+  ctx.moveTo(121, 17)
+  ctx.lineTo(165, 17)
+  ctx.stroke()
+  ctx.setLineDash([])
+  ctx.beginPath()
+  ctx.moveTo(161, 7)
+  ctx.lineTo(161, 12)
+  ctx.stroke()
+  triangle(ctx, 161, 2, 'up', 3)
+  triangle(ctx, 161, 17, 'down', 3)
+  ctx.restore()
+  cleanTxt(ctx, 'Δh', 167, -5, { fs: 9.8, color: '#C62828', align: 'center' })
+  cleanTxt(ctx, '橡皮膜受压', 184, -5, { fs: 10.0, weight: 700, color: '#37474F', align: 'left' })
+  cleanTxt(ctx, '→ 空气被压', 184, 11, { fs: 10.0, weight: 700, color: '#37474F', align: 'left' })
+  cleanTxt(ctx, '→ 左管↓ 右管↑', 184, 27, { fs: 10.0, color: '#B71C1C', align: 'left' })
+  cleanTxt(ctx, '→ 出现 Δh', 184, 43, { fs: 10.0, color: '#2E6B23', align: 'left' })
+
+  /* C：三个易错点 + 结论金句 */
+  card(ctx, -314, 74, 628, 120, { r: 12, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  cleanTxt(ctx, '🔍 还有三个容易弄错的地方', -300, 90, { fs: 11.3, color: '#263238', align: 'left' })
+  cleanFitTxt(ctx, '✓ 与容器粗细、形状无关：同深度同种液体，p = ρgh 只由 h、ρ 决定', -300, 110, 602, {
+    fs: 10.4, weight: 700, color: '#2E6B23', align: 'left', minFs: 9.9,
+  })
+  cleanFitTxt(ctx, '✓ 与质量、体积无关；✗ 换更细 U 形管 Δh 变大？（Δh = p/ρ水g，与管径无关）', -300, 129, 602, {
+    fs: 10.3, weight: 700, color: '#37474F', align: 'left', minFs: 9.9,
+  })
+  rr(ctx, -302, 142, 604, 44, 9)
+  ctx.fillStyle = '#FFF8E1'
+  ctx.fill()
+  ctx.strokeStyle = '#FFE082'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanFitTxt(ctx, '📌 同种液体：深度越大，压强越大；同深度：密度越大，压强越大', 0, 155, 582, {
+    fs: 10.7, color: '#8A5A00', align: 'center', minFs: 10.0,
+  })
+  cleanFitTxt(ctx, '同一深度，液体向各个方向的压强相等（p = ρgh）', 0, 173, 582, {
+    fs: 10.6, color: '#8A5A00', align: 'center', minFs: 10.0,
+  })
+
+  drawCleanSummary(ctx, '转换法：同一支压强计 Δh 越大压强越大；p 只与深度、密度有关')
+}
+
+function drawScene(ctx, st, step, clock, clean) {
+  if (clean) {
+    if (step === 0) drawStep0Clean(ctx, st, clock)
+    else if (step === 1) drawStep1Clean(ctx, st, clock)
+    else if (step === 2) drawStep2Clean(ctx, st, clock)
+    else drawStep3Clean(ctx)
+    return
+  }
   if (step === 0) drawStep0(ctx, st, clock)
   else if (step === 1) drawStep1(ctx, st, clock)
   else if (step === 2) drawStep2(ctx, st, clock)
@@ -841,6 +1425,10 @@ function drawScene(ctx, st, step, clock) {
 /* ================================================================== */
 export default function LiquidPressureScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -865,7 +1453,9 @@ export default function LiquidPressureScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = cleanRef.current
+        ? width / CLEAN_VIEW_W
+        : (Math.min(width / DESIGN_W, height / DESIGN_H) || 1)
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -890,8 +1480,13 @@ export default function LiquidPressureScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, st, s.step, now / 1000)
+      if (cleanRef.current) {
+        ctx.translate(R.W / 2, -CLEAN_TOP)
+        drawScene(ctx, st, s.step, now / 1000, true)
+      } else {
+        ctx.translate(R.W / 2, R.H / 2)
+        drawScene(ctx, st, s.step, now / 1000, false)
+      }
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
@@ -976,8 +1571,21 @@ export default function LiquidPressureScene() {
     '正在演示：易错点与结论…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：认器材 + 查气密性',
+    '▶ 演示：h 2.0 → 6.0 cm 看 Δh',
+    '▶ 演示：4 个朝向 + 3 种液体',
+    '▶ 演示：易错辨析与结论金句',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：逐项认器材…',
+    '正在演示：下放探头 2 → 6 cm…',
+    '正在演示：换朝向 / 换液体…',
+    '正在演示：易错点与结论…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
 
-  const liveItems = step === 0
+  const liveItemsLegacy = step === 0
     ? [
       ['压强计内液体', '染红的水', C_BLUE],
       ['探头', 'Ø3.4 cm · 最深 6.0 cm', C_ORANGE],
@@ -1000,6 +1608,36 @@ export default function LiquidPressureScene() {
           ['Δh → 压强', '转换法', C_TEAL],
           ['p = ρgh', '只与 ρ、h 有关', C_GREEN],
         ]
+
+  const lCur = step === 2 ? liquidOf(st.liquidId) : null
+  const liveItemsClean = step === 0
+    ? [
+      ['压强计内液体', '染红的水', C_BLUE],
+      ['探头', 'Ø3.4 cm', C_ORANGE],
+      ['烧杯液深', '8.5 cm', C_TEAL],
+      ['直尺', '0 刻度在桌面', C_BLUE],
+    ]
+    : step === 1
+      ? [
+        ['深度 h', formatCm(st.depthCm ?? 0), C_BLUE],
+        ['液面差 Δh', st.settled ? formatCm(manometerDiffCm('water', DEPTH_STAGES[st.stage])) : '—', C_RED],
+        ['压强 p', st.settled ? formatPa(pressurePa('water', DEPTH_STAGES[st.stage])) : '—', C_GREEN],
+        ['液体·朝向', '水·朝下', C_ORANGE],
+      ]
+      : step === 2
+        ? [
+          ['液体', lCur ? lCur.name : '—', C_BLUE],
+          ['密度 ρ', lCur ? `${(lCur.rho / 1000).toFixed(1)}×10³ kg/m³` : '—', C_TEAL],
+          ['深度 h', '4.0 cm', C_ORANGE],
+          ['Δh · p', st.settled ? `${formatCm(st.diffCm)} · ${formatPa(pressurePa(st.liquidId, 4.0))}` : '—', C_RED],
+        ]
+        : [
+          ['压强计内液体', '染红的水', C_BLUE],
+          ['Δh → 压强', '转换法', C_TEAL],
+          ['压强公式', 'p = ρgh', C_GREEN],
+          ['决定因素', 'ρ、h', C_ORANGE],
+        ]
+  const liveItems = cleanLandscape ? liveItemsClean : liveItemsLegacy
 
   const footNote = '口径：g 取 10 N/kg · U形管内装染红的水（ρ = 1.0×10³ kg/m³，不是水银）· 水 1.0×10³ / 盐水 1.1×10³ / 酒精 0.8×10³ kg/m³ · p = ρgh（h 用 m）· Δh = p/(ρ水·g) = (ρ液/ρ水)·h · 忽略空气压缩与橡皮膜弹力'
   const title = '探究液体内部压强'
@@ -1030,8 +1668,8 @@ export default function LiquidPressureScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -1054,38 +1692,56 @@ export default function LiquidPressureScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={styles.panelTitle}>🧪 探究液体内部压强</div>
-                <div style={styles.panelSub}>U形管压强计 + 烧杯 + 直尺 · 转换法 · 控制变量法</div>
+                <div style={styles.panelTitle}>{cleanLandscape ? '💧 探究液体压强' : '🧪 探究液体内部压强'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>U形管压强计 + 烧杯 + 直尺 · 转换法 · 控制变量法</div>}
               </div>
               <span style={styles.badge}>八年级</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button
+                    key={item.short}
+                    type="button"
+                    style={i === step
+                      ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                      : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
               {liveItems.map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5 }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.6 : compact ? 10 : 11.5, whiteSpace: cleanLandscape ? 'nowrap' : undefined }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryCompact, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -1107,17 +1763,19 @@ export default function LiquidPressureScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -1137,9 +1795,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
@@ -1148,22 +1808,29 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadCompact: { marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginBottom: 8 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepBtnClean: { flex: 'none', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, boxSizing: 'border-box' },
+  stepOnClean: { flex: 'none', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, boxSizing: 'border-box' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
   ol: { margin: 0, paddingLeft: 17 },
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
-  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr', gap: 4, padding: '7px 7px' },
+  liveCardClean4: { gridTemplateColumns: '1fr 1fr' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
+  primaryCompact: { padding: '8px 6px', fontSize: 11.5, lineHeight: 1.35, boxSizing: 'border-box' },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
