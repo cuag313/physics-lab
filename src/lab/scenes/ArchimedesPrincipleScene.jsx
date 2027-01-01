@@ -13,6 +13,7 @@ import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import NbArchimedesLab from './NbArchimedesLab'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import { archState, formatN } from './archimedesModel'
 import {
   drawArchScene, drawNotFullSketch, drawWetBucketSketch, drawTouchSketch,
@@ -572,7 +573,513 @@ function drawStep3(ctx, t) {
   }
 }
 
-function drawScene(ctx, st, step, clock) {
+/* ================================================================== */
+/* 手机横屏 clean：左侧演示区铺满画布（顶部双轻卡 + 底部深色结论条）      */
+/* ================================================================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_K = 0.78
+const CLEAN_TX = -72
+const CLEAN_TY = 177 - 196 * CLEAN_K
+const CLEAN_FONT = '"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif'
+
+function cleanTxt(ctx, s, x, y, { fs = 11.4, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || CLEAN_FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  ctx.fillText(s, x, y)
+  ctx.restore()
+}
+
+function cleanFitTxt(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.4
+  const minFs = opts.minFs || 10.2
+  const weight = opts.weight || 800
+  const font = opts.font || CLEAN_FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  cleanTxt(ctx, s, x, y, { ...opts, fs })
+}
+
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+}
+
+function drawCleanTop(ctx, left, right, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  card(ctx, -314, -123, 354, 28, { r: 10, fill: 'rgba(255,255,255,0.96)', stroke: '#DDE5ED' })
+  cleanFitTxt(ctx, left, -302, -109, 330, { fs: 11.4, weight: 800, color: '#263238', align: 'left', minFs: 10.2 })
+  card(ctx, 48, -123, 266, 28, { r: 10, fill: t.fill, stroke: t.stroke })
+  cleanFitTxt(ctx, right, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.0 })
+}
+
+function drawCleanSummary(ctx, text) {
+  if (!text) return
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.4, (12.2 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${CLEAN_FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  rr(ctx, -w / 2, 198, w, 23.4, 11.7)
+  ctx.fillStyle = 'rgba(38,50,56,0.88)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+  ctx.restore()
+}
+
+function drawArchCleanBg(ctx) {
+  const y0 = CLEAN_TY - 240 * CLEAN_K
+  const bench = CLEAN_TY + 196 * CLEAN_K
+  ctx.save()
+  const g = ctx.createLinearGradient(0, y0, 0, bench)
+  g.addColorStop(0, '#EDF4FA')
+  g.addColorStop(1, '#F8FBFD')
+  ctx.fillStyle = g
+  ctx.fillRect(-320, -126, 640, bench + 126)
+  const tg = ctx.createLinearGradient(0, bench, 0, bench + 10 * CLEAN_K)
+  tg.addColorStop(0, '#E6C591')
+  tg.addColorStop(0.5, '#D2A870')
+  tg.addColorStop(1, '#B98B52')
+  ctx.fillStyle = tg
+  ctx.fillRect(-320, bench, 640, 10 * CLEAN_K)
+  ctx.fillStyle = 'rgba(255,255,255,0.32)'
+  ctx.fillRect(-320, bench, 640, 1.8 * CLEAN_K)
+  const fg = ctx.createLinearGradient(0, bench + 10 * CLEAN_K, 0, 230)
+  fg.addColorStop(0, '#AD7F49')
+  fg.addColorStop(0.5, '#9A6D3A')
+  fg.addColorStop(1, '#805A2B')
+  ctx.fillStyle = fg
+  ctx.fillRect(-320, bench + 10 * CLEAN_K, 640, 230 - (bench + 10 * CLEAN_K))
+  ctx.restore()
+}
+
+function drawCleanMeter(ctx, readN) {
+  const x = -182
+  const y = -85
+  const w = 50
+  const h = 23
+  rr(ctx, x, y, w, h, 6)
+  ctx.fillStyle = '#10261C'
+  ctx.fill()
+  ctx.strokeStyle = '#5FCF8B'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+  cleanTxt(ctx, formatN(readN), x + w / 2, y + h / 2 + 0.5, { fs: 10.6, weight: 900, color: '#B8F5CD', font: MONO })
+}
+
+function withArchRig(ctx, fn) {
+  ctx.save()
+  ctx.translate(CLEAN_TX, CLEAN_TY)
+  ctx.scale(CLEAN_K, CLEAN_K)
+  fn()
+  ctx.restore()
+}
+
+/* 右侧大卡：步骤①（猜一猜 / 揭晓） */
+function drawArchCleanStep0Card(ctx, st, A) {
+  const X = -78
+  const Y = -84
+  const W = 392
+  const H = 258
+  card(ctx, X, Y, W, H, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#E3EAF2', lw: 1.3 })
+  const cx = X + W / 2
+  if (!st.showAns) {
+    cleanTxt(ctx, '🤔', cx, -47, { fs: 23, align: 'center' })
+    cleanTxt(ctx, '浸入水中后，测力计示数怎么变？', cx, -11, { fs: 14.2, weight: 900, color: '#37474F' })
+    const opts = ['A 变大', 'B 变小', 'C 不变']
+    opts.forEach((o, i) => {
+      const bx = cx - 166 + i * 113
+      rr(ctx, bx, 15, 106, 38, 9)
+      ctx.fillStyle = '#F4F7FA'
+      ctx.fill()
+      ctx.strokeStyle = '#CFD8DC'
+      ctx.lineWidth = 1.2
+      ctx.stroke()
+      cleanTxt(ctx, o, bx + 53, 34.5, { fs: 12.2, weight: 800, color: '#607D8B' })
+    })
+    cleanTxt(ctx, '先猜一猜，再点下方「演示」→', cx, 82, { fs: 11.2, weight: 700, color: '#90A4AE' })
+    cleanTxt(ctx, '盯住弹簧测力计的指针和数字', cx, 105, { fs: 11.0, weight: 700, color: '#90A4AE' })
+    cleanTxt(ctx, '小提示：浮力方向竖直向上', cx, 137, { fs: 10.4, weight: 700, color: '#B0BEC5' })
+    return
+  }
+  ctx.save()
+  ctx.globalAlpha = st.reveal
+  cleanTxt(ctx, '示数变小了！', cx, -57, { fs: 18.6, weight: 900, color: '#E65100' })
+  cleanTxt(ctx, '✓ 水给铝块一个竖直向上的浮力', cx, -33, { fs: 10.6, weight: 800, color: '#2E7D32' })
+  const tiles = [
+    { l: 'G 空气中', v: formatN(A.weightN), c: C_TEAL },
+    { l: 'F示 浸没', v: formatN(A.springN), c: C_BLUE },
+    { l: 'F浮 = G − F示', v: formatN(A.buoyN), c: C_RED },
+  ]
+  tiles.forEach((tl, i) => {
+    const bx = X + 14 + i * 123
+    rr(ctx, bx, -15, 114, 52, 9)
+    ctx.fillStyle = i === 2 ? '#FFEBEE' : '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = i === 2 ? '#EF9A9A' : '#CFD8DC'
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    cleanFitTxt(ctx, tl.l, bx + 57, 2, 102, { fs: 10.2, weight: 800, color: '#607D8B', minFs: 10.0 })
+    cleanTxt(ctx, tl.v, bx + 57, 23, { fs: 13.2, weight: 900, color: tl.c, font: MONO })
+  })
+  rr(ctx, X + 14, 47, W - 28, 82, 9)
+  ctx.fillStyle = '#FFF8E1'
+  ctx.fill()
+  ctx.strokeStyle = '#FFD54F'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+  cleanTxt(ctx, 'F浮 = G − F示', cx, 63, { fs: 13.4, weight: 900, color: '#8A5A00' })
+  cleanTxt(ctx, '= 2.70 N − 1.70 N', cx, 83, { fs: 11.4, weight: 800, color: '#6A4A12', font: MONO })
+  cleanTxt(ctx, '= 1.00 N', cx, 106, { fs: 17.6, weight: 900, color: '#C62828', font: MONO })
+  cleanTxt(ctx, '称重法：浮力方向竖直向上', cx, 122, { fs: 10.2, weight: 800, color: '#8D6E63' })
+  cleanTxt(ctx, '浮力的大小跟什么有关？→ 看第②步溢水杯验证', cx, 151, { fs: 10.8, weight: 800, color: '#1565C0' })
+  ctx.restore()
+}
+
+/* 右侧大卡：步骤②（四步测量） */
+function drawArchCleanStep1Card(ctx, st, A) {
+  const X = -78
+  const Y = -84
+  const W = 392
+  const H = 258
+  card(ctx, X, Y, W, H, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#E3EAF2', lw: 1.3 })
+  const idx = st.stage
+  cleanTxt(ctx, '📋 四步测量（铝块 · 水）', X + 14, -66, { fs: 12.2, weight: 800, color: '#263238', align: 'left' })
+  const rows = [
+    { n: '①', label: 'G（空气中）', val: formatN(A.weightN), line: '弹簧测力计测物块重力 G', color: C_TEAL },
+    { n: '②', label: 'G桶（空小桶）', val: formatN(A.bucketN), line: '先测空桶：先空后满', color: C_TEAL },
+    { n: '③', label: 'F示（浸没）', val: formatN(A.springN), line: `F浮 = G − F示 = 2.70 − 1.70 = ${formatN(A.buoyN)}`, color: C_BLUE },
+    { n: '④', label: 'G总（桶 + 水）', val: formatN(A.bucketFullN), line: `G排 = G总 − G桶 = 1.30 − 0.30 = ${formatN(A.displacedWeightN)}`, color: C_BLUE },
+  ]
+  const settled = [
+    idx >= 1 || st.local > 0.5,
+    idx >= 2 || (idx === 1 && st.local > 0.42),
+    idx >= 3 || (idx === 2 && st.local > 1.22),
+    idx === 3 && st.local > 1.68,
+  ]
+  rows.forEach((r, i) => {
+    const top = -50 + i * 43
+    const on = idx === i
+    const got = settled[i]
+    if (on) {
+      rr(ctx, X + 8, top - 2, W - 16, 40, 8)
+      ctx.fillStyle = 'rgba(255,243,224,0.9)'
+      ctx.fill()
+    }
+    ctx.beginPath()
+    ctx.arc(X + 28, top + 10, 8, 0, Math.PI * 2)
+    ctx.fillStyle = got ? (on ? '#FB8C00' : '#546E7A') : '#CFD8DC'
+    ctx.fill()
+    cleanTxt(ctx, r.n, X + 28, top + 10.5, { fs: 9.6, weight: 900, color: '#fff' })
+    cleanTxt(ctx, r.label, X + 42, top + 10, { fs: 10.8, weight: 800, color: got ? '#263238' : '#90A4AE', align: 'left' })
+    cleanTxt(ctx, got ? r.val : '—', X + W - 14, top + 10, {
+      fs: 13.0, weight: 900, color: got ? r.color : '#B0BEC5', align: 'right', font: MONO,
+    })
+    cleanTxt(ctx, got ? r.line : '待测…', X + 42, top + 29, {
+      fs: 10.2, weight: 800, color: i === 3 ? C_BLUE : i === 2 ? C_RED : '#78909C',
+      font: i >= 2 && got ? MONO : CLEAN_FONT, align: 'left',
+    })
+  })
+  const bx = X + 12
+  const bw = W - 24
+  rr(ctx, bx, 134, bw, 36, 9)
+  if (settled[3]) {
+    ctx.fillStyle = '#E8F5E9'
+    ctx.fill()
+    ctx.strokeStyle = '#A5D6A7'
+    ctx.lineWidth = 1.3
+    ctx.stroke()
+    cleanTxt(ctx, `F浮 = G排 = ${formatN(A.buoyN)} ✓ 相等`, bx + bw / 2, 146, { fs: 13.6, weight: 900, color: '#1B5E20' })
+    cleanTxt(ctx, '阿基米德原理：F浮 = G排 = ρ液·g·V排', bx + bw / 2, 162, { fs: 10.2, weight: 800, color: '#33691E' })
+  } else {
+    ctx.fillStyle = '#F4F7FA'
+    ctx.fill()
+    ctx.strokeStyle = '#DDE5ED'
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    cleanTxt(ctx, idx === 3 ? '正在称量桶 + 水总重…' : '继续看：F浮 与 G排 相等吗？', bx + bw / 2, 146, { fs: 11.4, weight: 800, color: '#78909C' })
+    cleanTxt(ctx, '让溢出的水全部流入小桶，再测 G总', bx + bw / 2, 162, { fs: 10.2, weight: 700, color: '#90A4AE' })
+  }
+}
+
+/* 右侧大卡：步骤③（7 组对照） */
+function drawArchCleanStep2Card(ctx, st) {
+  const idx = st.stage
+  const cfg = S2[idx]
+  const cur = archState({ blockId: cfg.block, liquidId: cfg.liquid, full: true, immersion: cfg.im })
+  const X = -78
+  const Y = -84
+  const W = 392
+  const H = 258
+  card(ctx, X, Y, W, H, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: '#E3EAF2', lw: 1.3 })
+  cleanTxt(ctx, '📊 F浮 由什么决定？', X + 14, -65, { fs: 12.2, weight: 800, color: '#263238', align: 'left' })
+  cleanTxt(ctx, `第 ${idx + 1}/7 组`, X + W - 14, -65, { fs: 10.4, weight: 800, color: '#607D8B', align: 'right' })
+  cleanTxt(ctx, 'F浮 = ρ液 · g · V排', X + 14, -43, { fs: 12.6, weight: 900, color: C_PURPLE, align: 'left' })
+  S2.forEach((c, i) => {
+    if (i > idx) return
+    const sc = archState({ blockId: c.block, liquidId: c.liquid, full: true, immersion: c.im })
+    const y = -30 + i * 23
+    const on = i === idx
+    rr(ctx, X + 10, y - 10, W - 20, 20, 6)
+    ctx.fillStyle = on ? '#FFF3E0' : 'rgba(244,247,250,0.75)'
+    ctx.fill()
+    if (on) {
+      ctx.strokeStyle = '#FFB74D'
+      ctx.lineWidth = 1
+      ctx.stroke()
+    }
+    cleanTxt(ctx, c.tag, X + 18, y, { fs: 10.4, weight: on ? 900 : 700, color: on ? '#BF360C' : '#546E7A', align: 'left' })
+    cleanTxt(ctx, formatN(sc.buoyN), X + W - 18, y, { fs: 11.0, weight: 900, color: C_RED, align: 'right', font: MONO })
+  })
+  rr(ctx, X + 12, 137, W - 24, 33, 8)
+  ctx.fillStyle = '#FFF8E1'
+  ctx.fill()
+  ctx.strokeStyle = '#FFD54F'
+  ctx.lineWidth = 1.1
+  ctx.stroke()
+  cleanTxt(ctx, `V排 = ${cur.displacedCm3} cm³   ρ液 = ${cur.rhoLiquid / 1000} g/cm³`, X + W / 2, 147, { fs: 10.4, weight: 800, color: '#6A4A12' })
+  cleanTxt(ctx, `F浮 = ρ液·g·V排 = ${formatN(cur.buoyN)}`, X + W / 2, 161.5, { fs: 12.6, weight: 900, color: '#BF360C' })
+}
+
+/* 步骤④：三张易错卡（clean 重绘小示意图） */
+const CLEAN_E3 = [
+  { title: 'A 溢水杯没装满', lines: ['水面低于溢水口', '排开的水先留在杯里补空', '小桶接少了'], pill: 'G排 偏小 → F浮 > G排', t0: 0.35 },
+  { title: 'B 桶壁沾水', lines: ['水没倒净，桶壁挂水珠', '测得 G桶 偏大', 'G排 = G总 − G桶'], pill: 'G排 偏小 → F浮 > G排', t0: 1.15 },
+  { title: 'C 物块碰底 / 碰壁', lines: ['物块碰到杯底或蹭杯壁', '测力计示数 F示 偏小', 'F浮 = G − F示'], pill: 'F浮 偏大 → F浮 > G排', t0: 1.95 },
+]
+
+function drawArchCleanErrSketch(ctx, idx, cx, cy) {
+  ctx.save()
+  if (idx === 0) {
+    rr(ctx, cx - 34, cy - 28, 56, 54, 5)
+    ctx.fillStyle = 'rgba(226,242,251,0.72)'
+    ctx.fill()
+    ctx.strokeStyle = '#78909C'
+    ctx.lineWidth = 1.8
+    ctx.stroke()
+    rr(ctx, cx - 31, cy - 2, 50, 26, 3)
+    ctx.fillStyle = '#9FD0EA'
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(cx + 21, cy - 24)
+    ctx.lineTo(cx + 38, cy - 16)
+    ctx.lineTo(cx + 38, cy - 9)
+    ctx.lineTo(cx + 21, cy - 13)
+    ctx.strokeStyle = '#78909C'
+    ctx.lineWidth = 1.7
+    ctx.stroke()
+    ctx.setLineDash([4, 3])
+    ctx.strokeStyle = '#C62828'
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.moveTo(cx - 32, cy - 18)
+    ctx.lineTo(cx + 30, cy - 18)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.strokeStyle = '#C62828'
+    ctx.lineWidth = 1.6
+    ctx.beginPath()
+    ctx.moveTo(cx - 2, cy - 15)
+    ctx.lineTo(cx - 2, cy - 5)
+    ctx.moveTo(cx - 6, cy - 9)
+    ctx.lineTo(cx - 2, cy - 5)
+    ctx.lineTo(cx + 2, cy - 9)
+    ctx.stroke()
+  } else if (idx === 1) {
+    ctx.strokeStyle = '#607D8B'
+    ctx.lineWidth = 2.2
+    ctx.beginPath()
+    ctx.moveTo(cx - 19, cy - 10)
+    ctx.quadraticCurveTo(cx, cy - 36, cx + 19, cy - 10)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(cx - 20, cy - 10)
+    ctx.lineTo(cx - 15, cy + 28)
+    ctx.quadraticCurveTo(cx - 14, cy + 31, cx - 10, cy + 31)
+    ctx.lineTo(cx + 10, cy + 31)
+    ctx.quadraticCurveTo(cx + 14, cy + 31, cx + 15, cy + 28)
+    ctx.lineTo(cx + 20, cy - 10)
+    ctx.closePath()
+    ctx.fillStyle = '#DCE6EE'
+    ctx.fill()
+    ctx.strokeStyle = '#78909C'
+    ctx.lineWidth = 1.5
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(cx, cy - 10, 20, 4.2, 0, 0, Math.PI * 2)
+    ctx.fillStyle = '#90A4AE'
+    ctx.fill()
+    const drops = [[-11, 2, 2.3], [0, 8, 2.6], [10, 3, 2.1], [-6, 20, 2.4], [6, 23, 2.2], [14, 14, 1.9]]
+    ctx.fillStyle = '#42A5F5'
+    drops.forEach(([dx, dy, r]) => {
+      ctx.beginPath()
+      ctx.moveTo(cx + dx, cy + dy - r * 1.7)
+      ctx.quadraticCurveTo(cx + dx + r, cy + dy, cx + dx, cy + dy + r)
+      ctx.quadraticCurveTo(cx + dx - r, cy + dy, cx + dx, cy + dy - r * 1.7)
+      ctx.fill()
+    })
+  } else {
+    rr(ctx, cx - 35, cy - 27, 58, 55, 5)
+    ctx.fillStyle = 'rgba(226,242,251,0.72)'
+    ctx.fill()
+    ctx.strokeStyle = '#78909C'
+    ctx.lineWidth = 1.8
+    ctx.stroke()
+    rr(ctx, cx - 32, cy - 14, 52, 39, 3)
+    ctx.fillStyle = '#9FD0EA'
+    ctx.fill()
+    rr(ctx, cx - 12, cy + 8, 21, 19, 3)
+    ctx.fillStyle = '#9AA6B2'
+    ctx.fill()
+    ctx.strokeStyle = '#607D8B'
+    ctx.lineWidth = 1.3
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(cx - 2, cy + 8)
+    ctx.lineTo(cx - 2, cy - 27)
+    ctx.strokeStyle = '#607D8B'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+    ctx.setLineDash([3, 2])
+    ctx.strokeStyle = '#D32F2F'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(cx - 16, cy + 28)
+    ctx.lineTo(cx + 12, cy + 28)
+    ctx.stroke()
+    ctx.setLineDash([])
+    ctx.strokeStyle = '#D32F2F'
+    ctx.lineWidth = 3.2
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(cx + 24, cy - 31)
+    ctx.lineTo(cx + 38, cy - 17)
+    ctx.moveTo(cx + 38, cy - 31)
+    ctx.lineTo(cx + 24, cy - 17)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawArchCleanStep3(ctx, t) {
+  drawArchCleanBg(ctx)
+  const active = t > 0.01 && t < 2.9
+    ? (t >= CLEAN_E3[2].t0 ? 2 : t >= CLEAN_E3[1].t0 ? 1 : t >= CLEAN_E3[0].t0 ? 0 : -1)
+    : -1
+  const W = 202
+  CLEAN_E3.forEach((c, i) => {
+    const x = -311 + i * 210
+    const isOn = active === i
+    card(ctx, x, -86, W, 222, { r: 12, fill: 'rgba(255,255,255,0.97)', stroke: isOn ? '#FB8C00' : '#E3EAF2', lw: isOn ? 2.2 : 1.3 })
+    rr(ctx, x + 9, -78, W - 18, 25, 8)
+    ctx.fillStyle = '#FFEBEE'
+    ctx.fill()
+    cleanFitTxt(ctx, `✗ ${c.title}`, x + W / 2, -65.2, W - 28, { fs: 11.6, weight: 900, color: '#B71C1C' })
+    drawArchCleanErrSketch(ctx, i, x + W / 2, -15)
+    c.lines.forEach((ln, k) => {
+      cleanTxt(ctx, ln, x + W / 2, 46 + k * 19, { fs: 10.2, weight: 700, color: '#37474F' })
+    })
+    rr(ctx, x + 12, 100, W - 24, 23, 11.5)
+    ctx.fillStyle = '#FFEBEE'
+    ctx.fill()
+    ctx.strokeStyle = '#EF9A9A'
+    ctx.lineWidth = 1.1
+    ctx.stroke()
+    cleanFitTxt(ctx, c.pill, x + W / 2, 111.8, W - 36, { fs: 10.4, weight: 900, color: '#B71C1C' })
+  })
+  card(ctx, -311, 144, 622, 40, { r: 10, fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.3 })
+  cleanFitTxt(ctx, '规范操作：溢水杯装满水 · 物块不碰底壁 · 先测空桶再测总重 → F浮 = G排 ✓', 0, 164.5, 590, { fs: 11.4, weight: 900, color: '#1B5E20' })
+}
+
+function drawArchCleanStep0(ctx, st, clock) {
+  const A = archState({ blockId: 'alu100', liquidId: 'water', full: true })
+  const readN = A.weightN - A.buoyN * st.im
+  drawArchCleanBg(ctx)
+  withArchRig(ctx, () => {
+    const inWater = st.im > 0.02
+    drawArchScene(ctx, {
+      liquidId: 'water', blockId: 'alu100', full: true, cupLevel: 'full', parts: ALL, t: clock, showLabels: false,
+      blockAt: inWater ? 'water' : 'hook', immersion: st.im,
+      blockFree: inWater ? null : { cx: ARCH_DYN.x, topY: lerp(HOOK_TOP, CONTACT_TOP, st.lower ?? 1), hang: true },
+      bucketAt: 'bench', bucketWaterCm3: 0,
+      readN, showRead: true, pourK: 0,
+    })
+  })
+  drawCleanMeter(ctx, readN)
+  drawArchCleanStep0Card(ctx, st, A)
+}
+
+function drawArchCleanStep1(ctx, st, clock) {
+  const p = pose1(st.stage, st.local)
+  drawArchCleanBg(ctx)
+  withArchRig(ctx, () => drawArchScene(ctx, { ...p, t: clock }))
+  drawCleanMeter(ctx, p.readN)
+  drawArchCleanStep1Card(ctx, st, archState({ blockId: 'alu100', liquidId: 'water', full: true }))
+}
+
+function drawArchCleanStep2(ctx, st, clock) {
+  const cfg = S2[st.stage]
+  const cur = archState({ blockId: cfg.block, liquidId: cfg.liquid, full: true, immersion: cfg.im })
+  drawArchCleanBg(ctx)
+  withArchRig(ctx, () => {
+    drawArchScene(ctx, {
+      liquidId: cfg.liquid, blockId: cfg.block, full: true, cupLevel: 'full', parts: ALL, showLabels: false,
+      blockAt: 'water', immersion: cfg.im, depthExtra: cfg.depth,
+      bucketAt: 'bench', bucketWaterCm3: cur.collectedCm3,
+      readN: cur.springN, showRead: true, pourK: 0, t: clock,
+    })
+  })
+  drawCleanMeter(ctx, cur.springN)
+  drawArchCleanStep2Card(ctx, st)
+}
+
+function drawArchCleanScene(ctx, st, step, clock) {
+  if (step === 0) {
+    drawArchCleanStep0(ctx, st, clock)
+    drawCleanTop(ctx, '① 称重法：浸入水中，示数怎么变？', !st.showAns ? '先猜一猜：示数怎么变？' : '示数变小了！F浮 = 1.00 N', st.showAns ? 'warn' : 'info')
+    drawCleanSummary(ctx, '称重法：F浮 = G − F示 = 2.70 N − 1.70 N = 1.00 N（方向竖直向上）')
+  } else if (step === 1) {
+    drawArchCleanStep1(ctx, st, clock)
+    const idx = st.stage
+    const settled3 = idx === 3 && st.local > 1.68
+    const stageTxt = ['测物块重力 G', '测空桶重力 G桶', '测浸没示数 F示', '测桶 + 水总重 G总'][idx]
+    drawCleanTop(ctx, '② 溢水杯验证：F浮 等于 G排 吗？', settled3 ? 'F浮 = G排 = 1.00 N ✓' : `第 ${idx + 1}/4 步：${stageTxt}`, settled3 ? 'ok' : 'info')
+    drawCleanSummary(ctx, '装满溢水杯：F浮 = G − F示 = 1.00 N；G排 = G总 − G桶 = 1.00 N → F浮 = G排 ✓')
+  } else if (step === 2) {
+    drawArchCleanStep2(ctx, st, clock)
+    const cfg = S2[st.stage]
+    drawCleanTop(ctx, '③ 控制变量：F浮 由什么决定？', `第 ${st.stage + 1}/7 组：${cfg.tag}`, 'info')
+    drawCleanSummary(ctx, 'F浮 = ρ液·g·V排：只由 ρ液 和 V排 决定，与物重、物块密度、浸没深度无关')
+  } else {
+    drawArchCleanStep3(ctx, st.t || 0)
+    drawCleanTop(ctx, '④ 易错辨析：三个验证失败的原因', '装满 · 不碰底壁 · 先空桶后总重', 'warn')
+    drawCleanSummary(ctx, '易错：没装满 → G排 偏小 · 桶壁沾水 → G排 偏小 · 碰底碰壁 → F浮 偏大')
+  }
+}
+
+function drawScene(ctx, st, step, clock, clean = false) {
+  if (clean) {
+    drawArchCleanScene(ctx, st, step, clock)
+    return
+  }
   // 先画各步场景（rig 内 drawLabWall 为不透明全幅墙面），再画顶栏与底栏，避免墙面盖住 chips 行
   let foot = ''
   if (step === 0) {
@@ -595,6 +1102,10 @@ function drawScene(ctx, st, step, clock) {
 /* ================================================================== */
 export default function ArchimedesPrincipleScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -619,7 +1130,7 @@ export default function ArchimedesPrincipleScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = (cleanRef.current ? width / CLEAN_VIEW_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -644,15 +1155,16 @@ export default function ArchimedesPrincipleScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, { ...st, t: s.t }, s.step, now / 1000)
+      if (cleanRef.current) ctx.translate(R.W / 2, -CLEAN_TOP)
+      else ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, { ...st, t: s.t }, s.step, now / 1000, cleanRef.current)
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
         s.dinged = true
         ding(1)
       }
-      const key = `${s.step}|${st.done ? 1 : 0}|${st.stage != null ? st.stage : ''}|${st.showAns ? 1 : 0}`
+      const key = `${s.step}|${st.done ? 1 : 0}|${st.stage != null ? st.stage : ''}|${st.showAns ? 1 : 0}|${s.run ? Math.floor(s.t * 24) : 0}`
       if (key !== lastKey.current) {
         lastKey.current = key
         bump()
@@ -730,6 +1242,19 @@ export default function ArchimedesPrincipleScene() {
     '正在演示：易错点辨析…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：浸没水中看示数',
+    '▶ 演示：四步测 F浮 与 G排',
+    '▶ 演示：7 组对照读数',
+    '▶ 演示：三个易错点',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：浸没中…',
+    '正在演示：四步测量…',
+    '正在演示：7 组对照…',
+    '正在演示：易错辨析…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
 
   const A0 = archState({ blockId: 'alu100', liquidId: 'water', full: true })
   const s2cur = S2[Math.min(st.stage ?? 0, S2.length - 1)]
@@ -793,6 +1318,39 @@ export default function ArchimedesPrincipleScene() {
   const footNote = compact
     ? '口径：g = 10 N/kg · ρ水 1.0 / 酒精 0.8 / 盐水 1.1 g/cm³ · G桶 = 0.30 N · 测力计 0–5 N'
     : '口径：g = 10 N/kg，ρ水 = 1000、ρ酒精 = 800、ρ盐水 = 1100 kg/m³；铝 ρ = 2700、铁 ρ = 7900 kg/m³；G桶 = 0.30 N；测力计 0–5 N（分度 0.2 N）；溢水杯未装满时按“缺额 40 cm³”教学示意。F浮 = G − F示 = G排 = G总 − G桶 = ρ液·g·V排。'
+  const readNow = Math.round((A0.weightN - A0.buoyN * (st.im || 0)) * 100) / 100
+  const buoyNow = Math.round(A0.buoyN * (st.im || 0) * 100) / 100
+  const s1gotG = s1st >= 1 || (s1st === 0 && s1l > 0.5)
+  const s1gotB = s1st >= 2 || (s1st === 1 && s1l > 0.42)
+  const s1gotF = s1st >= 3 || (s1st === 2 && s1l > 1.22)
+  const s1gotT = s1st === 3 && s1l > 1.68
+  const liveItemsClean = step === 0
+    ? [
+      ['示数 F示', formatN(readNow), C_BLUE],
+      ['浮力 F浮', formatN(buoyNow), C_RED],
+      ['物重 G', formatN(A0.weightN), C_TEAL],
+      ['状态', !s.run ? '待演示' : st.done ? '示数变小' : st.im > 0.02 ? '浸没中' : '下放中', C_ORANGE],
+    ]
+    : step === 1
+      ? [
+        ['G / G桶', `${s1gotG ? '2.70' : '—'} / ${s1gotB ? '0.30' : '—'} N`, C_TEAL],
+        ['F示 浸没', s1gotF ? '1.70 N' : '—', C_BLUE],
+        ['浮力 F浮', s1gotF ? '1.00 N' : '—', C_RED],
+        ['G排', s1gotT ? '1.00 N' : '—', C_BLUE],
+      ]
+      : step === 2
+        ? [
+          ['ρ液', `${A2.rhoLiquid / 1000} g/cm³`, C_PURPLE],
+          ['V排', `${A2.displacedCm3} cm³`, C_BLUE],
+          ['F浮', formatN(A2.buoyN), C_RED],
+          ['组别', `${(st.stage ?? 0) + 1} / 7`, C_GREEN],
+        ]
+        : [
+          ['A 没装满', 'G排偏小', C_ORANGE],
+          ['B 桶沾水', 'G排偏小', C_RED],
+          ['C 碰底壁', 'F浮偏大', C_PURPLE],
+          ['规范操作', '装满·不碰壁', C_GREEN],
+        ]
   const title = '阿基米德原理'
 
   if (tab === 2) {
@@ -821,8 +1379,8 @@ export default function ArchimedesPrincipleScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -846,38 +1404,57 @@ export default function ArchimedesPrincipleScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '阿基米德原理' : '🧪 阿基米德原理（验证 F浮 = G排）'}</div>
-                <div style={styles.panelSub}>{compact ? '称重法 · 溢水杯 · 控制变量' : '称重法 + 溢水杯验证 + 控制变量 + 易错辨析'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{cleanLandscape ? '🧪 阿基米德原理' : compact ? '阿基米德原理' : '🧪 阿基米德原理（验证 F浮 = G排）'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>{compact ? '称重法 · 溢水杯 · 控制变量' : '称重法 + 溢水杯验证 + 控制变量 + 易错辨析'}</div>}
               </div>
               <span style={styles.badge}>八年级</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button
+                    key={item.short}
+                    type="button"
+                    data-step={i}
+                    style={i === step
+                      ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                      : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {liveItems.map(([k, v, color]) => (
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : liveItems).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5, whiteSpace: compact ? 'nowrap' : 'normal' }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.6 : compact ? 10 : 11.5, whiteSpace: cleanLandscape ? 'nowrap' : compact ? 'nowrap' : 'normal' }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -899,17 +1476,19 @@ export default function ArchimedesPrincipleScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -929,9 +1508,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
@@ -940,14 +1521,19 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadCompact: { marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 8 },
+  stepBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
+  stepOnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, overflow: 'hidden' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
@@ -955,11 +1541,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
   liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardClean4: { gridTemplateColumns: '1fr 1fr', gap: 4, padding: '7px 7px' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryClean: { padding: '8px 6px', fontSize: 11.5, lineHeight: '1.3', boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
