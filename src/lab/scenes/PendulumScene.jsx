@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import NbPendulumLab from './NbPendulumLab'
 import {
@@ -314,6 +315,7 @@ function dimLine(ctx, x, y0, y1, label, col = '#90A4AE') {
   ctx.beginPath(); ctx.moveTo(x - 3, y0); ctx.lineTo(x + 3, y0); ctx.stroke()
   ctx.beginPath(); ctx.moveTo(x - 3, y1); ctx.lineTo(x + 3, y1); ctx.stroke()
   ctx.restore()
+  if (!label) return
   ctx.save()
   ctx.translate(x - 7, (y0 + y1) / 2)
   ctx.rotate(-Math.PI / 2)
@@ -324,13 +326,13 @@ function dimLine(ctx, x, y0, y1, label, col = '#90A4AE') {
 /* ================================================================== */
 /* 第 ① 步：认识单摆                                                    */
 /* ================================================================== */
-function drawThetaGraph(ctx, gx, gy, gw, gh, { tau, T, th0, win, showBracket, active }) {
+function drawThetaGraph(ctx, gx, gy, gw, gh, { tau, T, th0, win, showBracket, active, clean }) {
   darkPanel(ctx, gx, gy, gw, gh)
-  txt(ctx, 'θ–t 图像（摆角很小 → 正弦曲线）', gx + 10, gy + 13, { color: '#ECEFF1', fs: 9.2, weight: 900 })
+  if (!clean) txt(ctx, 'θ–t 图像（摆角很小 → 正弦曲线）', gx + 10, gy + 13, { color: '#ECEFF1', fs: 9.2, weight: 900 })
   const px = gx + 34
-  const py = gy + 32
+  const py = gy + (clean ? 16 : 32)
   const pw = gw - 34 - 12
-  const ph = gh - 32 - 20 - 30
+  const ph = gh - (clean ? 16 : 32) - 20 - (clean ? 22 : 30)
   const yM = 6
   const X = (sv) => px + pw * (sv / win)
   const Y = (d) => py + ph * (1 - (d + yM) / (2 * yM))
@@ -343,10 +345,10 @@ function drawThetaGraph(ctx, gx, gy, gw, gh, { tau, T, th0, win, showBracket, ac
   ctx.strokeStyle = 'rgba(255,255,255,0.32)'; ctx.lineWidth = 1
   ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + ph); ctx.lineTo(px + pw, py + ph); ctx.stroke()
   ctx.restore()
-  txt(ctx, 'θ/°', px - 8, py - 8, { color: '#90A4AE', fs: 6.8, weight: 700, align: 'right' })
+  if (!clean) txt(ctx, 'θ/°', px - 8, py - 8, { color: '#90A4AE', fs: 6.8, weight: 700, align: 'right' })
   ;[5, 0, -5].forEach((d) => txt(ctx, d > 0 ? `+${d}` : `${d}`, px - 5, Y(d), { color: '#78909C', fs: 6.4, weight: 700, font: MONO, align: 'right' }))
   for (let sv = 0; sv < win; sv += 1) txt(ctx, `${sv}`, X(sv), py + ph + 9, { color: '#78909C', fs: 6.4, weight: 700, font: MONO, align: 'center' })
-  txt(ctx, 't/s', px + pw + 4, py + ph + 9, { color: '#78909C', fs: 6.6, weight: 700, align: 'right' })
+  if (!clean) txt(ctx, 't/s', px + pw + 4, py + ph + 9, { color: '#78909C', fs: 6.6, weight: 700, align: 'right' })
   // 曲线（按已播放时间描出）
   if (active && tau > 0) {
     ctx.save()
@@ -418,20 +420,23 @@ function drawStep0(ctx, L, G, t) {
   // 标注
   ctx.fillStyle = '#FF8A80'
   ctx.beginPath(); ctx.arc(sx, sy, 1.9, 0, Math.PI * 2); ctx.fill()
-  txt(ctx, 'O', sx - 7, sy + 1, { color: '#FF8A80', fs: 7.8, weight: 900, align: 'right' })
-  dimLine(ctx, sx - 24, sy, sy + pose.lpx, 'l = 1.00 m')
+  if (!L.clean) txt(ctx, 'O', sx - 7, sy + 1, { color: '#FF8A80', fs: 7.8, weight: 900, align: 'right' })
+  dimLine(ctx, sx - 24, sy, sy + pose.lpx, L.clean ? '' : 'l = 1.00 m')
   // 摆角弧（标注移到舞台上方标签条，避免压住米尺）
   ctx.save()
   ctx.strokeStyle = '#FFB74D'; ctx.lineWidth = 1.1
   ctx.beginPath(); ctx.arc(sx, sy, 32, Math.PI / 2 - a, Math.PI / 2); ctx.stroke()
   ctx.restore()
-  topPills(ctx, G, [[`L = l + r = ${L1.toFixed(3)} m`, '#64B5F6'], ['θ₀ = 5°（≤ 5° 小角度）', '#FFB74D']], x0 + 2)
-  // 摆球半径提示
-  txt(ctx, 'd = 40 mm 钢球（r = 0.020 m）', sx - 34, ground - 22, { color: '#90A4AE', fs: 7.0, weight: 700 })
+  if (!L.clean) {
+    topPills(ctx, G, [[`L = l + r = ${L1.toFixed(3)} m`, '#64B5F6'], ['θ₀ = 5°（≤ 5° 小角度）', '#FFB74D']], x0 + 2)
+    // 摆球半径提示
+    txt(ctx, 'd = 40 mm 钢球（r = 0.020 m）', sx - 34, ground - 22, { color: '#90A4AE', fs: 7.0, weight: 700 })
+  }
   // 图线
   drawThetaGraph(ctx, x0 + 152, G.stageTop + 6, G.stageRight - (x0 + 152), 210, {
-    tau, T: R1.T, th0: 5, win, showBracket: t >= T0.T1, active: t >= T0.SW0,
+    tau, T: R1.T, th0: 5, win, showBracket: t >= T0.T1, active: t >= T0.SW0, clean: L.clean,
   })
+  if (L.clean) return
   // 面板
   let y = headCard(ctx, G, 0)
   y += linesCard(ctx, G.panelX, y, PW, '① 摆长 L = 摆线 l + 摆球半径 r', [
@@ -492,14 +497,14 @@ function drawStep1(ctx, L, G, t) {
   ctx.setLineDash([4, 3])
   ctx.beginPath(); ctx.moveTo(sx, lowY + 8); ctx.lineTo(sx, lowY + 46); ctx.stroke()
   ctx.restore()
-  txt(ctx, '最低点（计时线）', sx, lowY + 58, { color: sw.started ? '#81C784' : '#90A4AE', fs: 7.4, weight: 800, align: 'center' })
+  if (!L.clean) txt(ctx, '最低点（计时线）', sx, lowY + 58, { color: sw.started ? '#81C784' : '#90A4AE', fs: 7.4, weight: 800, align: 'center' })
   drawString(ctx, sx, sy, pose.bx, pose.by, pose.rpx, { dark: true })
   drawBob(ctx, pose.bx, pose.by, pose.rpx, { dark: true, glow: 0 })
   ctx.fillStyle = '#FF8A80'
   ctx.beginPath(); ctx.arc(sx, sy, 1.9, 0, Math.PI * 2); ctx.fill()
-  txt(ctx, 'O', sx - 7, sy + 1, { color: '#FF8A80', fs: 7.8, weight: 900, align: 'right' })
-  dimLine(ctx, sx - 24, sy, sy + pose.lpx, 'l = 1.00 m')
-  topPills(ctx, G, [[`L = l + r = ${L1.toFixed(3)} m`, '#64B5F6'], ['θ₀ = 5°', '#FFB74D'], [`数 ${R1.n} 次全振动`, '#81C784']], x0 + 2)
+  if (!L.clean) txt(ctx, 'O', sx - 7, sy + 1, { color: '#FF8A80', fs: 7.8, weight: 900, align: 'right' })
+  dimLine(ctx, sx - 24, sy, sy + pose.lpx, L.clean ? '' : 'l = 1.00 m')
+  if (!L.clean) topPills(ctx, G, [[`L = l + r = ${L1.toFixed(3)} m`, '#64B5F6'], ['θ₀ = 5°', '#FFB74D'], [`数 ${R1.n} 次全振动`, '#81C784']], x0 + 2)
 
   // ---------------- 右侧舞台：停表 + 计数 ----------------
   const zx = x0 + 152
@@ -511,7 +516,7 @@ function drawStep1(ctx, L, G, t) {
   // 数字读数卡
   const dy = G.stageTop + 108
   darkPanel(ctx, zx, dy, zw, 68)
-  txt(ctx, '停表读数 t（读数到 0.01 s）', zx + 10, dy + 13, { color: '#90A4AE', fs: 8.0, weight: 800 })
+  if (!L.clean) txt(ctx, '停表读数 t（读数到 0.01 s）', zx + 10, dy + 13, { color: '#90A4AE', fs: 8.0, weight: 800 })
   const tShow = t < T1.RUN0 ? '0.00' : sw.stopwatch.toFixed(2)
   txt(ctx, `${tShow} s`, zx + 10, dy + 34, { color: sw.started ? '#FFD54F' : '#78909C', fs: 17.5, weight: 900, font: MONO })
   txt(ctx, `全振动 ${sw.count} / ${R1.n}`, zx + zw - 10, dy + 34, { color: '#ECEFF1', fs: 10.5, weight: 900, font: MONO, align: 'right' })
@@ -542,10 +547,13 @@ function drawStep1(ctx, L, G, t) {
     ctx.lineWidth = 0.7
     ctx.stroke()
   }
-  txt(ctx, sw.started ? (sw.stopped ? '已停表 ✓ 数满 30 次全振动' : '计时中：同方向过一次最低点 +1') : '待释放：第一次过最低点才按表', zc, gy0 + 3 * 12 + 10, { color: sw.started ? (sw.stopped ? '#81C784' : '#FFB74D') : '#90A4AE', fs: 7.6, weight: 800, align: 'center' })
-  txt(ctx, `画面加速 ×${TL1.speed.toFixed(1)}（真实 ${TL1.tStop.toFixed(1)} s → 画面 ${TL1.screen} s，非真实时间）`, zc, gy0 + 3 * 12 + 23, { color: '#78909C', fs: 6.8, weight: 700, align: 'center' })
+  if (!L.clean) {
+    txt(ctx, sw.started ? (sw.stopped ? '已停表 ✓ 数满 30 次全振动' : '计时中：同方向过一次最低点 +1') : '待释放：第一次过最低点才按表', zc, gy0 + 3 * 12 + 10, { color: sw.started ? (sw.stopped ? '#81C784' : '#FFB74D') : '#90A4AE', fs: 7.6, weight: 800, align: 'center' })
+    txt(ctx, `画面加速 ×${TL1.speed.toFixed(1)}（真实 ${TL1.tStop.toFixed(1)} s → 画面 ${TL1.screen} s，非真实时间）`, zc, gy0 + 3 * 12 + 23, { color: '#78909C', fs: 6.8, weight: 700, align: 'center' })
+  }
 
   // ---------------- 面板 ----------------
+  if (L.clean) return
   let y = headCard(ctx, G, 1)
   const L1c = [
     { t: '从摆球过最低点（同方向）起表', col: t >= T1.GO ? '#CFD8DC' : '#455A64' },
@@ -628,14 +636,16 @@ function drawStep2(ctx, L, G, t) {
   drawBob(ctx, pose.bx, pose.by, pose.rpx, { dark: true })
   ctx.fillStyle = '#FF8A80'
   ctx.beginPath(); ctx.arc(sx, sy, 1.9, 0, Math.PI * 2); ctx.fill()
-  txt(ctx, 'O', sx - 7, sy + 1, { color: '#FF8A80', fs: 7.8, weight: 900, align: 'right' })
-  dimLine(ctx, sx - 24, sy, sy + pose.lpx, `l = ${li.toFixed(2)} m`)
-  topPills(ctx, G, [['θ₀ = 5°（同一摆球，只改摆长 l）', '#81C784']], x0 + 2)
-  // 左下角：当前这组的读数
-  darkPanel(ctx, x0 + 6, G.stageBot - 78, 142, 62)
-  txt(ctx, `第 ${curI + 1} / 4 组（θ₀ = 5°）`, x0 + 16, G.stageBot - 66, { color: '#FFD54F', fs: 8.2, weight: 900 })
-  txt(ctx, `L = ${tI.L.toFixed(2)} m`, x0 + 16, G.stageBot - 50, { color: '#64B5F6', fs: 9.4, weight: 900, font: MONO })
-  txt(ctx, `T = ${tI.T.toFixed(3)} s → T² = ${tI.T2.toFixed(2)} s²`, x0 + 16, G.stageBot - 34, { color: '#ECEFF1', fs: 8.4, weight: 800, font: MONO })
+  if (!L.clean) txt(ctx, 'O', sx - 7, sy + 1, { color: '#FF8A80', fs: 7.8, weight: 900, align: 'right' })
+  dimLine(ctx, sx - 24, sy, sy + pose.lpx, L.clean ? '' : `l = ${li.toFixed(2)} m`)
+  if (!L.clean) {
+    topPills(ctx, G, [['θ₀ = 5°（同一摆球，只改摆长 l）', '#81C784']], x0 + 2)
+    // 左下角：当前这组的读数
+    darkPanel(ctx, x0 + 6, G.stageBot - 78, 142, 62)
+    txt(ctx, `第 ${curI + 1} / 4 组（θ₀ = 5°）`, x0 + 16, G.stageBot - 66, { color: '#FFD54F', fs: 8.2, weight: 900 })
+    txt(ctx, `L = ${tI.L.toFixed(2)} m`, x0 + 16, G.stageBot - 50, { color: '#64B5F6', fs: 9.4, weight: 900, font: MONO })
+    txt(ctx, `T = ${tI.T.toFixed(3)} s → T² = ${tI.T2.toFixed(2)} s²`, x0 + 16, G.stageBot - 34, { color: '#ECEFF1', fs: 8.4, weight: 800, font: MONO })
+  }
 
   // ---------------- 图线 ----------------
   const gx = x0 + 152
@@ -643,11 +653,11 @@ function drawStep2(ctx, L, G, t) {
   const gw = G.stageRight - gx
   const gh = G.stageBot - gy
   darkPanel(ctx, gx, gy, gw, gh)
-  txt(ctx, 'T²–L 图线（同摆球、θ₀ = 5°）', gx + 10, gy + 14, { color: '#ECEFF1', fs: 9.2, weight: 900 })
+  if (!L.clean) txt(ctx, 'T²–L 图线（同摆球、θ₀ = 5°）', gx + 10, gy + 14, { color: '#ECEFF1', fs: 9.2, weight: 900 })
   const px = gx + 32
-  const py = gy + 28
+  const py = gy + (L.clean ? 14 : 28)
   const pw = gw - 32 - 12
-  const ph = gh - 28 - 26 - 26
+  const ph = gh - (L.clean ? 14 : 28) - 26 - (L.clean ? 18 : 26)
   const xMax = 1.3
   const yMax = 5.2
   const X = (v) => px + pw * (v / xMax)
@@ -659,9 +669,9 @@ function drawStep2(ctx, L, G, t) {
   ctx.strokeStyle = 'rgba(255,255,255,0.40)'; ctx.lineWidth = 1
   ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + ph); ctx.lineTo(px + pw, py + ph); ctx.stroke()
   ctx.restore()
-  txt(ctx, 'T² / s²', px - 4, py - 10, { color: '#90A4AE', fs: 6.8, weight: 700, align: 'left' })
+  if (!L.clean) txt(ctx, 'T² / s²', px - 4, py - 10, { color: '#90A4AE', fs: 6.8, weight: 700, align: 'left' })
   // 横轴标注移入绘图区右下角：原先与「1.2」刻度叠字
-  txt(ctx, 'L / m', px + pw - 3, py + ph - 5, { color: '#90A4AE', fs: 6.8, weight: 700, align: 'right' })
+  if (!L.clean) txt(ctx, 'L / m', px + pw - 3, py + ph - 5, { color: '#90A4AE', fs: 6.8, weight: 700, align: 'right' })
   ;[0, 1, 2, 3, 4, 5].forEach((v) => txt(ctx, `${v}`, px - 5, Y(v), { color: '#78909C', fs: 6.4, weight: 700, font: MONO, align: 'right' }))
   ;[0.4, 0.8, 1.2].forEach((v) => txt(ctx, v.toFixed(1), X(v), py + ph + 9, { color: '#78909C', fs: 6.4, weight: 700, font: MONO, align: 'center' }))
   // 拟合直线（过原点，逐渐画出）
@@ -675,7 +685,7 @@ function drawStep2(ctx, L, G, t) {
     ctx.lineTo(X(xEnd), Y(FIT.slope * xEnd))
     ctx.stroke()
     ctx.restore()
-    if (uf >= 1) {
+    if (uf >= 1 && !L.clean) {
       txt(ctx, `T² = (4π²/g)·L　斜率 k = ${FIT.slope.toFixed(2)} s²/m`, gx + 12, py + ph - 34, { color: '#A5D6A7', fs: 7.6, weight: 800, font: MONO })
     }
   }
@@ -709,17 +719,20 @@ function drawStep2(ctx, L, G, t) {
     ctx.moveTo(X(xa), Y(ya)); ctx.lineTo(X(xb), Y(ya)); ctx.lineTo(X(xb), Y(yb))
     ctx.stroke()
     ctx.restore()
-    txt(ctx, `ΔL = ${KM.toFixed(2)} m`, (X(xa) + X(xb)) / 2, Y(ya) + 10, { color: '#FF8A65', fs: 6.8, weight: 900, align: 'center', font: MONO })
-    ctx.save()
-    ctx.translate(X(xb) - 7, (Y(ya) + Y(yb)) / 2)
-    ctx.rotate(-Math.PI / 2)
-    txt(ctx, `ΔT² = ${DTT2.toFixed(2)} s²`, 0, 0, { color: '#FF8A65', fs: 6.8, weight: 900, align: 'center', font: MONO })
-    ctx.restore()
+    if (!L.clean) {
+      txt(ctx, `ΔL = ${KM.toFixed(2)} m`, (X(xa) + X(xb)) / 2, Y(ya) + 10, { color: '#FF8A65', fs: 6.8, weight: 900, align: 'center', font: MONO })
+      ctx.save()
+      ctx.translate(X(xb) - 7, (Y(ya) + Y(yb)) / 2)
+      ctx.rotate(-Math.PI / 2)
+      txt(ctx, `ΔT² = ${DTT2.toFixed(2)} s²`, 0, 0, { color: '#FF8A65', fs: 6.8, weight: 900, align: 'center', font: MONO })
+      ctx.restore()
+    }
   }
   // 结果条
-  resultBox(ctx, gx + 8, gy + gh - 24, gw - 16, 19, t >= T2.SLOPE ? `k = ${FIT.slope.toFixed(2)} s²/m → g = 4π²/k = ${G_TRUE.toFixed(2)} m/s²` : '4 个点 → 拟合过原点直线 → 求斜率 k', { col: '#FFD54F', on: t >= T2.SLOPE, fs: 8.4 })
+  if (!L.clean) resultBox(ctx, gx + 8, gy + gh - 24, gw - 16, 19, t >= T2.SLOPE ? `k = ${FIT.slope.toFixed(2)} s²/m → g = 4π²/k = ${G_TRUE.toFixed(2)} m/s²` : '4 个点 → 拟合过原点直线 → 求斜率 k', { col: '#FFD54F', on: t >= T2.SLOPE, fs: 8.4 })
 
   // ---------------- 面板 ----------------
+  if (L.clean) return
   let y = headCard(ctx, G, 2)
   const rows = []
   for (let i = 0; i < nPts; i += 1) {
@@ -752,13 +765,13 @@ function drawStep2(ctx, L, G, t) {
 /* ================================================================== */
 /* 第 ④ 步：误差与易错                                                  */
 /* ================================================================== */
-function drawWaveMini(ctx, x, y, w, h, { tau, T5, T20, win, active }) {
+function drawWaveMini(ctx, x, y, w, h, { tau, T5, T20, win, active, clean }) {
   darkPanel(ctx, x, y, w, h)
-  txt(ctx, 'θ–t 对比：5°（绿）vs 20°（橙）', x + 10, y + 13, { color: '#ECEFF1', fs: 8.4, weight: 900 })
+  if (!clean) txt(ctx, 'θ–t 对比：5°（绿）vs 20°（橙）', x + 10, y + 13, { color: '#ECEFF1', fs: 8.4, weight: 900 })
   const px = x + 10
-  const py = y + 24
+  const py = y + (clean ? 10 : 24)
   const pw = w - 20
-  const ph = h - 24 - 36
+  const ph = h - (clean ? 10 : 24) - (clean ? 12 : 36)
   const yM = 22
   const X = (sv) => px + pw * (sv / win)
   const Y = (d) => py + ph * (1 - (d + yM) / (2 * yM))
@@ -768,9 +781,11 @@ function drawWaveMini(ctx, x, y, w, h, { tau, T5, T20, win, active }) {
   ctx.strokeStyle = 'rgba(255,255,255,0.28)'
   ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, py + ph); ctx.stroke()
   ctx.restore()
-  txt(ctx, '+20°', px + 2, Y(20) + 7, { color: '#78909C', fs: 6.0, weight: 700, align: 'left' })
-  txt(ctx, '0', px + 3, Y(0) - 6, { color: '#78909C', fs: 6.0, weight: 700 })
-  txt(ctx, 't', px + pw, py + ph - 4, { color: '#78909C', fs: 6.4, weight: 700, align: 'right' })
+  if (!clean) {
+    txt(ctx, '+20°', px + 2, Y(20) + 7, { color: '#78909C', fs: 6.0, weight: 700, align: 'left' })
+    txt(ctx, '0', px + 3, Y(0) - 6, { color: '#78909C', fs: 6.0, weight: 700 })
+    txt(ctx, 't', px + pw, py + ph - 4, { color: '#78909C', fs: 6.4, weight: 700, align: 'right' })
+  }
   if (active && tau > 0) {
     const drawOne = (color, T, amp) => {
       ctx.save()
@@ -789,10 +804,12 @@ function drawWaveMini(ctx, x, y, w, h, { tau, T5, T20, win, active }) {
     drawOne('#FFB74D', T20, 20)
   }
   // 说明拆两行并限制在卡片宽度内（原先一行居中超出卡片左右边界）
-  const w1 = `3 个周期：20° 用 ${(3 * T20).toFixed(2)} s，5° 用 ${(3 * T5).toFixed(2)} s`
-  const w2 = `相差 ${(3 * (T20 - T5)).toFixed(3)} s → 大摆角周期更大`
-  txt(ctx, w1, x + w / 2, y + h - 19, { color: '#FFB74D', fs: fitFs(ctx, w1, 6.6, w - 14, MONO), weight: 800, align: 'center', font: MONO })
-  txt(ctx, w2, x + w / 2, y + h - 8, { color: '#90A4AE', fs: fitFs(ctx, w2, 6.4, w - 14, FONT), weight: 700, align: 'center' })
+  if (!clean) {
+    const w1 = `3 个周期：20° 用 ${(3 * T20).toFixed(2)} s，5° 用 ${(3 * T5).toFixed(2)} s`
+    const w2 = `相差 ${(3 * (T20 - T5)).toFixed(3)} s → 大摆角周期更大`
+    txt(ctx, w1, x + w / 2, y + h - 19, { color: '#FFB74D', fs: fitFs(ctx, w1, 6.6, w - 14, MONO), weight: 800, align: 'center', font: MONO })
+    txt(ctx, w2, x + w / 2, y + h - 8, { color: '#90A4AE', fs: fitFs(ctx, w2, 6.4, w - 14, FONT), weight: 700, align: 'center' })
+  }
 }
 
 function drawStep3(ctx, L, G, t) {
@@ -828,39 +845,44 @@ function drawStep3(ctx, L, G, t) {
   drawBob(ctx, p20.bx, p20.by, p20.rpx, { dark: true })
   ctx.fillStyle = '#FF8A80'
   ctx.beginPath(); ctx.arc(sx, sy, 1.9, 0, Math.PI * 2); ctx.fill()
-  txt(ctx, 'O', sx - 7, sy + 1, { color: '#FF8A80', fs: 7.8, weight: 900, align: 'right' })
-  topPills(ctx, G, [[`L = l + r = ${L1.toFixed(3)} m（两摆相同）`, '#64B5F6'], ['θ₀ = 20°（橙） vs 5°（绿）', '#FFB74D']], x0 + 2)
+  if (!L.clean) txt(ctx, 'O', sx - 7, sy + 1, { color: '#FF8A80', fs: 7.8, weight: 900, align: 'right' })
+  if (!L.clean) topPills(ctx, G, [[`L = l + r = ${L1.toFixed(3)} m（两摆相同）`, '#64B5F6'], ['θ₀ = 20°（橙） vs 5°（绿）', '#FFB74D']], x0 + 2)
   // 摆角标记
   ctx.save()
   ctx.strokeStyle = '#FFB74D'; ctx.lineWidth = 1.1
   ctx.beginPath(); ctx.arc(sx, sy, 40, Math.PI / 2 - deg2rad(20), Math.PI / 2); ctx.stroke()
   ctx.restore()
-  txt(ctx, 'θ₀ = 20° ✗', sx + 30, sy + 34, { color: '#FFB74D', fs: 7.8, weight: 900 })
-  txt(ctx, 'θ₀ = 5° ✓', sx - 4, sy + 64, { color: '#81C784', fs: 7.6, weight: 900, align: 'right' })
+  if (!L.clean) {
+    txt(ctx, 'θ₀ = 20° ✗', sx + 30, sy + 34, { color: '#FFB74D', fs: 7.8, weight: 900 })
+    txt(ctx, 'θ₀ = 5° ✓', sx - 4, sy + 64, { color: '#81C784', fs: 7.6, weight: 900, align: 'right' })
+  }
 
   // ---------------- 右侧舞台：对比卡 + 波形 ----------------
   const zx = x0 + 206
   const zw = G.stageRight - zx
-  // 卡 A：5°
-  darkPanel(ctx, zx, G.stageTop + 4, zw, 66)
-  ctx.fillStyle = '#66BB6A'; rr(ctx, zx + 8, G.stageTop + 12, 3, 12, 1.5); ctx.fill()
-  txt(ctx, '小角度 5° ✓', zx + 15, G.stageTop + 18, { color: '#81C784', fs: 8.4, weight: 900 })
-  txt(ctx, `T = ${R1.T.toFixed(3)} s`, zx + 8, G.stageTop + 34, { color: '#ECEFF1', fs: 8.6, weight: 800, font: MONO })
-  txt(ctx, `g测 = ${R1.g.toFixed(2)} m/s²`, zx + 8, G.stageTop + 47, { color: '#FFE082', fs: 8.6, weight: 900, font: MONO })
-  txt(ctx, `${signed(R1.errPct)}%`, zx + 8, G.stageTop + 60, { color: '#81C784', fs: 7.6, weight: 800, font: MONO })
-  // 卡 B：20°
-  darkPanel(ctx, zx, G.stageTop + 76, zw, 66)
-  ctx.fillStyle = '#EF5350'; rr(ctx, zx + 8, G.stageTop + 84, 3, 12, 1.5); ctx.fill()
-  txt(ctx, '大摆角 20° ✗', zx + 15, G.stageTop + 90, { color: '#EF9A9A', fs: 8.4, weight: 900 })
-  txt(ctx, `T = ${R20.T.toFixed(3)} s（+0.7%）`, zx + 8, G.stageTop + 106, { color: '#ECEFF1', fs: 8.2, weight: 800, font: MONO })
-  txt(ctx, `g测 = ${R20.g.toFixed(2)} m/s²`, zx + 8, G.stageTop + 119, { color: '#FFE082', fs: 8.6, weight: 900, font: MONO })
-  txt(ctx, `${signed(R20.errPct)}% ✗ 偏小`, zx + 8, G.stageTop + 132, { color: '#EF9A9A', fs: 7.6, weight: 800, font: MONO })
+  if (!L.clean) {
+    // 卡 A：5°
+    darkPanel(ctx, zx, G.stageTop + 4, zw, 66)
+    ctx.fillStyle = '#66BB6A'; rr(ctx, zx + 8, G.stageTop + 12, 3, 12, 1.5); ctx.fill()
+    txt(ctx, '小角度 5° ✓', zx + 15, G.stageTop + 18, { color: '#81C784', fs: 8.4, weight: 900 })
+    txt(ctx, `T = ${R1.T.toFixed(3)} s`, zx + 8, G.stageTop + 34, { color: '#ECEFF1', fs: 8.6, weight: 800, font: MONO })
+    txt(ctx, `g测 = ${R1.g.toFixed(2)} m/s²`, zx + 8, G.stageTop + 47, { color: '#FFE082', fs: 8.6, weight: 900, font: MONO })
+    txt(ctx, `${signed(R1.errPct)}%`, zx + 8, G.stageTop + 60, { color: '#81C784', fs: 7.6, weight: 800, font: MONO })
+    // 卡 B：20°
+    darkPanel(ctx, zx, G.stageTop + 76, zw, 66)
+    ctx.fillStyle = '#EF5350'; rr(ctx, zx + 8, G.stageTop + 84, 3, 12, 1.5); ctx.fill()
+    txt(ctx, '大摆角 20° ✗', zx + 15, G.stageTop + 90, { color: '#EF9A9A', fs: 8.4, weight: 900 })
+    txt(ctx, `T = ${R20.T.toFixed(3)} s（+0.7%）`, zx + 8, G.stageTop + 106, { color: '#ECEFF1', fs: 8.2, weight: 800, font: MONO })
+    txt(ctx, `g测 = ${R20.g.toFixed(2)} m/s²`, zx + 8, G.stageTop + 119, { color: '#FFE082', fs: 8.6, weight: 900, font: MONO })
+    txt(ctx, `${signed(R20.errPct)}% ✗ 偏小`, zx + 8, G.stageTop + 132, { color: '#EF9A9A', fs: 7.6, weight: 800, font: MONO })
+  }
   // 波形对比
-  drawWaveMini(ctx, zx, G.stageTop + 150, zw, 128, { tau, T5: R1.T, T20: R20.T, win, active: t >= T3.SW0 })
+  drawWaveMini(ctx, zx, G.stageTop + (L.clean ? 4 : 150), zw, 128, { tau, T5: R1.T, T20: R20.T, win, active: t >= T3.SW0, clean: L.clean })
   // 下方说明
-  txt(ctx, '同时释放：大摆角周期更大 → 越摆越落后', zx + zw / 2, G.stageTop + 292, { color: '#90A4AE', fs: 7.0, weight: 700, align: 'center' })
+  if (!L.clean) txt(ctx, '同时释放：大摆角周期更大 → 越摆越落后', zx + zw / 2, G.stageTop + 292, { color: '#90A4AE', fs: 7.0, weight: 700, align: 'center' })
 
   // ---------------- 面板 ----------------
+  if (L.clean) return
   let y = headCard(ctx, G, 3)
   const errs = [
     { on: t >= T3.C1, a: '摆角 20° > 5°', b: 'T 偏大 0.7% → g 偏小约 1.5%', col: '#EF9A9A' },
@@ -903,14 +925,16 @@ function drawStep3(ctx, L, G, t) {
 /* 主绘制                                                              */
 /* ================================================================== */
 function drawScene(ctx, L, step, t) {
-  const G = pdGeom(L)
+  const G = pdGeom(L, L.clean ? { panel: false, panelW: 0 } : undefined)
   drawGvDarkSpace(ctx, L)
-  drawTopBar(ctx, L, G, TOP_TITLE[step], CHIPS[step])
-  // 底部旁白字幕：按演示进度切换 STEP_CANVAS 的 4 句要点
-  const ci = Math.min(STEP_CANVAS[step].length - 1, Math.floor((t / DUR[step]) * STEP_CANVAS[step].length))
-  const cap = `▸ ${STEP_CANVAS[step][ci]}`
-  const capFs = fitFs(ctx, cap, 9.0, L.right - L.left - 52 - PW - 16)
-  txt(ctx, cap, L.left + 16, L.top + L.H - 16, { color: '#B0BEC5', fs: capFs, weight: 700 })
+  if (!L.clean) {
+    drawTopBar(ctx, L, G, TOP_TITLE[step], CHIPS[step])
+    // 底部旁白字幕：按演示进度切换 STEP_CANVAS 的 4 句要点
+    const ci = Math.min(STEP_CANVAS[step].length - 1, Math.floor((t / DUR[step]) * STEP_CANVAS[step].length))
+    const cap = `▸ ${STEP_CANVAS[step][ci]}`
+    const capFs = fitFs(ctx, cap, 9.0, L.right - L.left - 52 - PW - 16)
+    txt(ctx, cap, L.left + 16, L.top + L.H - 16, { color: '#B0BEC5', fs: capFs, weight: 700 })
+  }
   if (step === 0) drawStep0(ctx, L, G, t)
   else if (step === 1) drawStep1(ctx, L, G, t)
   else if (step === 2) drawStep2(ctx, L, G, t)
@@ -922,6 +946,10 @@ function drawScene(ctx, L, step, t) {
 /* ================================================================== */
 export default function PendulumScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -956,7 +984,8 @@ export default function PendulumScene() {
         const cw = Math.round(w * dpr)
         const ch = Math.round(h * dpr)
         if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
-        const L = pdLayout(w, h)
+        const L0 = pdLayout(w, h)
+        const L = cleanRef.current ? { ...L0, clean: true } : L0
         const sc = L.k * dpr
         ctx.save()
         ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -1049,6 +1078,13 @@ export default function PendulumScene() {
     '正在演示：两只摆同时释放，大摆角越摆越落后…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：单摆释放 → θ–t 正弦',
+    '▶ 演示：数 30 次全振动测 T',
+    '▶ 演示：4 组数据描点拟合求 g',
+    '▶ 演示：5° vs 20° 误差对比',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
 
   // 侧栏 live 卡（3 项；不提前剧透）—— 第 4 项为手机横屏用的短标签
   const GOLD_D = '#B26A00' // 金色在白底上对比不足，侧栏用深金
@@ -1114,8 +1150,8 @@ export default function PendulumScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -1139,39 +1175,61 @@ export default function PendulumScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollClean : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadClean : null) }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14.5, whiteSpace: 'nowrap' } : null) }}>{compact ? '单摆测重力加速度' : '⏱ 单摆测重力加速度'}</div>
-                <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 10, whiteSpace: 'nowrap' } : null) }}>{compact ? 'T = 2π√(L/g) · 累积法测周期' : RIGHT_TIP}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14.5, whiteSpace: 'nowrap' } : null), ...(cleanLandscape ? styles.panelTitleClean : null) }}>{compact ? '单摆测重力加速度' : '⏱ 单摆测重力加速度'}</div>
+                {!cleanLandscape && <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 10, whiteSpace: 'nowrap' } : null) }}>{compact ? 'T = 2π√(L/g) · 累积法测周期' : RIGHT_TIP}</div>}
               </div>
               {/* 手机横屏侧栏只有 ~250 px：徽标与标题并排会把标题裁掉 → compact 隐藏徽标 */}
               {!compact && <span style={styles.badge}>实验 · 模型定量</span>}
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {cleanLandscape && (
+              <>
+                <div style={styles.cleanStepTitle}>{TOP_TITLE[step]}</div>
+                <div style={styles.cleanChips}>
+                  {CHIPS[step].map((c) => <span key={c} style={styles.cleanChip}>{c}</span>)}
+                </div>
+              </>
+            )}
+
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowClean } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button key={item.short} type="button" data-step={i} style={i === step ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) } : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }} onClick={() => chooseStep(i)}>
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean : null) }}>
               {liveItems.map(([k, v, color, short]) => (
-                <div key={k} style={styles.liveItem}>
-                  <span style={compact ? { whiteSpace: 'nowrap', fontSize: 10.8 } : null}>{compact && short ? short : k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 13.2, whiteSpace: 'normal', lineHeight: 1.35 }}>{v}</b>
+                <div key={k} style={{ ...styles.liveItem, ...(cleanLandscape ? styles.liveItemClean : null) }}>
+                  <span style={compact ? { whiteSpace: 'nowrap', fontSize: cleanLandscape ? 10 : 10.8 } : null}>{compact && short ? short : k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.5 : compact ? 10.2 : 13.2, whiteSpace: 'normal', lineHeight: 1.3 }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
+
+            {cleanLandscape && <CleanNotes step={step} t={t} />}
 
             {!compact && (
               <>
@@ -1193,6 +1251,7 @@ export default function PendulumScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
+          {!cleanLandscape && (
           <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
             <button
               type="button"
@@ -1203,10 +1262,140 @@ export default function PendulumScene() {
               {primaryLabel}
             </button>
             <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
-          </div>
+          </div>)}
         </aside>
       </div>
     </SceneShell>
+  )
+}
+
+function NoteCard({ title, color = '#1565C0', lines }) {
+  return (
+    <div style={styles.noteCard}>
+      <div style={{ ...styles.noteTitle, color }}>{title}</div>
+      {lines.map((ln, i) => {
+        const o = typeof ln === 'string' ? { t: ln } : ln
+        return (
+          <div key={i} style={{ ...styles.noteLine, color: o.color || '#37474F', fontWeight: o.bold ? 900 : 600, fontFamily: o.mono ? MONO : undefined }}>
+            {o.t}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** 手机横屏 clean：画布内原本的标题/参数条/右侧说明卡全部移到侧栏，字号放大到可读 */
+function CleanNotes({ step, t }) {
+  const ci = Math.min(STEP_CANVAS[step].length - 1, Math.floor((t / DUR[step]) * STEP_CANVAS[step].length))
+  let cards
+  if (step === 0) {
+    cards = (
+      <>
+        <NoteCard title="① 摆长：L = 摆线 l + 摆球半径 r" lines={[
+          { t: 'l = 1.00 m（悬点 O → 摆球顶端）', mono: true, color: '#546E7A' },
+          { t: 'r = d / 2 = 0.020 m（d = 40 mm 钢球）', mono: true, color: '#546E7A' },
+          { t: `L = l + r = ${L1.toFixed(3)} m（悬点 O → 球心）`, mono: true, color: '#1565C0', bold: true },
+        ]} />
+        <NoteCard title="② 小角度摆动 → 简谐运动" color="#2E7D32" lines={[
+          'θ₀ = 5° ≤ 5° ✓ 小角度',
+          'θ–t 图线是正弦曲线',
+          'F = −mg·sinθ ≈ −mg·θ → 简谐运动',
+          '同方向两次过最低点 = 1 个周期 T',
+        ]} />
+        <NoteCard title="③ 周期公式" color="#B26A00" lines={[
+          { t: 'T = 2π√(L / g)', mono: true, bold: true, color: '#B26A00' },
+          { t: `T = 2π√(${L1.toFixed(3)} / 9.80) = ${R1.T.toFixed(3)} s`, mono: true, color: '#2E7D32' },
+          '与摆球质量无关，与振幅无关（小角度）',
+        ]} />
+        <NoteCard title="✅ 结论" color="#2E7D32" lines={[
+          { t: `T = 2π√(L/g) = ${R1.T.toFixed(3)} s（L = 1.020 m）`, bold: true, color: '#2E7D32' },
+        ]} />
+      </>
+    )
+  } else if (step === 1) {
+    const u = clamp01((t - T1.RUN0) / T1_SCREEN)
+    const sw = swingState(R1, t < T1.RUN0 ? 0 : u * TL1.tStop)
+    const tShow = t < T1.RUN0 ? '0.00' : sw.stopwatch.toFixed(2)
+    cards = (
+      <>
+        <NoteCard title={`② 累积法测周期：数 ${R1.n} 次全振动`} lines={[
+          '从摆球过最低点（同方向）起表',
+          `数满 ${R1.n} 次全振动 → 停表读数 t`,
+          { t: 'T = t / n', mono: true, bold: true, color: '#B26A00' },
+        ]} />
+        <NoteCard title="③ 停表与周期（实时）" color="#B26A00" lines={[
+          { t: `t = ${tShow} s`, mono: true, bold: true, color: t >= T1.RUN0 ? '#B26A00' : '#78909C' },
+          { t: `n = ${sw.count} / ${R1.n}`, mono: true },
+          t >= T1.STOP ? { t: `T = t/n = ${R1.t.toFixed(2)}/${R1.n} = ${R1.Tmeas.toFixed(3)} s`, mono: true, bold: true, color: '#2E7D32' } : '停表读数 ÷ 全振动次数 = 周期 T',
+        ]} />
+        <NoteCard title="④ 代入求 g" color="#2E7D32" lines={[
+          { t: `g = 4π²L / T² = 4π²×${L1.toFixed(3)} / ${R1.Tmeas.toFixed(3)}²`, mono: true },
+          { t: `g = ${R1.g.toFixed(2)} m/s²（与 9.80 差 ${signed(R1.errPct)}%）`, mono: true, bold: true, color: '#B26A00' },
+          '误差来源：按表比真实时刻晚 0.15 s（读到 0.01 s）',
+        ]} />
+        <NoteCard title="⑤ 为什么测 30 次，而不是 1 次？" lines={[
+          { t: `只测 1 次：t = ${ONE.t.toFixed(2)} s → g = ${ONE.g.toFixed(2)} m/s²（${Math.abs(ONE.errPct).toFixed(1)}%）`, mono: true, color: '#C62828' },
+          { t: `数 30 次：t = ${R1.t.toFixed(2)} s → g = ${R1.g.toFixed(2)} m/s²（${Math.abs(R1.errPct).toFixed(1)}%）`, mono: true, color: '#2E7D32' },
+        ]} />
+        <NoteCard title="✅ 结论" color="#2E7D32" lines={[
+          { t: `T = ${R1.Tmeas.toFixed(3)} s → g = ${R1.g.toFixed(2)} m/s²`, bold: true, color: '#2E7D32' },
+        ]} />
+      </>
+    )
+  } else if (step === 2) {
+    cards = (
+      <>
+        <NoteCard title="③ 改变摆长 l 测 4 组（控制变量）" lines={LENGTH_STEPS.map((l, i) => {
+          const p = IDEAL[i]
+          return { t: `l ${l.toFixed(2)} → L ${p.L.toFixed(2)} m：T ${p.T.toFixed(3)} s，T² ${p.T2.toFixed(2)} s²`, mono: true, color: '#37474F' }
+        })} />
+        <NoteCard title="④ 图线 → 斜率 → 求 g" color="#2E7D32" lines={[
+          '4 个点在一条过原点的直线上：T² ∝ L',
+          { t: `k = ΔT²/ΔL = ${DTT2.toFixed(2)} / 0.80 = ${FIT.slope.toFixed(2)} s²/m`, mono: true, bold: true, color: '#B26A00' },
+          { t: `g = 4π²/k = 4π² / ${FIT.slope.toFixed(2)} = ${G_TRUE.toFixed(2)} m/s²`, mono: true, bold: true, color: '#2E7D32' },
+          { t: 'T² = (4π²/g)·L  ⇔  T = 2π√(L/g)', mono: true },
+        ]} />
+        <NoteCard title="⑤ 图线为什么过原点？" color="#B26A00" lines={[
+          'T² = (4π²/g)·L：L = 0 → T = 0；横轴要用 L（含 r）',
+        ]} />
+        <NoteCard title="✅ 结论" color="#2E7D32" lines={[
+          { t: `g = 4π²/k = ${G_TRUE.toFixed(2)} m/s²（k = ${FIT.slope.toFixed(2)} s²/m）`, bold: true, color: '#2E7D32' },
+        ]} />
+      </>
+    )
+  } else {
+    cards = (
+      <>
+        <NoteCard title="④ 常见错误 → 对 g 的影响" color="#C62828" lines={[
+          '摆角 20° > 5°：T 偏大 0.7% → g 偏小约 1.5%',
+          { t: `摆长只量线长（忘加 r）：L′ = 1.000 m → g 偏小 ${((1 - NO_R / R1.g) * 100).toFixed(1)}%`, color: '#C62828' },
+          '半周期当 1 次全振动：T 只有一半 → g 偏大 4 倍',
+          '最高点起表 / 数错次数：t 偏大或偏小 → g 偏小或偏大',
+        ]} />
+        <NoteCard title="⑤ 数值对照（同一 L = 1.020 m）" lines={[
+          { t: `θ₀ = 5°：T = ${R1.T.toFixed(3)} s → g = ${R1.g.toFixed(2)} m/s²`, mono: true, color: '#2E7D32' },
+          { t: `θ₀ = 20°：T = ${R20.T.toFixed(3)} s → g = ${R20.g.toFixed(2)} m/s²`, mono: true, color: '#C62828' },
+          { t: `忘加 r：L′ = 1.000 m → g′ = ${NO_R.toFixed(2)} m/s²`, mono: true, color: '#C62828' },
+        ]} />
+        <NoteCard title="✅ 正确操作（把 g 测准）" color="#2E7D32" lines={[
+          '① L = l + r：悬点 O → 摆球球心（+0.020 m）',
+          '② θ₀ ≤ 5°：小角度释放，摆球不碰米尺',
+          '③ 最低点起表，数 30 次全振动 → T = t/n',
+          { t: '④ 改摆长测 4 组 → 作 T²–L 图 → g = 4π²/k', color: '#B26A00' },
+        ]} />
+        <NoteCard title="✅ 结论" color="#2E7D32" lines={[
+          { t: 'θ₀ ≤ 5°、L = l + r → g 才测得准', bold: true, color: '#2E7D32' },
+        ]} />
+      </>
+    )
+  }
+  const capText = `▸ ${STEP_CANVAS[step][ci]}`
+  return (
+    <div style={styles.cleanNotes}>
+      <div style={styles.cleanCaption}>{capText}</div>
+      {cards}
+    </div>
   )
 }
 
@@ -1229,9 +1418,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#070D1A', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
@@ -1241,14 +1432,30 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideScrollClean: { padding: '9px 11px 8px' },
   sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelHeadClean: { marginBottom: 5 },
   panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  panelTitleClean: { fontSize: 15, lineHeight: 1.25 },
   panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
   badge: { fontSize: 11, fontWeight: 700, color: '#6A1B9A', background: '#F3E5F5', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
   stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
   stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  /* 手机横屏 clean：步骤 & 主按钮全部进侧栏，文字卡字号放大 */
+  stepRowClean: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 6 },
+  stepBtnClean: { padding: '6px 3px', fontSize: 10.8, minHeight: 34, borderRadius: 9, flex: 'none', whiteSpace: 'normal', lineHeight: 1.25 },
+  stepOnClean: { padding: '6px 3px', fontSize: 10.8, minHeight: 34, borderRadius: 9, flex: 'none', whiteSpace: 'normal', lineHeight: 1.25 },
+  cleanStepTitle: { fontSize: 12.5, fontWeight: 800, color: '#E65100', lineHeight: 1.45, marginBottom: 3 },
+  cleanChips: { display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 5 },
+  cleanChip: { fontSize: 10.5, fontWeight: 700, color: '#546E7A', background: '#F1F5F9', border: '1px solid #DDE5ED', borderRadius: 999, padding: '1px 6px', whiteSpace: 'nowrap' },
+  primaryClean: { marginTop: 6, padding: '8px 6px', fontSize: 11.5, lineHeight: 1.3, borderRadius: 10 },
+  cleanNotes: { marginTop: 7, display: 'flex', flexDirection: 'column', gap: 6 },
+  cleanCaption: { fontSize: 11.5, fontWeight: 700, color: '#C62828', lineHeight: 1.55, background: '#FFF8F6', border: '1px solid #FFE0D8', borderRadius: 8, padding: '5px 8px' },
+  noteCard: { background: '#FFFFFF', border: '1px solid #E3EAF2', borderRadius: 9, padding: '6px 9px 7px', boxShadow: '0 1px 4px rgba(38,50,56,0.05)' },
+  noteTitle: { fontSize: 11.8, fontWeight: 800, marginBottom: 3, lineHeight: 1.4 },
+  noteLine: { fontSize: 12, lineHeight: 1.6, whiteSpace: 'normal', wordBreak: 'break-word' },
   section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
   sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
   sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
@@ -1257,6 +1464,8 @@ const styles = {
   ul: { margin: 0, paddingLeft: 19 },
   liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '11px 13px', marginTop: 2, marginBottom: 4 },
   liveCardCompact: { gridTemplateColumns: 'repeat(3, 1fr)', padding: '7px 9px', gap: 6 },
+  liveCardClean: { marginBottom: 0, padding: '6px 8px', gap: 5 },
+  liveItemClean: { gap: 2, fontSize: 10 },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
