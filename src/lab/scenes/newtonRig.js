@@ -476,7 +476,7 @@ function drawNStringPan(ctx, { theta, pw, carDisp, weights }) {
 export function drawNApparatus(ctx, o = {}) {
   const {
     padCm = 0, clock = 0, powered = false, carDisp = 0, weights = 0, extraWeights = 0,
-    dots = null, mini = false, parts = {},
+    dots = null, mini = false, parts = {}, tapeStart = -222,
   } = o
   const P = {
     board: true, supply: true, ticker: true, tape: true, car: true, pan: true, ...parts,
@@ -512,7 +512,7 @@ export function drawNApparatus(ctx, o = {}) {
     ctx.translate(-NG.PIVOT.x, -NG.PIVOT.y)
     drawNBoardLocal(ctx)
     if (P.tape) {
-      const tapeLeft = -222 + carDisp * N_PPC
+      const tapeLeft = tapeStart + carDisp * N_PPC
       const tapeRight = carCx - NG.CAR_W / 2 + 2
       drawNTapeLocal(ctx, tapeLeft, tapeRight, carDisp, dots)
     }

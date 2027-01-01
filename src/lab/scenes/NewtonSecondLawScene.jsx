@@ -22,6 +22,7 @@ import { flushSync } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import NbNewtonLab from './NbNewtonLab'
 import {
   CONDITIONS, TOL_PCT, PAD_OK_CM, makeTrial, analyzeSeries, balanceOf, pushMotion,
@@ -549,13 +550,501 @@ function drawScene(ctx, step, t) {
 }
 
 /* ================================================================== */
+/* 手机横屏 clean 版（640×352 设计区，铺满 604×332 画布）               */
+/* ================================================================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_T = { k: 0.63, tx: -110.2, ty: 40.21 }
+const CLEAN_TITLES = [
+  '① 平衡摩擦力：为什么先垫高木板、轻推小车看点距？',
+  '② m 一定，改变 F：a 与 F 成正比吗？',
+  '③ F 一定，改变 m：a 与 m 成反比吗？',
+  '④ 结论与易错：a ∝ F/m ⇒ F = ma',
+]
+const CLEAN_CONDS = [
+  '不挂槽码盘 · 轻推小车看纸带点距：变小 = 减速 · 变大 = 加速 · 均匀 = 匀速 ✓',
+  'm = 600 g 一定 · 槽码盘 10 g + 槽码 5 g/个（0→4 个）· 每 5 点取 1 计数点 T = 0.1 s',
+  'F = 0.098 N 一定（槽码 10 g）· 小车 m = 250 / 300 / 400 / 500 / 600 g · T = 0.1 s',
+  '两组控制变量各 5 组 · 过原点最小二乘拟合 · 斜率与理论值偏差 ≤ 5% 通过',
+]
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  calc: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+}
+
+function cFit(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.2
+  const minFs = opts.minFs || 10.0
+  const weight = opts.weight || 800
+  const font = opts.font || FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.2
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  txt(ctx, s, x, y, { ...opts, fs, align: opts.align || 'left', weight, font })
+}
+function cPanel(ctx, x, y, w, h, { fill = 'rgba(255,255,255,0.97)', stroke = '#DDE5ED', lw = 1.1, r = 10 } = {}) {
+  ctx.save()
+  rr(ctx, x, y, w, h, r)
+  ctx.fillStyle = fill
+  ctx.fill()
+  if (stroke) {
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = lw
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+function drawCleanBg(ctx) {
+  const g = ctx.createLinearGradient(0, CLEAN_TOP, 0, 226)
+  g.addColorStop(0, '#F3F7FB')
+  g.addColorStop(1, '#E9EFF6')
+  ctx.fillStyle = g
+  ctx.fillRect(-320, CLEAN_TOP, 640, 352)
+}
+function drawCleanTop(ctx, step, status, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  cPanel(ctx, -314, -123, 354, 28, { fill: 'rgba(20,27,34,0.90)', stroke: 'rgba(255,255,255,0.20)', r: 10 })
+  cFit(ctx, CLEAN_TITLES[step], -302, -109, 330, { fs: 11.5, weight: 900, color: '#ECEFF1', minFs: 10.2 })
+  cPanel(ctx, 48, -123, 266, 28, { fill: t.fill, stroke: t.stroke, r: 10 })
+  cFit(ctx, status, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.0 })
+}
+function drawCleanCond(ctx, text) {
+  ctx.save()
+  ctx.font = `800 10.6px ${FONT}`
+  const w = Math.min(604, ctx.measureText(text).width + 28)
+  cPanel(ctx, -w / 2, -91, w, 20, { fill: 'rgba(255,255,255,0.82)', stroke: '#C9D6E2', r: 10 })
+  cFit(ctx, text, 0, -81, w - 16, { fs: 10.6, weight: 800, color: '#37474F', align: 'center', minFs: 10.0 })
+  ctx.restore()
+}
+function drawCleanFoot(ctx, text) {
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${FONT}`
+  const tw = ctx.measureText(text).width
+  if (tw + 36 > maxW) fs = Math.max(10.2, (12.2 * (maxW - 36)) / Math.max(1, tw))
+  ctx.restore()
+  cPanel(ctx, -maxW / 2, 198, maxW, 23.4, { fill: 'rgba(18,24,30,0.90)', stroke: 'rgba(255,255,255,0.16)', r: 11.7 })
+  cFit(ctx, text, 0, 209.8, maxW - 24, { fs, weight: 800, color: '#FFFFFF', align: 'center', minFs: 10.0 })
+}
+
+/* 暗场器材块（322×242，坐标 x −314..8，y −60..182） */
+function drawCleanPane(ctx, fn) {
+  const x = -314; const y = -60; const w = 322; const h = 242
+  ctx.save()
+  rr(ctx, x, y, w, h, 10)
+  ctx.clip()
+  const g = ctx.createLinearGradient(0, y, 0, y + h)
+  g.addColorStop(0, '#3E444B'); g.addColorStop(0.55, '#31373D'); g.addColorStop(1, '#252A2F')
+  ctx.fillStyle = g
+  ctx.fillRect(x, y, w, h)
+  const rg = ctx.createRadialGradient(-120, -20, 20, -120, -20, 250)
+  rg.addColorStop(0, 'rgba(255,214,150,0.10)'); rg.addColorStop(1, 'rgba(255,214,150,0)')
+  ctx.fillStyle = rg
+  ctx.fillRect(x, y, w, h)
+  fn()
+  ctx.restore()
+  ctx.save()
+  rr(ctx, x, y, w, h, 10)
+  ctx.strokeStyle = '#263238'; ctx.lineWidth = 1.4; ctx.stroke()
+  ctx.restore()
+}
+
+/* 通用右侧信息卡（298×242）：title + sub + 4 行 [lit, accent, main, subline, subColor?] + bottom 框 */
+function drawCleanReadCard(ctx, title, sub, rows, bottom) {
+  const x = 16; const y = -60; const w = 298; const h = 242
+  cPanel(ctx, x, y, w, h)
+  cFit(ctx, title, x + 12, y + 16, w - 24, { color: '#263238', fs: 11.4, weight: 900, minFs: 10.2 })
+  cFit(ctx, sub, x + 12, y + 31, w - 24, { color: '#78909C', fs: 10.0, weight: 700, minFs: 9.8 })
+  rows.forEach(([lit, accent, main, subline, subColor], i) => {
+    const ry = y + 40 + i * 31
+    cPanel(ctx, x + 10, ry, w - 20, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, main, x + 18, ry + 9.5, w - 40, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 10.0 })
+    cFit(ctx, subline, x + 18, ry + 21, w - 40, { color: lit ? (subColor || '#607D8B') : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.8 })
+  })
+  const top = y + 170
+  cPanel(ctx, x + 10, top, w - 20, 62, { fill: bottom.fill, stroke: bottom.stroke, lw: 1.2, r: 8 })
+  cFit(ctx, bottom.title, x + 19, top + 14, w - 38, { color: bottom.titleColor || '#8A5A00', fs: 10.0, weight: 800, minFs: 9.8 })
+  txt(ctx, bottom.left, x + 18, top + 38, { color: bottom.leftColor, fs: 12.4, weight: 900, font: MONO })
+  cFit(ctx, bottom.right, x + w - 18, top + 38, 150, { color: bottom.rightColor, fs: 10.8, weight: 900, align: 'right', minFs: 10.0 })
+  cFit(ctx, bottom.note, x + 18, top + 53, w - 36, { color: bottom.noteColor, fs: 10.0, weight: 800, minFs: 9.6 })
+}
+
+/* 通用测量读数条（298×90：标题 + 3 行 label/value） */
+function drawCleanMeasureCard(ctx, x, y, w, h, title, rows) {
+  cPanel(ctx, x, y, w, h)
+  cFit(ctx, title, x + 12, y + 14, w - 24, { color: '#78909C', fs: 10.6, weight: 800, minFs: 10.0 })
+  rows.forEach(([label, val, color, mono], i) => {
+    const yy = y + 33 + i * 19.5
+    txt(ctx, label, x + 12, yy, { color: '#607D8B', fs: 10.4, weight: 700 })
+    txt(ctx, val, x + w - 12, yy, { color: color || '#263238', fs: 11.8, weight: 800, align: 'right', font: mono === false ? FONT : MONO })
+  })
+}
+
+/* clean 专用图像卡：大字号坐标轴、描点、过原点拟合直线 */
+const CLEAN_GRAPH_CFG = {
+  F: { xMax: 0.34, xTicks: [0, 0.1, 0.2, 0.3], xLabel: 'F/N', title: 'a–F 图像（m 一定）' },
+  M: { xMax: 4.4, xTicks: [0, 1, 2, 3, 4], xLabel: 'm⁻¹/kg⁻¹', title: 'a–1/m 图像（F 一定）' },
+}
+function drawCleanGraph(ctx, x, y, w, h, o = {}) {
+  const { series = 'F', points = [], fit = null, p = 0, relPct = null, pass = false } = o
+  const cfg = CLEAN_GRAPH_CFG[series] || CLEAN_GRAPH_CFG.F
+  const yMax = 0.55
+  cPanel(ctx, x, y, w, h, { fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED', lw: 1.2, r: 10 })
+  txt(ctx, cfg.title, x + 12, y + 17, { color: '#263238', fs: 11.4, weight: 900 })
+  const gx0 = x + 48
+  const gx1 = x + w - 14
+  const gyT = y + 32
+  const gyB = y + h - 30
+  const X = (v) => gx0 + (v / cfg.xMax) * (gx1 - gx0)
+  const Y = (v) => gyB - (v / yMax) * (gyB - gyT)
+  // 网格
+  ctx.save()
+  ctx.strokeStyle = '#EDF1F5'
+  ctx.lineWidth = 0.8
+  for (let k = 1; k <= 5; k += 1) {
+    const yy = Y(0.1 * k)
+    ctx.beginPath(); ctx.moveTo(gx0, yy); ctx.lineTo(gx1, yy); ctx.stroke()
+  }
+  cfg.xTicks.forEach((t) => {
+    if (t <= 0) return
+    ctx.beginPath(); ctx.moveTo(X(t), gyT); ctx.lineTo(X(t), gyB); ctx.stroke()
+  })
+  ctx.restore()
+  // 坐标轴
+  ctx.save()
+  ctx.strokeStyle = '#455A64'
+  ctx.lineWidth = 1.4
+  ctx.beginPath()
+  ctx.moveTo(gx0, gyT - 4); ctx.lineTo(gx0, gyB); ctx.lineTo(gx1 + 6, gyB)
+  ctx.stroke()
+  ctx.fillStyle = '#455A64'
+  ctx.beginPath()
+  ctx.moveTo(gx1 + 6, gyB); ctx.lineTo(gx1 + 1, gyB - 3); ctx.lineTo(gx1 + 1, gyB + 3); ctx.closePath(); ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(gx0, gyT - 4); ctx.lineTo(gx0 - 3, gyT + 2); ctx.lineTo(gx0 + 3, gyT + 2); ctx.closePath(); ctx.fill()
+  ctx.restore()
+  // 刻度
+  ;[0.2, 0.4].forEach((v) => {
+    txt(ctx, v.toFixed(1), gx0 - 6, Y(v), { color: '#607D8B', fs: 10.0, weight: 700, align: 'right', font: MONO })
+  })
+  txt(ctx, 'O', gx0 - 8, gyB + 10, { color: '#455A64', fs: 10.0, weight: 800, align: 'center', font: MONO })
+  cfg.xTicks.forEach((t) => {
+    if (t <= 0) return
+    txt(ctx, String(t), X(t), gyB + 10, { color: '#607D8B', fs: 10.0, weight: 700, align: 'center', font: MONO })
+  })
+  txt(ctx, cfg.xLabel, gx1, gyB + 24, { color: '#455A64', fs: 10.2, weight: 800, align: 'right', font: MONO })
+  ctx.save()
+  ctx.translate(x + 13, (gyT + gyB) / 2)
+  ctx.rotate(-Math.PI / 2)
+  txt(ctx, 'a/(m·s⁻²)', 0, 0, { color: '#455A64', fs: 10.0, weight: 800, align: 'center', font: MONO })
+  ctx.restore()
+  // 描点
+  points.forEach((pt) => {
+    ctx.beginPath()
+    ctx.arc(X(pt.x), Y(pt.y), 4.2, 0, Math.PI * 2)
+    ctx.fillStyle = '#1565C0'
+    ctx.fill()
+    ctx.strokeStyle = '#fff'
+    ctx.lineWidth = 1.2
+    ctx.stroke()
+  })
+  // 拟合线（过原点，生长动画）
+  if (fit && p > 0) {
+    let xEnd = cfg.xMax * Math.min(1, p)
+    if (fit.k * xEnd > yMax) xEnd = yMax / fit.k
+    const yEnd = fit.k * xEnd
+    ctx.save()
+    ctx.strokeStyle = '#C62828'
+    ctx.lineWidth = 2.6
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(gx0, gyB)
+    ctx.lineTo(X(xEnd), Y(yEnd))
+    ctx.stroke()
+    ctx.restore()
+    if (p >= 1) {
+      ctx.beginPath()
+      ctx.arc(X(xEnd), Y(yEnd), 3.8, 0, Math.PI * 2)
+      ctx.fillStyle = '#C62828'
+      ctx.fill()
+    }
+  }
+  // 拟合结果（左上空白区）
+  if (fit && p >= 1) {
+    const c = pass ? '#2E7D32' : '#C62828'
+    txt(ctx, `k = ${fit.k.toFixed(series === 'F' ? 3 : 4)}`, gx0 + 7, gyT + 12, { color: '#B71C1C', fs: 10.6, weight: 900, font: MONO })
+    if (relPct != null) {
+      txt(ctx, `偏差 ${relPct.toFixed(1)}% ${pass ? '✓' : '✗'}`, gx0 + 7, gyT + 26, { color: c, fs: 10.2, weight: 800, font: MONO })
+    }
+  } else if (points.length === 0) {
+    txt(ctx, '打点测 a 后自动描点', (gx0 + gx1) / 2, (gyT + gyB) / 2, { color: '#90A4AE', fs: 10.2, weight: 700, align: 'center' })
+  }
+}
+
+/* ---------- ① 平衡摩擦力 ---------- */
+function drawCleanApparatus(ctx, o) {
+  ctx.save()
+  ctx.translate(CLEAN_T.tx, CLEAN_T.ty)
+  ctx.scale(CLEAN_T.k, CLEAN_T.k)
+  drawNApparatus(ctx, { ...o, mini: true, tapeStart: -252 })
+  ctx.restore()
+}
+
+/* 桌腿之间空档的「纸带放大」条：按运动学把 0.02 s 原始点迹等比放大，看清点距变化 */
+function drawCleanTapeInset(ctx, { mode = 'push', pad = 0, a = 0, tSim = 0, maxT = 0.6 }) {
+  const x = -268; const y = 128; const w = 200; const h = 48
+  cPanel(ctx, x, y, w, h, { fill: 'rgba(16,22,28,0.86)', stroke: 'rgba(255,255,255,0.22)', lw: 1.2, r: 7 })
+  txt(ctx, '纸带放大（每 5 点取 1 计数点）', x + 7, y + 10.5, { color: '#FFE082', fs: 10.0, weight: 800 })
+  const bx0 = x + 8; const bx1 = x + w - 8; const by = y + 30; const bh = 15
+  ctx.save()
+  rr(ctx, bx0, by - bh / 2, bx1 - bx0, bh, 3)
+  ctx.fillStyle = '#F6F1E3'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(120,105,80,0.5)'
+  ctx.lineWidth = 0.8
+  ctx.stroke()
+  ctx.restore()
+  const padPx = 8
+  const W = bx1 - bx0 - padPx * 2
+  const maxDisp = mode === 'push'
+    ? Math.max(1e-4, pushMotion(pad, maxT).x)
+    : Math.max(1e-4, 0.5 * a * maxT * maxT)
+  for (let i = 0; i <= 30; i += 1) {
+    const tt = i * 0.02
+    if (tt > tSim + 1e-9) break
+    const d = mode === 'push' ? pushMotion(pad, tt).x : 0.5 * a * tt * tt
+    const px = bx0 + padPx + Math.max(0, Math.min(1, d / maxDisp)) * W
+    const counting = i % 5 === 0
+    ctx.beginPath()
+    ctx.arc(px, by, counting ? 2.7 : 1.25, 0, Math.PI * 2)
+    ctx.fillStyle = counting ? '#1B2025' : 'rgba(58,63,69,0.72)'
+    ctx.fill()
+  }
+}
+
+function drawCleanStep0(ctx, t) {
+  const info = step0Info(t)
+  const pad = info.pad
+  const pt = easeInOut(info.p)
+  const tSim = pt * 0.6
+  const mv = pushMotion(pad, tSim)
+  const pushing = info.idx >= 0 && !info.done
+  const dots = []
+  if (info.idx >= 0) {
+    for (let i = 0; i <= 30; i += 1) {
+      const tt = i * 0.02
+      if (tt > tSim + 1e-9) break
+      dots.push({ t: tt, x: pushMotion(pad, tt).x, counting: i % 5 === 0 })
+    }
+  }
+  drawCleanPane(ctx, () => {
+    drawCleanApparatus(ctx, {
+      padCm: pad, powered: pushing, carDisp: info.idx >= 0 ? mv.x : 0, weights: 0, extraWeights: 0,
+      dots: info.idx >= 0 ? dots : null,
+      parts: { board: true, supply: true, ticker: true, tape: true, car: true, pan: false },
+    })
+  })
+  drawCleanTapeInset(ctx, { mode: 'push', pad, tSim: info.idx >= 0 ? tSim : 0 })
+  const b = balanceOf(pad)
+  const pushingNow = pushing
+  const vTxt = pushingNow ? '打点中…' : info.verdict === 'uniform' ? '匀速 ✓ 已平衡' : info.verdict === 'decel' ? '减速 ✗ 垫不够' : info.verdict === 'accel' ? '加速 ✗ 垫过头' : '待检验'
+  const vCol = info.verdict === 'uniform' ? C.green : info.verdict ? C.red : '#FB8C00'
+  const seg = (pd) => {
+    const i = S0_SEG.findIndex((sg) => sg.pad === pd)
+    const shown = info.idx > i || (info.idx === i && info.done)
+    const st = balanceOf(pd).status
+    const res = st === 'ok' ? '点距均匀 ✓ 匀速' : st === 'under' ? '点距变小 ✗ 减速' : '点距变大 ✗ 加速'
+    return { shown, res, col: st === 'ok' ? C.green : C.red }
+  }
+  const rows = [
+    [info.idx >= 0, C.blue, `垫块 h = ${pad} cm · tanθ = ${b.tan.toFixed(4)}`, `θ = ${b.thetaDeg.toFixed(2)}° · 判据 tanθ = μ = 0.050`],
+    ...[0, 7, 5].map((pd) => {
+      const s = seg(pd)
+      return [s.shown, s.col, `h = ${pd} cm 试推`, s.shown ? s.res : '未试推', s.col]
+    }),
+  ]
+  drawCleanReadCard(ctx, '① 平衡摩擦力：不挂槽码盘，轻推小车', '垫高木板不带滑轮的一端 · 纸带点距判断', rows, {
+    title: '判据：mg sinθ = μmg cosθ ⇒ tanθ = μ = 0.050',
+    left: `h = ${pad} cm`, right: vTxt, leftColor: C.blue, rightColor: vCol,
+    note: info.verdict === 'uniform' ? '✓ tanθ = 0.0501 ≈ μ，摩擦力已平衡' : pushingNow ? '轻推小车，纸带打点中（慢放）…' : '平衡后每次实验不需要重新平衡',
+    noteColor: info.verdict === 'uniform' ? C.green : '#8A5A00',
+    fill: info.verdict === 'uniform' ? '#E8F5E9' : '#FFF8E1', stroke: info.verdict === 'uniform' ? '#A5D6A7' : '#FFD54F',
+  })
+}
+
+/* ---------- ② m 一定改 F / ③ F 一定改 m ---------- */
+function drawCleanRelease(ctx, t, isF) {
+  const segs = isF ? S1_SEG : S2_SEG
+  const trials = isF ? TF : TM
+  const an = isF ? AN_F : AN_M
+  const series = isF ? 'F' : 'M'
+  const ri = stepRelInfo(t, segs, -1)
+  const fs = fillState(t)
+  const tr = trials.find((r) => r.condId === segs[Math.max(0, ri.idx)].cond)
+  const pt = easeInOut(ri.p)
+  const tSim = pt * 0.6
+  const carDisp = 0.5 * tr.a * tSim * tSim
+  const dots = []
+  if (ri.idx >= 0) {
+    for (let i = 0; i <= 30; i += 1) {
+      const tt = i * 0.02
+      if (tt > tSim + 1e-9) break
+      dots.push({ t: tt, x: 0.5 * tr.a * tt * tt, counting: i % 5 === 0 })
+    }
+  }
+  const pushing = ri.idx >= 0 && !ri.done && !fs.filling
+  drawCleanPane(ctx, () => {
+    drawCleanApparatus(ctx, {
+      padCm: PAD_OK_CM, powered: pushing, carDisp: ri.idx >= 0 ? carDisp : 0, weights: tr.slot, extraWeights: (tr.mG - 200) / 50,
+      dots: ri.idx >= 0 ? dots : null,
+    })
+  })
+  drawCleanTapeInset(ctx, { mode: 'accel', a: tr.a, tSim: ri.idx >= 0 ? tSim : 0 })
+  let nShow = 0
+  if (t >= segs[0].t0 + REL_ANIM) nShow = 1
+  if (t >= segs[1].t0 + REL_ANIM) nShow = 2
+  if (fs.filling) nShow = Math.min(5, 2 + Math.floor(fs.pf * 3 + 1e-9))
+  const pts = (isF ? TF : TM).slice(0, nShow).map((r) => ({ x: isF ? r.F : 1 / r.mKg, y: r.aTape }))
+  drawCleanGraph(ctx, 16, -60, 298, 146, {
+    series, points: pts, fit: fs.fitP > 0 ? an.fit : null, p: fs.fitP, relPct: an.relPct, pass: an.pass,
+  })
+  const aShown = ri.done || fs.filling
+  drawCleanMeasureCard(ctx, 16, 92, 298, 90, isF ? '这次测量（m 一定 = 600 g）' : '这次测量（F 一定 = 0.098 N）', [
+    isF ? ['拉力 F = Mg', `${tr.F.toFixed(3)} N（${tr.MhangG} g）`, C.orange] : ['槽码重力 F', '0.098 N（10 g）', C.orange],
+    ['小车 m', `${tr.mG} g`, C.blue],
+    ['测得 a（纸带）', aShown ? `${tr.aTape.toFixed(3)} m/s²` : ri.idx >= 0 ? '打点中…' : '—', C.purple],
+  ])
+}
+
+/* ---------- ④ 结论与易错 ---------- */
+function drawCleanStep3(ctx, t) {
+  drawCleanGraph(ctx, -314, -60, 308, 148, {
+    series: 'F', points: TF.map((r) => ({ x: r.F, y: r.aTape })), fit: AN_F.fit, p: 1, relPct: AN_F.relPct, pass: AN_F.pass,
+  })
+  drawCleanGraph(ctx, 6, -60, 308, 148, {
+    series: 'M', points: TM.map((r) => ({ x: 1 / r.mKg, y: r.aTape })), fit: AN_M.fit, p: 1, relPct: AN_M.relPct, pass: AN_M.pass,
+  })
+  cPanel(ctx, -314, 94, 628, 88, { fill: 'rgba(255,255,255,0.97)', stroke: '#DDE5ED', lw: 1.1, r: 10 })
+  S3_LINES.forEach((ln, i) => {
+    const lit = t >= ln.t
+    const isLast = i === 3
+    const ry = 96 + i * 21
+    cPanel(ctx, -308, ry, 616, 18, {
+      fill: lit ? (isLast ? '#E8F5E9' : '#FFF8E1') : '#F8FAFC',
+      stroke: lit ? (isLast ? '#66BB6A' : '#FFD54F') : '#E3EAF2',
+      lw: lit ? 1.3 : 1.0, r: 6,
+    })
+    const tag = ['易错①', '易错②', '易错③', '结论'][i]
+    if (lit) {
+      cFit(ctx, ln.text, -298, ry + 9.5, 596, { color: ln.color, fs: isLast ? 11.2 : 10.8, weight: isLast ? 900 : 800, minFs: 10.0 })
+    } else {
+      txt(ctx, `${tag} · · ·`, -298, ry + 9.5, { color: '#B0BEC5', fs: 10.2, weight: 700 })
+    }
+  })
+}
+
+function cleanStatus(step, t) {
+  if (step === 0) {
+    const info = step0Info(t)
+    if (info.idx < 0) return ['待演示：0 / 7 / 5 cm 三次试推', 'info']
+    if (!info.done) return [`打点中：垫 ${info.pad} cm · 纸带点迹慢放`, 'calc']
+    if (info.verdict === 'uniform') return ['✓ 垫 5 cm：点距均匀 → 匀速', 'ok']
+    if (info.verdict === 'decel') return ['✗ 垫 0 cm：点距变小 → 减速', 'warn']
+    return ['✗ 垫 7 cm：点距变大 → 加速', 'warn']
+  }
+  if (step === 1 || step === 2) {
+    const isF = step === 1
+    const segs = isF ? S1_SEG : S2_SEG
+    const trials = isF ? TF : TM
+    const an = isF ? AN_F : AN_M
+    const ri = stepRelInfo(t, segs, -1)
+    const fs = fillState(t)
+    const tr = trials.find((r) => r.condId === segs[Math.max(0, ri.idx)].cond)
+    if (ri.idx < 0) return [isF ? '待演示：m 一定，槽码 10 g → 30 g' : '待演示：F = 0.098 N 一定，改 m', 'info']
+    if (!ri.done && !fs.filling) {
+      return [isF ? `打点中：槽码 ${tr.MhangG} g · F = ${tr.F.toFixed(3)} N` : `打点中：小车 ${tr.mG} g · F = 0.098 N`, 'calc']
+    }
+    if (fs.fitP >= 1) return [`✓ 过原点直线：k = ${an.fit.k.toFixed(isF ? 3 : 4)} ✓`, 'ok']
+    if (fs.filling) {
+      const nShow = Math.min(5, 2 + Math.floor(fs.pf * 3 + 1e-9))
+      return [`描点作图：已描 ${nShow}/5 个点`, 'calc']
+    }
+    return [`第 ${ri.idx + 1} 组测得 a = ${tr.aTape.toFixed(3)} m/s²`, 'ok']
+  }
+  if (t < S3_ERR_T[0]) return ['待演示：对比两图 → 易错辨析', 'info']
+  if (t < S3_ERR_T[3]) {
+    const cnt = S3_ERR_T.filter((x) => t >= x).length
+    return cnt >= 3 ? ['三条易错已亮出 → 总结论', 'calc'] : [`易错辨析：已辨 ${cnt}/3 条`, 'calc']
+  }
+  return ['✓ a ∝ F、a ∝ 1/m ⇒ F = ma', 'ok']
+}
+function cleanFoot(step, t) {
+  if (step === 0) {
+    const info = step0Info(t)
+    if (info.idx < 0) return '🤔 垫高不带滑轮的一端、不挂槽码盘：轻推小车，纸带点距会怎样变化？'
+    if (!info.done) return `垫 ${info.pad} cm：接通电源轻推小车，纸带打点中（慢放），看点距变化…`
+    if (info.verdict === 'uniform') return '垫 5 cm：点距均匀 → 匀速下滑，tanθ = μ = 0.050，摩擦力已平衡 ✓'
+    if (info.verdict === 'decel') return '垫 0 cm：点距越来越小 → 小车减速（垫得不够，摩擦力没有平衡完）'
+    return '垫 7 cm：点距越来越大 → 小车加速（垫得过头了）'
+  }
+  if (step === 1 || step === 2) {
+    const isF = step === 1
+    const segs = isF ? S1_SEG : S2_SEG
+    const trials = isF ? TF : TM
+    const an = isF ? AN_F : AN_M
+    const ri = stepRelInfo(t, segs, -1)
+    const fs = fillState(t)
+    const tr = trials.find((r) => r.condId === segs[Math.max(0, ri.idx)].cond)
+    if (ri.idx < 0) return isF ? '🤔 m = 600 g 一定，槽码越重（F 越大），小车的加速度 a 会怎样变？' : '🤔 F = 0.098 N 一定，小车越重（m 越大），加速度 a 会怎样变？'
+    if (!ri.done && !fs.filling) {
+      return isF ? `槽码 ${tr.MhangG} g（F = ${tr.F.toFixed(3)} N）：接通电源后释放小车，纸带打点中（慢放）…` : `小车 ${tr.mG} g（F 一定 0.098 N）：接通电源后释放小车，纸带打点中（慢放）…`
+    }
+    if (fs.fitP >= 1) {
+      return isF
+        ? `过原点拟合：k = ${an.fit.k.toFixed(3)} ≈ 1/m = ${an.target.toFixed(3)}（偏差 ${fmtPct(an.relPct)} ≤ 5%）⇒ a ∝ F`
+        : `过原点拟合：k = ${an.fit.k.toFixed(4)} ≈ F = ${an.target.toFixed(4)} N（偏差 ${fmtPct(an.relPct)} ≤ 5%）⇒ a ∝ 1/m`
+    }
+    if (fs.filling) {
+      const nShow = Math.min(5, 2 + Math.floor(fs.pf * 3 + 1e-9))
+      return isF ? `m 一定，槽码 10 g → 30 g 共 5 组：描点作 a–F 图像（已描 ${nShow}/5）` : `F 一定，小车 250 g → 600 g 共 5 组：横轴取 1/m 描点（已描 ${nShow}/5）`
+    }
+    return `逐差法：a = [(s₄+s₅+s₆) − (s₁+s₂+s₃)] / (9T²) = ${tr.aTape.toFixed(3)} m/s²`
+  }
+  if (t < S3_ERR_T[0]) return '🤔 两幅图都过原点说明什么？图线不过原点或末端弯曲又是什么原因？'
+  if (t < S3_ERR_T[3]) return '逐条辨析：① 未平衡 → 交 F 轴正半轴；② 平衡过度 → 交 a 轴正半轴；③ M 不≪m → 向下弯曲'
+  return '结论：a ∝ F 且 a ∝ 1/m ⇒ a ∝ F/m ⇒ F = ma（牛顿第二定律）'
+}
+
+function drawCleanScene(ctx, step, t) {
+  drawCleanBg(ctx)
+  if (step === 0) drawCleanStep0(ctx, t)
+  else if (step === 1) drawCleanRelease(ctx, t, true)
+  else if (step === 2) drawCleanRelease(ctx, t, false)
+  else drawCleanStep3(ctx, t)
+  const [status, tone] = cleanStatus(step, t)
+  drawCleanTop(ctx, step, status, tone)
+  drawCleanCond(ctx, CLEAN_CONDS[step])
+  drawCleanFoot(ctx, cleanFoot(step, t))
+}
+
+/* ================================================================== */
 export default function NewtonSecondLawScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
   const [labKey, setLabKey] = useState(0)
-  const S = useRef({ tab: initialTab, step: 0, t: 0, run: false, dinged: false })
+  const S = useRef({ tab: initialTab, step: 0, t: 0, dispT: 0, run: false, dinged: false })
   const canvasRef = useRef(null)
   const animRef = useRef(0)
   const lastKey = useRef('')
@@ -563,6 +1052,8 @@ export default function NewtonSecondLawScene() {
   const bump = () => setTick((x) => x + 1)
   const compactRef = useRef(compact)
   compactRef.current = compact
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   useEffect(() => {
     if (tab !== 1) return undefined
@@ -595,23 +1086,42 @@ export default function NewtonSecondLawScene() {
         if (s.t >= dur) s.t = dur
       }
       const done = s.run && s.t >= DUR[s.step]
+      if (cleanRef.current) {
+        const key = `${s.step}|${done ? 1 : 0}|${Math.floor(s.t * 24)}`
+        if (key !== lastKey.current) {
+          lastKey.current = key
+          s.dispT = s.t
+          flushSync(bump)
+        }
+      }
+      const drawT = cleanRef.current ? (s.dispT ?? s.t) : s.t
       ctx.save()
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
       ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, s.step, s.t)
+      if (cleanRef.current) {
+        const cw = canvas.width
+        const k = canvas.clientWidth / CLEAN_VIEW_W
+        const sc = k * (window.devicePixelRatio || 1)
+        ctx.setTransform(sc, 0, 0, sc, cw / 2, -CLEAN_TOP * sc)
+        drawCleanScene(ctx, s.step, drawT)
+      } else {
+        drawScene(ctx, s.step, drawT)
+      }
       ctx.restore()
 
       if (s.run && done && !s.dinged) {
         s.dinged = true
         ding(1)
       }
-      const key = `${s.step}|${done ? 1 : 0}|${s.run ? 1 : 0}|${Math.floor(s.t * 10)}`
-      if (key !== lastKey.current) {
-        lastKey.current = key
-        flushSync(bump)
+      if (!cleanRef.current) {
+        const key = `${s.step}|${done ? 1 : 0}|${s.run ? 1 : 0}|${Math.floor(s.t * 10)}`
+        if (key !== lastKey.current) {
+          lastKey.current = key
+          flushSync(bump)
+        }
       }
       animRef.current = requestAnimationFrame(loop)
     }
@@ -630,6 +1140,7 @@ export default function NewtonSecondLawScene() {
     const s = S.current
     s.step = i
     s.t = 0
+    s.dispT = 0
     s.run = false
     s.dinged = false
     lastKey.current = ''
@@ -654,7 +1165,8 @@ export default function NewtonSecondLawScene() {
 
   const s = S.current
   const step = s.step
-  const done = s.run && s.t >= DUR[step]
+  const t = cleanLandscape ? (s.dispT ?? s.t) : s.t
+  const done = s.run && t >= DUR[step]
   const running = s.run && !done
 
   function primaryFn() {
@@ -669,6 +1181,7 @@ export default function NewtonSecondLawScene() {
       cur.t = d
       cur.run = true
     }
+    cur.dispT = cur.t
     bump()
   }
 
@@ -685,8 +1198,20 @@ export default function NewtonSecondLawScene() {
     '正在演示：对比两图、逐条亮出易错与结论…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：0 / 7 / 5 cm 三次轻推小车',
+    '▶ 演示：m 一定，改 F 测 a 作图',
+    '▶ 演示：F 一定，改 m 测 a 作图',
+    '▶ 演示：双图对比 + 三条易错辨析',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：三次轻推看纸带点距…',
+    '正在演示：打点作 a–F 图像…',
+    '正在演示：打点作 a–1/m 图像…',
+    '正在演示：逐条辨析易错与结论…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
 
-  const t = s.t
   let liveItems
   if (step === 0) {
     const info = step0Info(t)
@@ -726,6 +1251,45 @@ export default function NewtonSecondLawScene() {
     ]
   }
 
+  let liveItemsClean
+  if (step === 0) {
+    const info = step0Info(t)
+    const b = balanceOf(info.pad)
+    const pushingNow = info.idx >= 0 && !info.done
+    const vc = info.verdict === 'uniform' ? C.green : info.verdict ? C.red : C.orange
+    liveItemsClean = [
+      ['垫块 h', `${info.pad} cm`, C.blue],
+      ['tanθ', b.tan.toFixed(4), info.verdict === 'uniform' ? C.green : info.idx >= 0 ? C.blue : C.gray],
+      ['判定', info.idx < 0 ? '待检验' : pushingNow ? '打点中…' : info.verdict === 'uniform' ? '匀速平衡 ✓' : info.verdict === 'decel' ? '减速 ✗' : '加速 ✗', vc],
+      ['合格垫块', info.verdict === 'uniform' ? 'h = 5 cm ✓' : '0/7/5 cm', info.verdict === 'uniform' ? C.green : C.gray],
+    ]
+  } else if (step === 1 || step === 2) {
+    const isF = step === 1
+    const segs = isF ? S1_SEG : S2_SEG
+    const trials = isF ? TF : TM
+    const ri = stepRelInfo(t, segs, -1)
+    const fs = fillState(t)
+    const tr = trials.find((r) => r.condId === segs[Math.max(0, ri.idx)].cond)
+    const aShown = ri.done || fs.filling
+    const nDemo = (t >= segs[0].t0 + REL_ANIM ? 1 : 0) + (t >= segs[1].t0 + REL_ANIM ? 1 : 0)
+    const nPts = fs.filling ? Math.min(5, 2 + Math.floor(fs.pf * 3 + 1e-9)) : nDemo
+    const fitK = isF ? AN_F.fit.k.toFixed(3) : AN_M.fit.k.toFixed(4)
+    liveItemsClean = [
+      isF ? ['拉力 F', `${tr.F.toFixed(3)} N · ${tr.MhangG} g`, C.orange] : ['小车 m', `${tr.mG} g`, C.blue],
+      ['测得 a', aShown ? `${tr.aTape.toFixed(3)} m/s²` : ri.idx >= 0 ? '打点中…' : '—', C.purple],
+      ['描点', nPts >= 5 ? '5/5 ✓' : `${nPts}/5 组`, nPts >= 5 ? C.green : C.blue],
+      ['拟合 k', fs.fitP >= 1 ? `${fitK} ✓` : fs.fitP > 0 ? '拟合中…' : '—', fs.fitP >= 1 ? C.green : C.blue],
+    ]
+  } else {
+    const errCnt = S3_ERR_T.filter((x) => t >= x).length
+    liveItemsClean = [
+      ['a–F 斜率', `${AN_F.fit.k.toFixed(3)} ✓ 4.0%`, C.green],
+      ['a–1/m 斜率', `${AN_M.fit.k.toFixed(4)} ✓ 3.2%`, C.green],
+      ['易错辨析', errCnt >= 3 ? '3/3 条 ✓' : `${errCnt}/3 条`, errCnt >= 3 ? C.green : C.orange],
+      ['结论', t >= S3_ERR_T[3] ? 'F = ma ✓' : '待完成', t >= S3_ERR_T[3] ? C.green : C.orange],
+    ]
+  }
+
   const footNote = compact
     ? '口径：L 1.00 m、μ 0.050 → 垫 5.0 cm；a = Mg/(m+M)；a–F k = 1.601（偏差 4.0%）；a–1/m k = 0.0949（偏差 3.2%）'
     : '口径：木板长 L = 1.00 m，μ = 0.050；平衡摩擦力 tanθ = μ ↔ 垫块 5.0 cm（θ = 2.87°）；平衡后 a = Mg/(m+M)，绳拉力 T = mMg/(m+M) < Mg，用 F = Mg 近似（M/m ≤ 0.05，偏差 ≤ 4.8%）；系列 ① m = 600 g，槽码盘 10 g + 槽码 0–4 个×5 g（F = 0.098–0.294 N）；系列 ② 槽码 10 g（F = 0.098 N），m = 250–600 g；纸带 50 Hz、每 5 点 1 计数点（T = 0.1 s）、6 段逐差法 a = [(s₄+s₅+s₆)−(s₁+s₂+s₃)]/(9T²)，读数到 0.1 mm；过原点最小二乘拟合，斜率偏差 ≤ 5% 通过。'
@@ -757,8 +1321,8 @@ export default function NewtonSecondLawScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -782,38 +1346,49 @@ export default function NewtonSecondLawScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollClean : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadClean : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null) }}>{compact ? '验证牛顿第二定律' : '⚙️ 验证牛顿第二定律'}</div>
-                <div style={styles.panelSub}>{compact ? '打点计时器 · 纸带 · 控制变量 · F = ma' : '长木板 + 定滑轮 + 打点计时器 + 小车 + 槽码盘 · 控制变量法'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 14 } : null), ...(cleanLandscape ? styles.panelTitleClean : null) }}>{compact ? '验证牛顿第二定律' : '⚙️ 验证牛顿第二定律'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>{compact ? '打点计时器 · 纸带 · 控制变量 · F = ma' : '长木板 + 定滑轮 + 打点计时器 + 小车 + 槽码盘 · 控制变量法'}</div>}
               </div>
-              <span style={styles.badge}>高一必修一</span>
+              <span style={{ ...styles.badge, ...(cleanLandscape ? styles.badgeClean : null) }}>{cleanLandscape ? '高一' : '高一必修一'}</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowClean } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button key={item.short} type="button" data-step={i} style={i === step ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) } : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }} onClick={() => chooseStep(i)}>
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {liveItems.map(([k, v, color]) => (
+            <div data-live-card="1" style={{ ...styles.liveCard, ...(compact && !cleanLandscape ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : liveItems).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
-                  <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 9.2 : 11, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis' }}>{v}</b>
+                  <span style={cleanLandscape ? { fontSize: 10.0, color: '#78909C' } : null}>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.8 : compact ? 9.2 : 11, whiteSpace: compact ? 'nowrap' : 'normal', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: cleanLandscape ? 1.3 : 1.35 }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -835,17 +1410,19 @@ export default function NewtonSecondLawScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -865,25 +1442,34 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#EEF3F8', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0, background: '#EEF3F8' },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
     boxShadow: '-6px 0 18px rgba(38,50,56,0.04)', display: 'flex', flexDirection: 'column',
   },
-  sideCompact: { width: 284, flex: '0 0 284px' },
+  sideCompact: { width: 240, flex: '0 0 240px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollClean: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadClean: { alignItems: 'center', marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
+  panelTitleClean: { fontSize: 15, lineHeight: 1.25, whiteSpace: 'nowrap' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
+  badgeClean: { fontSize: 10, padding: '3px 8px', flex: '0 0 auto' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepRowClean: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 7 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 9.8, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 34, borderRadius: 8, overflow: 'hidden' },
+  stepOnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 34, borderRadius: 8, overflow: 'hidden' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64', whiteSpace: 'pre-wrap' },
@@ -891,11 +1477,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
   liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardClean4: { gridTemplateColumns: 'repeat(2, minmax(0,1fr))', padding: '7px 7px', gap: 4, marginTop: 0, marginBottom: 7 },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 8, padding: '10px 8px', fontSize: 13, fontWeight: 700, cursor: 'pointer' },
+  primaryClean: { padding: '8px 6px', fontSize: 11.5, lineHeight: '1.3', borderRadius: 9, boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 6, fontSize: 10, color: '#90A4AE', textAlign: 'center' },
 }
