@@ -13,6 +13,15 @@
 import { rr, txt, FONT, MONO } from './densityRig'
 import { TAPE_DOTS, T_DOT } from './energyModel'
 
+/* 画布 UI 文字倍率（仅 Tab1 宽屏手机横屏设为 1.5；Tab2 与桌面恒 1）。
+   只作用于读数条/图像/对比条/读数卡/状态条/标签等 UI 文字，
+   器材自身的写实标注保持原尺寸，避免电源小机壳内文字与旋钮相碰。 */
+let UI_SCALE = 1
+export function setEnergyTextScale(v) { UI_SCALE = v > 1 ? v : 1 }
+function etxt(ctx, text, x, y, o = {}) {
+  return txt(ctx, text, x, y, { ...o, fs: (o.fs ?? 10) * UI_SCALE })
+}
+
 export const E_PPC = 300 // px / m = 3 px / cm
 export const E_BASE_W = 640
 export const E_BASE_H = 500
@@ -39,9 +48,12 @@ export function energyLayout(w, h) {
 
 /** 场景关键锚点：xs 立杆 x、xt 纸带/计时器中心 x、psuX 电源左沿、panelX 右侧面板左沿 */
 export function eGeom(L) {
-  const xs = L.left + 136
+  // 宽屏手机横屏（Tab1 专有）：把整套器材从左上角移到文字区右侧、左侧演示区中部
+  const xs = L.tab1Wide && L.panelX != null
+    ? L.left + (L.panelX - L.left) * 0.745
+    : L.left + 136
   const xt = xs + 30
-  const psuX = L.left + 10
+  const psuX = xs - 126
   return {
     xs, xt, psuX, psuY: E_Y.TABLE - 1 - E_Y.PSU_H,
     panelX: L.right - 316, panelW: 300,
@@ -425,11 +437,12 @@ export function stripGeom({ x, y, w, tape }) {
   const sLast = tape.dots[tape.dots.length - 1].s
   const scale = Math.min(1300, (w - 44) / sLast) // px / m：整条纸带铺满卡片，上限 13 px/cm（1 mm = 1.3 px）
   const x0 = x + 26 // 点 0 的 x
+  const big = UI_SCALE > 1
   return {
     x, y, w, scale, x0,
-    yTape: y + 36, tapeH: 30, yMid: y + 51, // 纸带上方留 36 px 给标题与 A/B 药丸标签
-    yRuler: y + 70, rulerH: 24,
-    cardH: 118,
+    yTape: y + (big ? 44 : 36), tapeH: 30, yMid: y + (big ? 59 : 51), // 纸带上方留给标题与 A/B 药丸标签
+    yRuler: y + (big ? 78 : 70), rulerH: 24,
+    cardH: big ? 138 : 118,
     xs: tape.dots.map((d) => x0 + d.s * scale),
   }
 }
@@ -457,8 +470,8 @@ export function drawTapeStrip(ctx, geom, o = {}) {
   rr(ctx, x, y, w, geom.cardH, 10)
   ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
   ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
-  txt(ctx, o.title || '纸带读数（放大）', x + 12, y + 13, { color: '#37474F', fs: 10.4, weight: 900 })
-  txt(ctx, `1 mm = ${(scale / 1000).toFixed(2)} px`, x + w - 12, y + 13, { color: '#90A4AE', fs: 8, weight: 700, align: 'right', font: MONO })
+  etxt(ctx, o.title || '纸带读数（放大）', x + 12, y + 13, { color: '#37474F', fs: 10.4, weight: 900 })
+  etxt(ctx, `1 mm = ${(scale / 1000).toFixed(2)} px`, x + w - 12, y + 13, { color: '#90A4AE', fs: 8, weight: 700, align: 'right', font: MONO })
   // 纸带条
   rr(ctx, x + 10, yTape, xEnd - x - 10, tapeH, 3)
   const tg = ctx.createLinearGradient(0, yTape, 0, yTape + tapeH)
@@ -491,10 +504,10 @@ export function drawTapeStrip(ctx, geom, o = {}) {
     ctx.strokeStyle = '#263238'; ctx.lineWidth = isMajor ? 1.2 : 0.9
     ctx.beginPath(); ctx.moveTo(cx, yRuler); ctx.lineTo(cx, yRuler + (isMajor ? 12 : 10)); ctx.stroke()
     if (cm % 5 === 0) {
-      txt(ctx, String(cm), cx, yRuler + 17, { color: '#263238', fs: 8.4, weight: 800, align: 'center', font: MONO })
+      etxt(ctx, String(cm), cx, yRuler + 17, { color: '#263238', fs: 8.4, weight: 800, align: 'center', font: MONO })
     }
   }
-  txt(ctx, 'cm', xEnd - 12, yRuler + 6, { color: '#607D8B', fs: 7.4, weight: 800, align: 'right' })
+  etxt(ctx, 'cm', xEnd - 12, yRuler + 6, { color: '#607D8B', fs: 7.4, weight: 800, align: 'right' })
   // 点迹
   tape.dots.forEach((d, i) => {
     if (i >= xs.length) return
@@ -518,17 +531,21 @@ export function drawTapeStrip(ctx, geom, o = {}) {
     ctx.beginPath(); ctx.moveTo(cx, yTape - 4); ctx.lineTo(cx, yRuler + 2); ctx.stroke()
     ctx.restore()
     const label = `${tag}  s=${tape.dots[i].s.toFixed(4)} m`
-    ctx.font = `800 8.4px ${FONT}`
-    const tw = ctx.measureText(label).width + 12
+    const fsM = 8.4 * UI_SCALE
+    const big = UI_SCALE > 1
+    const ph = big ? fsM + 4.5 : 14
+    ctx.font = `800 ${fsM}px ${FONT}`
+    const tw = ctx.measureText(label).width + (big ? 16 : 12)
     let lx = cx - tw / 2
     lx = Math.max(x + 6, Math.min(x + w - tw - 6, lx))
-    rr(ctx, lx, yTape - 17, tw, 14, 4)
+    const py = big ? yTape - 3 - ph : yTape - 17
+    rr(ctx, lx, py, tw, ph, big ? ph / 2 : 4)
     ctx.fillStyle = color; ctx.fill()
-    txt(ctx, label, lx + tw / 2, yTape - 10, { color: '#FFFFFF', fs: 8.4, weight: 800, align: 'center' })
+    txt(ctx, label, lx + tw / 2, py + ph / 2, { color: '#FFFFFF', fs: fsM, weight: 800, align: 'center' })
   }
   if (o.showMarks) { mark(A, 'A', '#1E88E5'); mark(B, 'B', '#EF6C00') }
   if (o.hint) {
-    txt(ctx, o.hint, x + w - 12, y + geom.cardH - 10, { color: o.hintTone || '#607D8B', fs: 8.8, weight: 800, align: 'right' })
+    etxt(ctx, o.hint, x + w - 12, y + geom.cardH - 10, { color: o.hintTone || '#607D8B', fs: 8.8, weight: 800, align: 'right' })
   }
   // mark 内已 save/restore，虚线设置不影响后续绘制
 }
@@ -542,7 +559,7 @@ export function drawEnergyGraph(ctx, x, y, w, h, o = {}) {
   rr(ctx, x, y, w, h, 11)
   ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
   ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
-  txt(ctx, o.title || 'E–h 图像（以纸带最低点为零势能面）', x + 11, y + 14, { color: '#37474F', fs: 9.8, weight: 900 })
+  etxt(ctx, o.title || 'E–h 图像（以纸带最低点为零势能面）', x + 11, y + 14, { color: '#37474F', fs: 9.8, weight: 900 })
   const gx = x + 40
   const gy = y + 40
   const gw = w - 54
@@ -560,15 +577,20 @@ export function drawEnergyGraph(ctx, x, y, w, h, o = {}) {
   for (let e = 0; e <= eMax; e += 1) {
     ctx.strokeStyle = 'rgba(120,144,156,0.28)'; ctx.lineWidth = 0.7
     ctx.beginPath(); ctx.moveTo(gx, Y(e)); ctx.lineTo(gx + gw, Y(e)); ctx.stroke()
-    txt(ctx, e.toFixed(0), gx - 5, Y(e), { color: '#607D8B', fs: 7.8, weight: 700, align: 'right', font: MONO })
+    etxt(ctx, e.toFixed(0), gx - 5, Y(e), { color: '#607D8B', fs: 7.8, weight: 700, align: 'right', font: MONO })
   }
   for (let cm = 4; cm <= hMax; cm += 4) {
     ctx.strokeStyle = 'rgba(120,144,156,0.22)'; ctx.lineWidth = 0.7
     ctx.beginPath(); ctx.moveTo(X(cm), gy); ctx.lineTo(X(cm), gy + gh); ctx.stroke()
-    txt(ctx, String(cm), X(cm), gy + gh + 9, { color: '#607D8B', fs: 7.8, weight: 700, align: 'center', font: MONO })
+    etxt(ctx, String(cm), X(cm), gy + gh + 9, { color: '#607D8B', fs: 7.8, weight: 700, align: 'center', font: MONO })
   }
-  txt(ctx, 'E/m (J/kg)', gx - 30, gy - 12, { color: '#607D8B', fs: 7.8, weight: 800 })
-  txt(ctx, 'h (cm)', gx + gw, gy + gh + 20, { color: '#607D8B', fs: 7.8, weight: 800, align: 'right' })
+  etxt(ctx, 'E/m (J/kg)', gx - 30, gy - 12, { color: '#607D8B', fs: 7.8, weight: 800 })
+  if (UI_SCALE > 1) {
+    // 放大档横轴名放到标题行右侧，避免与最右刻度“24”叠字
+    etxt(ctx, 'h (cm)', x + w - 11, y + 14, { color: '#607D8B', fs: 7.8, weight: 800, align: 'right' })
+  } else {
+    etxt(ctx, 'h (cm)', gx + gw, gy + gh + 20, { color: '#607D8B', fs: 7.8, weight: 800, align: 'right' })
+  }
   if (!series.length) return
   const n = series.length
   const shown = Math.max(0, Math.min(n, Math.ceil(prog * n)))
@@ -615,9 +637,9 @@ export function drawEnergyGraph(ctx, x, y, w, h, o = {}) {
     const lx = gx + gw - 138 + i * 46
     ctx.strokeStyle = color; ctx.lineWidth = 2.4
     ctx.beginPath(); ctx.moveTo(lx, gy + 6); ctx.lineTo(lx + 10, gy + 6); ctx.stroke()
-    txt(ctx, name, lx + 13, gy + 6.5, { color: '#37474F', fs: 8, weight: 800 })
+    etxt(ctx, name, lx + 13, gy + 6.5, { color: '#37474F', fs: 8, weight: 800 })
   })
-  if (o.note) txt(ctx, o.note, x + w - 11, y + 14, { color: o.noteTone || '#43A047', fs: 8.4, weight: 800, align: 'right' })
+  if (o.note) etxt(ctx, o.note, x + w - 11, y + 14, { color: o.noteTone || '#43A047', fs: 8.4, weight: 800, align: 'right' })
 }
 
 /* ================================================================== */
@@ -629,25 +651,25 @@ export function drawEnergyCompare(ctx, x, y, w, o = {}) {
   rr(ctx, x, y, w, h, 10)
   ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
   ctx.strokeStyle = pair ? (pass ? '#A5D6A7' : '#EF9A9A') : '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
-  txt(ctx, '减少的重力势能 vs 增加的动能（每 1 kg）', x + 11, y + 13, { color: '#37474F', fs: 8.8, weight: 900 })
+  etxt(ctx, '减少的重力势能 vs 增加的动能（每 1 kg）', x + 11, y + 13, { color: '#37474F', fs: 8.8, weight: 900 })
   if (!pair) {
-    txt(ctx, '选好 A、B 两点并计算后显示', x + w / 2, y + 40, { color: '#90A4AE', fs: 9, weight: 700, align: 'center' })
+    etxt(ctx, '选好 A、B 两点并计算后显示', x + w / 2, y + 40, { color: '#90A4AE', fs: 9, weight: 700, align: 'center' })
     return
   }
   const maxE = Math.max(pair.dEp, pair.dEk) * 1.08
-  const bx = x + 46
-  const bw = w - 136
+  const bx = x + (UI_SCALE > 1 ? 50 : 46)
+  const bw = w - (UI_SCALE > 1 ? 140 : 136)
   const bar = (yy, label, val, color) => {
-    txt(ctx, label, x + 10, yy + 5, { color: '#455A64', fs: 8, weight: 800 })
+    etxt(ctx, label, x + 10, yy + 5, { color: '#455A64', fs: 8, weight: 800 })
     rr(ctx, bx, yy, bw, 9, 4.5)
     ctx.fillStyle = 'rgba(176,190,197,0.35)'; ctx.fill()
     rr(ctx, bx, yy, Math.max(4, (val / maxE) * bw), 9, 4.5)
     ctx.fillStyle = color; ctx.fill()
-    txt(ctx, `${val.toFixed(3)} J/kg`, bx + bw + 6, yy + 5, { color: '#263238', fs: 8.2, weight: 800, font: MONO })
+    etxt(ctx, `${val.toFixed(3)} J/kg`, bx + bw + 6, yy + 5, { color: '#263238', fs: 8.2, weight: 800, font: MONO })
   }
   bar(y + 26, 'ΔEp', pair.dEp, '#1E88E5')
   bar(y + 42, 'ΔEk', pair.dEk, '#FB8C00')
-  txt(ctx, `误差 ${pair.errPct >= 0 ? '' : '+'}${pair.errPct.toFixed(2)}% ${pass ? '✓' : '✗'}`, x + w - 10, y + 14, { color: pass ? '#2E7D32' : '#C62828', fs: 8.4, weight: 900, align: 'right' })
+  etxt(ctx, `误差 ${pair.errPct >= 0 ? '' : '+'}${pair.errPct.toFixed(2)}% ${pass ? '✓' : '✗'}`, x + w - 10, y + 14, { color: pass ? '#2E7D32' : '#C62828', fs: 8.4, weight: 900, align: 'right' })
 }
 
 /* ================================================================== */
@@ -663,9 +685,9 @@ export function drawECards(ctx, x, y, w, cards, { cols = 2, cardH = 46, gap = 6 
     ctx.strokeStyle = c.color ? `${c.color}66` : '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
     ctx.fillStyle = c.color || '#1E88E5'
     rr(ctx, cx, cy + 8, 3.4, cardH - 16, 1.7); ctx.fill()
-    txt(ctx, c.label, cx + 10, cy + 13, { color: '#78909C', fs: 8.4, weight: 800 })
-    txt(ctx, c.value, cx + 10, cy + 30, { color: c.color || '#263238', fs: c.value.length > 11 ? 10.4 : 12.6, weight: 900, font: MONO })
-    if (c.sub) txt(ctx, c.sub, cx + cw - 7, cy + 13, { color: '#90A4AE', fs: 7.6, weight: 700, align: 'right' })
+    etxt(ctx, c.label, cx + 10, cy + 13, { color: '#78909C', fs: 8.4, weight: 800 })
+    etxt(ctx, c.value, cx + 10, cy + 30, { color: c.color || '#263238', fs: c.value.length > 11 ? 10.4 : 12.6, weight: 900, font: MONO })
+    if (c.sub) etxt(ctx, c.sub, cx + cw - 7, cy + 13, { color: '#90A4AE', fs: 7.6, weight: 700, align: 'right' })
   })
   return y + Math.ceil(cards.length / cols) * (cardH + gap) - gap
 }
@@ -678,19 +700,23 @@ export function drawEStatus(ctx, L, msg, tone = 'info') {
     err: { bg: 'rgba(255,235,238,0.96)', bd: '#EF9A9A', fg: '#B71C1C' },
   }
   const c = colors[tone] || colors.info
+  const big = UI_SCALE > 1
+  const fsS = 9.6 * UI_SCALE
+  const hh = big ? 28 : 24
+  const pad = big ? 18 : 12
   ctx.save()
-  ctx.font = `800 9.6px ${FONT}`
+  ctx.font = `800 ${fsS}px ${FONT}`
   const maxW = L.W - 36
   let text = msg
-  while (ctx.measureText(text).width > maxW - 24 && text.length > 4) text = `${text.slice(0, -2)}…`
-  const tw = ctx.measureText(text).width + 24
+  while (ctx.measureText(text).width > maxW - pad * 2 && text.length > 4) text = `${text.slice(0, -2)}…`
+  const tw = ctx.measureText(text).width + pad * 2
   const x = L.left + 18
   const y = L.bottom - 34
-  rr(ctx, x, y, tw, 24, 12)
+  rr(ctx, x, y, tw, hh, hh / 2)
   ctx.fillStyle = c.bg; ctx.fill()
   ctx.strokeStyle = c.bd; ctx.lineWidth = 1.1; ctx.stroke()
   ctx.restore()
-  txt(ctx, text, x + 12, y + 12.5, { color: c.fg, fs: 9.6, weight: 800 })
+  txt(ctx, text, x + pad, y + hh / 2 + 0.5, { color: c.fg, fs: fsS, weight: 800 })
 }
 
 export function drawEGhost(ctx, box, label, clock) {
@@ -718,14 +744,17 @@ export function drawEGhost(ctx, box, label, clock) {
 
 /** 小标题药丸（用于步骤分区的画布标注） */
 export function drawETag(ctx, x, y, text, { bg = 'rgba(255,248,231,0.96)', bd = '#E6C37A', fg = '#8A5A00', fs = 8.8 } = {}) {
+  const fsz = fs * UI_SCALE
+  const big = UI_SCALE > 1
+  const hh = big ? fsz + 8 : 18
   ctx.save()
-  ctx.font = `800 ${fs}px ${FONT}`
-  const tw = ctx.measureText(text).width + 14
-  rr(ctx, x, y - 9, tw, 18, 9)
+  ctx.font = `800 ${fsz}px ${FONT}`
+  const tw = ctx.measureText(text).width + (big ? 22 : 14)
+  rr(ctx, x, y - hh / 2, tw, hh, hh / 2)
   ctx.fillStyle = bg; ctx.fill()
   ctx.strokeStyle = bd; ctx.lineWidth = 1; ctx.stroke()
   ctx.restore()
-  txt(ctx, text, x + tw / 2, y + 0.5, { color: fg, fs, weight: 800, align: 'center' })
+  txt(ctx, text, x + tw / 2, y + 0.5, { color: fg, fs: fsz, weight: 800, align: 'center' })
   return tw
 }
 

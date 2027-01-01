@@ -25,8 +25,17 @@ import {
 import {
   energyLayout, eGeom, E_Y, drawEnergyApparatus, drawTapeStrip, stripGeom,
   drawEnergyGraph, drawEnergyCompare, drawECards, drawEStatus, drawETag,
+  setEnergyTextScale,
 } from './energyRig'
-import { rr, txt, FONT, MONO } from './densityRig'
+import { rr, txt as rawTxt, FONT, MONO } from './densityRig'
+
+/* 宽屏手机横屏（笔记本画布 L.W 远大于 640）时放大画布内 UI 文字；
+   设计坐标仍是 500 高，放大后靠布局重排避免相互挤压，桌面档位 UI=1 不受影响 */
+let UI = 1
+const UI_WIDE = 1.5
+function etxt(ctx, text, x, y, o = {}) {
+  return rawTxt(ctx, text, x, y, { ...o, fs: (o.fs ?? 10) * UI })
+}
 
 const C = {
   blue: '#1565C0', orange: '#E65100', green: '#2E7D32', purple: '#6A1B9A',
@@ -108,7 +117,7 @@ const TOP_TITLE = [
   '③ 逐点算：重力势能减少多少，动能就增加多少？',
   '④ 易错辨析：三个常错说法，你中招了吗？',
 ]
-const RIGHT_TIP = ['高一 · 必修二 · 验证机械能守恒定律', `${TAPE_DOTS} 个点 · T = 0.02 s · 重锤 ${MASS_DEFAULT} g`, '中间时刻法 v = Δs / (2T) · E–h 三线', `误差 ≤ ${TOL_PCT}% · 至少 ${MIN_TRIALS} 组合格`]
+const RIGHT_TIP = ['自由落体法 · 先通电后释放 · 13 个点', `${TAPE_DOTS} 个点 · T = 0.02 s · 重锤 ${MASS_DEFAULT} g`, '中间时刻法 v = Δs / (2T) · E–h 三线', `误差 ≤ ${TOL_PCT}% · 至少 ${MIN_TRIALS} 组合格`]
 const CHIPS = [
   ['50 Hz · T = 0.02 s', `重锤 ${MASS_DEFAULT} g`, '铁架台 + 计时器 + 电源'],
   ['A = 点 2', 'B = 点 10', 'Δh = 18.47 cm'],
@@ -190,43 +199,54 @@ const HANDS_ON = {
 function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v }
 function fillBg(ctx, L) { ctx.fillStyle = '#2B3136'; ctx.fillRect(L.left, L.top, L.W, L.H) }
 
-/** Tab1 右侧面板：比 Tab2 更宽（房间暗场下用亮色卡片浮层） */
+/** Tab1 右侧面板：比 Tab2 更宽（房间暗场下用亮色卡片浮层）；宽屏手机横屏再加宽一档给放大文字留位 */
 function tabPanel(L) {
+  if (L.panelW != null) return { x: L.panelX, w: L.panelW }
   const pw = Math.max(330, Math.min(420, L.W - 300))
   return { x: L.right - pw - 14, w: pw }
 }
 
 function drawTopBar(ctx, L, title, chips, tip) {
+  const big = UI > 1
+  // 标题与胶囊在宽屏下换用略小一档的放大倍率，避免横向伸到右侧器材上
+  const ts = big ? 14.6 * 1.38 : 14.6
+  const cs = big ? 9.4 * 1.38 : 9.4
+  const ph = big ? 24 : 20
+  const titleY = L.top + (big ? 20 : 22)
+  const cy = L.top + (big ? 48 : 44)
   ctx.save()
   ctx.shadowColor = 'rgba(0,0,0,0.55)'
   ctx.shadowBlur = 6
-  txt(ctx, title, L.left + 16, L.top + 22, { color: '#FFFFFF', fs: 14.6, weight: 900 })
+  rawTxt(ctx, title, L.left + 16, titleY, { color: '#FFFFFF', fs: ts, weight: 900 })
   ctx.restore()
   // chips
   let cx = L.left + 16
-  const cy = L.top + 44
   ctx.save()
-  ctx.font = `800 9.4px ${FONT}`
+  ctx.font = `800 ${cs}px ${FONT}`
   chips.forEach((s) => {
-    const tw = ctx.measureText(s).width + 18
-    rr(ctx, cx, cy - 10, tw, 20, 10)
+    const tw = ctx.measureText(s).width + (big ? 22 : 18)
+    rr(ctx, cx, cy - ph / 2, tw, ph, ph / 2)
     ctx.fillStyle = 'rgba(255,255,255,0.14)'; ctx.fill()
     ctx.strokeStyle = 'rgba(255,255,255,0.30)'; ctx.lineWidth = 1; ctx.stroke()
-    txt(ctx, s, cx + tw / 2, cy + 0.5, { color: '#ECEFF1', fs: 9.4, weight: 800, align: 'center' })
+    rawTxt(ctx, s, cx + tw / 2, cy + 0.5, { color: '#ECEFF1', fs: cs, weight: 800, align: 'center' })
     cx += tw + 6
   })
-  // 右上提示：只有放得下才画
-  ctx.font = `700 9.4px ${FONT}`
-  const tw2 = ctx.measureText(tip).width
   ctx.restore()
-  if (cx + 16 + tw2 <= L.right - 14) {
-    txt(ctx, tip, L.right - 14, L.top + 22, { color: '#B0BEC5', fs: 9.4, weight: 700, align: 'right' })
+  // 右上提示：桌面保留；宽屏手机右上已很挤，省略以免再压器材/文字
+  if (!big) {
+    ctx.save()
+    ctx.font = `700 9.4px ${FONT}`
+    const tw2 = ctx.measureText(tip).width
+    ctx.restore()
+    if (cx + 16 + tw2 <= L.right - 14) {
+      rawTxt(ctx, tip, L.right - 14, L.top + 22, { color: '#B0BEC5', fs: 9.4, weight: 700, align: 'right' })
+    }
   }
 }
 
 function wrap(ctx, text, maxW, fs, weight = 700) {
   ctx.save()
-  ctx.font = `${weight} ${fs}px ${FONT}`
+  ctx.font = `${weight} ${fs * UI}px ${FONT}`
   const out = []
   let line = ''
   for (const ch of text) {
@@ -243,7 +263,7 @@ function panelCard(ctx, x, y, w, title, color = C.ink) {
   ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
   ctx.fillStyle = color
   rr(ctx, x + 12, y + 13, 4, 16, 2); ctx.fill()
-  txt(ctx, title, x + 22, y + 21.5, { color, fs: 11.4, weight: 900 })
+  etxt(ctx, title, x + 22, y + 21.5, { color, fs: 11.4, weight: 900 })
   return y + 42
 }
 
@@ -262,6 +282,7 @@ function drawStep0(ctx, L, t, clock) {
   const dots = t >= T_REL ? TAPE.dots.filter((d) => d.s <= disp + 1e-6).map((d) => ({ i: d.i, s: d.s })) : []
   drawEnergyApparatus(ctx, L, { parts: ALL_PARTS, powered, disp, dots, massG: MASS_DEFAULT, clock, hand })
   const P = tabPanel(L)
+  const wide = UI > 1
   let y = L.top + 62
   // 操作顺序清单
   const steps = [
@@ -271,20 +292,23 @@ function drawStep0(ctx, L, t, clock) {
     { at: T_REL, txt: '松开纸带：重锤拖着纸带自由下落，点迹由密变疏' },
     { at: T_REL + T_FALL, txt: '纸带打完：点 0 是释放点，共 13 个点' },
   ]
-  rr(ctx, P.x, y, P.w, 44 + steps.length * 19 + 8, 11)
+  const rowH = wide ? 21.5 : 19
+  const rowOff = wide ? 9 : 8
+  const headH = 44 + steps.length * rowH + 8
+  rr(ctx, P.x, y, P.w, headH, 11)
   ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
   ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
   ctx.fillStyle = C.orange; rr(ctx, P.x + 12, y + 13, 4, 16, 2); ctx.fill()
-  txt(ctx, '🧭 操作顺序：先通电、后释放', P.x + 22, y + 21.5, { color: C.orange, fs: 11.4, weight: 900 })
+  etxt(ctx, '🧭 操作顺序：先通电、后释放', P.x + 22, y + 21.5, { color: C.orange, fs: 11.4, weight: 900 })
   steps.forEach((st, i) => {
     const on = t >= st.at
-    const yy = y + 44 + i * 19 + 8
-    ctx.beginPath(); ctx.arc(P.x + 22, yy, 6.5, 0, Math.PI * 2)
+    const yy = y + 44 + i * rowH + rowOff
+    ctx.beginPath(); ctx.arc(P.x + 22, yy, wide ? 7.6 : 6.5, 0, Math.PI * 2)
     ctx.fillStyle = on ? C.green : 'rgba(176,190,197,0.35)'; ctx.fill()
-    txt(ctx, on ? '✓' : String(i + 1), P.x + 22, yy + 0.5, { color: on ? '#FFFFFF' : '#607D8B', fs: 7.8, weight: 900, align: 'center' })
-    txt(ctx, st.txt, P.x + 34, yy + 0.5, { color: on ? '#263238' : '#90A4AE', fs: 9.4, weight: on ? 800 : 600 })
+    etxt(ctx, on ? '✓' : String(i + 1), P.x + 22, yy + 0.5, { color: on ? '#FFFFFF' : '#607D8B', fs: 7.8, weight: 900, align: 'center' })
+    etxt(ctx, st.txt, P.x + 36, yy + 0.5, { color: on ? '#263238' : '#90A4AE', fs: 9.4, weight: on ? 800 : 600 })
   })
-  y += 44 + steps.length * 19 + 8 + 8
+  y += headH + 8
   // 本台口径
   y = panelCard(ctx, P.x, y, P.w, `🔎 本台口径（重锤 ${MASS_DEFAULT} g）`, C.blue) + 4
   const info = [
@@ -293,19 +317,22 @@ function drawStep0(ctx, L, t, clock) {
     `13 个点覆盖下落 ${(S_MAX * 100).toFixed(2)} cm，点 0 与点 1 间距 ${(TAPE.dots[1].s * 1000).toFixed(1)} mm ≈ 2 mm`,
     `画面为课堂慢放，非真实时间（真实下落 ${T_REAL.toFixed(2)} s）`,
   ]
-  rr(ctx, P.x, y, P.w, info.length * 15 + 14, 11)
+  const infoPitch = wide ? 18 : 15
+  const infoH = wide ? info.length * infoPitch + 16 : info.length * 15 + 14
+  rr(ctx, P.x, y, P.w, infoH, 11)
   ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
   ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
-  info.forEach((ln, i) => txt(ctx, ln, P.x + 12, y + 15 + i * 15, { color: '#37474F', fs: 9.2, weight: 700 }))
-  y += info.length * 15 + 14 + 8
+  info.forEach((ln, i) => etxt(ctx, ln, P.x + 12, y + (wide ? 17 : 15) + i * infoPitch, { color: '#37474F', fs: 9.2, weight: 700 }))
+  y += infoH + 8
   // 选纸带判据
   if (t >= T_REL + T_FALL) {
-    rr(ctx, P.x, y, P.w, 52, 11)
+    const doneH = wide ? 64 : 52
+    rr(ctx, P.x, y, P.w, doneH, 11)
     ctx.fillStyle = 'rgba(232,245,233,0.96)'; ctx.fill()
     ctx.strokeStyle = '#A5D6A7'; ctx.lineWidth = 1.1; ctx.stroke()
-    txt(ctx, '✓ 这条纸带可用', P.x + 12, y + 14, { color: C.green, fs: 9.8, weight: 900 })
-    txt(ctx, '点迹清晰、在同一直线上；点 0 与点 1 间距 1.9 mm ≈ 2 mm', P.x + 12, y + 30, { color: '#2E7D32', fs: 9, weight: 700 })
-    txt(ctx, '→ 说明点 0 就是释放点（v₀ = 0）', P.x + 12, y + 43, { color: '#2E7D32', fs: 9, weight: 800 })
+    etxt(ctx, '✓ 这条纸带可用', P.x + 12, y + (wide ? 15 : 14), { color: C.green, fs: 9.8, weight: 900 })
+    etxt(ctx, '点迹清晰、在同一直线上；点 0 与点 1 间距 1.9 mm ≈ 2 mm', P.x + 12, y + (wide ? 33 : 30), { color: '#2E7D32', fs: 9, weight: 700 })
+    etxt(ctx, '→ 说明点 0 就是释放点（v₀ = 0）', P.x + 12, y + (wide ? 50 : 43), { color: '#2E7D32', fs: 9, weight: 800 })
   }
   // 状态条
   let msg
@@ -327,7 +354,8 @@ function drawStep1(ctx, L, t, clock) {
   drawEnergyApparatus(ctx, L, { parts: ALL_PARTS, powered: false, disp: S_MAX, dots, massG: MASS_DEFAULT, clock, hand: false })
   drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, A == null ? '纸带：从点 0 向下数' : B == null ? '已选 A = 点 2，再选 B' : 'A = 点 2 · B = 点 10', { bg: 'rgba(255,248,231,0.95)', fs: 9 })
   const P = tabPanel(L)
-  const sw = Math.min(P.w, 400)
+  const wide = UI > 1
+  const sw = wide ? P.w - 24 : Math.min(P.w, 400)
   const sx = P.x + (P.w - sw) / 2
   const sy = L.top + 60
   const geom = stripGeom({ x: sx, y: sy, w: sw, tape: TAPE })
@@ -358,16 +386,17 @@ function drawStep1(ctx, L, t, clock) {
   if (t >= T1.vB) lines.push(`v_B = (s₁₁ − s₉)/(2T) = (${TAPE.dots[11].s.toFixed(4)} − ${TAPE.dots[9].s.toFixed(4)}) ÷ ${(2 * T_DOT).toFixed(2)} = ${PAIR.vB.toFixed(3)} m/s`)
   if (t >= T1.cmp) lines.push(`Δh = s_B − s_A = ${PAIR.dh.toFixed(4)} m → ΔEp/m = g·Δh = ${PAIR.dEp.toFixed(3)} J/kg；ΔEk/m = ½(v_B² − v_A²) = ${PAIR.dEk.toFixed(3)} J/kg`)
   if (!lines.length) lines.push('中间时刻的瞬时速度 = 这段时间内的平均速度：v_n = (s_{n+1} − s_{n−1}) / (2T)')
-  const fh = 16 + lines.length * 14
+  const fh = wide ? 18 + lines.length * 19 : 16 + lines.length * 14
   rr(ctx, sx, y, sw, fh, 10)
   ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
   ctx.strokeStyle = t >= T1.cmp ? '#A5D6A7' : '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
   lines.forEach((ln, i) => {
+    const baseFs = 9.4 * UI
     ctx.save()
-    ctx.font = `800 9.4px ${MONO}`
-    const fs = Math.min(9.4, (9.4 * (sw - 24)) / Math.max(1, ctx.measureText(ln).width))
+    ctx.font = `800 ${baseFs}px ${MONO}`
+    const fsFit = Math.min(baseFs, (baseFs * (sw - 24)) / Math.max(1, ctx.measureText(ln).width))
     ctx.restore()
-    txt(ctx, ln, sx + 12, y + 16 + i * 14, { color: i === lines.length - 1 && t >= T1.cmp ? C.green : '#37474F', fs, weight: 800, font: MONO })
+    rawTxt(ctx, ln, sx + 12, y + (wide ? 18 : 16) + i * (wide ? 19 : 14), { color: i === lines.length - 1 && t >= T1.cmp ? C.green : '#37474F', fs: fsFit, weight: 800, font: MONO })
   })
   let msg
   let tone = 'info'
@@ -389,16 +418,18 @@ function drawStep2(ctx, L, t, clock) {
     dots: TAPE.dots.map((d) => ({ i: d.i, s: d.s, big: d.i === 2 || d.i === 10 })),
     massG: MASS_DEFAULT, clock, hand: false,
   })
-  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, '同一条纸带：逐点算 Ek、Ep、E总', { fs: 9 })
+  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, '同一条纸带：Ek、Ep、E总', { fs: 9 })
   const P = tabPanel(L)
+  const wide = UI > 1
   let y = L.top + 60
   const prog = clamp01(t / T2_ROWS)
-  const gh = 186
+  const gh = wide ? 180 : 186
   drawEnergyGraph(ctx, P.x, y, P.w, gh, { series: SERIES, prog, title: 'E–h 图像（每 1 kg；以纸带最低点为零势能面）' })
   y += gh + 6
   // 表格
   const rows = PICK_PTS
-  const rh = 24 + rows.length * 13.5 + 6
+  const rowPitch = wide ? 17 : 13.5
+  const rh = (wide ? 32 : 24) + rows.length * rowPitch + 6
   rr(ctx, P.x, y, P.w, rh, 10)
   ctx.fillStyle = 'rgba(255,255,255,0.97)'; ctx.fill()
   ctx.strokeStyle = '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
@@ -406,29 +437,30 @@ function drawStep2(ctx, L, t, clock) {
   const kx = P.w / 380
   const colW = cols380.map((cx) => P.x + cx * kx)
   const heads = ['点', 'h(cm)', 'v(m/s)', 'Ek(J/kg)', 'Ep(J/kg)', 'E总(J/kg)']
-  heads.forEach((hTxt, i) => txt(ctx, hTxt, colW[i], y + 13, { color: '#607D8B', fs: 8.2, weight: 900, align: i === 0 ? 'left' : 'right' }))
+  heads.forEach((hTxt, i) => etxt(ctx, hTxt, colW[i], y + (wide ? 15 : 13), { color: '#607D8B', fs: 8.2, weight: 900, align: i === 0 ? 'left' : 'right' }))
   ctx.strokeStyle = '#E3EAF2'; ctx.lineWidth = 0.8
-  ctx.beginPath(); ctx.moveTo(P.x + 8, y + 21); ctx.lineTo(P.x + P.w - 8, y + 21); ctx.stroke()
+  ctx.beginPath(); ctx.moveTo(P.x + 8, y + (wide ? 27 : 21)); ctx.lineTo(P.x + P.w - 8, y + (wide ? 27 : 21)); ctx.stroke()
   const shown = Math.min(rows.length, Math.floor(prog * rows.length + 1e-6))
   rows.forEach((r, k) => {
-    const yy = y + 34 + k * 13.5
+    const yy = y + (wide ? 38 : 34) + k * rowPitch
     if (k >= shown) return
     const vals = [String(r.i), r.sCm.toFixed(2), r.v.toFixed(3), r.ek.toFixed(3), r.ep.toFixed(3), r.etot.toFixed(3)]
-    vals.forEach((v, i) => txt(ctx, v, colW[i], yy + 4, { color: i === 5 ? C.green : i === 3 ? C.orange : i === 4 ? C.blue : '#37474F', fs: 8.6, weight: i === 0 ? 900 : 800, align: i === 0 ? 'left' : 'right', font: MONO }))
+    vals.forEach((v, i) => etxt(ctx, v, colW[i], yy + (wide ? 4 : 4), { color: i === 5 ? C.green : i === 3 ? C.orange : i === 4 ? C.blue : '#37474F', fs: 8.6, weight: i === 0 ? 900 : 800, align: i === 0 ? 'left' : 'right', font: MONO }))
   })
   y += rh + 6
   // 总结卡
   const doneP = t >= T2_ROWS
-  rr(ctx, P.x, y, P.w, 74, 10)
+  const sumH = wide ? 70 : 74
+  rr(ctx, P.x, y, P.w, sumH, 10)
   ctx.fillStyle = doneP ? 'rgba(232,245,233,0.97)' : 'rgba(255,255,255,0.96)'; ctx.fill()
   ctx.strokeStyle = doneP ? '#A5D6A7' : '#DDE5ED'; ctx.lineWidth = 1.1; ctx.stroke()
   if (!doneP) {
-    txt(ctx, `逐点计算结果：已录入 ${shown}/${rows.length} 个点（描点中…）`, P.x + 12, y + 18, { color: '#546E7A', fs: 9.4, weight: 800 })
-    txt(ctx, '随 h 增大：Ek 单调增、Ep 单调减；看两者之和 E总 怎么变？', P.x + 12, y + 38, { color: '#78909C', fs: 9, weight: 700 })
+    etxt(ctx, `逐点计算结果：已录入 ${shown}/${rows.length} 个点（描点中…）`, P.x + 12, y + (wide ? 17 : 18), { color: '#546E7A', fs: 9.4, weight: 800 })
+    etxt(ctx, '随 h 增大：Ek 单调增、Ep 单调减；看两者之和 E总 怎么变？', P.x + 12, y + (wide ? 39 : 38), { color: '#78909C', fs: 9, weight: 700 })
   } else {
-    txt(ctx, `✓ ½v²–h 图像斜率 k = ${SLOPE.toFixed(2)} m/s² ≈ g = ${G} m/s²（偏小 ${(((G - SLOPE) / G) * 100).toFixed(1)}%，阻力）`, P.x + 12, y + 17, { color: C.green, fs: 9.4, weight: 900 })
-    txt(ctx, `✓ E总 从 ${SERIES[0].etot.toFixed(3)} 只降到 ${SERIES[SERIES.length - 1].etot.toFixed(3)} J/kg（降 ${E_DROP_PCT.toFixed(1)}%）→ 近似守恒`, P.x + 12, y + 35, { color: C.green, fs: 9.4, weight: 800 })
-    txt(ctx, '✓ 误差允许范围内 mgh = ½mv²，即机械能守恒', P.x + 12, y + 55, { color: '#1B5E20', fs: 10, weight: 900 })
+    etxt(ctx, `✓ ½v²–h 图像斜率 k = ${SLOPE.toFixed(2)} m/s² ≈ g = ${G} m/s²（偏小 ${(((G - SLOPE) / G) * 100).toFixed(1)}%，阻力）`, P.x + 12, y + (wide ? 15 : 17), { color: C.green, fs: 9.4, weight: 900 })
+    etxt(ctx, `✓ E总 从 ${SERIES[0].etot.toFixed(3)} 只降到 ${SERIES[SERIES.length - 1].etot.toFixed(3)} J/kg（降 ${E_DROP_PCT.toFixed(1)}%）→ 近似守恒`, P.x + 12, y + (wide ? 35 : 35), { color: C.green, fs: 9.4, weight: 800 })
+    etxt(ctx, '✓ 误差允许范围内 mgh = ½mv²，即机械能守恒', P.x + 12, y + (wide ? 55 : 55), { color: '#1B5E20', fs: 10, weight: 900 })
   }
   let msg
   let tone = 'info'
@@ -446,8 +478,9 @@ function drawStep3(ctx, L, t, clock) {
     dots: TAPE.dots.map((d) => ({ i: d.i, s: d.s, big: d.i === 2 || d.i === 10 })),
     massG: MASS_DEFAULT, clock, hand: false,
   })
-  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, `对照纸带：${MASS_DEFAULT} g · 点 2–10 · 误差 ${PAIR.errPct.toFixed(2)}%`, { fs: 9 })
+  drawETag(ctx, eGeom(L).xs - 42, E_Y.TAPE_TOP0 + 22, `对照纸带：${MASS_DEFAULT} g · 点 2–10`, { fs: 9 })
   const P = tabPanel(L)
+  const wide = UI > 1
   let y = L.top + 60
   const errs = [
     {
@@ -468,20 +501,24 @@ function drawStep3(ctx, L, t, clock) {
   ]
   errs.forEach((e, i) => {
     const on = t >= T3_ERR[i]
-    const ch = 106
+    const ch = wide ? 112 : 106
+    const gap = wide ? 6 : 8
+    const badY = wide ? 41 : 36
+    const goodY = wide ? 81 : 72
+    const pitch = wide ? 19 : 13.5
     rr(ctx, P.x, y, P.w, ch, 11)
     ctx.fillStyle = on ? 'rgba(255,255,255,0.98)' : 'rgba(255,255,255,0.45)'; ctx.fill()
     ctx.strokeStyle = on ? '#EF9A9A' : '#DDE5ED'; ctx.lineWidth = on ? 1.4 : 1; ctx.stroke()
-    txt(ctx, e.title, P.x + 12, y + 16, { color: on ? C.red : '#B0BEC5', fs: 10.4, weight: 900 })
+    etxt(ctx, e.title, P.x + 12, y + (wide ? 17 : 16), { color: on ? C.red : '#B0BEC5', fs: 10.4, weight: 900 })
     if (on) {
-      txt(ctx, '✗', P.x + 18, y + 36, { color: C.red, fs: 9.6, weight: 900, align: 'center' })
-      wrap(ctx, e.bad, P.w - 48, 9.2).slice(0, 2).forEach((ln, k) => txt(ctx, ln, P.x + 28, y + 36 + k * 13.5, { color: '#B71C1C', fs: 9.2, weight: 700 }))
-      txt(ctx, '✓', P.x + 18, y + 72, { color: C.green, fs: 9.6, weight: 900, align: 'center' })
-      wrap(ctx, e.good, P.w - 48, 9.4).slice(0, 2).forEach((ln, k) => txt(ctx, ln, P.x + 28, y + 72 + k * 13.5, { color: '#1B5E20', fs: 9.4, weight: 900 }))
+      etxt(ctx, '✗', P.x + 18, y + badY, { color: C.red, fs: 9.6, weight: 900, align: 'center' })
+      wrap(ctx, e.bad, P.w - 48, 9.2).slice(0, 2).forEach((ln, k) => etxt(ctx, ln, P.x + 28, y + badY + k * pitch, { color: '#B71C1C', fs: 9.2, weight: 700 }))
+      etxt(ctx, '✓', P.x + 18, y + goodY, { color: C.green, fs: 9.6, weight: 900, align: 'center' })
+      wrap(ctx, e.good, P.w - 48, 9.4).slice(0, 2).forEach((ln, k) => etxt(ctx, ln, P.x + 28, y + goodY + k * pitch, { color: '#1B5E20', fs: 9.4, weight: 900 }))
     } else {
-      txt(ctx, '稍后揭晓…', P.x + 14, y + 44, { color: '#B0BEC5', fs: 9, weight: 700 })
+      etxt(ctx, '稍后揭晓…', P.x + 14, y + (wide ? 49 : 44), { color: '#B0BEC5', fs: 9, weight: 700 })
     }
-    y += ch + 8
+    y += ch + gap
   })
   // 结论条
   const onC = t >= T3_CONC
@@ -489,10 +526,10 @@ function drawStep3(ctx, L, t, clock) {
   ctx.fillStyle = onC ? 'rgba(232,245,233,0.97)' : 'rgba(255,255,255,0.5)'; ctx.fill()
   ctx.strokeStyle = onC ? '#66BB6A' : '#DDE5ED'; ctx.lineWidth = onC ? 1.5 : 1; ctx.stroke()
   if (onC) {
-    txt(ctx, '✓ 结论：误差允许范围内 mgh = ½mv²', P.x + P.w / 2, y + 17, { color: '#1B5E20', fs: 11, weight: 900, align: 'center' })
-    txt(ctx, '阻力使 ΔEk 略小于 ΔEp；只有重力做功时机械能守恒', P.x + P.w / 2, y + 33, { color: '#2E7D32', fs: 9.2, weight: 700, align: 'center' })
+    etxt(ctx, '✓ 结论：误差允许范围内 mgh = ½mv²', P.x + P.w / 2, y + (wide ? 16 : 17), { color: '#1B5E20', fs: 11, weight: 900, align: 'center' })
+    etxt(ctx, '阻力使 ΔEk 略小于 ΔEp；只有重力做功时机械能守恒', P.x + P.w / 2, y + (wide ? 35 : 33), { color: '#2E7D32', fs: 9.2, weight: 700, align: 'center' })
   } else {
-    txt(ctx, `易错辨析 ${T3_ERR.filter((x) => t >= x).length}/3 …`, P.x + P.w / 2, y + 23, { color: '#90A4AE', fs: 9.6, weight: 800, align: 'center' })
+    etxt(ctx, `易错辨析 ${T3_ERR.filter((x) => t >= x).length}/3 …`, P.x + P.w / 2, y + 23, { color: '#90A4AE', fs: 9.6, weight: 800, align: 'center' })
   }
   const nErr = T3_ERR.filter((x) => t >= x).length
   let msg
@@ -507,12 +544,19 @@ function drawStep3(ctx, L, t, clock) {
 
 /* ---------------- 总调度 ---------------- */
 function drawScene(ctx, L, step, t, clock) {
-  fillBg(ctx, L)
-  if (step === 0) drawStep0(ctx, L, t, clock)
-  else if (step === 1) drawStep1(ctx, L, t, clock)
-  else if (step === 2) drawStep2(ctx, L, t, clock)
-  else drawStep3(ctx, L, t, clock)
-  drawTopBar(ctx, L, TOP_TITLE[step], CHIPS[step], RIGHT_TIP[step])
+  UI = L.tab1Wide ? UI_WIDE : 1
+  setEnergyTextScale(UI)
+  try {
+    fillBg(ctx, L)
+    if (step === 0) drawStep0(ctx, L, t, clock)
+    else if (step === 1) drawStep1(ctx, L, t, clock)
+    else if (step === 2) drawStep2(ctx, L, t, clock)
+    else drawStep3(ctx, L, t, clock)
+    drawTopBar(ctx, L, TOP_TITLE[step], CHIPS[step], RIGHT_TIP[step])
+  } finally {
+    UI = 1
+    setEnergyTextScale(1)
+  }
 }
 
 /* ================================================================== */
@@ -556,7 +600,13 @@ export default function EnergyConservationScene() {
         const cw = Math.round(w * dpr)
         const ch = Math.round(h * dpr)
         if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
-        const L = energyLayout(w, h)
+        const L0 = energyLayout(w, h)
+        // 手机横屏画布很宽时启用「宽屏 UI」：器材右移到文字右侧，面板加宽，文字放大
+        let L = L0
+        if (L0.W > 900) {
+          const pw = Math.min(500, L0.W - 420)
+          L = { ...L0, tab1Wide: true, panelX: L0.right - pw - 14, panelW: pw }
+        }
         const sc = L.k * dpr
         ctx.save()
         ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -751,7 +801,6 @@ export default function EnergyConservationScene() {
                 <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5 } : null) }}>{compact ? '验证机械能守恒定律' : '⚙️ 验证机械能守恒定律'}</div>
                 <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '打点计时器 · 纸带 · 中间时刻法' : '铁架台 + 打点计时器 + 重锤 + 纸带 · 中间时刻法 · E–h 三线'}</div>
               </div>
-              <span style={styles.badge}>高一必修二</span>
             </div>
 
             {!compact && (
