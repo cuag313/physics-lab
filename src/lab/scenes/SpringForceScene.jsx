@@ -714,23 +714,23 @@ const CLEAN_S3 = [
     ans: '✗ 必须测竖直悬挂、不挂钩码时的原长',
     body: '水平放置不受自身重力，测得原长偏短；本实验要测竖直悬挂、不挂钩码稳定时的读数 l₀ = 7.00 cm。',
     calc: ['l₀ = 7.00 cm（竖直悬挂）', 'x = l − l₀（不是弹簧长度 l）'],
-    tip: '记住：l₀ 取竖直悬挂、不挂钩码时的读数',
+    tip: '记住：l₀ 取竖直悬挂、不挂钩码',
   },
   {
     tag: '误区 B · 弹性限度', accent: '#E65100',
-    q: '钩码挂得越多越好，超过弹性限度也没关系？',
+    q: '挂得越多越好，超过弹性限度行吗？',
     ans: '✗ 必须在弹性限度内：本台最多 5 只',
     body: '超过弹性限度弹簧发生塑性形变、不能恢复原长，F 与 x 不再成正比，F-x 图线会弯曲。',
     calc: ['x_max = 12.00 cm', '5 只：x = 10.00 cm < 12 cm ✓'],
-    tip: '记住：在弹性限度内挂钩码，最多 5 只',
+    tip: '记：弹性限度内，最多 5 只',
   },
   {
     tag: '误区 C · 单位换算', accent: '#6A1B9A',
-    q: '算出 k = 0.25 N/cm，就说 k = 0.25 N/m？',
-    ans: '✗ cm 要化成 m：0.25 N/cm = 25.0 N/m',
+    q: '算出 k = 0.25 N/cm，说成 0.25 N/m？',
+    ans: '✗ 化成 m：0.25 N/cm = 25.0 N/m',
     body: '1 m = 100 cm，0.25 N/cm × 100 = 25.0 N/m；代入 k = ΔF/Δx 前先统一单位。',
     calc: ['Δx = 4.00 cm = 0.04 m，ΔF = 1.0 N', 'k = 1.0 N ÷ 0.04 m = 25.0 N/m'],
-    tip: '记住：cm 化成 m 要 ÷100',
+    tip: '记：cm 化成 m 要 ÷100',
   },
 ]
 function cFit(ctx, s, x, y, maxW, opts = {}) {
@@ -855,9 +855,9 @@ function cleanFoot(step, t) {
   ][v3.idx]
 }
 
-/* ---------- 暗场器材块 ---------- */
+/* 左右分栏：左侧暗场器材块加宽到 380，右侧白色说明卡收窄到 240（比例约 6:4） */
 function drawCleanApparatusBlock(ctx, o) {
-  const x = -314; const y = -60; const w = 322; const h = 242
+  const x = -314; const y = -60; const w = 380; const h = 242
   ctx.save()
   rr(ctx, x, y, w, h, 10)
   ctx.clip()
@@ -865,11 +865,11 @@ function drawCleanApparatusBlock(ctx, o) {
   g.addColorStop(0, '#3E444B'); g.addColorStop(0.55, '#31373D'); g.addColorStop(1, '#252A2F')
   ctx.fillStyle = g
   ctx.fillRect(x, y, w, h)
-  const rg = ctx.createRadialGradient(-120, -20, 20, -120, -20, 250)
+  const rg = ctx.createRadialGradient(-124, -20, 20, -124, -20, 260)
   rg.addColorStop(0, 'rgba(255,214,150,0.10)'); rg.addColorStop(1, 'rgba(255,214,150,0)')
   ctx.fillStyle = rg
   ctx.fillRect(x, y, w, h)
-  ctx.translate(-173, -40)
+  ctx.translate(-144, -40)
   ctx.scale(0.55, 0.55)
   drawSfApparatus(ctx, { parts: SF_ALL_ON, showGuide: true, guideTag: null, ...o })
   ctx.restore()
@@ -883,10 +883,10 @@ function drawCleanApparatusBlock(ctx, o) {
 function drawCleanStep0(ctx, t) {
   const v = step0View(t)
   drawCleanApparatusBlock(ctx, { n: v.n, pointerCm: v.pointerCm })
-  const x = 16; const y = -60; const w = 298; const h = 242
+  const x = 74; const y = -60; const w = 240; const h = 242
   cPanel(ctx, x, y, w, h)
   txt(ctx, '① 器材与操作', x + 12, y + 16, { color: '#263238', fs: 11.4, weight: 900 })
-  txt(ctx, '先测竖直悬挂的原长 l₀ → 挂钩码看伸长', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
+  txt(ctx, '先测竖直悬挂原长 l₀ → 再挂钩码', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
   const rows = [
     [true, COL.blue, '不挂钩码：指针读数就是原长', 'l₀ = 7.00 cm（不是水平测的原长）'],
     [t >= S0_MARKS[0], COL.orange, '每挂 1 只钩码（0.5 N）→ 伸长 2.00 cm', 'n 只：F = 0.5n N，x = 2.00n cm'],
@@ -895,38 +895,38 @@ function drawCleanStep0(ctx, t) {
   ]
   rows.forEach(([lit, accent, main, sub], i) => {
     const ry = y + 40 + i * 31
-    cPanel(ctx, x + 10, ry, w - 20, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
-    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
-    cFit(ctx, main, x + 18, ry + 10, w - 40, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 10.0 })
-    cFit(ctx, sub, x + 18, ry + 21.5, w - 40, { color: lit ? '#607D8B' : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.8 })
+    cPanel(ctx, x + 8, ry, w - 16, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 8, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, main, x + 16, ry + 10, w - 34, { color: lit ? '#263238' : '#90A4AE', fs: 10.6, weight: 800, minFs: 9.6 })
+    cFit(ctx, sub, x + 16, ry + 21.5, w - 34, { color: lit ? '#607D8B' : '#B0BEC5', fs: 9.9, weight: 700, minFs: 9.4 })
   })
   const top = y + 170
-  cPanel(ctx, x + 10, top, w - 20, 62, { fill: '#FFF8E1', stroke: '#FFD54F', lw: 1.2, r: 8 })
-  cFit(ctx, `当前读数 · n = ${v.n} 只 · F = ${fmtF(forceN(v.n))}`, x + 19, top + 14, w - 38, { color: '#8A5A00', fs: 10.0, weight: 800, minFs: 9.8 })
-  txt(ctx, `l = ${fmtL(v.pointerCm)}`, x + 18, top + 38, { color: COL.orange, fs: 12.4, weight: 900, font: MONO })
-  txt(ctx, `x = ${fmtX(Math.max(0, v.pointerCm - L0_CM))}`, x + w - 18, top + 38, { color: COL.green, fs: 12.4, weight: 900, align: 'right', font: MONO })
-  txt(ctx, 'x = l − l₀（伸长量，不是弹簧长度 l）', x + 18, top + 53, { color: '#8A5A00', fs: 10.0, weight: 700 })
+  cPanel(ctx, x + 8, top, w - 16, 62, { fill: '#FFF8E1', stroke: '#FFD54F', lw: 1.2, r: 8 })
+  cFit(ctx, `当前读数 · n = ${v.n} 只 · F = ${fmtF(forceN(v.n))}`, x + 17, top + 14, w - 34, { color: '#8A5A00', fs: 10.0, weight: 800, minFs: 9.6 })
+  txt(ctx, `l = ${fmtL(v.pointerCm)}`, x + 16, top + 38, { color: COL.orange, fs: 12.4, weight: 900, font: MONO })
+  txt(ctx, `x = ${fmtX(Math.max(0, v.pointerCm - L0_CM))}`, x + w - 16, top + 38, { color: COL.green, fs: 12.4, weight: 900, align: 'right', font: MONO })
+  cFit(ctx, 'x = l − l₀（伸长量，不是弹簧长度 l）', x + 16, top + 53, w - 32, { color: '#8A5A00', fs: 9.9, weight: 700, minFs: 9.2 })
 }
 
 /* ---------- ② 挂钩码、读数 ---------- */
 function drawCleanStep1(ctx, t) {
   const v = step1View(t)
   drawCleanApparatusBlock(ctx, { n: v.n, pointerCm: v.pointerCm })
-  const x = 16; const y = -60; const w = 298; const h = 242
+  const x = 74; const y = -60; const w = 240; const h = 242
   cPanel(ctx, x, y, w, h)
   txt(ctx, '② 挂钩码、读数记录', x + 12, y + 16, { color: '#263238', fs: 11.4, weight: 900 })
-  txt(ctx, 'F = 0.5n N · l = 7.00 + 2.00n cm · x = l − l₀', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
+  txt(ctx, 'F = 0.5n N · l = 7.00 + 2.00n cm', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
   ALL_ROWS.forEach((r, i) => {
     const lit = t >= S1_MARKS[i]
     const accent = S1_ACCENT[i]
     const ry = y + 40 + i * 35
-    cPanel(ctx, x + 10, ry, w - 20, 31, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
-    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 23, 1.7); ctx.fillStyle = accent; ctx.fill() }
-    cFit(ctx, `${r.n} 只 · F=${fmtF(r.F)}`, x + 18, ry + 16, 86, { color: lit ? '#263238' : '#90A4AE', fs: 10.4, weight: 800, font: MONO, minFs: 9.8 })
-    cFit(ctx, `l=${fmtL(r.l)} → x=${fmtX(r.x)}`, x + w - 18, ry + 16, 168, { color: lit ? accent : '#B0BEC5', fs: 10.4, weight: 800, align: 'right', font: MONO, minFs: 9.6 })
+    cPanel(ctx, x + 8, ry, w - 16, 31, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 8, ry + 4, 3.4, 23, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, `${r.n} 只 · F=${fmtF(r.F)}`, x + 14, ry + 16, 72, { color: lit ? '#263238' : '#90A4AE', fs: 10.2, weight: 800, font: MONO, minFs: 9.6 })
+    cFit(ctx, `l=${fmtL(r.l)} → x=${fmtX(r.x)}`, x + w - 12, ry + 16, 136, { color: lit ? accent : '#B0BEC5', fs: 10.2, weight: 800, align: 'right', font: MONO, minFs: 9.4 })
   })
-  cPanel(ctx, x + 10, y + 214, w - 20, 22, { fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.0, r: 7 })
-  cFit(ctx, '规律：每多挂 1 只（+0.5 N），伸长 +2.00 cm', x + w / 2, y + 225, w - 36, { color: '#1B5E20', fs: 10.2, weight: 900, align: 'center', minFs: 10.0 })
+  cPanel(ctx, x + 8, y + 214, w - 16, 22, { fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.0, r: 7 })
+  cFit(ctx, '每多挂 1 只（+0.5 N）→ 伸长 +2.00 cm', x + w / 2, y + 225, w - 24, { color: '#1B5E20', fs: 10.0, weight: 900, align: 'center', minFs: 9.4 })
 }
 
 /* ---------- ③ F-x 图像（clean 自绘，坐标放大、字清晰） ---------- */
@@ -1068,40 +1068,41 @@ function drawCleanStep2(ctx, t) {
 
 /* ---------- ④ 易错辨析 ---------- */
 function drawCleanInfoCard(ctx, s3, idx, reveal) {
-  const x = 16; const y = -60; const w = 298; const h = 242
+  const x = 74; const y = -60; const w = 240; const h = 242
   cPanel(ctx, x, y, w, h)
   ctx.save()
   ctx.font = `900 10.2px ${FONT}`
-  const tw = Math.min(180, ctx.measureText(s3.tag).width + 20)
+  const tw = Math.min(152, ctx.measureText(s3.tag).width + 20)
   ctx.restore()
-  cPanel(ctx, x + 12, y + 10, tw, 20, { fill: s3.accent, stroke: '', r: 10 })
-  txt(ctx, s3.tag, x + 12 + tw / 2, y + 20.5, { color: '#FFFFFF', fs: 10.2, weight: 900, align: 'center' })
-  txt(ctx, `${idx + 1}/3`, x + w - 12, y + 20, { color: '#90A4AE', fs: 10.4, weight: 800, align: 'right', font: MONO })
-  const qLines = wrapLines(ctx, s3.q, w - 24, 11.2, 800)
-  qLines.slice(0, 2).forEach((ln, i) => txt(ctx, ln, x + 12, y + 44 + i * 15, { color: '#263238', fs: 11.2, weight: 900 }))
-  const by = y + 66; const bh = 128
-  cPanel(ctx, x + 12, by, w - 24, bh, { fill: reveal ? '#FAFDFB' : '#F8FAFC', stroke: reveal ? '#A5D6A7' : '#E3EAF2', lw: 1.2, r: 8 })
+  cPanel(ctx, x + 10, y + 10, tw, 20, { fill: s3.accent, stroke: '', r: 10 })
+  txt(ctx, s3.tag, x + 10 + tw / 2, y + 20.5, { color: '#FFFFFF', fs: 10.2, weight: 900, align: 'center' })
+  txt(ctx, `${idx + 1}/3`, x + w - 10, y + 20, { color: '#90A4AE', fs: 10.4, weight: 800, align: 'right', font: MONO })
+  const qLines = wrapLines(ctx, s3.q, w - 22, 11.0, 800)
+  qLines.slice(0, 2).forEach((ln, i) => txt(ctx, ln, x + 11, y + 44 + i * 14.5, { color: '#263238', fs: 11.0, weight: 900 }))
+  const by = y + 64; const bh = 132
+  cPanel(ctx, x + 10, by, w - 20, bh, { fill: reveal ? '#FAFDFB' : '#F8FAFC', stroke: reveal ? '#A5D6A7' : '#E3EAF2', lw: 1.2, r: 8 })
   if (!reveal) {
-    txt(ctx, '🤔 想一想：这个说法对吗？', x + w / 2, by + 50, { color: '#90A4AE', fs: 11.2, weight: 800, align: 'center' })
-    txt(ctx, '结合左侧演示的读数判断，稍后揭晓', x + w / 2, by + 74, { color: '#B0BEC5', fs: 10.2, weight: 700, align: 'center' })
+    txt(ctx, '🤔 想一想：这个说法对吗？', x + w / 2, by + 54, { color: '#90A4AE', fs: 10.8, weight: 800, align: 'center' })
+    txt(ctx, '结合左侧演示的读数判断，稍后揭晓', x + w / 2, by + 78, { color: '#B0BEC5', fs: 10.0, weight: 700, align: 'center' })
   } else {
-    const bw = w - 44
-    let yy = by + 20
-    const aLines = wrapLines(ctx, s3.ans, bw, 11.0, 900).slice(0, 2)
-    aLines.forEach((ln, i) => txt(ctx, ln, x + 22, yy + i * 15, { color: '#C62828', fs: 11.0, weight: 900 }))
-    yy += aLines.length * 15 + 7
-    const bLines = wrapLines(ctx, s3.body, bw, 10.4, 700).slice(0, 3)
-    bLines.forEach((ln, i) => txt(ctx, ln, x + 22, yy + i * 14.8, { color: '#455A64', fs: 10.4, weight: 700 }))
-    yy += bLines.length * 14.8 + 8
+    const bw = w - 36
+    const lx = x + 18
+    let yy = by + 17
+    const aLines = wrapLines(ctx, s3.ans, bw, 10.6, 900).slice(0, 3)
+    aLines.forEach((ln, i) => txt(ctx, ln, lx, yy + i * 14.0, { color: '#C62828', fs: 10.6, weight: 900 }))
+    yy += aLines.length * 14.0 + 5
+    const bLines = wrapLines(ctx, s3.body, bw, 10.2, 700).slice(0, 4)
+    bLines.forEach((ln, i) => txt(ctx, ln, lx, yy + i * 13.4, { color: '#455A64', fs: 10.2, weight: 700 }))
+    yy += bLines.length * 13.4 + 4
     s3.calc.slice(0, 2).forEach((ln, i) => {
-      if (yy + i * 14.2 <= by + bh - 9) {
-        cFit(ctx, ln, x + 22, yy + i * 14.2, bw, { color: '#37474F', fs: 10.0, weight: 800, font: MONO, minFs: 9.2 })
+      if (yy + i * 12.8 <= by + bh - 8) {
+        cFit(ctx, ln, lx, yy + i * 12.8, bw, { color: '#37474F', fs: 9.8, weight: 800, font: MONO, minFs: 8.6 })
       }
     })
   }
-  cPanel(ctx, x + 12, y + 200, w - 24, 30, { fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.1, r: 7 })
-  cFit(ctx, reveal ? s3.tip : '提示：原长怎么测 / 钩码挂多少 / 单位换算', x + w / 2, y + 215.5, w - 40, {
-    color: reveal ? '#1B5E20' : '#90A4AE', fs: 10.6, weight: 900, align: 'center', minFs: 10.0,
+  cPanel(ctx, x + 10, y + 202, w - 20, 28, { fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.1, r: 7 })
+  cFit(ctx, reveal ? s3.tip : '提示：原长 / 弹性限度 / 单位换算', x + w / 2, y + 216.5, w - 32, {
+    color: reveal ? '#1B5E20' : '#90A4AE', fs: 10.4, weight: 900, align: 'center', minFs: 9.6,
   })
 }
 function drawCleanStep3(ctx, t) {
@@ -1112,7 +1113,7 @@ function drawCleanStep3(ctx, t) {
   } else if (v.idx === 1) {
     drawCleanApparatusBlock(ctx, { n: MAX_HOOKS, pointerCm: readingCm(MAX_HOOKS) })
   } else {
-    drawCleanGraph(ctx, { x: -314, y: -60, w: 322, h: 242 }, 1, { active: true, panelW: 0, tag: 'k = 25.0 N/m' })
+    drawCleanGraph(ctx, { x: -314, y: -60, w: 380, h: 242 }, 1, { active: true, panelW: 0, tag: 'k = 25.0 N/m' })
   }
   drawCleanInfoCard(ctx, s3, v.idx, v.reveal)
 }

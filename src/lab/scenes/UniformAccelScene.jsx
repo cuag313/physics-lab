@@ -845,8 +845,8 @@ const CLEAN_S3 = [
     q: '相邻计数点时间间隔 T = 0.02 s？逐差法分母是 T²？',
     ans: '✗ T = 0.1 s，分母 (3T)²；cm 要先化成 m',
     body: '0.02 s 是相邻“点”的间隔；每 5 点取 1 计数点后 T=0.1 s；6 段分两组逐差，分母 (3T)²=0.09 s²。',
-    calc: ['a = [(s₄+s₅+s₆)−(s₁+s₂+s₃)]/(3T)² = 9.00 cm ÷ 0.09 s² = 1.00 m/s²'],
-    tip: '记住：T = 0.1 s；分母 (3T)²；cm 化成 m',
+    calc: ['[(s₄+s₅+s₆)−(s₁+s₂+s₃)]/(3T)²', '= 9.00 cm ÷ 0.09 s² = 1.00 m/s²'],
+    tip: 'T=0.1 s；分母 (3T)²；cm 化 m',
   },
 ]
 
@@ -982,8 +982,9 @@ function cleanFoot(step, t) {
 }
 
 /* ---------- 暗场器材块 / 纸带块 ---------- */
+/* 左右分栏：左侧暗场器材块加宽到 380，右侧白色说明卡收窄到 240（比例约 6:4） */
 function drawCleanApparatusBlock(ctx, o) {
-  const x = -314; const y = -60; const w = 322; const h = 242
+  const x = -314; const y = -60; const w = 380; const h = 242
   ctx.save()
   rr(ctx, x, y, w, h, 10)
   ctx.clip()
@@ -991,11 +992,11 @@ function drawCleanApparatusBlock(ctx, o) {
   g.addColorStop(0, '#3E444B'); g.addColorStop(0.55, '#31373D'); g.addColorStop(1, '#252A2F')
   ctx.fillStyle = g
   ctx.fillRect(x, y, w, h)
-  const rg = ctx.createRadialGradient(-150, -20, 20, -150, -20, 260)
+  const rg = ctx.createRadialGradient(-124, -20, 20, -124, -20, 260)
   rg.addColorStop(0, 'rgba(255,214,150,0.10)'); rg.addColorStop(1, 'rgba(255,214,150,0)')
   ctx.fillStyle = rg
   ctx.fillRect(x, y, w, h)
-  ctx.translate(-111, 39)
+  ctx.translate(-86, 39)
   ctx.scale(0.60, 0.60)
   drawUaApparatus(ctx, o)
   ctx.restore()
@@ -1024,10 +1025,10 @@ function drawCleanStep0(ctx, t, clock) {
   const v = step0View(t)
   drawCleanApparatusBlock(ctx, { hooks: HOOKS_T1, x: v.x, tSim: v.tau, powered: v.powered, moving: v.moving, clock, letters: false })
 
-  const x = 16; const y = -60; const w = 298; const h = 242
+  const x = 74; const y = -60; const w = 240; const h = 242
   cPanel(ctx, x, y, w, h)
   txt(ctx, '① 器材与操作', x + 12, y + 16, { color: '#263238', fs: 11.4, weight: 900 })
-  txt(ctx, '打点计时器 50 Hz · 每 5 点取 1 计数点', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
+  txt(ctx, '50 Hz 打点 · 每 5 点取 1 计数点', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
   const rows = [
     [t >= S0_ON, COL.blue, '接 50 Hz 交流电', 'f = 50 Hz → T₀ = 0.02 s'],
     [t >= S0_GO, COL.teal, '先接通电源，后释放纸带', '顺序反了：开头缺一段点'],
@@ -1037,13 +1038,13 @@ function drawCleanStep0(ctx, t, clock) {
   const ry0 = y + 40
   rows.forEach(([lit, accent, main, sub], i) => {
     const ry = ry0 + i * 32
-    cPanel(ctx, x + 10, ry, w - 20, 28, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
-    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 20, 1.7); ctx.fillStyle = accent; ctx.fill() }
-    cFit(ctx, main, x + 18, ry + 10, w - 40, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 10.0 })
-    cFit(ctx, sub, x + 18, ry + 21.5, w - 40, { color: lit ? '#607D8B' : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.8 })
+    cPanel(ctx, x + 8, ry, w - 16, 28, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 8, ry + 4, 3.4, 20, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, main, x + 16, ry + 10, w - 34, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 9.8 })
+    cFit(ctx, sub, x + 16, ry + 21.5, w - 34, { color: lit ? '#607D8B' : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.6 })
   })
   // 迷你纸带
-  const tx = x + 12; const tw = w - 24; const ty = 150
+  const tx = x + 10; const tw = w - 20; const ty = 150
   const sc = tw / 0.30
   ctx.fillStyle = '#FBF8F0'
   rr(ctx, tx, ty - 8, tw, 16, 3); ctx.fill()
@@ -1063,7 +1064,7 @@ function drawCleanStep0(ctx, t, clock) {
       txt(ctx, pointName(k), tx + ST2.d[k] * sc, ty - 16, { color: '#1565C0', fs: 10.4, weight: 900, align: 'center' })
     }
   }
-  const cap = v.ended ? '每 5 点取 1 计数点：O..F · T = 0.1 s' : (v.tau > 0 ? '50 Hz：每 0.02 s 打一点' : '白色纸带（等待打点）')
+  const cap = v.ended ? '计数点 O..F · T = 0.1 s' : (v.tau > 0 ? '50 Hz：每 0.02 s 打一点' : '白色纸带（等待打点）')
   cFit(ctx, cap, x + w / 2, y + h - 12, w - 20, { color: '#607D8B', fs: 10.0, weight: 800, align: 'center', minFs: 9.8 })
 }
 
@@ -1197,40 +1198,41 @@ function drawCleanStep2(ctx, t) {
 
 /* ---------- ④ 易错辨析 ---------- */
 function drawCleanInfoCard(ctx, s3, idx, reveal) {
-  const x = 16; const y = -60; const w = 298; const h = 242
+  const x = 74; const y = -60; const w = 240; const h = 242
   cPanel(ctx, x, y, w, h)
   ctx.save()
   ctx.font = `900 10.2px ${FONT}`
-  const tw = Math.min(178, ctx.measureText(s3.tag).width + 20)
+  const tw = Math.min(152, ctx.measureText(s3.tag).width + 20)
   ctx.restore()
-  cPanel(ctx, x + 12, y + 10, tw, 20, { fill: s3.accent, stroke: '', r: 10 })
-  txt(ctx, s3.tag, x + 12 + tw / 2, y + 20.5, { color: '#FFFFFF', fs: 10.2, weight: 900, align: 'center' })
-  txt(ctx, `${idx + 1}/3`, x + w - 12, y + 20, { color: '#90A4AE', fs: 10.4, weight: 800, align: 'right', font: MONO })
-  const qLines = wrapLines(ctx, s3.q, w - 24, 11.2, 800)
-  qLines.slice(0, 2).forEach((ln, i) => txt(ctx, ln, x + 12, y + 44 + i * 15, { color: '#263238', fs: 11.2, weight: 900 }))
-  const by = y + 66; const bh = 128
-  cPanel(ctx, x + 12, by, w - 24, bh, { fill: reveal ? '#FAFDFB' : '#F8FAFC', stroke: reveal ? '#A5D6A7' : '#E3EAF2', lw: 1.2, r: 8 })
+  cPanel(ctx, x + 10, y + 10, tw, 20, { fill: s3.accent, stroke: '', r: 10 })
+  txt(ctx, s3.tag, x + 10 + tw / 2, y + 20.5, { color: '#FFFFFF', fs: 10.2, weight: 900, align: 'center' })
+  txt(ctx, `${idx + 1}/3`, x + w - 10, y + 20, { color: '#90A4AE', fs: 10.4, weight: 800, align: 'right', font: MONO })
+  const qLines = wrapLines(ctx, s3.q, w - 22, 11.0, 800)
+  qLines.slice(0, 2).forEach((ln, i) => txt(ctx, ln, x + 11, y + 44 + i * 14.5, { color: '#263238', fs: 11.0, weight: 900 }))
+  const by = y + 64; const bh = 132
+  cPanel(ctx, x + 10, by, w - 20, bh, { fill: reveal ? '#FAFDFB' : '#F8FAFC', stroke: reveal ? '#A5D6A7' : '#E3EAF2', lw: 1.2, r: 8 })
   if (!reveal) {
-    txt(ctx, '🤔 想一想：这个说法对吗？', x + w / 2, by + 50, { color: '#90A4AE', fs: 11.2, weight: 800, align: 'center' })
-    txt(ctx, '结合左侧演示的读数判断，稍后揭晓', x + w / 2, by + 74, { color: '#B0BEC5', fs: 10.2, weight: 700, align: 'center' })
+    txt(ctx, '🤔 想一想：这个说法对吗？', x + w / 2, by + 54, { color: '#90A4AE', fs: 10.8, weight: 800, align: 'center' })
+    txt(ctx, '结合左侧读数判断，稍后揭晓', x + w / 2, by + 78, { color: '#B0BEC5', fs: 10.0, weight: 700, align: 'center' })
   } else {
-    const bw = w - 44
-    let yy = by + 20
-    const aLines = wrapLines(ctx, s3.ans, bw, 11.0, 900).slice(0, 2)
-    aLines.forEach((ln, i) => txt(ctx, ln, x + 22, yy + i * 15, { color: '#C62828', fs: 11.0, weight: 900 }))
-    yy += aLines.length * 15 + 7
-    const bLines = wrapLines(ctx, s3.body, bw, 10.4, 700).slice(0, 3)
-    bLines.forEach((ln, i) => txt(ctx, ln, x + 22, yy + i * 14.8, { color: '#455A64', fs: 10.4, weight: 700 }))
-    yy += bLines.length * 14.8 + 8
+    const bw = w - 36
+    const lx = x + 18
+    let yy = by + 17
+    const aLines = wrapLines(ctx, s3.ans, bw, 10.6, 900).slice(0, 3)
+    aLines.forEach((ln, i) => txt(ctx, ln, lx, yy + i * 14.0, { color: '#C62828', fs: 10.6, weight: 900 }))
+    yy += aLines.length * 14.0 + 5
+    const bLines = wrapLines(ctx, s3.body, bw, 10.2, 700).slice(0, 4)
+    bLines.forEach((ln, i) => txt(ctx, ln, lx, yy + i * 13.4, { color: '#455A64', fs: 10.2, weight: 700 }))
+    yy += bLines.length * 13.4 + 4
     s3.calc.slice(0, 2).forEach((ln, i) => {
-      if (yy + i * 14.2 <= by + bh - 9) {
-        cFit(ctx, ln, x + 22, yy + i * 14.2, bw, { color: '#37474F', fs: 10.0, weight: 800, font: MONO, minFs: 8.9 })
+      if (yy + i * 12.8 <= by + bh - 8) {
+        cFit(ctx, ln, lx, yy + i * 12.8, bw, { color: '#37474F', fs: 9.8, weight: 800, font: MONO, minFs: 8.6 })
       }
     })
   }
-  cPanel(ctx, x + 12, y + 200, w - 24, 30, { fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.1, r: 7 })
-  cFit(ctx, reveal ? s3.tip : '提示：电源类型 / 放带顺序 / 周期与分母', x + w / 2, y + 215.5, w - 40, {
-    color: reveal ? '#1B5E20' : '#90A4AE', fs: 10.6, weight: 900, align: 'center', minFs: 10.0,
+  cPanel(ctx, x + 10, y + 202, w - 20, 28, { fill: '#E8F5E9', stroke: '#A5D6A7', lw: 1.1, r: 7 })
+  cFit(ctx, reveal ? s3.tip : '提示：电源 / 放带 / 周期与分母', x + w / 2, y + 216.5, w - 32, {
+    color: reveal ? '#1B5E20' : '#90A4AE', fs: 10.4, weight: 900, align: 'center', minFs: 9.6,
   })
 }
 function drawCleanStep3(ctx, t, clock) {

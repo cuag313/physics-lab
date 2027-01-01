@@ -645,9 +645,9 @@ const CLEAN_CONDS = [
   '一只测力计沿 AO 延长线拉回同一位置 O · 读数 F′',
   '同一标度 1 N = 32 px · 比较 F（作图）与 F′（实测）',
 ]
-const CLEAN_P01 = { k: 0.58, tx: -78.47, ty: 61 }
-const CLEAN_P2 = { k: 0.58, tx: -93.84, ty: 48.82 }
-const CLEAN_P3 = { k: 0.74, tx: -77.5, ty: 72.8 }
+const CLEAN_P01 = { k: 0.58, tx: -64.84, ty: 61 }
+const CLEAN_P2 = { k: 0.58, tx: -64.84, ty: 48.82 }
+const CLEAN_P3 = { k: 0.74, tx: -48.5, ty: 72.8 }
 function mapRig(T, x, y) { return { x: T.tx + T.k * x, y: T.ty + T.k * y } }
 
 function cFit(ctx, s, x, y, maxW, opts = {}) {
@@ -710,9 +710,9 @@ function drawCleanFoot(ctx, text) {
   cFit(ctx, text, 0, 209.8, maxW - 24, { fs, weight: 800, color: '#FFFFFF', align: 'center', minFs: 10.0 })
 }
 
-/* 暗场器材块（322×242，坐标 x −314..8，y −60..182） */
+/* 暗场器材块（宽 380：x −314..66，y −60..182；右侧白卡收窄为 240） */
 function drawCleanPane(ctx, fn) {
-  const x = -314; const y = -60; const w = 322; const h = 242
+  const x = -314; const y = -60; const w = 380; const h = 242
   ctx.save()
   rr(ctx, x, y, w, h, 10)
   ctx.clip()
@@ -720,7 +720,7 @@ function drawCleanPane(ctx, fn) {
   g.addColorStop(0, '#3E444B'); g.addColorStop(0.55, '#31373D'); g.addColorStop(1, '#252A2F')
   ctx.fillStyle = g
   ctx.fillRect(x, y, w, h)
-  const rg = ctx.createRadialGradient(-120, -20, 20, -120, -20, 250)
+  const rg = ctx.createRadialGradient(-124, -20, 20, -124, -20, 260)
   rg.addColorStop(0, 'rgba(255,214,150,0.10)'); rg.addColorStop(1, 'rgba(255,214,150,0)')
   ctx.fillStyle = rg
   ctx.fillRect(x, y, w, h)
@@ -791,19 +791,19 @@ function drawCleanStep0(ctx, t) {
     if (inst >= 2) {
       const a = mapRig(T, PR_A.x, PR_A.y)
       const o0 = mapRig(T, PR_O0.x, PR_O0.y)
-      pillTag(ctx, 'A（固定端）', -146, a.y + 1, { color: '#BF360C', fs: 10.0, align: 'right', stroke: '#FFCC80', padX: 6 })
-      pillTag(ctx, 'O₀（自然位置）', -146, o0.y + 8, { color: '#37474F', fs: 10.0, align: 'right', stroke: '#B0BEC5', padX: 6 })
+      pillTag(ctx, 'A（固定端）', -132, a.y + 1, { color: '#BF360C', fs: 10.0, align: 'right', stroke: '#FFCC80', padX: 6 })
+      pillTag(ctx, 'O₀（自然位置）', -132, o0.y + 8, { color: '#37474F', fs: 10.0, align: 'right', stroke: '#B0BEC5', padX: 6 })
     }
     if (inst >= 4) {
       const tg = mapRig(T, PR_O.x, PR_O.y)
-      pillTag(ctx, '目标 O', -146, tg.y + 1, { color: '#E65100', fs: 10.0, align: 'right', stroke: '#FFB300', bg: 'rgba(255,246,225,0.96)', padX: 6 })
+      pillTag(ctx, '目标 O', -132, tg.y + 1, { color: '#E65100', fs: 10.0, align: 'right', stroke: '#FFB300', bg: 'rgba(255,246,225,0.96)', padX: 6 })
     }
   })
 
-  const x = 16; const y = -60; const w = 298; const h = 242
+  const x = 74; const y = -60; const w = 240; const h = 242
   cPanel(ctx, x, y, w, h)
   txt(ctx, '① 器材与固定', x + 12, y + 16, { color: '#263238', fs: 11.4, weight: 900 })
-  txt(ctx, '认识器材 · 两次都把结点拉到同一位置 O', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
+  txt(ctx, '认识器材 · 两次都拉到同一位置 O', x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
   const rows = [
     [inst >= 1, COL.blue, '方木板 + 白纸：四角图钉钉牢', 'O 点、两绳方向和力的图示都画在纸上'],
     [inst >= 2, COL.orange, '橡皮条 A 端固定，结点在 O₀', '另一端小圆环（结点）+ 两个细绳套'],
@@ -812,17 +812,17 @@ function drawCleanStep0(ctx, t) {
   ]
   rows.forEach(([lit, accent, main, sub], i) => {
     const ry = y + 40 + i * 31
-    cPanel(ctx, x + 10, ry, w - 20, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
-    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
-    cFit(ctx, main, x + 18, ry + 10, w - 40, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 10.0 })
-    cFit(ctx, sub, x + 18, ry + 21.5, w - 40, { color: lit ? '#607D8B' : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.8 })
+    cPanel(ctx, x + 8, ry, w - 16, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 8, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, main, x + 16, ry + 10, w - 34, { color: lit ? '#263238' : '#90A4AE', fs: 10.6, weight: 800, minFs: 9.4 })
+    cFit(ctx, sub, x + 16, ry + 21.5, w - 34, { color: lit ? '#607D8B' : '#B0BEC5', fs: 9.9, weight: 700, minFs: 9.2 })
   })
   const top = y + 170
-  cPanel(ctx, x + 10, top, w - 20, 62, { fill: '#FFF8E1', stroke: '#FFD54F', lw: 1.2, r: 8 })
-  cFit(ctx, inst < 4 ? `装配进度：${inst}/4` : '关键：两次都把结点拉到同一位置 O', x + 19, top + 14, w - 38, { color: '#8A5A00', fs: 10.0, weight: 800, minFs: 9.8 })
-  txt(ctx, 'O₀ → O', x + 18, top + 38, { color: inst >= 4 ? COL.orange : '#90A4AE', fs: 12.8, weight: 900, font: MONO })
-  txt(ctx, inst >= 4 ? '✓ 器材就位' : '装配中…', x + w - 18, top + 38, { color: inst >= 4 ? COL.green : '#90A4AE', fs: 10.6, weight: 900, align: 'right' })
-  cFit(ctx, inst >= 4 ? '等效替代：两次都把结点拉到同一位置 O' : '按顺序：白纸 → 橡皮条 → 绳套 → 测力计', x + 18, top + 53, w - 36, { color: '#8A5A00', fs: 10.0, weight: 700, minFs: 9.6 })
+  cPanel(ctx, x + 8, top, w - 16, 62, { fill: '#FFF8E1', stroke: '#FFD54F', lw: 1.2, r: 8 })
+  cFit(ctx, inst < 4 ? `装配进度：${inst}/4` : '关键：两次都把结点拉到同一位置 O', x + 17, top + 14, w - 34, { color: '#8A5A00', fs: 10.0, weight: 800, minFs: 9.4 })
+  txt(ctx, 'O₀ → O', x + 16, top + 38, { color: inst >= 4 ? COL.orange : '#90A4AE', fs: 12.8, weight: 900, font: MONO })
+  txt(ctx, inst >= 4 ? '✓ 器材就位' : '装配中…', x + w - 16, top + 38, { color: inst >= 4 ? COL.green : '#90A4AE', fs: 10.6, weight: 900, align: 'right' })
+  cFit(ctx, inst >= 4 ? '等效替代：两次都把结点拉到同一位置 O' : '按顺序：白纸 → 橡皮条 → 绳套 → 测力计', x + 16, top + 53, w - 32, { color: '#8A5A00', fs: 9.9, weight: 700, minFs: 9.0 })
 }
 
 /* ---------- ② 两力拉 O ---------- */
@@ -853,7 +853,7 @@ function drawCleanStep1(ctx, t) {
     ctx.restore()
     // 顶部左右大字号读数（不压器材）+ 夹角药丸 + O 标签
     pillTag(ctx, `F₁ = ${(SA.F1 * p).toFixed(1)} N`, -310, -47, { color: '#BF360C', fs: 10.2, align: 'left', stroke: '#FFCC80', padX: 7 })
-    pillTag(ctx, `F₂ = ${(SA.F2 * p).toFixed(1)} N`, 4, -47, { color: '#00695C', fs: 10.2, align: 'right', stroke: '#80CBC4', padX: 7 })
+    pillTag(ctx, `F₂ = ${(SA.F2 * p).toFixed(1)} N`, 60, -47, { color: '#00695C', fs: 10.2, align: 'right', stroke: '#80CBC4', padX: 7 })
     if (tDone) {
       const o = mapRig(T, PR_O.x, PR_O.y)
       haloText(ctx, 'O', o.x - 7, o.y - 10, { color: '#263238', fs: 11.2, align: 'right', weight: 900 })
@@ -902,8 +902,8 @@ function drawCleanStep2(ctx, t) {
     ctx.restore()
     const o = mapRig(T, PR_O.x, PR_O.y)
     haloText(ctx, 'O', o.x - 8, o.y - 9, { color: '#263238', fs: 11.2, align: 'right', weight: 900 })
-    pillTag(ctx, `F′ = ${(SA.Fp * p).toFixed(1)} N`, 4, -40, { color: '#B71C1C', fs: 10.2, align: 'right', stroke: '#EF9A9A', padX: 6 })
-    if (tDone) pillTag(ctx, '结点回到 O', 4, 92, { color: '#1B5E20', fs: 10.0, align: 'right', stroke: '#81C784', bg: 'rgba(232,245,233,0.96)', padX: 6 })
+    pillTag(ctx, `F′ = ${(SA.Fp * p).toFixed(1)} N`, 60, -40, { color: '#B71C1C', fs: 10.2, align: 'right', stroke: '#EF9A9A', padX: 6 })
+    if (tDone) pillTag(ctx, '结点回到 O', 60, 92, { color: '#1B5E20', fs: 10.0, align: 'right', stroke: '#81C784', bg: 'rgba(232,245,233,0.96)', padX: 6 })
   })
   drawCleanReadCard(ctx, '③ 一力拉回 O', '等效替代：效果与两个力相同', [
     [t >= S2_P0, COL.red, `F′ = ${(SA.Fp * p).toFixed(1)} N · 一只测力计`, '沿 AO 延长线竖直向下'],
@@ -919,25 +919,25 @@ function drawCleanStep2(ctx, t) {
   })
 }
 
-/* ---------- 通用右侧信息卡（298×242） ---------- */
+/* ---------- 通用右侧信息卡（窄卡 240×242） ---------- */
 function drawCleanReadCard(ctx, title, sub, rows, bottom) {
-  const x = 16; const y = -60; const w = 298; const h = 242
+  const x = 74; const y = -60; const w = 240; const h = 242
   cPanel(ctx, x, y, w, h)
-  txt(ctx, title, x + 12, y + 16, { color: '#263238', fs: 11.4, weight: 900 })
-  txt(ctx, sub, x + 12, y + 31, { color: '#78909C', fs: 10.0, weight: 700 })
+  cFit(ctx, title, x + 12, y + 16, w - 24, { color: '#263238', fs: 11.2, weight: 900, minFs: 9.6 })
+  cFit(ctx, sub, x + 12, y + 31, w - 24, { color: '#78909C', fs: 9.8, weight: 700, minFs: 9.0 })
   rows.forEach(([lit, accent, main, subline], i) => {
     const ry = y + 40 + i * 31
-    cPanel(ctx, x + 10, ry, w - 20, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
-    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
-    cFit(ctx, main, x + 18, ry + 10, w - 40, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 10.0 })
-    cFit(ctx, subline, x + 18, ry + 21.5, w - 40, { color: lit ? '#607D8B' : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.8 })
+    cPanel(ctx, x + 8, ry, w - 16, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 8, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, main, x + 16, ry + 10, w - 34, { color: lit ? '#263238' : '#90A4AE', fs: 10.6, weight: 800, minFs: 9.4 })
+    cFit(ctx, subline, x + 16, ry + 21.5, w - 34, { color: lit ? '#607D8B' : '#B0BEC5', fs: 9.9, weight: 700, minFs: 9.2 })
   })
   const top = y + 170
-  cPanel(ctx, x + 10, top, w - 20, 62, { fill: bottom.fill, stroke: bottom.stroke, lw: 1.2, r: 8 })
-  cFit(ctx, bottom.title, x + 19, top + 14, w - 38, { color: '#8A5A00', fs: 10.0, weight: 800, minFs: 9.8 })
-  txt(ctx, bottom.left, x + 18, top + 38, { color: bottom.leftColor, fs: 12.4, weight: 900, font: MONO })
-  txt(ctx, bottom.right, x + w - 18, top + 38, { color: bottom.rightColor, fs: 10.8, weight: 900, align: 'right' })
-  cFit(ctx, bottom.note, x + 18, top + 53, w - 36, { color: bottom.noteColor, fs: 10.0, weight: 800, minFs: 9.6 })
+  cPanel(ctx, x + 8, top, w - 16, 62, { fill: bottom.fill, stroke: bottom.stroke, lw: 1.2, r: 8 })
+  cFit(ctx, bottom.title, x + 17, top + 14, w - 34, { color: '#8A5A00', fs: 10.0, weight: 800, minFs: 9.2 })
+  txt(ctx, bottom.left, x + 16, top + 38, { color: bottom.leftColor, fs: 11.8, weight: 900, font: MONO })
+  cFit(ctx, bottom.right, x + w - 16, top + 38, 110, { color: bottom.rightColor, fs: 10.6, weight: 900, align: 'right', minFs: 9.4 })
+  cFit(ctx, bottom.note, x + 16, top + 53, w - 32, { color: bottom.noteColor, fs: 9.9, weight: 800, minFs: 9.0 })
 }
 
 /* ---------- ④ 作平行四边形对比 ---------- */

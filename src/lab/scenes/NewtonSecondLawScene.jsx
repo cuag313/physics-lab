@@ -554,7 +554,7 @@ function drawScene(ctx, step, t) {
 /* ================================================================== */
 const CLEAN_VIEW_W = 640
 const CLEAN_TOP = -126
-const CLEAN_T = { k: 0.63, tx: -110.2, ty: 40.21 }
+const CLEAN_T = { k: 0.63, tx: -81.2, ty: 40.21 }
 const CLEAN_TITLES = [
   '① 平衡摩擦力：为什么先垫高木板、轻推小车看点距？',
   '② m 一定，改变 F：a 与 F 成正比吗？',
@@ -634,9 +634,9 @@ function drawCleanFoot(ctx, text) {
   cFit(ctx, text, 0, 209.8, maxW - 24, { fs, weight: 800, color: '#FFFFFF', align: 'center', minFs: 10.0 })
 }
 
-/* 暗场器材块（322×242，坐标 x −314..8，y −60..182） */
+/* 暗场器材块（宽 380：x −314..66，y −60..182；右侧白卡收窄为 240） */
 function drawCleanPane(ctx, fn) {
-  const x = -314; const y = -60; const w = 322; const h = 242
+  const x = -314; const y = -60; const w = 380; const h = 242
   ctx.save()
   rr(ctx, x, y, w, h, 10)
   ctx.clip()
@@ -644,7 +644,7 @@ function drawCleanPane(ctx, fn) {
   g.addColorStop(0, '#3E444B'); g.addColorStop(0.55, '#31373D'); g.addColorStop(1, '#252A2F')
   ctx.fillStyle = g
   ctx.fillRect(x, y, w, h)
-  const rg = ctx.createRadialGradient(-120, -20, 20, -120, -20, 250)
+  const rg = ctx.createRadialGradient(-124, -20, 20, -124, -20, 260)
   rg.addColorStop(0, 'rgba(255,214,150,0.10)'); rg.addColorStop(1, 'rgba(255,214,150,0)')
   ctx.fillStyle = rg
   ctx.fillRect(x, y, w, h)
@@ -656,25 +656,25 @@ function drawCleanPane(ctx, fn) {
   ctx.restore()
 }
 
-/* 通用右侧信息卡（298×242）：title + sub + 4 行 [lit, accent, main, subline, subColor?] + bottom 框 */
+/* 通用右侧信息卡（窄卡 240×242）：title + sub + 4 行 [lit, accent, main, subline, subColor?] + bottom 框 */
 function drawCleanReadCard(ctx, title, sub, rows, bottom) {
-  const x = 16; const y = -60; const w = 298; const h = 242
+  const x = 74; const y = -60; const w = 240; const h = 242
   cPanel(ctx, x, y, w, h)
-  cFit(ctx, title, x + 12, y + 16, w - 24, { color: '#263238', fs: 11.4, weight: 900, minFs: 10.2 })
-  cFit(ctx, sub, x + 12, y + 31, w - 24, { color: '#78909C', fs: 10.0, weight: 700, minFs: 9.8 })
+  cFit(ctx, title, x + 12, y + 16, w - 24, { color: '#263238', fs: 11.0, weight: 900, minFs: 9.4 })
+  cFit(ctx, sub, x + 12, y + 31, w - 24, { color: '#78909C', fs: 9.8, weight: 700, minFs: 9.0 })
   rows.forEach(([lit, accent, main, subline, subColor], i) => {
     const ry = y + 40 + i * 31
-    cPanel(ctx, x + 10, ry, w - 20, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
-    if (lit) { rr(ctx, x + 10, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
-    cFit(ctx, main, x + 18, ry + 9.5, w - 40, { color: lit ? '#263238' : '#90A4AE', fs: 10.8, weight: 800, minFs: 10.0 })
-    cFit(ctx, subline, x + 18, ry + 21, w - 40, { color: lit ? (subColor || '#607D8B') : '#B0BEC5', fs: 10.0, weight: 700, minFs: 9.8 })
+    cPanel(ctx, x + 8, ry, w - 16, 27, { fill: lit ? '#FFFFFF' : '#F8FAFC', stroke: lit ? accent : '#E3EAF2', lw: lit ? 1.4 : 1.0, r: 7 })
+    if (lit) { rr(ctx, x + 8, ry + 4, 3.4, 19, 1.7); ctx.fillStyle = accent; ctx.fill() }
+    cFit(ctx, main, x + 16, ry + 9.5, w - 34, { color: lit ? '#263238' : '#90A4AE', fs: 10.4, weight: 800, minFs: 9.4 })
+    cFit(ctx, subline, x + 16, ry + 21, w - 34, { color: lit ? (subColor || '#607D8B') : '#B0BEC5', fs: 9.8, weight: 700, minFs: 9.0 })
   })
   const top = y + 170
-  cPanel(ctx, x + 10, top, w - 20, 62, { fill: bottom.fill, stroke: bottom.stroke, lw: 1.2, r: 8 })
-  cFit(ctx, bottom.title, x + 19, top + 14, w - 38, { color: bottom.titleColor || '#8A5A00', fs: 10.0, weight: 800, minFs: 9.8 })
-  txt(ctx, bottom.left, x + 18, top + 38, { color: bottom.leftColor, fs: 12.4, weight: 900, font: MONO })
-  cFit(ctx, bottom.right, x + w - 18, top + 38, 150, { color: bottom.rightColor, fs: 10.8, weight: 900, align: 'right', minFs: 10.0 })
-  cFit(ctx, bottom.note, x + 18, top + 53, w - 36, { color: bottom.noteColor, fs: 10.0, weight: 800, minFs: 9.6 })
+  cPanel(ctx, x + 8, top, w - 16, 62, { fill: bottom.fill, stroke: bottom.stroke, lw: 1.2, r: 8 })
+  cFit(ctx, bottom.title, x + 17, top + 14, w - 34, { color: bottom.titleColor || '#8A5A00', fs: 9.8, weight: 800, minFs: 8.8 })
+  txt(ctx, bottom.left, x + 16, top + 38, { color: bottom.leftColor, fs: 11.8, weight: 900, font: MONO })
+  cFit(ctx, bottom.right, x + w - 16, top + 38, 104, { color: bottom.rightColor, fs: 10.4, weight: 900, align: 'right', minFs: 9.2 })
+  cFit(ctx, bottom.note, x + 16, top + 53, w - 32, { color: bottom.noteColor, fs: 9.8, weight: 800, minFs: 9.0 })
 }
 
 /* 通用测量读数条（298×90：标题 + 3 行 label/value） */
@@ -800,7 +800,7 @@ function drawCleanApparatus(ctx, o) {
 
 /* 桌腿之间空档的「纸带放大」条：按运动学把 0.02 s 原始点迹等比放大，看清点距变化 */
 function drawCleanTapeInset(ctx, { mode = 'push', pad = 0, a = 0, tSim = 0, maxT = 0.6 }) {
-  const x = -268; const y = 128; const w = 200; const h = 48
+  const x = -239; const y = 128; const w = 200; const h = 48
   cPanel(ctx, x, y, w, h, { fill: 'rgba(16,22,28,0.86)', stroke: 'rgba(255,255,255,0.22)', lw: 1.2, r: 7 })
   txt(ctx, '纸带放大（每 5 点取 1 计数点）', x + 7, y + 10.5, { color: '#FFE082', fs: 10.0, weight: 800 })
   const bx0 = x + 8; const bx1 = x + w - 8; const by = y + 30; const bh = 15
@@ -871,8 +871,8 @@ function drawCleanStep0(ctx, t) {
       return [s.shown, s.col, `h = ${pd} cm 试推`, s.shown ? s.res : '未试推', s.col]
     }),
   ]
-  drawCleanReadCard(ctx, '① 平衡摩擦力：不挂槽码盘，轻推小车', '垫高木板不带滑轮的一端 · 纸带点距判断', rows, {
-    title: '判据：mg sinθ = μmg cosθ ⇒ tanθ = μ = 0.050',
+  drawCleanReadCard(ctx, '① 平衡摩擦力：轻推小车看纸带', '垫高木板不带滑轮的一端 · 纸带点距判断', rows, {
+    title: '判据：tanθ = μ = 0.050',
     left: `h = ${pad} cm`, right: vTxt, leftColor: C.blue, rightColor: vCol,
     note: info.verdict === 'uniform' ? '✓ tanθ = 0.0501 ≈ μ，摩擦力已平衡' : pushingNow ? '轻推小车，纸带打点中（慢放）…' : '平衡后每次实验不需要重新平衡',
     noteColor: info.verdict === 'uniform' ? C.green : '#8A5A00',
@@ -913,11 +913,11 @@ function drawCleanRelease(ctx, t, isF) {
   if (t >= segs[1].t0 + REL_ANIM) nShow = 2
   if (fs.filling) nShow = Math.min(5, 2 + Math.floor(fs.pf * 3 + 1e-9))
   const pts = (isF ? TF : TM).slice(0, nShow).map((r) => ({ x: isF ? r.F : 1 / r.mKg, y: r.aTape }))
-  drawCleanGraph(ctx, 16, -60, 298, 146, {
+  drawCleanGraph(ctx, 74, -60, 240, 146, {
     series, points: pts, fit: fs.fitP > 0 ? an.fit : null, p: fs.fitP, relPct: an.relPct, pass: an.pass,
   })
   const aShown = ri.done || fs.filling
-  drawCleanMeasureCard(ctx, 16, 92, 298, 90, isF ? '这次测量（m 一定 = 600 g）' : '这次测量（F 一定 = 0.098 N）', [
+  drawCleanMeasureCard(ctx, 74, 92, 240, 90, isF ? '这次测量（m 一定 = 600 g）' : '这次测量（F 一定 = 0.098 N）', [
     isF ? ['拉力 F = Mg', `${tr.F.toFixed(3)} N（${tr.MhangG} g）`, C.orange] : ['槽码重力 F', '0.098 N（10 g）', C.orange],
     ['小车 m', `${tr.mG} g`, C.blue],
     ['测得 a（纸带）', aShown ? `${tr.aTape.toFixed(3)} m/s²` : ri.idx >= 0 ? '打点中…' : '—', C.purple],
