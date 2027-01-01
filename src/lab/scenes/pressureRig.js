@@ -98,7 +98,7 @@ export function tableGeom(orient = 'legs', weightCount = 0, sinkCm = 0, liftCm =
   const spanX = fx + dx / 2 // 上表面斜投影中心 x（足迹前后面中心的中点）
   const baseCenterY = slabTopY - dy * 0.5 // 上表面中心 y（钩码站立面）
   const n = Math.max(0, Math.min(WEIGHT_MAX, Math.round(weightCount) || 0))
-  const wCxs = n >= 2 ? [spanX - HOOK_GAP, spanX + HOOK_GAP] : [spanX]
+  const wCxs = n === 0 ? [] : n === 1 ? [spanX] : [spanX - HOOK_GAP, spanX + HOOK_GAP]
   return {
     orient, fx, half, dx, dy, d, lift, baseY, slabBottomY, slabTopY,
     frontLegXs: [fx - LEG_DX, fx + LEG_DX],

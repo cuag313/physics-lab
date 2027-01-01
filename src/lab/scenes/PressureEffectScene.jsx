@@ -14,17 +14,23 @@ import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
 import NbPressureLab from './NbPressureLab'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import {
   TABLE, forceN, indentCm, pressurePa, orientOf, contactAreaCm2,
   formatPa, formatArea, formatForce, formatIndent,
 } from './pressureModel'
 import {
   SX, TOP_Y, SPONGE_W, TOP_DX, TOP_DY, RIM_Y, RULER_X, tableGeom,
-  drawPressureRoom, drawBench, drawTable, card, txt, rr, tagC,
+  drawPressureRoom, drawBench, drawTable, card, txt, rr, tagC, FONT,
 } from './pressureRig'
 
 const DESIGN_W = 720
 const DESIGN_H = 480
+const CLEAN_TOP = -119
+const CLEAN_VIEW_W = 620
+const CLEAN_APP_S = 1.32
+const CLEAN_APP_DX = -12
+const CLEAN_ANCHOR_Y = 170
 const MONO = 'Consolas, "Courier New", monospace'
 const C_RED = '#C62828'
 const C_BLUE = '#1565C0'
@@ -184,6 +190,7 @@ function demoState(step, t, run) {
       stage, local, orient, weights, target: dCm, ...a,
       tt, total, n,
       barK: clamp((local - (PREP + FALL + 0.05)) / 0.5),
+      run: !!run,
       done: run && tt >= total,
     }
   }
@@ -229,6 +236,382 @@ function drawRing(ctx, x, y, w, h, clock) {
   rr(ctx, x, y, w, h, 12)
   ctx.stroke()
   ctx.restore()
+}
+
+/* ---------------- 手机横屏纯演示：顶部要点卡 + 底部结论条 ---------------- */
+function cleanTxt(ctx, s, x, y, { fs = 12.2, weight = 800, color = '#37474F', align = 'center', baseline = 'middle', font } = {}) {
+  ctx.save()
+  ctx.fillStyle = color
+  ctx.font = `${weight} ${fs}px ${font || FONT}`
+  ctx.textAlign = align
+  ctx.textBaseline = baseline
+  ctx.fillText(s, x, y)
+  ctx.restore()
+}
+
+function cleanFitTxt(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 12.2
+  const minFs = opts.minFs || 9.6
+  const weight = opts.weight || 800
+  const font = opts.font || FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  cleanTxt(ctx, s, x, y, { ...opts, fs })
+}
+
+function drawCleanHeader(ctx, step, st) {
+  let left = ''
+  let right = ''
+  if (step === 0) {
+    left = '① 认器材 · 海绵 / 小桌 / 钩码 / 刻度尺'
+    right = '小桌 2.0 N · 钩码 0.5 N/只 · 尺 0–6 cm'
+  } else if (step === 1) {
+    left = '② 受力面积 · 压力 2.0 N 不变'
+    if (st.done) right = '正放 5.00 kPa → 倒放 312.5 Pa'
+    else if (!st.run) right = '正放（四腿朝下）· 待轻放'
+    else if (st.phase === 'prep') {
+      const o = orientOf(st.orient)
+      right = `准备：${o.name}（${o.pose}）…`
+    }
+    else if (st.phase === 'fall') {
+      const o = orientOf(st.orient)
+      right = `轻放：${o.name}（${o.pose}）`
+    } else {
+      const o = orientOf(st.orient)
+      right = `${o.name} · S ${formatArea(contactAreaCm2(st.orient))} · p ${formatPa(pressurePa(st.orient, st.weights))}`
+    }
+  } else if (step === 2) {
+    left = '③ 压力 · 正放 S = 4.0 cm² 不变'
+    if (st.done) right = '2.0→3.0 N：p 5.00→7.50 kPa'
+    else if (!st.run) right = '小桌始终正放 · 待轻放'
+    else if (st.phase === 'fall') right = '轻放小桌，海绵下陷…'
+    else if (st.phase === 'prep') right = `${st.weights ? `+${st.weights} 钩码` : '不加钩码'} · 准备…`
+    else {
+      const w = st.weights || 0
+      right = `${w ? `+${w} 钩码` : '0 钩码'} · F ${formatForce(forceN(w))} · p ${formatPa(pressurePa('legs', w))}`
+    }
+  } else {
+    left = '④ 易错辨析 · 受力面积 / 压力 / 转换法'
+    right = '结论别忘了「……一定时」'
+  }
+  const chip = (x, w, s, accent, fill, stroke) => {
+    card(ctx, x, -115, w, 28, { r: 14, fill, stroke, lw: 1.1 })
+    ctx.fillStyle = accent
+    ctx.beginPath()
+    ctx.arc(x + 12, -101, 3.1, 0, Math.PI * 2)
+    ctx.fill()
+    cleanFitTxt(ctx, s, x + 20, -100.4, w - 28, { fs: 11.6, minFs: 9.4, weight: 800, color: '#37474F', align: 'left' })
+  }
+  chip(-302, 298, left, '#0E7490', 'rgba(255,255,255,0.95)', '#D6E4EC')
+  chip(4, 298, right, '#E65100', 'rgba(255,248,231,0.95)', '#E6C37A')
+}
+
+function drawCleanSummary(ctx, text) {
+  if (!text) return
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 44 > maxW) {
+    fs = Math.max(10.2, (12.2 * (maxW - 44)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 44)
+  rr(ctx, -w / 2, 198, w, 23.4, 11.7)
+  ctx.fillStyle = 'rgba(38,50,56,0.86)'
+  ctx.fill()
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  cleanTxt(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+  ctx.restore()
+}
+
+/* ---------------- clean：步骤 ① 认器材 ---------------- */
+function drawHookTitleClean(ctx) {
+  cleanTxt(ctx, '桌子一样重，为什么海绵一个深一个浅？', 0, -65, { fs: 19.4, weight: 900, color: '#263238', align: 'center' })
+  cleanTxt(ctx, '同一张小桌、同一块海绵：换放法 + 加减钩码，比一比凹陷', 0, -44.5, { fs: 11.8, weight: 700, color: '#607D8B', align: 'center' })
+  const pills = ['压力大小', '受力面积', '海绵的面积', '桌面颜色']
+  ctx.save()
+  ctx.font = `800 11.4px ${FONT}`
+  const ws = pills.map((p) => ctx.measureText(p).width + 24)
+  const gap = 10
+  const total = ws.reduce((a, b) => a + b, 0) + gap * (pills.length - 1)
+  let px = -total / 2
+  const py = -32
+  pills.forEach((p, i) => {
+    rr(ctx, px, py, ws[i], 25, 12.5)
+    ctx.fillStyle = i === 0 ? 'rgba(255,243,224,0.96)' : i === 1 ? 'rgba(232,245,233,0.96)' : 'rgba(255,255,255,0.92)'
+    ctx.fill()
+    ctx.strokeStyle = i === 0 ? '#FB8C00' : i === 1 ? '#66BB6A' : '#CFD8DC'
+    ctx.lineWidth = 1.4
+    ctx.stroke()
+    cleanTxt(ctx, p, px + ws[i] / 2, py + 13.2, { fs: 11.4, weight: 800, color: i === 0 ? '#E65100' : i === 1 ? '#2E7D32' : '#607D8B', align: 'center' })
+    px += ws[i] + gap
+  })
+  ctx.restore()
+}
+
+function drawStep0Clean(ctx, st, clock) {
+  drawPressureRoom(ctx, DESIGN_W, DESIGN_H)
+  drawCleanHeader(ctx, 0, st)
+  drawHookTitleClean(ctx)
+
+  ctx.save()
+  ctx.translate(CLEAN_APP_DX, CLEAN_ANCHOR_Y)
+  ctx.scale(CLEAN_APP_S, CLEAN_APP_S)
+  ctx.translate(0, -CLEAN_ANCHOR_Y)
+  const g = drawBench(ctx, { orient: 'legs', weights: 1, showRuler: true, showRulerTag: false, showForce: false, showPressure: false })
+  if (st.hl >= 0 && st.hl <= 3) {
+    const rings = [
+      [SX - SPONGE_W / 2 - 8, TOP_Y - TOP_DY - 10, SPONGE_W + TOP_DX + 16, TOP_DY + 92],
+      [g.fx - 42, g.slabTopY - 18, 116, 66],
+      [g.weightCxs[0] - 16, g.weightBaseY - 34, 32, 38],
+      [RULER_X - 6, RIM_Y - 10, 28, 76],
+    ]
+    const r = rings[st.hl]
+    drawRing(ctx, r[0], r[1], r[2], r[3], clock)
+  }
+  ctx.restore()
+
+  const names = ['海绵（24×16×6 cm）', '小桌（重 2.0 N）', '钩码（0.5 N/只，2 只）', '刻度尺（0–6 cm）']
+  const bottom = st.hl >= 0 && st.hl <= 3
+    ? `👀 认器材 ${st.hl + 1}/4：${names[st.hl]}`
+    : '👀 认器材：海绵 + 小桌 + 钩码（2 只）+ 刻度尺（共 4 件）'
+  drawCleanSummary(ctx, bottom)
+}
+
+/* ---------------- clean：步骤 ②③ 对比卡（横向柱 = 压强） ---------------- */
+const CLEAN_ROWS = {
+  1: [
+    { lab: '正放（四腿）', sub: 'S = 4.0 cm²', orient: 'legs', w: 0 },
+    { lab: '倒放（桌面）', sub: 'S = 64.0 cm²', orient: 'top', w: 0 },
+  ],
+  2: [
+    { lab: '不加钩码', sub: 'F = 2.0 N', orient: 'legs', w: 0 },
+    { lab: '加 1 个钩码', sub: 'F = 2.5 N', orient: 'legs', w: 1 },
+    { lab: '加 2 个钩码', sub: 'F = 3.0 N', orient: 'legs', w: 2 },
+  ],
+}
+
+function drawCleanCompareCard(ctx, st, kind) {
+  const x = -302
+  const y = -81
+  const w = 604
+  const h = 88
+  card(ctx, x, y, w, h, { r: 12 })
+  const all = st.tt >= st.total - 0.01 && st.settled && st.stage === st.n - 1
+  cleanTxt(ctx, kind === 1 ? '📊 压强 p 对比 · 压力 2.0 N 不变' : '📊 压强 p 对比 · 正放 S = 4.0 cm² 不变', -286, -69, { fs: 10.2, weight: 800, color: '#263238', align: 'left' })
+  cleanTxt(ctx, kind === 1 ? (all ? 'S 越小 → p 越大（16 倍）' : '只改受力面积') : (all ? 'F 越大 → p 越大' : '只改压力'), 286, -69, { fs: 9.4, weight: 800, color: all ? '#2E6B23' : '#78909C', align: 'right' })
+
+  const rows = CLEAN_ROWS[kind]
+  const rowH = rows.length === 2 ? 29 : 22
+  const top = -61
+  const maxP = kind === 1 ? 5 : 7.5
+  const bx = -184
+  const maxBw = 300
+  rows.forEach((r, i) => {
+    const cy = top + rowH * (i + 0.5)
+    const cur = i === st.stage
+    if (cur) {
+      ctx.save()
+      ctx.fillStyle = 'rgba(255,243,224,0.78)'
+      rr(ctx, -296, cy - rowH / 2 + 1.2, 592, rowH - 2.4, 6)
+      ctx.fill()
+      ctx.restore()
+    }
+    cleanTxt(ctx, r.lab, -286, cy - 4.2, { fs: 9.8, weight: 800, color: cur ? '#E65100' : '#455A64', align: 'left' })
+    cleanTxt(ctx, r.sub, -286, cy + 6.0, { fs: 8.2, weight: 700, color: '#78909C', align: 'left' })
+    const p = pressurePa(r.orient, r.w) ?? 0
+    const d = indentCm(r.orient, r.w) ?? 0
+    const frac = i < st.stage ? 1 : i === st.stage ? st.barK : 0
+    const bw = (p / 1000 / maxP) * maxBw * frac
+    rr(ctx, bx, cy - 5.0, maxBw, 10, 5)
+    ctx.fillStyle = 'rgba(207,220,231,0.55)'
+    ctx.fill()
+    if (bw > 0.8) {
+      const g = ctx.createLinearGradient(0, cy - 5, 0, cy + 5)
+      const topC = kind === 1 ? (r.orient === 'legs' ? '#7E57C2' : '#90CAF9') : '#7E57C2'
+      const botC = kind === 1 ? (r.orient === 'legs' ? '#5E35B1' : '#64B5F6') : '#5E35B1'
+      g.addColorStop(0, topC)
+      g.addColorStop(1, botC)
+      rr(ctx, bx, cy - 5.0, bw, 10, Math.min(5, bw / 2))
+      ctx.fillStyle = g
+      ctx.fill()
+      ctx.strokeStyle = cur ? '#FB8C00' : 'rgba(70,40,120,0.30)'
+      ctx.lineWidth = cur ? 1.6 : 0.9
+      ctx.stroke()
+    }
+    const on = frac >= 0.98
+    cleanTxt(ctx, on ? formatPa(p) : '—', 288, cy - 3.6, { fs: 11.2, weight: 900, color: on ? (cur ? C_RED : '#5E35B1') : '#B0BEC5', align: 'right', font: MONO })
+    cleanTxt(ctx, on ? `凹陷 ${formatIndent(d)}` : '待测', 288, cy + 6.4, { fs: 8.6, weight: 700, color: on ? '#546E7A' : '#B0BEC5', align: 'right' })
+  })
+}
+
+function drawStep12Clean(ctx, st, step) {
+  drawPressureRoom(ctx, DESIGN_W, DESIGN_H)
+  drawCleanHeader(ctx, step, st)
+  drawCleanCompareCard(ctx, st, step)
+
+  ctx.save()
+  ctx.translate(CLEAN_APP_DX, CLEAN_ANCHOR_Y)
+  ctx.scale(CLEAN_APP_S, CLEAN_APP_S)
+  ctx.translate(0, -CLEAN_ANCHOR_Y)
+  drawBench(ctx, {
+    orient: st.orient,
+    weights: st.weights,
+    sinkCm: st.sink,
+    liftCm: st.lift * 0.4,
+    showRuler: true,
+    showRulerTag: st.settled || st.phase === 'fall',
+    showForce: st.settled,
+    showPressure: st.settled,
+  })
+  ctx.restore()
+
+  const o = orientOf(st.orient)
+  const S = contactAreaCm2(st.orient) ?? 0
+  const p = pressurePa(st.orient, st.weights)
+  const d = indentCm(st.orient, st.weights) ?? 0
+  const F = forceN(st.weights)
+  let bottom = ''
+  if (st.settled) {
+    if (st.stage === st.n - 1) {
+      bottom = step === 1
+        ? '压力相同（2.0 N）：S 越小（64.0→4.0 cm²），压力作用效果越明显'
+        : 'S 相同（4.0 cm²）：压力越大（2.0→3.0 N），压力作用效果越明显'
+    } else if (step === 1) {
+      bottom = `${o.name}：S = ${formatArea(S)} → p = ${formatPa(p)}，凹陷 ${formatIndent(d)}`
+    } else {
+      bottom = `${st.weights ? `+${st.weights} 钩码` : '不加钩码'} · F = ${formatForce(F)} → p = ${formatPa(p)}，凹陷 ${formatIndent(d)}`
+    }
+  } else if (st.phase === 'fall') {
+    bottom = '轻放小桌，海绵正在凹陷…看刻度尺读数'
+  } else if (step === 1) {
+    bottom = `压力 2.0 N 不变，小桌「${o.name}」（${o.pose}）轻放在海绵上`
+  } else {
+    bottom = `小桌始终正放 S = 4.0 cm²，${st.weights ? `加 ${st.weights} 个钩码` : '不加钩码'}轻放在海绵上`
+  }
+  drawCleanSummary(ctx, bottom)
+}
+
+/* ---------------- clean：步骤 ④ 易错辨析 ---------------- */
+function drawStep3Clean(ctx) {
+  drawPressureRoom(ctx, DESIGN_W, DESIGN_H)
+  drawCleanHeader(ctx, 3, {})
+
+  /* 面板 A：受力面积算错 */
+  card(ctx, -302, -81, 298, 116, { r: 11, fill: 'rgba(255,235,238,0.74)', stroke: '#EF9A9A' })
+  cleanTxt(ctx, '✗ 受力面积算错：正放算 64 cm²？', -288, -67, { fs: 11.2, weight: 800, color: '#B71C1C', align: 'left' })
+  cleanTxt(ctx, '正放：四腿着海绵，S = 4×1.0 = 4.0 cm²', -288, -48, { fs: 9.4, weight: 700, color: '#37474F', align: 'left' })
+  cleanTxt(ctx, '✗ 8×8 = 64 cm² 是倒放时桌面的受力面积', -288, -32, { fs: 9.0, weight: 700, color: '#B71C1C', align: 'left' })
+
+  ctx.save()
+  ctx.translate(-232, -38.5)
+  ctx.scale(0.42, 0.42)
+  drawBench(ctx, { orient: 'legs', weights: 0, showRuler: false, showForce: false, showPressure: false })
+  ctx.restore()
+  // 四腿小方块
+  for (let i = 0; i < 4; i++) {
+    const sx = -156 + (i % 2) * 11
+    const sy = -14 + Math.floor(i / 2) * 11
+    ctx.save()
+    ctx.fillStyle = '#D9AE72'
+    rr(ctx, sx, sy, 10, 10, 1.5)
+    ctx.fill()
+    ctx.strokeStyle = '#8D6A3A'
+    ctx.lineWidth = 0.9
+    ctx.stroke()
+    ctx.restore()
+  }
+  cleanTxt(ctx, '4 条腿 共 4.0 cm²', -145, 19, { fs: 8.2, weight: 800, color: '#2E6B23', align: 'center' })
+  // 桌面 8×8 网格
+  ctx.save()
+  ctx.fillStyle = '#EBCB96'
+  rr(ctx, -94, -17, 34, 34, 2)
+  ctx.fill()
+  ctx.strokeStyle = '#8D6A3A'
+  ctx.lineWidth = 1
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(141,106,58,0.5)'
+  ctx.lineWidth = 0.7
+  for (let i = 1; i < 4; i++) {
+    ctx.beginPath()
+    ctx.moveTo(-94 + i * 8.5, -17)
+    ctx.lineTo(-94 + i * 8.5, 17)
+    ctx.moveTo(-94, -17 + i * 8.5)
+    ctx.lineTo(-60, -17 + i * 8.5)
+    ctx.stroke()
+  }
+  ctx.restore()
+  cleanTxt(ctx, '桌面 8×8 = 64 cm²', -77, 28, { fs: 8.2, weight: 800, color: '#B71C1C', align: 'center' })
+
+  /* 面板 B：压力 ≠ 重力 */
+  card(ctx, 4, -81, 298, 116, { r: 11, fill: 'rgba(241,248,233,0.80)', stroke: '#A5D6A7' })
+  cleanTxt(ctx, '✓ 压力 ≠ 重力（水平静止时才数值相等）', 18, -67, { fs: 10.8, weight: 800, color: '#2E6B23', align: 'left' })
+  cleanTxt(ctx, '本实验：小桌水平静止 → F = G桌 + G码', 18, -48, { fs: 9.2, weight: 700, color: '#37474F', align: 'left' })
+  cleanTxt(ctx, '若用手竖直向下压：F = G + F手（压力变大了！）', 18, -33, { fs: 9.2, weight: 700, color: '#37474F', align: 'left' })
+  // 迷你小桌 + 桌面线
+  ctx.save()
+  ctx.strokeStyle = '#B0BEC5'
+  ctx.lineWidth = 1.4
+  ctx.beginPath()
+  ctx.moveTo(36, 16.5)
+  ctx.lineTo(114, 16.5)
+  ctx.stroke()
+  ctx.translate(75, -45)
+  ctx.scale(0.55, 0.55)
+  drawTable(ctx, tableGeom('legs', 0, 0))
+  ctx.restore()
+  // 手压箭头
+  ctx.save()
+  ctx.strokeStyle = '#C62828'
+  ctx.lineWidth = 2.1
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(55, -27)
+  ctx.lineTo(55, -16)
+  ctx.stroke()
+  ctx.fillStyle = '#C62828'
+  ctx.beginPath()
+  ctx.moveTo(55, -11.5)
+  ctx.lineTo(51, -18.6)
+  ctx.lineTo(59, -18.6)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+  cleanTxt(ctx, 'F手', 67, -20, { fs: 9.0, weight: 800, color: '#C62828', align: 'center' })
+  cleanTxt(ctx, '✓ 水平静止：F = G（数值相等）', 120, -11, { fs: 8.8, weight: 800, color: '#2E6B23', align: 'left' })
+  cleanTxt(ctx, '压力 ⊥ 接触面，作用在受力面上', 120, 5, { fs: 8.8, weight: 700, color: '#455A64', align: 'left' })
+  cleanTxt(ctx, '施力、受力物体不同 → 不是同一个力', 120, 21, { fs: 8.8, weight: 700, color: '#455A64', align: 'left' })
+
+  /* 面板 C：转换法 */
+  card(ctx, -302, 40, 604, 72, { r: 11 })
+  cleanTxt(ctx, '🔍 转换法：用什么「显示」压力的作用效果？', -288, 55, { fs: 10.6, weight: 800, color: '#263238', align: 'left' })
+  const cols = [
+    ['✓ 同一块海绵', '凹陷越深 → 作用效果越明显', '#2E6B23', '#546E7A'],
+    ['✓ 沙子、泡沫也可以', '✗ 硬木板形变太小，不行', '#2E6B23', '#B71C1C'],
+    ['✗ 「切去一半」小桌', '压力和受力面积同时变，不能用', '#B71C1C', '#546E7A'],
+  ]
+  cols.forEach((c, i) => {
+    const cx = -288 + i * 200
+    cleanTxt(ctx, c[0], cx, 76, { fs: 9.4, weight: 800, color: c[2], align: 'left' })
+    cleanTxt(ctx, c[1], cx, 95, { fs: 8.8, weight: 700, color: c[3], align: 'left' })
+  })
+
+  /* 结论金句 */
+  card(ctx, -302, 120, 604, 58, { r: 11, fill: '#FFF8E1', stroke: '#FFE082' })
+  cleanTxt(ctx, '📌 压力一定时，受力面积越小，压力的作用效果越明显', 0, 138, { fs: 11.6, weight: 900, color: '#8A5A00', align: 'center' })
+  cleanTxt(ctx, '受力面积一定时，压力越大，压力的作用效果越明显', 0, 159, { fs: 11.6, weight: 900, color: '#8A5A00', align: 'center' })
+
+  drawCleanSummary(ctx, '转换法 + 控制变量法：海绵凹陷越深 → 作用效果越明显；结论别忘了「……一定时」')
 }
 
 /* ---------------- 步骤 ① 认器材 ---------------- */
@@ -598,7 +981,13 @@ function drawStep3(ctx) {
   drawBottom(ctx, '转换法 + 控制变量法：海绵凹陷越深 → 作用效果越明显；结论别忘了「……一定时」', 'ok')
 }
 
-function drawScene(ctx, st, step, clock) {
+function drawScene(ctx, st, step, clock, clean = false) {
+  if (clean) {
+    if (step === 0) drawStep0Clean(ctx, st, clock)
+    else if (step === 1 || step === 2) drawStep12Clean(ctx, st, step)
+    else drawStep3Clean(ctx, st)
+    return
+  }
   if (step === 0) drawStep0(ctx, st, clock)
   else if (step === 1 || step === 2) drawStep12(ctx, st, step)
   else drawStep3(ctx)
@@ -607,6 +996,10 @@ function drawScene(ctx, st, step, clock) {
 /* ================================================================== */
 export default function PressureEffectScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -631,7 +1024,7 @@ export default function PressureEffectScene() {
       const dpr = Math.min(devicePixelRatio || 1, 2)
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
-      const k = Math.min(width / DESIGN_W, height / DESIGN_H) || 1
+      const k = (cleanRef.current ? width / CLEAN_VIEW_W : Math.min(width / DESIGN_W, height / DESIGN_H)) || 1
       R.k = k
       ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0)
       R.W = width / k
@@ -656,8 +1049,9 @@ export default function PressureEffectScene() {
       ctx.clearRect(0, 0, canvas.width, canvas.height)
       ctx.restore()
       ctx.save()
-      ctx.translate(R.W / 2, R.H / 2)
-      drawScene(ctx, st, s.step, now / 1000)
+      if (cleanRef.current) ctx.translate(R.W / 2, -CLEAN_TOP)
+      else ctx.translate(R.W / 2, R.H / 2)
+      drawScene(ctx, st, s.step, now / 1000, cleanRef.current)
       ctx.restore()
 
       if (s.run && st.done && !s.dinged) {
@@ -744,23 +1138,42 @@ export default function PressureEffectScene() {
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
 
   const sOrient = step === 1 ? (st.orient || 'legs') : 'legs'
-  const liveItems = step === 0
-    ? [
-      ['海绵', '24×16×6 cm', C_BLUE],
-      ['小桌重力', '2.0 N', C_ORANGE],
-      ['钩码', '0.5 N/只', C_TEAL],
-    ]
-    : step === 1 || step === 2
+  const liveItems = cleanLandscape
+    ? step === 0
       ? [
-        ['压力 F', `${forceN(st.weights ?? 0).toFixed(1)} N`, C_BLUE],
-        ['受力面积 S', st.settled ? formatArea(contactAreaCm2(sOrient) ?? 0) : '—', C_RED],
-        ['压强 p / 凹陷', st.settled ? `${formatPa(pressurePa(sOrient, st.weights ?? 0))} · ${formatIndent(indentCm(sOrient, st.weights ?? 0))}` : '—', C_GREEN],
+        ['海绵（cm）', '24×16×6', C_BLUE],
+        ['小桌重力', '2.0 N', C_ORANGE],
+        ['钩码', '0.5 N/只', C_TEAL],
       ]
-      : [
-        ['正放压强', '5.00 kPa', C_RED],
-        ['倒放压强', '312.5 Pa', C_BLUE],
-        ['压强公式', 'p = F/S', C_GREEN],
+      : step === 1 || step === 2
+        ? [
+          ['压力 F', `${forceN(st.weights ?? 0).toFixed(1)} N`, C_BLUE],
+          ['受力面积 S', st.settled ? formatArea(contactAreaCm2(sOrient) ?? 0) : '—', C_RED],
+          ['压强 p', st.settled ? formatPa(pressurePa(sOrient, st.weights ?? 0)) : '—', C_GREEN],
+          ['凹陷深度', st.settled ? formatIndent(indentCm(sOrient, st.weights ?? 0)) : '—', C_ORANGE],
+        ]
+        : [
+          ['正放压强', '5.00 kPa', C_RED],
+          ['倒放压强', '312.5 Pa', C_BLUE],
+          ['压强公式', 'p = F/S', C_GREEN],
+        ]
+    : step === 0
+      ? [
+        ['海绵', '24×16×6 cm', C_BLUE],
+        ['小桌重力', '2.0 N', C_ORANGE],
+        ['钩码', '0.5 N/只', C_TEAL],
       ]
+      : step === 1 || step === 2
+        ? [
+          ['压力 F', `${forceN(st.weights ?? 0).toFixed(1)} N`, C_BLUE],
+          ['受力面积 S', st.settled ? formatArea(contactAreaCm2(sOrient) ?? 0) : '—', C_RED],
+          ['压强 p / 凹陷', st.settled ? `${formatPa(pressurePa(sOrient, st.weights ?? 0))} · ${formatIndent(indentCm(sOrient, st.weights ?? 0))}` : '—', C_GREEN],
+        ]
+        : [
+          ['正放压强', '5.00 kPa', C_RED],
+          ['倒放压强', '312.5 Pa', C_BLUE],
+          ['压强公式', 'p = F/S', C_GREEN],
+        ]
 
   const footNote = `口径：g 取 10 N/kg · 小桌 ${TABLE.weightN.toFixed(1)} N（200 g）· 钩码 0.5 N/只 · 正放 S = 4.0 cm² / 倒放 S = 64.0 cm² · p = F/S · 凹陷深度为教学示意（弹性限度内 d = 0.040 cm/kPa × p，上限 3.00 cm）`
   const title = '探究压力作用效果的影响因素'
@@ -791,8 +1204,8 @@ export default function PressureEffectScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -815,38 +1228,60 @@ export default function PressureEffectScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={styles.panelTitle}>🧱 探究压力作用效果的影响因素</div>
-                <div style={styles.panelSub}>海绵 + 小桌 + 钩码 + 刻度尺 · 转换法 · 控制变量法</div>
+                <div style={styles.panelTitle}>{cleanLandscape ? '🧱 探究压力作用效果' : '🧱 探究压力作用效果的影响因素'}</div>
+                {!cleanLandscape && <div style={styles.panelSub}>海绵 + 小桌 + 钩码 + 刻度尺 · 转换法 · 控制变量法</div>}
               </div>
               <span style={styles.badge}>八年级</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button
+                    key={item.short}
+                    type="button"
+                    style={i === step
+                      ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                      : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }}
+                    onClick={() => chooseStep(i)}
+                  >
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+            <div style={{
+              ...styles.liveCard,
+              ...(compact ? styles.liveCardCompact : null),
+              ...(cleanLandscape && (step === 1 || step === 2) ? styles.liveCardClean4 : null),
+            }}>
               {liveItems.map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10 : 11.5 }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.6 : compact ? 10 : 11.5, whiteSpace: cleanLandscape ? 'nowrap' : undefined }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryCompact, ...(running ? styles.busy : null), marginTop: 8 }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -868,17 +1303,19 @@ export default function PressureEffectScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
-          <div style={styles.sideFooter}>
-            <button
-              type="button"
-              style={{ ...styles.primary, ...(running ? styles.busy : null) }}
-              disabled={running}
-              onClick={primaryFn}
-            >
-              {primaryLabel}
-            </button>
-            <div style={styles.footNote}>{footNote}</div>
-          </div>
+          {!cleanLandscape && (
+            <div style={styles.sideFooter}>
+              <button
+                type="button"
+                style={{ ...styles.primary, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {primaryLabel}
+              </button>
+              <div style={styles.footNote}>{footNote}</div>
+            </div>
+          )}
         </aside>
       </div>
     </SceneShell>
@@ -898,9 +1335,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 12, background: '#F8FAFC', touchAction: 'none' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 350, flex: '0 0 350px', minHeight: 0, background: '#fff', borderLeft: '1px solid #DDE5ED',
@@ -909,22 +1348,29 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '12px 14px 10px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '8px 14px 12px', borderTop: '1px solid #EEF2F6', background: '#fff' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, marginBottom: 10 },
+  panelHeadCompact: { marginBottom: 6 },
   panelTitle: { fontSize: 15, fontWeight: 800, color: '#263238' },
   panelSub: { fontSize: 11, color: '#78909C', marginTop: 3 },
   badge: { fontSize: 10, color: '#1565C0', background: '#E3F2FD', borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' },
   stepRow: { display: 'flex', gap: 5, marginBottom: 10, flexWrap: 'wrap' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginBottom: 8 },
   stepBtn: { flex: '1 1 21%', border: '1px solid #CFD8DC', background: '#FAFCFE', color: '#546E7A', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', borderRadius: 7, padding: '7px 2px', fontSize: 10.2, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' },
+  stepBtnClean: { flex: 'none', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, boxSizing: 'border-box' },
+  stepOnClean: { flex: 'none', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, boxSizing: 'border-box' },
   section: { borderTop: '1px solid #EEF2F6', padding: '6px 0 5px' },
   sectionTitle: { fontSize: 11, fontWeight: 800, letterSpacing: 0.4, marginBottom: 4 },
   sectionBody: { fontSize: 11.5, lineHeight: 1.65, color: '#455A64' },
   ol: { margin: 0, paddingLeft: 17 },
   ul: { margin: 0, paddingLeft: 16 },
   liveCard: { display: 'grid', gridTemplateColumns: '1fr 1fr 1.1fr', gap: 6, background: '#F8FAFC', border: '1px solid #E3EAF2', borderRadius: 8, padding: '7px 9px', marginTop: 4 },
-  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr' },
+  liveCardCompact: { gridTemplateColumns: '1fr 1fr 1.05fr', gap: 4, padding: '7px 7px' },
+  liveCardClean4: { gridTemplateColumns: '1fr 1fr' },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: '#78909C', minWidth: 0 },
+  primaryCompact: { padding: '8px 6px', fontSize: 11.5, lineHeight: 1.35, boxSizing: 'border-box' },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
