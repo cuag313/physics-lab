@@ -17,6 +17,7 @@ import { flushSync } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
 import RichText from '../ui/RichText'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import NbGalileoLab from './NbGalileoLab'
 import {
   TUBE_HOLD, MARK_DT, TAB1_ANGLES, FREE_T,
@@ -86,6 +87,14 @@ const FF = { A: 0.4, STEP: 0.6, DOTS: 2.8, GAP: 0.45, CHART: 4.35, CONC: 5.4 }
 const FF_ANGLES = [20, 45, 65, 90]
 
 const DUR = [T0.CONC + 1.6, T1.CONC + 1.3, T2.CONC + 1.3, FF.CONC + 1.8]
+
+/** 手机横屏 clean：画布铺满时放大主体（逻辑高度 392，让器材占满纵向） */
+function galileoCleanLayout(w, h) {
+  const k = Math.min(h / 392, w / 700) || 1
+  const W = w / k
+  const H = h / k
+  return { k, W, H, left: -W / 2, right: W / 2, top: -H / 2, bottom: H / 2, clean: true }
+}
 
 const PTS2 = inclinePoints() // 步骤③三点（λ, sinθ）
 
@@ -330,7 +339,7 @@ function drawClipRows(ctx, x, y, w, { title, sub, rows }) {
 /* 第 ① 步：牛顿管（有空气 → 抽成真空）                                  */
 /* ================================================================== */
 function drawStep0(ctx, L, t) {
-  const G = galGeom(L, { panelW: PW })
+  const G = galGeom(L, L.clean ? { panel: false } : { panelW: PW })
   drawGALDarkRoom(ctx, L)
   let idx = 0
   for (let i = 0; i < C1.length; i += 1) if (t >= C1[i].t0) idx = i
@@ -353,10 +362,11 @@ function drawStep0(ctx, L, t) {
 
   drawGalileoTube(ctx, G, {
     theme: 'dark', parts: null, pKpa, stroke, sM: st.sM, sF: st.sF,
-    hold: holding, released, showLabels: true, showSpan: true,
+    hold: holding, released, showLabels: !L.clean, showSpan: !L.clean,
   })
 
   const doneClip = t >= c.endT
+  if (L.clean) return { idx, doneClip }
   let tag
   if (idx === 0) {
     if (t < c.startT) tag = '有空气：先预测——金属片和羽毛片谁先落到底？'
@@ -441,7 +451,7 @@ function drawStep0(ctx, L, t) {
 /* 第 ② 步：伽利略斜面 θ = 20°（等时标记 → s ∝ t²）                      */
 /* ================================================================== */
 function drawStep1(ctx, L, t) {
-  const G = galGeom(L, { panelW: PW })
+  const G = galGeom(L, L.clean ? { panel: false } : { panelW: PW })
   drawGALDarkRoom(ctx, L)
   const r = RUN2
   const tT = Math.max(0, Math.min(t - T1.GO, r.tTotal))
@@ -454,9 +464,10 @@ function drawStep1(ctx, L, t) {
 
   drawGalileoIncline(ctx, G, {
     theme: 'dark', parts: null, theta: 20, s: started ? st.s : 0, t: started ? tT : 0,
-    running, marks, showLabels: true, showAngle: true, ppm: PPM_T1,
+    running, marks, showLabels: !L.clean, showAngle: !L.clean, ppm: PPM_T1,
   })
 
+  if (L.clean) return { kNow, done }
   let tag
   if (!started) tag = '斜面 θ = 20°、L = 1.20 m：青铜球从顶端静止释放，节拍器每 0.10 s 落一个标记'
   else if (running) tag = `滚下中 t = ${tT.toFixed(2)} s · 已落 ${kNow} 个等时标记 · s = ${st.s.toFixed(3)} m`
@@ -525,7 +536,7 @@ function drawStep1(ctx, L, t) {
 /* 第 ③ 步：只改倾角 θ（10° → 20° → 30°）                                */
 /* ================================================================== */
 function drawStep2(ctx, L, t) {
-  const G = galGeom(L, { panelW: PW })
+  const G = galGeom(L, L.clean ? { panel: false } : { panelW: PW })
   drawGALDarkRoom(ctx, L)
   let idx = 0
   for (let i = 0; i < C3.length; i += 1) if (t >= C3[i].t0) idx = i
@@ -541,9 +552,10 @@ function drawStep2(ctx, L, t) {
 
   drawGalileoIncline(ctx, G, {
     theme: 'dark', parts: null, theta: r.theta, s: started ? st.s : 0, t: started ? tT : 0,
-    running, marks, showLabels: true, showAngle: true, ppm: PPM_T1,
+    running, marks, showLabels: !L.clean, showAngle: !L.clean, ppm: PPM_T1,
   })
 
+  if (L.clean) return { idx, doneClip }
   let tag
   if (t < c.startT) tag = `θ = ${r.theta}°（同一木板、同一铜球）：先预测——它比 20° 滚得快还是慢？`
   else if (!doneClip) tag = `θ = ${r.theta}°：青铜球滚下中 t = ${tT.toFixed(2)} s · s = ${st.s.toFixed(3)} m`
@@ -619,7 +631,8 @@ function drawFreeFallStage(ctx, G, L, t) {
   const sw = G.stageRight - G.x0 - 34 // 右侧留出 90° 列时间/位移标签的宽度
   const colW = sw / 4
   const GY = 94
-  const H90 = 190 // 190 px ↔ s(0.6 s) = 1.764 m
+  // clean 模式画布纵向空间更大：把 90° 自由落体画得更高，主体占满
+  const H90 = L.clean ? 240 : 190 // 190 px ↔ s(0.6 s) = 1.764 m；clean 240 px 放大
   const stage = ffStage(t)
   const nDots = ffDots(t)
   const pxPerM = H90 / freeFallAt(FREE_T[2]).s
@@ -651,7 +664,7 @@ function drawFreeFallStage(ctx, G, L, t) {
     ctx.save()
     ctx.lineCap = 'round'
     ctx.strokeStyle = on ? '#E0BE82' : (passed ? '#B08A52' : 'rgba(176,138,82,0.55)')
-    ctx.lineWidth = 4.6
+    ctx.lineWidth = L.clean ? 6.4 : 4.6
     ctx.beginPath(); ctx.moveTo(T.x, T.y); ctx.lineTo(B.x, B.y); ctx.stroke()
     ctx.strokeStyle = on ? '#6D4C2F' : 'rgba(109,76,47,0.6)'; ctx.lineWidth = 1.2
     ctx.beginPath(); ctx.moveTo(T.x, T.y - 1.2); ctx.lineTo(B.x, B.y - 1.2); ctx.stroke()
@@ -659,7 +672,7 @@ function drawFreeFallStage(ctx, G, L, t) {
     // 起点（释放点）
     ctx.save()
     ctx.fillStyle = on ? '#66BB6A' : 'rgba(102,187,106,0.6)'
-    ctx.beginPath(); ctx.arc(T.x, T.y, 2.6, 0, Math.PI * 2); ctx.fill()
+    ctx.beginPath(); ctx.arc(T.x, T.y, L.clean ? 3.6 : 2.6, 0, Math.PI * 2); ctx.fill()
     ctx.restore()
 
     // 等时位置点
@@ -675,35 +688,38 @@ function drawFreeFallStage(ctx, G, L, t) {
         px = T.x + (B.x - T.x) * f; py = T.y + (B.y - T.y) * f
       }
       ctx.save()
-      const rr2 = isFF ? 3.2 : 2.2
+      const rr2 = isFF ? (L.clean ? 4.2 : 3.2) : (L.clean ? 2.9 : 2.2)
       ctx.beginPath(); ctx.arc(px, py, rr2, 0, Math.PI * 2)
       ctx.fillStyle = isFF ? '#FFD54F' : (on ? '#FFFFFF' : 'rgba(255,255,255,0.55)')
       ctx.fill()
       ctx.strokeStyle = isFF ? '#FFFFFF' : '#E53935'; ctx.lineWidth = 1.1; ctx.stroke()
       ctx.restore()
       if (isFF) {
-        txt(ctx, `${tVal.toFixed(1)} s`, px - 7, py, { color: '#FFE082', fs: 7.4, weight: 800, align: 'right', font: MONO })
-        txt(ctx, `${sVal.toFixed(3)} m`, px + 7, py, { color: '#FFE082', fs: 7.4, weight: 800, align: 'left', font: MONO })
+        txt(ctx, `${tVal.toFixed(1)} s`, px - 9, py, { color: '#FFE082', fs: L.clean ? 10.2 : 7.4, weight: 800, align: 'right', font: MONO })
+        txt(ctx, `${sVal.toFixed(3)} m`, px + 9, py, { color: '#FFE082', fs: L.clean ? 10.2 : 7.4, weight: 800, align: 'left', font: MONO })
       }
     }
     // 角度标签
     txt(ctx, theta === 90 ? '90° 自由落体' : `θ = ${theta}°`, cx, GY + 14, {
-      color: on ? '#FFE082' : '#90A4AE', fs: on ? 8.8 : 8.2, weight: on ? 900 : 700, align: 'center',
+      color: on ? '#FFE082' : '#90A4AE', fs: (on ? 8.8 : 8.2) + (L.clean ? 2.8 : 0), weight: on ? 900 : 700, align: 'center',
     })
   }
-  // 顶部提示（按舞台宽截断，不压到右侧读数卡）
-  const cap = stage < 3
-    ? `斜面越来越陡：θ = ${FF_ANGLES[stage]}°（等时位置点越拉越开）`
-    : '90° 自由落体：等时位置点 0.196 / 0.784 / 1.764 m（1 : 4 : 9）'
-  txt(ctx, fitText(ctx, cap, sw - 6, 8.8, 800), sx0 + 6, L.top + 84, { color: '#ECEFF1', fs: 8.8, weight: 800 })
+  // 顶部提示（按舞台宽截断，不压到右侧读数卡）；clean 画布不放文字
+  if (!L.clean) {
+    const cap = stage < 3
+      ? `斜面越来越陡：θ = ${FF_ANGLES[stage]}°（等时位置点越拉越开）`
+      : '90° 自由落体：等时位置点 0.196 / 0.784 / 1.764 m（1 : 4 : 9）'
+    txt(ctx, fitText(ctx, cap, sw - 6, 8.8, 800), sx0 + 6, L.top + 84, { color: '#ECEFF1', fs: 8.8, weight: 800 })
+  }
   return { stage, nDots }
 }
 
 function drawStep3(ctx, L, t) {
-  const G = galGeom(L, { panelW: PW })
+  const G = galGeom(L, L.clean ? { panel: false } : { panelW: PW })
   drawGALDarkRoom(ctx, L)
   const { stage, nDots } = drawFreeFallStage(ctx, G, L, t)
 
+  if (L.clean) return { stage, nDots }
   let tag
   if (stage < 3) tag = `外推：斜面从 20° 逐渐变陡（当前 ${FF_ANGLES[stage]}°）—— 等时位置点越拉越开，到 90° 会怎样？`
   else if (nDots < 3) tag = `90° 自由落体（a = g = 9.8 m/s²）：等时位置点逐个揭晓…（t = ${FREE_T[Math.max(0, nDots - 1)].toFixed(1)} s）`
@@ -771,7 +787,7 @@ function drawScene(ctx, L, step, t) {
   else if (step === 1) drawStep1(ctx, L, t)
   else if (step === 2) drawStep2(ctx, L, t)
   else drawStep3(ctx, L, t)
-  drawTopBar(ctx, L, TOP_TITLE[step], CHIPS[step], RIGHT_TIP[step])
+  if (!L.clean) drawTopBar(ctx, L, TOP_TITLE[step], CHIPS[step], RIGHT_TIP[step])
 }
 
 /* ================================================================== */
@@ -779,6 +795,10 @@ function drawScene(ctx, L, step, t) {
 /* ================================================================== */
 export default function GalileoFreeFallScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -815,7 +835,7 @@ export default function GalileoFreeFallScene() {
         const cw = Math.round(w * dpr)
         const ch = Math.round(h * dpr)
         if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
-        const L = galileoLayout(w, h)
+        const L = cleanRef.current ? galileoCleanLayout(w, h) : galileoLayout(w, h)
         const sc = L.k * dpr
         ctx.save()
         ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -901,6 +921,12 @@ export default function GalileoFreeFallScene() {
     '▶ 演示：只改 θ（10° → 20° → 30°）',
     '▶ 演示：外推到 90° 自由落体 + 结论',
   ]
+  const CLEAN_IDLE = [
+    '▶ 演示：有空气 vs 抽成真空',
+    '▶ 演示：斜面 θ = 20° 滚下',
+    '▶ 演示：只改 θ 三连发',
+    '▶ 演示：外推到 90° 自由落体',
+  ]
   const PRIMARY_RUN = [
     '正在演示：有空气 → 抽真空 → 同时落地（慢镜 ×0.4）…',
     '正在演示：青铜球滚下，节拍器落等时标记（1× 真实时间）…',
@@ -908,6 +934,7 @@ export default function GalileoFreeFallScene() {
     '正在演示：斜面变陡 → 90° 自由落体 → v–t 图…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
 
   // 侧栏 live 卡（3 项）
   let liveItems
@@ -986,8 +1013,8 @@ export default function GalileoFreeFallScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -1011,38 +1038,60 @@ export default function GalileoFreeFallScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollClean : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadClean : null) }}>
               <div style={{ minWidth: 0 }}>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5, whiteSpace: 'nowrap' } : null) }}>{compact ? '伽利略自由落体实验' : '⚙️ 伽利略自由落体实验'}</div>
-                <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '牛顿管 · 斜面 s∝t² · 外推 90°' : '人教必修一 图 2.4-1 牛顿管 · 伽利略斜面 · s ∝ t² → a = g'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5, whiteSpace: 'nowrap' } : null), ...(cleanLandscape ? styles.panelTitleClean : null) }}>{compact ? '伽利略自由落体实验' : '⚙️ 伽利略自由落体实验'}</div>
+                {!cleanLandscape && <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '牛顿管 · 斜面 s∝t² · 外推 90°' : '人教必修一 图 2.4-1 牛顿管 · 伽利略斜面 · s ∝ t² → a = g'}</div>}
               </div>
               {!compact && <span style={styles.badge}>增强 · 历史实验</span>}
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {cleanLandscape && (
+              <>
+                <div style={styles.cleanStepTitle}>{TOP_TITLE[step]}</div>
+                <div style={styles.cleanChips}>
+                  {CHIPS[step].map((c) => <span key={c} style={styles.cleanChip}>{c}</span>)}
+                </div>
+              </>
+            )}
+
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowClean } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button key={item.short} type="button" data-step={i} style={i === step ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) } : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }} onClick={() => chooseStep(i)}>
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
+            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean : null) }}>
               {liveItems.map(([k, v, color]) => (
-                <div key={k} style={styles.liveItem}>
+                <div key={k} style={{ ...styles.liveItem, ...(cleanLandscape ? styles.liveItemClean : null) }}>
                   <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 13.2, whiteSpace: 'normal', lineHeight: 1.35 }}>{v}</b>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.5 : compact ? 10.2 : 13.2, whiteSpace: 'normal', lineHeight: 1.3 }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
+
+            {cleanLandscape && <CleanNotes step={step} t={t} />}
 
             {!compact && (
               <>
@@ -1064,6 +1113,7 @@ export default function GalileoFreeFallScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
+          {!cleanLandscape && (
           <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
             <button
               type="button"
@@ -1074,10 +1124,159 @@ export default function GalileoFreeFallScene() {
               {primaryLabel}
             </button>
             <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
-          </div>
+          </div>)}
         </aside>
       </div>
     </SceneShell>
+  )
+}
+
+function NoteCard({ title, color = '#1565C0', lines }) {
+  return (
+    <div style={styles.noteCard}>
+      <div style={{ ...styles.noteTitle, color }}>{title}</div>
+      {lines.map((ln, i) => {
+        const o = typeof ln === 'string' ? { t: ln } : ln
+        return (
+          <div key={i} style={{ ...styles.noteLine, color: o.color || '#37474F', fontWeight: o.bold ? 900 : 600, fontFamily: o.mono ? MONO : undefined }}>
+            {o.t}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** 手机横屏 clean：原画布内的标题/参数/右侧说明卡移入侧栏并放大字号 */
+function CleanNotes({ step, t }) {
+  let cap
+  let cards
+  if (step === 0) {
+    let idx = 0
+    for (let i = 0; i < C1.length; i += 1) if (t >= C1[i].t0) idx = i
+    const c = C1[idx]
+    const releaseAt = c.startT + TUBE_HOLD
+    const holding = t < releaseAt
+    const doneClip = t >= c.endT
+    if (idx === 0) {
+      if (t < c.startT) cap = '先预测：有空气时金属片和羽毛片谁先落到底？'
+      else if (holding) cap = '有空气 · 磁吸吸住：松「吸」同时释放（慢镜 ×0.4）'
+      else if (!doneClip) cap = '有空气：金属片先到底，羽毛受空气阻力慢慢追…'
+      else cap = '有空气：金属片 0.429 s · 羽毛片 0.905 s（示意）→ Δt = 0.476 s'
+    } else if (t < c.startT) cap = '抽气中：手摇抽气筒 → 压力表 101 → ≈0 kPa'
+    else if (holding) cap = '已抽成真空（≈0 kPa）· 松「吸」同时释放（慢镜 ×0.4）'
+    else if (!doneClip) cap = '真空：金属片与羽毛片并排同步下落…'
+    else cap = '✓ 真空：并排同时落地 t = 0.429 s，Δt = 0.000 s'
+    cards = (
+      <>
+        <NoteCard title="① 牛顿管：有空气 vs 抽成真空（h = 0.90 m）" lines={[
+          { t: `有空气（101 kPa）：金属片 ${C1[0].fall.tMetal.toFixed(3)} s · 羽毛 ${C1[0].fall.tFeather.toFixed(3)} s`, mono: true, color: '#C62828' },
+          { t: `→ 羽毛落后 Δt = ${C1[0].fall.dt.toFixed(3)} s（示意 a羽 = 2.2 m/s²）`, color: '#C62828' },
+          { t: `抽成真空（≈0 kPa）：金属片 = 羽毛 = ${C1[1].fall.tMetal.toFixed(3)} s`, mono: true, color: '#2E7D32' },
+          { t: '→ 并排同时落地，Δt = 0.000 s', color: '#2E7D32', bold: true },
+        ]} />
+        <NoteCard title="② 理论下落时间" color="#B26A00" lines={[
+          { t: 't = √(2h/g)', mono: true, bold: true, color: '#B26A00' },
+          { t: '= √(2×0.90 / 9.8) = 0.429 s', mono: true },
+          '画面慢镜 ×0.4（放慢 ×2.5）便于观察',
+        ]} />
+        <NoteCard title="✅ 结论" color="#2E7D32" lines={[
+          { t: '真空里轻重物体下落一样快：a = g', bold: true, color: '#2E7D32' },
+          '自由落体与质量、材质无关',
+        ]} />
+      </>
+    )
+  } else if (step === 1) {
+    const r = RUN2
+    const started = t >= T1.GO
+    const tT = Math.max(0, Math.min(t - T1.GO, r.tTotal))
+    const finished = t >= T1.END
+    const kNow = started ? Math.floor(tT / MARK_DT + 1e-9) : 0
+    const st = stateAtIncline(r, tT)
+    if (!started) cap = '斜面 θ = 20°、L = 1.20 m：青铜球从顶端静止释放，节拍器每 0.10 s 落一个标记'
+    else if (!finished) cap = `滚下中 t = ${tT.toFixed(2)} s · 已落 ${kNow} 个等时标记 · s = ${st.s.toFixed(3)} m`
+    else cap = `✓ 到谷：t = ${r.tTotal.toFixed(3)} s · 全程 s/t² = ${r.lambda.toFixed(3)} m/s²（恒定）`
+    cards = (
+      <>
+        <NoteCard title="② 等时标记（θ = 20°）" lines={[
+          { t: `a = g·sinθ = ${r.a.toFixed(2)} m/s² · L = 1.20 m`, mono: true },
+          { t: `全程 t总 = ${r.tTotal.toFixed(3)} s`, mono: true },
+          { t: `全程 s/t² = λ = ${r.lambda.toFixed(3)} m/s²`, mono: true, bold: true, color: '#2E7D32' },
+        ]} />
+        <NoteCard title="③ 相邻等时位移比" color="#B26A00" lines={[1, 2, 3].map((k) => ({
+          t: `第 ${k} 段：Δs = ${(intervalDisp(r, k) * 100).toFixed(2)} cm · s(${(k * MARK_DT).toFixed(1)} s)=${(markS(r, k) * 100).toFixed(2)} cm`,
+          mono: true,
+        })).concat([{ t: '相邻位移比 1 : 3 : 5 : 7（累计 1 : 4 : 9）', bold: true, color: '#B26A00' }])} />
+        <NoteCard title="④ s–t² 图线" color="#2E7D32" lines={[
+          '8 个标记点全部落在过原点的直线上',
+          { t: 's ∝ t² → 初速度为 0 的匀加速运动', bold: true, color: '#2E7D32' },
+          { t: `斜率 = s/t² = ½g·sinθ = ${r.lambda.toFixed(3)} m/s²`, mono: true },
+        ]} />
+      </>
+    )
+  } else if (step === 2) {
+    let idx = 0
+    for (let i = 0; i < C3.length; i += 1) if (t >= C3[i].t0) idx = i
+    const c = C3[idx]
+    const r = c.inc
+    const reveals = C3.map((x) => t >= x.endT)
+    const tT = Math.max(0, Math.min(t - c.startT, r.tTotal))
+    if (t < c.startT) cap = `θ = ${r.theta}°（同一木板、同一铜球）：先预测它比 20° 滚得快还是慢？`
+    else if (t < c.endT) cap = `θ = ${r.theta}°：青铜球滚下中 t = ${tT.toFixed(2)} s`
+    else cap = `✓ θ = ${r.theta}°：t总 = ${r.tTotal.toFixed(3)} s · s/t² = ${r.lambda.toFixed(3)} m/s²`
+    cards = (
+      <>
+        <NoteCard title="③ 只改倾角 θ（控制变量）" lines={C3.map((x, i) => ({
+          t: `θ=${x.theta}°（sinθ=${x.inc.sinT.toFixed(3)}）→ s/t²=${x.inc.lambda.toFixed(3)} · a=${x.inc.a.toFixed(2)} m/s²`,
+          mono: true,
+          color: reveals[i] ? '#37474F' : '#90A4AE',
+        })).concat([{ t: '同一木板 1.20 m · 同一青铜球 · 只改 θ', color: '#546E7A' }])} />
+        <NoteCard title="④ s/t² – sinθ 图" color="#2E7D32" lines={[
+          '三点共线且过原点：斜率 = g/2 = 4.9',
+          { t: 's/t² = ½g·sinθ → a = g·sinθ', mono: true, bold: true, color: '#2E7D32' },
+          { t: '10°: 0.851 → 20°: 1.676 → 30°: 2.450 m/s²', mono: true },
+        ]} />
+        <NoteCard title="✅ 结论" color="#2E7D32" lines={[
+          { t: '同一倾角内 s/t² 不变（s ∝ t²）；θ 越大 s/t² 越大', bold: true, color: '#2E7D32' },
+          'a = g·sinθ（θ 越大，加速度越大）',
+        ]} />
+      </>
+    )
+  } else {
+    const stage = ffStage(t)
+    const nDots = ffDots(t)
+    if (stage < 3) cap = `外推：斜面越来越陡，当前 θ = ${FF_ANGLES[stage]}°（等时位置点越拉越开）`
+    else if (nDots < 3) cap = `90° 自由落体（a = g = 9.8 m/s²）：等时位置点逐个揭晓…`
+    else if (t < FF.CHART) cap = '90° 自由落体：t = 0.2 / 0.4 / 0.6 s → s = 0.196 / 0.784 / 1.764 m（1 : 4 : 9）'
+    else cap = '✓ 自由落体：v = gt，s = ½gt² —— 初速度为 0、a = g = 9.8 m/s² 的匀加速直线运动'
+    cards = (
+      <>
+        <NoteCard title="④ 外推到 90°：自由落体" lines={[
+          '斜面越来越陡：20° → 45° → 65° → 90°',
+          { t: '90° 时斜面竖直 → 小球做自由落体', bold: true, color: '#2E7D32' },
+          { t: 'a = g = 9.8 m/s²，与质量无关', color: '#2E7D32' },
+        ]} />
+        <NoteCard title="⑤ 等时位置与速度（t 从释放起算）" color="#B26A00" lines={FREE_T.map((tk, k) => {
+          const v = freeFallAt(tk)
+          const on = t >= FF.DOTS + k * FF.GAP
+          return {
+            t: `t=${tk.toFixed(1)} s → s=${v.s.toFixed(3)} m · v=${v.v.toFixed(2)} m/s`,
+            mono: true,
+            color: on ? '#37474F' : '#90A4AE',
+          }
+        }).concat([{ t: 's 累计比 1 : 4 : 9，v 比 1 : 2 : 3', color: '#546E7A' }])} />
+        <NoteCard title="⑥ v–t 图与公式" color="#2E7D32" lines={[
+          'v–t 图是过原点直线，斜率 = g = 9.8 m/s²',
+          { t: 'v = gt，s = ½gt²', mono: true, bold: true, color: '#2E7D32' },
+        ]} />
+      </>
+    )
+  }
+  return (
+    <div style={styles.cleanNotes}>
+      <div style={styles.cleanCaption}>▸ {cap}</div>
+      {cards}
+    </div>
   )
 }
 
@@ -1100,9 +1299,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#2B3136', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
+  canvasAbsClean: { borderRadius: 0 },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
@@ -1112,14 +1313,30 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideScrollClean: { padding: '9px 11px 8px' },
   sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelHeadClean: { marginBottom: 5 },
   panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
+  panelTitleClean: { fontSize: 15, lineHeight: 1.25 },
   panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
   badge: { fontSize: 11, fontWeight: 700, color: '#6A1B9A', background: '#F3E5F5', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
   stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
   stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  /* 手机横屏 clean：步骤/主按钮入侧栏、画布内说明卡迁入侧栏并放大 */
+  stepRowClean: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 6 },
+  stepBtnClean: { padding: '6px 3px', fontSize: 10.8, minHeight: 34, borderRadius: 9, flex: 'none', whiteSpace: 'normal', lineHeight: 1.25 },
+  stepOnClean: { padding: '6px 3px', fontSize: 10.8, minHeight: 34, borderRadius: 9, flex: 'none', whiteSpace: 'normal', lineHeight: 1.25 },
+  cleanStepTitle: { fontSize: 12.5, fontWeight: 800, color: '#E65100', lineHeight: 1.45, marginBottom: 3 },
+  cleanChips: { display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 5 },
+  cleanChip: { fontSize: 10.5, fontWeight: 700, color: '#546E7A', background: '#F1F5F9', border: '1px solid #DDE5ED', borderRadius: 999, padding: '1px 6px', whiteSpace: 'nowrap' },
+  primaryClean: { marginTop: 6, padding: '8px 6px', fontSize: 11.5, lineHeight: 1.3, borderRadius: 10 },
+  cleanNotes: { marginTop: 7, display: 'flex', flexDirection: 'column', gap: 6 },
+  cleanCaption: { fontSize: 11.5, fontWeight: 700, color: '#C62828', lineHeight: 1.55, background: '#FFF8F6', border: '1px solid #FFE0D8', borderRadius: 8, padding: '5px 8px' },
+  noteCard: { background: '#FFFFFF', border: '1px solid #E3EAF2', borderRadius: 9, padding: '6px 9px 7px', boxShadow: '0 1px 4px rgba(38,50,56,0.05)' },
+  noteTitle: { fontSize: 11.8, fontWeight: 800, marginBottom: 3, lineHeight: 1.4 },
+  noteLine: { fontSize: 12, lineHeight: 1.6, whiteSpace: 'normal', wordBreak: 'break-word' },
   section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
   sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
   sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
@@ -1128,6 +1345,8 @@ const styles = {
   ul: { margin: 0, paddingLeft: 19 },
   liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '11px 13px', marginTop: 2, marginBottom: 4 },
   liveCardCompact: { gridTemplateColumns: 'repeat(3, 1fr)', padding: '7px 9px', gap: 6 },
+  liveCardClean: { marginBottom: 0, padding: '6px 8px', gap: 5 },
+  liveItemClean: { gap: 2, fontSize: 10 },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
