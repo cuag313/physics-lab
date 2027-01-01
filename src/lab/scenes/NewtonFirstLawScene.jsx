@@ -13,6 +13,7 @@ import React, { useRef, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import SceneShell from '../ui/SceneShell'
 import { useStageLayout } from '../utils/stageLayout'
+import { useHideMobileFit } from '../ui/MobileZoom'
 import RichText from '../ui/RichText'
 import NbNewtonFirstLab from './NbNewtonFirstLab'
 import { simulate, stateAt, TRACK_LEN } from './newtonFirstModel'
@@ -634,6 +635,491 @@ function drawStep3(ctx, L, t) {
   drawEStatus(ctx, L, msg, tone)
 }
 
+/* ================================================================== */
+/* 手机横屏 clean：左侧演示区铺满画布（暗场 + 底部双卡/三卡）              */
+/* ================================================================== */
+const CLEAN_VIEW_W = 640
+const CLEAN_TOP = -126
+const CLEAN_RIG_DY = -45
+const CLEAN_CARD_Y = 58
+const CLEAN_CARD_H = 124
+const CLEAN_L = { left: -320, right: 320, top: CLEAN_TOP, bottom: 226, W: 640, H: 352, k: 1 }
+const CLEAN_G = nfGeom(CLEAN_L, { panel: false })
+const CLEAN_TONE = {
+  info: { fill: 'rgba(227,242,253,0.97)', stroke: '#90CAF9', color: '#0D47A1' },
+  warn: { fill: 'rgba(255,248,231,0.97)', stroke: '#E6C37A', color: '#8A5A00' },
+  ok: { fill: 'rgba(232,245,233,0.97)', stroke: '#81C784', color: '#2E7D32' },
+}
+const CLEAN_TITLES = [
+  '① 理想斜面：小球冲上右斜面，刚好回到原来的高度？',
+  '② 只改右侧倾角：45° → 30° → 15° → 0°，还能回到等高吗？',
+  '③ 只改摩擦：右斜面放平，小球到底能滑多远？',
+  '④ 易错辨析：这三个说法错在哪？',
+]
+const CLEAN_COND = [
+  'h = 0.30 m · 左 30° · 右 30° · μ = 0（理想光滑）',
+  'h = 0.30 m · μ = 0 · 只改 θ₂：45° → 30° → 15° → 0°',
+  'θ₂ = 0° 放平 · h = 0.30 m · 只改 μ：0.25 → 0.20 → 0.10 → 0',
+  'μ = 0（理想光滑）水平面：v = 2.43 m/s 保持不变 · 循环演示',
+]
+const CLEAN_FOOT = [
+  'μ = 0 时 mgh = mgh′ → h′ = h = 0.30 m；v底 = √(2gh) = 2.43 m/s，与右斜面倾角无关',
+  'μ = 0 时 h′ = h 与 θ₂ 无关；倾角越小路程越长（0.424 → 0.600 → 1.159 m），放平 s → ∞',
+  'μ 越小滑得越远（0.68 → 0.98 → 2.48 m）；μ = 0 时 v = 2.43 m/s 不变、永不停止：力不是维持运动的原因',
+  '易错辨析：力改变运动状态 · 惯性是属性不是力 · 惯性只看质量｜牛顿第一定律：不受外力时保持静止或匀速直线运动',
+]
+const CLEAN_ERRS = [
+  { tag: '① 力与运动', q: '力是维持运动的原因？', bad: ['✗ 推车不推就停：忽略摩擦阻力'], good: ['✓ 力是改变运动状态的原因'] },
+  { tag: '② 惯性', q: '惯性是一种力？', bad: ['✗ 「受到惯性作用」「惯性力」都错'], good: ['✓ 惯性是固有属性，不是力', '只能说「由于惯性」'] },
+  { tag: '③ 惯性大小', q: '速度越大惯性越大？', bad: ['✗ 惯性只看质量，与速度无关'], good: ['✓ 不受力时：保持静止', '或匀速直线运动'] },
+]
+
+function cleanFit(ctx, s, x, y, maxW, opts = {}) {
+  let fs = opts.fs || 11.2
+  const minFs = opts.minFs || 10.4
+  const weight = opts.weight || 800
+  const font = opts.font || FONT
+  ctx.save()
+  ctx.font = `${weight} ${fs}px ${font}`
+  while (fs > minFs && ctx.measureText(s).width > maxW) {
+    fs -= 0.25
+    ctx.font = `${weight} ${fs}px ${font}`
+  }
+  ctx.restore()
+  txt(ctx, s, x, y, { ...opts, fs, align: opts.align || 'left', weight, font })
+}
+function cleanPanel(ctx, x, y, w, h, { fill = 'rgba(255,255,255,0.97)', stroke = '#DDE5ED', lw = 1.1, r = 10 } = {}) {
+  ctx.save()
+  rr(ctx, x, y, w, h, r)
+  ctx.fillStyle = fill
+  ctx.fill()
+  if (stroke) {
+    ctx.strokeStyle = stroke
+    ctx.lineWidth = lw
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+function drawCleanRoom(ctx) {
+  ctx.save()
+  const g = ctx.createLinearGradient(0, CLEAN_TOP, 0, 226)
+  g.addColorStop(0, '#3E444B'); g.addColorStop(0.55, '#31373D'); g.addColorStop(1, '#252A2F')
+  ctx.fillStyle = g
+  ctx.fillRect(-320, CLEAN_TOP, 640, 352)
+  const rg = ctx.createRadialGradient(0, 0, 10, 0, 0, 430)
+  rg.addColorStop(0, 'rgba(255,214,150,0.13)'); rg.addColorStop(1, 'rgba(255,214,150,0)')
+  ctx.fillStyle = rg
+  ctx.fillRect(-320, CLEAN_TOP, 640, 352)
+  const T = 33
+  const tg = ctx.createLinearGradient(0, T - 5, 0, T + 3)
+  tg.addColorStop(0, '#FFC163'); tg.addColorStop(1, '#F09A33')
+  ctx.fillStyle = tg
+  rr(ctx, -320, T - 5, 640, 8.6, 2); ctx.fill()
+  const eg = ctx.createLinearGradient(0, T + 3, 0, T + 16)
+  eg.addColorStop(0, '#E0861F'); eg.addColorStop(1, '#C56C12')
+  ctx.fillStyle = eg
+  ctx.fillRect(-320, T + 3.4, 640, 12)
+  const fg = ctx.createLinearGradient(0, T + 15, 0, 226)
+  fg.addColorStop(0, '#8E4F12'); fg.addColorStop(0.2, '#6E3C0E'); fg.addColorStop(1, '#3A2108')
+  ctx.fillStyle = fg
+  ctx.fillRect(-320, T + 15.4, 640, 226 - T - 15.4)
+  ctx.fillStyle = 'rgba(255,255,255,0.32)'
+  ctx.fillRect(-320, T - 4.2, 640, 1.2)
+  ctx.restore()
+}
+function drawCleanTop(ctx, title, status, tone = 'info') {
+  const t = CLEAN_TONE[tone] || CLEAN_TONE.info
+  cleanPanel(ctx, -314, -123, 354, 28, { fill: 'rgba(20,27,34,0.86)', stroke: 'rgba(255,255,255,0.20)', r: 10 })
+  cleanFit(ctx, title, -302, -109, 330, { fs: 11.5, weight: 900, color: '#ECEFF1', minFs: 10.4 })
+  cleanPanel(ctx, 48, -123, 266, 28, { fill: t.fill, stroke: t.stroke, r: 10 })
+  cleanFit(ctx, status, 181, -109, 244, { fs: 10.8, weight: 800, color: t.color, align: 'center', minFs: 10.2 })
+}
+function drawCleanCond(ctx, text) {
+  ctx.save()
+  ctx.font = `800 10.6px ${FONT}`
+  const w = Math.min(604, ctx.measureText(text).width + 30)
+  cleanPanel(ctx, -w / 2, -91, w, 20, { fill: 'rgba(255,255,255,0.09)', stroke: 'rgba(255,255,255,0.16)', r: 10 })
+  cleanFit(ctx, text, 0, -81, w - 18, { fs: 10.6, weight: 800, color: '#ECEFF1', align: 'center', minFs: 10.0 })
+  ctx.restore()
+}
+function drawCleanFoot(ctx, text) {
+  const maxW = 604
+  let fs = 12.2
+  ctx.save()
+  ctx.font = `800 ${fs}px ${FONT}`
+  let tw = ctx.measureText(text).width
+  if (tw + 40 > maxW) {
+    fs = Math.max(10.2, (12.2 * (maxW - 40)) / Math.max(1, tw))
+    ctx.font = `800 ${fs}px ${FONT}`
+    tw = ctx.measureText(text).width
+  }
+  const w = Math.min(maxW, tw + 40)
+  ctx.restore()
+  cleanPanel(ctx, -w / 2, 198, w, 23.4, { fill: 'rgba(18,24,30,0.88)', stroke: 'rgba(255,255,255,0.16)', r: 11.7 })
+  txt(ctx, text, 0, 209.8, { fs, weight: 800, color: '#FFFFFF', align: 'center' })
+}
+
+function run2At(t) {
+  let idx = 0
+  for (let i = 0; i < C2.length; i += 1) if (t >= C2[i].t0) idx = i
+  const c = C2[idx]
+  const tSim = Math.max(0, Math.min(t - c.startT, c.run.tFinish))
+  const st = stateAt(c.run, tSim)
+  const doneClip = t >= c.endT
+  return { idx, c, tSim, st, doneClip, isFlat: c.run.mode === 'flat' }
+}
+function run3At(t) {
+  let idx = 0
+  for (let i = 0; i < C3.length; i += 1) if (t >= C3[i].t0) idx = i
+  const c = C3[idx]
+  const tSim = Math.max(0, Math.min(t - c.startT, c.run.tFinish))
+  const st = stateAt(c.run, tSim)
+  const doneClip = t >= c.endT
+  return { idx, c, tSim, st, doneClip }
+}
+function cleanStep1State(t) {
+  const r = run2At(t)
+  const reveals = C2.map((x) => t >= x.endT)
+  return { ...r, reveals, rev: reveals.filter(Boolean).length }
+}
+function cleanStep2State(t) {
+  const r = run3At(t)
+  const reveals = C3.map((x) => t >= x.endT)
+  return { ...r, reveals, rev: reveals.filter(Boolean).length }
+}
+function cleanStep3State(t) {
+  const started = t >= T4.GO
+  const tLoop = RUN4.tFinish
+  const cycle = tLoop + 0.45
+  let st
+  if (!started) st = stateAt(RUN4, 0)
+  else {
+    const tl = (t - T4.GO) % cycle
+    st = stateAt(RUN4, Math.min(tl, tLoop))
+  }
+  const nErr = T4_ERR.filter((x) => t >= x).length
+  return { started, st, nErr, idx: Math.max(0, Math.min(2, nErr > 0 ? nErr - 1 : 0)) }
+}
+
+function cleanLive(step, t) {
+  if (step === 0) {
+    const started = t >= T0.GO
+    const downDone = started && t - T0.GO >= RUN0.tDown
+    const topDone = started && t >= T0.TOP
+    const state = !started ? '待播放' : t < T0.TOP ? (t - T0.GO < RUN0.tDown ? '下滑加速中' : '冲上右斜面') : '已到最高点 ✓'
+    return [
+      ['状态', state, topDone ? C.orange : C.gray],
+      ['v底', downDone ? '2.43 m/s' : '—', downDone ? C.blue : C.gray],
+      ['到达高度 h′', t >= T0.TOP + 0.2 ? '0.30 m = h ✓' : '—', t >= T0.TOP + 0.2 ? C.green : C.gray],
+      ['高度比 h′/h', t >= T0.TOP + 0.2 ? '100.0% 等高' : '—', t >= T0.TOP + 0.2 ? C.green : C.gray],
+    ]
+  }
+  if (step === 1) {
+    const s1 = cleanStep1State(t)
+    const cur = s1.rev > 0 ? RUNS2[Math.max(0, Math.min(s1.rev, 4) - 1)] : null
+    const curFlat = cur && cur.run.mode === 'flat'
+    return [
+      ['当前倾角', `${s1.c.thetaR}°${s1.isFlat ? ' 放平' : ''}`, s1.isFlat ? C.blue : C.orange],
+      ['已揭晓', `${s1.rev}/4 组`, s1.rev >= 4 ? C.green : C.orange],
+      ['当前路程 s', cur ? (curFlat ? 's → ∞' : `s=${cur.run.sUp.toFixed(3)} m`) : '—', cur ? C.blue : C.gray],
+      ['到达高度 h′', cur ? (curFlat ? '水平面无高度' : 'h′=h=0.30m ✓') : '—', cur ? C.green : C.gray],
+    ]
+  }
+  if (step === 2) {
+    const s2 = cleanStep2State(t)
+    const cur = s2.rev > 0 ? RUNS3[Math.max(0, Math.min(s2.rev, 4) - 1)] : null
+    return [
+      ['当前 μ', `${s2.c.mu.toFixed(2)}${s2.c.mu === 0 ? ' 理想光滑' : ''}`, s2.c.mu === 0 ? C.blue : C.orange],
+      ['已揭晓', `${s2.rev}/4 组`, s2.rev >= 4 ? C.green : C.orange],
+      ['滑行距离 x', cur ? (cur.run.forever ? 'x → ∞' : `x=${cur.run.xStop.toFixed(2)} m`) : '—', cur ? C.blue : C.gray],
+      ['规律', s2.rev >= 2 ? 'μ越小→滑得越远' : '—', s2.rev >= 2 ? C.purple : C.gray],
+    ]
+  }
+  const s3 = cleanStep3State(t)
+  const topic = ['① 力与运动', '② 惯性', '③ 惯性大小'][s3.idx]
+  const key = ['力改变运动状态', '惯性是属性不是力', '惯性只看质量'][s3.idx]
+  return [
+    ['当前易错', topic, C.blue],
+    ['判断', s3.nErr > 0 ? '✗ 说法错误' : '待揭晓', s3.nErr > 0 ? C.red : C.gray],
+    ['关键', s3.nErr > 0 ? key : '—', s3.nErr > 0 ? C.green : C.gray],
+    ['结论', t >= T4_CONC ? '牛一：静止或匀速' : '—', t >= T4_CONC ? C.green : C.gray],
+  ]
+}
+function cleanStatus(step, t) {
+  if (step === 0) {
+    if (t < T0.GO) return ['待释放：h=0.30 m 由静止释放', 'info']
+    if (t < T0.TOP) return [t - T0.GO < RUN0.tDown ? '下滑加速：v底=2.43 m/s…' : '冲上右斜面：减速到 v=0…', 'info']
+    if (t < T0.FORM) return ['到最高点：h′ = h = 0.30 m ✓', 'ok']
+    if (t < T0.CMP) return ['v底=√(2gh)=2.43 m/s · h′=h', 'info']
+    return ['等高到达：h′/h = 100.0% ✓', 'ok']
+  }
+  if (step === 1) {
+    const s1 = cleanStep1State(t)
+    const { c, doneClip, isFlat } = s1
+    if (t >= T1.CONC) return ['μ=0：等高与 θ₂ 无关；放平 s→∞ ✓', 'ok']
+    if (t >= T1.CHART) return ['倾角越小 → 路程越长；放平永不停', 'ok']
+    if (t < c.startT) return [`${c.thetaR}°${isFlat ? ' 放平' : ''}：即将由静止释放…`, 'info']
+    if (!doneClip) return [isFlat ? '0°放平：v=2.43 m/s 匀速前进…' : `${c.thetaR}°：冲上右斜面看最高点…`, 'info']
+    return [isFlat ? '0°放平：s → ∞，永远运动' : `${c.thetaR}° ✓ h′=h · s=${c.run.sUp.toFixed(3)} m`, isFlat ? 'warn' : 'ok']
+  }
+  if (step === 2) {
+    const s2 = cleanStep2State(t)
+    const { c, doneClip } = s2
+    if (t >= T3.CONC) return ['阻力越小滑得越远；μ=0 永不停下 ✓', 'ok']
+    if (t >= T3.CHART) return ['μ 越小 → 滑行越远；μ=0 → ∞', 'ok']
+    if (t < c.startT) return [`μ=${c.mu.toFixed(2)}：即将由静止释放…`, 'info']
+    if (!doneClip) return [`μ=${c.mu.toFixed(2)}：水平减速滑行中…`, 'info']
+    return c.run.forever
+      ? ['μ=0：v=2.43 m/s 不变 → 永远运动 ∞', 'warn']
+      : [`μ=${c.mu.toFixed(2)}：x=${c.run.xStop.toFixed(2)} m 停下`, 'ok']
+  }
+  const s3 = cleanStep3State(t)
+  if (t >= T4_CONC) return ['牛顿第一定律：静止或匀速直线运动 ✓', 'ok']
+  const topic = ['力与运动', '惯性不是力', '惯性大小'][s3.idx]
+  if (s3.nErr === 0) return ['快问快答：三个说法错在哪？', 'info']
+  return [`易错 ${['①', '②', '③'][s3.idx]} · ${topic}`, 'warn']
+}
+
+/* ---------------- clean ① 等高 ---------------- */
+function drawCleanStep0(ctx, t) {
+  const started = t >= T0.GO
+  const tSim = started ? Math.min(t - T0.GO, RUN0.tFinish) : 0
+  const st = stateAt(RUN0, tSim)
+  const done = started && t >= T0.TOP
+  ctx.save()
+  ctx.translate(0, CLEAN_RIG_DY)
+  drawNFApparatus(ctx, CLEAN_L, CLEAN_G, {
+    theme: 'dark', h: 0.30, thetaR: 30, ball: { run: RUN0, st },
+    showRef: true, showVec: true, showReached: done,
+  })
+  ctx.restore()
+  const y0 = CLEAN_CARD_Y
+  const H = CLEAN_CARD_H
+  // 左卡：v底 与 h′
+  cleanPanel(ctx, -314, y0, 304, H)
+  txt(ctx, '🧮 v底 = √(2gh) ｜ h′ = h', -302, y0 + 17, { color: '#263238', fs: 11.4, weight: 900 })
+  if (t < T0.FORM) {
+    cleanPanel(ctx, -304, y0 + 34, 284, 72, { fill: 'rgba(241,245,249,0.9)', stroke: '#E3EAF2', r: 8 })
+    txt(ctx, '到达最高点后揭晓 v底 与 h′…', -162, y0 + 70, { color: '#90A4AE', fs: 11.0, weight: 700, align: 'center' })
+  } else {
+    const lines = [
+      'v底 = √(2gh) = 2.43 m/s',
+      'μ = 0：mgh = mgh′（机械能守恒）',
+      'h′ = h = 0.30 m（高度比 100.0%）✓',
+    ]
+    lines.forEach((s, i) => {
+      cleanFit(ctx, s, -302, y0 + 43 + i * 21, 278, {
+        color: i === 2 ? '#1B5E20' : '#2E7D32', fs: 11.2, weight: 800, minFs: 10.2,
+        font: i === 0 ? MONO : FONT, align: 'left',
+      })
+    })
+    cleanPanel(ctx, -304, y0 + 96, 284, 20, { fill: 'rgba(232,245,233,0.9)', stroke: '#A5D6A7', r: 6 })
+    txt(ctx, '理想光滑：机械能守恒 → 等高到达', -162, y0 + 106.5, { color: '#1B5E20', fs: 10.6, weight: 800, align: 'center' })
+  }
+  // 右卡：h′ vs h 双横条
+  const rx = 4
+  const rw = 310
+  cleanPanel(ctx, rx, y0, rw, H)
+  txt(ctx, '📊 到达高度 h′ vs 释放高度 h', rx + 12, y0 + 17, { color: '#263238', fs: 11.4, weight: 900 })
+  const bx = rx + 84
+  const bw = rw - 152
+  const rowBar = (label, y, val, max, col, note) => {
+    cleanFit(ctx, label, rx + 12, y + 5, 68, { color: '#37474F', fs: 10.8, weight: 800, minFs: 10.2 })
+    cleanPanel(ctx, bx, y, bw, 11, { fill: '#ECEFF1', stroke: '', r: 5.5 })
+    const ok = t >= T0.TOP + 0.2
+    if (ok) {
+      const w = Math.max(4, Math.min(1, val / max) * bw)
+      cleanPanel(ctx, bx, y, w, 11, { fill: col, stroke: '', r: 5.5 })
+    }
+    txt(ctx, ok ? note : '—', rx + rw - 10, y + 5.5, { color: ok ? col : '#B0BEC5', fs: 10.4, weight: 800, align: 'right', font: MONO })
+  }
+  rowBar('到达 h′', y0 + 38, RUN0.hReach, 0.30, '#2E7D32', t >= T0.TOP + 0.2 ? '0.300 m' : '')
+  rowBar('释放 h', y0 + 60, 0.30, 0.30, '#FB8C00', '0.300 m')
+  if (t >= T0.TOP + 0.2) {
+    cleanPanel(ctx, rx + 12, y0 + 86, rw - 24, 24, { fill: 'rgba(232,245,233,0.95)', stroke: '#A5D6A7', r: 7 })
+    txt(ctx, '✓ 等高到达：h′ / h = 100.0%（Δ 0.0%）', rx + rw / 2, y0 + 98.5, { color: '#1B5E20', fs: 11.2, weight: 900, align: 'center' })
+    txt(ctx, 'h′ = 0.300 m ｜ h = 0.300 m ｜ 高度差 0.000 m', rx + rw / 2, y0 + 116.5, { color: '#546E7A', fs: 9.8, weight: 700, align: 'center', font: MONO })
+  } else {
+    cleanPanel(ctx, rx + 12, y0 + 86, rw - 24, 24, { fill: 'rgba(241,245,249,0.9)', stroke: '#E3EAF2', r: 7 })
+    txt(ctx, '到达最高点后揭晓对比条…', rx + rw / 2, y0 + 98.5, { color: '#90A4AE', fs: 10.6, weight: 700, align: 'center' })
+  }
+}
+/* ---------------- clean ② 只改倾角 θ₂ ---------------- */
+function drawCleanStep1(ctx, t) {
+  const s1 = cleanStep1State(t)
+  const { c, st, doneClip, isFlat, reveals } = s1
+  ctx.save()
+  ctx.translate(0, CLEAN_RIG_DY)
+  drawNFApparatus(ctx, CLEAN_L, CLEAN_G, {
+    theme: 'dark', h: 0.30, thetaR: c.thetaR, ball: { run: c.run, st },
+    showRef: true, showVec: !(doneClip && isFlat), showReached: doneClip && !isFlat, showStopLabel: false,
+  })
+  ctx.restore()
+  const y0 = CLEAN_CARD_Y
+  const H = CLEAN_CARD_H
+  const lx = -314
+  const lw = 304
+  cleanPanel(ctx, lx, y0, lw, H)
+  txt(ctx, '🎚 只改 θ₂（四连发 · μ = 0）', lx + 12, y0 + 16, { color: '#263238', fs: 11.4, weight: 900 })
+  RUNS2.forEach((r2, i) => {
+    const rn = r2.run
+    const flat = rn.mode === 'flat'
+    const on = reveals[i]
+    const ry = y0 + 27 + i * 20
+    cleanPanel(ctx, lx + 8, ry, lw - 16, 17, {
+      fill: on ? (flat ? 'rgba(227,242,253,0.92)' : 'rgba(232,245,233,0.92)') : 'rgba(244,246,248,0.92)',
+      stroke: on ? (flat ? '#90CAF9' : '#A5D6A7') : '#E0E7EE', r: 6, lw: 0.9,
+    })
+    txt(ctx, `θ₂=${r2.thetaR}°${flat ? '平' : ''}`, lx + 14, ry + 9, { color: on ? (flat ? '#1565C0' : '#2E7D32') : '#90A4AE', fs: 10.6, weight: 900 })
+    if (on) {
+      txt(ctx, flat ? 'v=2.43m/s 不变' : 'h′=h ✓ 等高', lx + 78, ry + 9, { color: '#37474F', fs: 10.2, weight: 800, font: flat ? MONO : FONT })
+      txt(ctx, flat ? 's → ∞' : `s=${rn.sUp.toFixed(3)} m`, lx + lw - 12, ry + 9, { color: flat ? '#1565C0' : '#1B5E20', fs: 10.4, weight: 900, align: 'right', font: MONO })
+    } else {
+      txt(ctx, '待演示', lx + 120, ry + 9, { color: '#B0BEC5', fs: 10.2, weight: 700 })
+      txt(ctx, 'h′ = ?  s = ?', lx + lw - 12, ry + 9, { color: '#B0BEC5', fs: 10.2, weight: 700, align: 'right', font: MONO })
+    }
+  })
+  txt(ctx, 'μ = 0：h′ = h 与倾角 θ₂ 无关；s = h/sinθ₂', lx + 12, y0 + 114, { color: '#546E7A', fs: 10.2, weight: 700 })
+
+  const rx = 4
+  const rw = 310
+  cleanPanel(ctx, rx, y0, rw, H)
+  txt(ctx, '📊 到等高所需路程 s（m）', rx + 12, y0 + 16, { color: '#263238', fs: 11.4, weight: 900 })
+  const S_FULL = 1.16
+  const bx = rx + 66
+  const bw = rw - 136
+  RUNS2.forEach((r2, i) => {
+    const rn = r2.run
+    const flat = rn.mode === 'flat'
+    const on = reveals[i]
+    const ry = y0 + 29 + i * 18
+    txt(ctx, `θ=${r2.thetaR}°`, rx + 12, ry + 8, { color: on ? '#37474F' : '#B0BEC5', fs: 10.4, weight: 800 })
+    cleanPanel(ctx, bx, ry, bw, 10, { fill: '#ECEFF1', stroke: '', r: 5 })
+    if (on) {
+      const frac = flat ? 1 : rn.sUp / S_FULL
+      cleanPanel(ctx, bx, ry, Math.max(4, frac * bw), 10, { fill: flat ? '#1E88E5' : '#2E7D32', stroke: '', r: 5 })
+    }
+    txt(ctx, on ? (flat ? 's → ∞' : `${rn.sUp.toFixed(3)} m`) : '—', rx + rw - 10, ry + 8, {
+      color: on ? (flat ? '#1565C0' : '#1B5E20') : '#B0BEC5', fs: 10.2, weight: 900, align: 'right', font: MONO,
+    })
+  })
+  cleanFit(ctx, '倾角越小 → 路程越长；放平 θ₂=0° → s→∞', rx + rw / 2, y0 + 114, rw - 24, {
+    color: '#546E7A', fs: 10.2, weight: 700, align: 'center', minFs: 10.0,
+  })
+}
+
+/* ---------------- clean ③ 只改摩擦 μ ---------------- */
+function drawCleanStep2(ctx, t) {
+  const s2 = cleanStep2State(t)
+  const { c, st, doneClip, reveals } = s2
+  ctx.save()
+  ctx.translate(0, CLEAN_RIG_DY)
+  drawNFApparatus(ctx, CLEAN_L, CLEAN_G, {
+    theme: 'dark', h: 0.30, thetaR: 0, ball: { run: c.run, st },
+    showRef: true, showVec: !(doneClip && c.run.forever), showReached: false, showStopLabel: false,
+  })
+  ctx.restore()
+  const y0 = CLEAN_CARD_Y
+  const H = CLEAN_CARD_H
+  const lx = -314
+  const lw = 304
+  cleanPanel(ctx, lx, y0, lw, H)
+  txt(ctx, '🎚 只改 μ（四连发 · θ₂=0° 放平）', lx + 12, y0 + 16, { color: '#263238', fs: 11.4, weight: 900 })
+  RUNS3.forEach((r3, i) => {
+    const rn = r3.run
+    const on = reveals[i]
+    const ry = y0 + 27 + i * 20
+    cleanPanel(ctx, lx + 8, ry, lw - 16, 17, {
+      fill: on ? (rn.forever ? 'rgba(227,242,253,0.92)' : 'rgba(232,245,233,0.92)') : 'rgba(244,246,248,0.92)',
+      stroke: on ? (rn.forever ? '#90CAF9' : '#A5D6A7') : '#E0E7EE', r: 6, lw: 0.9,
+    })
+    txt(ctx, `μ=${r3.mu.toFixed(2)}`, lx + 14, ry + 9, { color: on ? (rn.forever ? '#1565C0' : '#2E7D32') : '#90A4AE', fs: 10.6, weight: 900, font: MONO })
+    if (on) {
+      txt(ctx, rn.forever ? 'v=2.43 不变' : `v底=${rn.vBottom.toFixed(2)}m/s`, lx + 76, ry + 9, { color: '#37474F', fs: 10.0, weight: 800, font: MONO })
+      txt(ctx, rn.forever ? 'x → ∞' : `x=${rn.xStop.toFixed(2)} m`, lx + lw - 12, ry + 9, { color: rn.forever ? '#1565C0' : '#1B5E20', fs: 10.4, weight: 900, align: 'right', font: MONO })
+    } else {
+      txt(ctx, '待演示', lx + 120, ry + 9, { color: '#B0BEC5', fs: 10.2, weight: 700 })
+      txt(ctx, 'x = ?', lx + lw - 12, ry + 9, { color: '#B0BEC5', fs: 10.2, weight: 700, align: 'right', font: MONO })
+    }
+  })
+  txt(ctx, '同一 μ 作用于左斜面与水平面；x = v底² / (2μg)', lx + 12, y0 + 114, { color: '#546E7A', fs: 10.0, weight: 700 })
+
+  const rx = 4
+  const rw = 310
+  cleanPanel(ctx, rx, y0, rw, H)
+  txt(ctx, '📊 水平滑行距离 x（m）', rx + 12, y0 + 16, { color: '#263238', fs: 11.4, weight: 900 })
+  const bx = rx + 66
+  const bw = rw - 136
+  RUNS3.forEach((r3, i) => {
+    const rn = r3.run
+    const on = reveals[i]
+    const ry = y0 + 29 + i * 18
+    txt(ctx, `μ=${r3.mu.toFixed(2)}`, rx + 10, ry + 8, { color: on ? '#37474F' : '#B0BEC5', fs: 10.0, weight: 800, font: MONO })
+    cleanPanel(ctx, bx, ry, bw, 10, { fill: '#ECEFF1', stroke: '', r: 5 })
+    if (on) {
+      const frac = rn.forever ? 1 : rn.xStop / TRACK_LEN
+      cleanPanel(ctx, bx, ry, Math.max(4, frac * bw), 10, { fill: rn.forever ? '#1E88E5' : '#2E7D32', stroke: '', r: 5 })
+    }
+    txt(ctx, on ? (rn.forever ? '∞ 不停' : `${rn.xStop.toFixed(2)} m`) : '—', rx + rw - 10, ry + 8, {
+      color: on ? (rn.forever ? '#1565C0' : '#1B5E20') : '#B0BEC5', fs: 10.2, weight: 900, align: 'right', font: MONO,
+    })
+  })
+  cleanFit(ctx, 'μ 越小 → 滑得越远；μ=0 → v 不变、永不停下', rx + rw / 2, y0 + 114, rw - 24, {
+    color: '#546E7A', fs: 10.2, weight: 700, align: 'center', minFs: 10.0,
+  })
+}
+
+/* ---------------- clean ④ 易错 + 结论 ---------------- */
+function drawCleanStep3(ctx, t) {
+  const s3 = cleanStep3State(t)
+  ctx.save()
+  ctx.translate(0, CLEAN_RIG_DY)
+  drawNFApparatus(ctx, CLEAN_L, CLEAN_G, {
+    theme: 'dark', h: 0.30, thetaR: 0, ball: { run: RUN4, st: s3.st },
+    showRef: true, showVec: true, showReached: false, showStopLabel: false,
+  })
+  ctx.restore()
+  const y0 = CLEAN_CARD_Y
+  const H = CLEAN_CARD_H
+  const cw = 204
+  const xs = [-314, -102, 110]
+  CLEAN_ERRS.forEach((e, i) => {
+    const x = xs[i]
+    const on = t >= T4_ERR[i]
+    cleanPanel(ctx, x, y0, cw, H, {
+      fill: on ? 'rgba(255,255,255,0.97)' : 'rgba(248,250,252,0.95)',
+      stroke: on ? '#EF9A9A' : '#CBD5E1', lw: on ? 1.5 : 1.0, r: 10,
+    })
+    cleanFit(ctx, `易错${e.tag}`, x + 12, y0 + 16, cw - 24, { color: on ? C.red : '#90A4AE', fs: 11.4, weight: 900, minFs: 10.4 })
+    cleanFit(ctx, e.q, x + 12, y0 + 33, cw - 24, { color: on ? '#263238' : '#B0BEC5', fs: 10.8, weight: 800, minFs: 10.2 })
+    if (on) {
+      let yy = y0 + 53
+      e.bad.forEach((ln, k) => txt(ctx, ln, x + 12, yy + k * 15, { color: '#B71C1C', fs: 10.6, weight: 800 }))
+      yy += e.bad.length * 15 + 6
+      e.good.forEach((ln, k) => txt(ctx, ln, x + 12, yy + k * 15, { color: '#1B5E20', fs: 10.6, weight: 900 }))
+    } else {
+      txt(ctx, '稍后揭晓…', x + cw / 2, y0 + 72, { color: '#B0BEC5', fs: 11.0, weight: 700, align: 'center' })
+    }
+  })
+}
+
+function cleanFootFor(step, t) {
+  if (step === 3 && t >= T4_CONC) return '✓ 牛顿第一定律：一切物体不受外力时，总保持静止状态或匀速直线运动状态'
+  return CLEAN_FOOT[step]
+}
+
+function drawCleanScene(ctx, step, t) {
+  drawCleanRoom(ctx)
+  if (step === 0) drawCleanStep0(ctx, t)
+  else if (step === 1) drawCleanStep1(ctx, t)
+  else if (step === 2) drawCleanStep2(ctx, t)
+  else drawCleanStep3(ctx, t)
+  const [status, tone] = cleanStatus(step, t)
+  drawCleanTop(ctx, CLEAN_TITLES[step], status, tone)
+  drawCleanCond(ctx, CLEAN_COND[step])
+  drawCleanFoot(ctx, cleanFootFor(step, t))
+}
+
 /* ---------------- 总调度 ---------------- */
 function drawScene(ctx, L, step, t) {
   if (step === 0) drawStep0(ctx, L, t)
@@ -648,6 +1134,10 @@ function drawScene(ctx, L, step, t) {
 /* ================================================================== */
 export default function NewtonFirstLawScene() {
   const { compact, portrait } = useStageLayout()
+  const cleanLandscape = compact && !portrait
+  useHideMobileFit(cleanLandscape)
+  const cleanRef = useRef(cleanLandscape)
+  cleanRef.current = cleanLandscape
 
   const initialTab = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === '2' ? 2 : 1
   const [tab, setTab] = useState(initialTab)
@@ -684,18 +1174,25 @@ export default function NewtonFirstLawScene() {
         const cw = Math.round(w * dpr)
         const ch = Math.round(h * dpr)
         if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch }
-        const L = newtonFirstLayout(w, h)
-        const sc = L.k * dpr
         ctx.save()
         ctx.setTransform(1, 0, 0, 1, 0, 0)
         ctx.clearRect(0, 0, canvas.width, canvas.height)
-        ctx.setTransform(sc, 0, 0, sc, canvas.width / 2, canvas.height / 2)
         try {
-          drawScene(ctx, L, s.step, s.t)
+          if (cleanRef.current) {
+            const k = w / CLEAN_VIEW_W
+            const sc = k * dpr
+            ctx.setTransform(sc, 0, 0, sc, cw / 2, -CLEAN_TOP * sc)
+            drawCleanScene(ctx, s.step, s.t)
+          } else {
+            const L = newtonFirstLayout(w, h)
+            const sc = L.k * dpr
+            ctx.setTransform(sc, 0, 0, sc, cw / 2, ch / 2)
+            drawScene(ctx, L, s.step, s.t)
+          }
         } catch (err) {
           ctx.fillStyle = '#B71C1C'
           ctx.font = '12px sans-serif'
-          ctx.fillText(String(err && err.message ? err.message : err), -320, -200)
+          ctx.fillText(String(err && err.message ? err.message : err), -300, -180)
         }
         ctx.restore()
       }
@@ -703,7 +1200,9 @@ export default function NewtonFirstLawScene() {
         s.dinged = true
         ding(1)
       }
-      const key = `${s.step}|${done ? 1 : 0}|${s.run ? 1 : 0}|${Math.floor(s.t * 10)}`
+      const key = cleanRef.current
+        ? `${s.step}|${done ? 1 : 0}|${s.run ? 1 : 0}|${Math.floor(s.t * 24)}`
+        : `${s.step}|${done ? 1 : 0}|${s.run ? 1 : 0}|${Math.floor(s.t * 10)}`
       if (key !== lastKey.current) {
         lastKey.current = key
         flushSync(bump)
@@ -777,6 +1276,20 @@ export default function NewtonFirstLawScene() {
     '正在演示：μ = 0 水平匀速 + 易错 ①→②→③ 逐条揭晓…',
   ]
   const primaryLabel = !s.run ? PRIMARY_IDLE[step] : done ? '↺ 再演示一次' : PRIMARY_RUN[step]
+  const CLEAN_IDLE = [
+    '▶ 演示：μ=0 理想斜面 → 等高',
+    '▶ 演示：只改倾角 θ₂（四连发）',
+    '▶ 演示：只改摩擦 μ（四连发）',
+    '▶ 演示：三个易错说法辨析',
+  ]
+  const CLEAN_RUN = [
+    '正在演示：下滑→冲上右斜面…',
+    '正在演示：倾角四连发…',
+    '正在演示：摩擦四连发…',
+    '正在演示：逐条辨析…',
+  ]
+  const cleanPrimaryLabel = !s.run ? CLEAN_IDLE[step] : done ? '↺ 再演示一次' : CLEAN_RUN[step]
+  const liveItemsClean = cleanLive(step, t)
 
   // 侧栏 live 卡（3 项；多段连发步骤取 runs[rev − 1]，不提前剧透下一段）
   let liveItems
@@ -844,8 +1357,8 @@ export default function NewtonFirstLawScene() {
       tab2Label="🔧 自己动手"
     >
       <div className="dm-diff" style={{ ...styles.workspace, ...(compact && portrait ? styles.workspaceStack : null) }}>
-        <div className="dm-demo" style={{ ...styles.demoPane, ...(compact && portrait ? styles.demoPaneStack : null) }}>
-          {compact && (
+        <div className="dm-demo" style={{ ...styles.demoPane, ...(cleanLandscape ? styles.demoPaneClean : null), ...(compact && portrait ? styles.demoPaneStack : null) }}>
+          {compact && !cleanLandscape && (
             <div className="sh-step-rail" style={styles.railRow}>
               {STEPS.map((item, i) => (
                 <button
@@ -869,38 +1382,51 @@ export default function NewtonFirstLawScene() {
             </div>
           )}
           <div style={styles.canvasWrap}>
-            <canvas ref={canvasRef} style={styles.canvasAbs} />
+            <canvas ref={canvasRef} style={{ ...styles.canvasAbs, ...(cleanLandscape ? styles.canvasAbsClean : null) }} />
           </div>
         </div>
 
         <aside className="scene-side" data-mp-keep="1" style={{ ...styles.side, ...(compact ? (portrait ? styles.sideStack : styles.sideCompact) : null) }}>
-          <div style={styles.sideScroll}>
-            <div style={styles.panelHead}>
+          <div style={{ ...styles.sideScroll, ...(cleanLandscape ? styles.sideScrollCompact : null) }}>
+            <div style={{ ...styles.panelHead, ...(cleanLandscape ? styles.panelHeadCompact : null) }}>
               <div>
-                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5 } : null) }}>{compact ? '牛顿第一定律' : '⚙️ 牛顿第一定律（惯性定律）'}</div>
-                <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '伽利略理想斜面 · 等高与推理' : '伽利略理想斜面实验 · 双斜面可放平 · 摩擦系数 μ 0–0.25 · 等高与推理'}</div>
+                <div style={{ ...styles.panelTitle, ...(compact ? { fontSize: 15.5 } : null), ...(cleanLandscape ? styles.panelTitleClean : null) }}>{compact ? '牛顿第一定律' : '⚙️ 牛顿第一定律（惯性定律）'}</div>
+                {!cleanLandscape && <div style={{ ...styles.panelSub, ...(compact ? { fontSize: 11 } : null) }}>{compact ? '伽利略理想斜面 · 等高与推理' : '伽利略理想斜面实验 · 双斜面可放平 · 摩擦系数 μ 0–0.25 · 等高与推理'}</div>}
               </div>
-              <span style={styles.badge}>增强 · 课标外</span>
+              <span style={{ ...styles.badge, ...(cleanLandscape ? styles.badgeClean : null) }}>{cleanLandscape ? '增强' : '增强 · 课标外'}</span>
             </div>
 
-            {!compact && (
-              <div style={styles.stepRow}>
+            {(!compact || cleanLandscape) && (
+              <div style={cleanLandscape ? { ...styles.stepRow, ...styles.stepRowCompact } : styles.stepRow}>
                 {STEPS.map((item, i) => (
-                  <button key={item.short} type="button" data-step={i} style={i === step ? styles.stepOn : styles.stepBtn} onClick={() => chooseStep(i)}>
+                  <button key={item.short} type="button" data-step={i} style={i === step
+                    ? { ...styles.stepOn, ...(cleanLandscape ? styles.stepOnClean : null) }
+                    : { ...styles.stepBtn, ...(cleanLandscape ? styles.stepBtnClean : null) }} onClick={() => chooseStep(i)}>
                     {item.short}
                   </button>
                 ))}
               </div>
             )}
 
-            <div style={{ ...styles.liveCard, ...(compact ? styles.liveCardCompact : null) }}>
-              {liveItems.map(([k, v, color]) => (
+            <div style={{ ...styles.liveCard, ...(compact && !cleanLandscape ? styles.liveCardCompact : null), ...(cleanLandscape ? styles.liveCardClean4 : null) }}>
+              {(cleanLandscape ? liveItemsClean : liveItems).map(([k, v, color]) => (
                 <div key={k} style={styles.liveItem}>
-                  <span>{k}</span>
-                  <b style={{ color, fontWeight: 800, fontSize: compact ? 10.2 : 13.2, whiteSpace: 'normal', lineHeight: 1.35 }}>{v}</b>
+                  <span style={cleanLandscape ? { fontSize: 10.0, color: '#78909C' } : null}>{k}</span>
+                  <b style={{ color, fontWeight: 800, fontSize: cleanLandscape ? 10.8 : compact ? 10.2 : 13.2, whiteSpace: cleanLandscape ? 'nowrap' : 'normal', overflow: cleanLandscape ? 'hidden' : 'visible', textOverflow: cleanLandscape ? 'ellipsis' : 'clip', lineHeight: cleanLandscape ? 1.3 : 1.35 }}>{v}</b>
                 </div>
               ))}
             </div>
+
+            {cleanLandscape && (
+              <button
+                type="button"
+                style={{ ...styles.primary, ...styles.primaryClean, ...(running ? styles.busy : null) }}
+                disabled={running}
+                onClick={primaryFn}
+              >
+                {cleanPrimaryLabel}
+              </button>
+            )}
 
             {!compact && (
               <>
@@ -922,6 +1448,7 @@ export default function NewtonFirstLawScene() {
             <Section title="实验结论" color="#E65100"><div><RichText text={CONCLUSION[step]} /></div></Section>
           </div>
 
+          {!cleanLandscape && (
           <div style={{ ...styles.sideFooter, ...(compact ? { padding: '6px 12px 8px' } : null) }}>
             <button
               type="button"
@@ -932,7 +1459,7 @@ export default function NewtonFirstLawScene() {
               {primaryLabel}
             </button>
             <div style={{ ...styles.footNote, ...(compact ? { fontSize: 9.5 } : null) }}>{footNote}</div>
-          </div>
+          </div>)}
         </aside>
       </div>
     </SceneShell>
@@ -958,9 +1485,11 @@ const styles = {
   workspace: { display: 'flex', width: '100%', height: '100%', minHeight: 0, position: 'relative', background: '#F8FAFC' },
   workspaceStack: { flexDirection: 'column' },
   demoPane: { position: 'relative', flex: '1 1 auto', minWidth: 0, minHeight: 0, padding: 8, boxSizing: 'border-box', display: 'flex', flexDirection: 'column' },
+  demoPaneClean: { padding: 0 },
   demoPaneStack: { flex: '0 0 auto', height: '38vh', minHeight: 250 },
   canvasWrap: { position: 'relative', flex: '1 1 auto', minHeight: 0 },
   canvasAbs: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'block', borderRadius: 14, background: '#2B3136', touchAction: 'none', boxShadow: '0 2px 12px rgba(30,60,90,0.10)' },
+  canvasAbsClean: { borderRadius: 0, boxShadow: 'none' },
   railRow: { display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 6, flex: '0 0 auto' },
   side: {
     width: 'clamp(400px, 34vw, 560px)', flex: '0 0 clamp(400px, 34vw, 560px)', minHeight: 0,
@@ -970,14 +1499,21 @@ const styles = {
   sideCompact: { width: 284, flex: '0 0 284px' },
   sideStack: { width: '100%', flex: '1 1 auto', maxHeight: 'none', minHeight: 0, borderLeft: 'none', borderTop: '1px solid #DDE5ED', boxShadow: '0 -6px 18px rgba(38,50,56,0.10)' },
   sideScroll: { flex: '1 1 auto', minHeight: 0, overflowY: 'auto', padding: '16px 20px 12px', boxSizing: 'border-box' },
+  sideScrollCompact: { padding: '9px 11px 6px' },
   sideFooter: { flex: '0 0 auto', padding: '10px 20px 14px', borderTop: '1px solid #ECF1F6', background: '#FFFFFF' },
   panelHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, marginBottom: 14 },
+  panelHeadCompact: { marginBottom: 6, alignItems: 'center' },
+  panelTitleClean: { fontSize: 15, lineHeight: 1.25, whiteSpace: 'nowrap' },
   panelTitle: { fontSize: 18, fontWeight: 900, color: '#1E2A32', letterSpacing: 0.2, lineHeight: 1.35 },
   panelSub: { fontSize: 12.5, color: '#78909C', marginTop: 4, lineHeight: 1.5 },
   badge: { fontSize: 11, fontWeight: 700, color: '#6A1B9A', background: '#F3E5F5', borderRadius: 999, padding: '4px 10px', whiteSpace: 'nowrap', flex: '0 0 auto' },
+  badgeClean: { fontSize: 10, padding: '3px 8px' },
   stepRow: { display: 'flex', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
   stepBtn: { flex: '1 1 21%', border: '1px solid #D5DEE6', background: '#F8FAFC', color: '#546E7A', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
   stepOn: { flex: '1 1 21%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EF,#FFEFD6)', color: '#E65100', borderRadius: 10, padding: '9px 4px', fontSize: 12.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 2px 8px rgba(251,140,0,0.18)' },
+  stepRowCompact: { display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 5, marginBottom: 7 },
+  stepBtnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, borderRadius: 8, overflow: 'hidden' },
+  stepOnClean: { flex: 'none', minWidth: 0, width: '100%', boxSizing: 'border-box', padding: '8px 2px', fontSize: 10.8, lineHeight: '16px', minHeight: 32, borderRadius: 8, overflow: 'hidden' },
   section: { borderTop: '1px solid #EEF2F6', padding: '11px 0 7px' },
   sectionTitle: { display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.8, fontWeight: 800, letterSpacing: 0.3, marginBottom: 6 },
   sectionBar: { width: 4, height: 14, borderRadius: 2, flex: '0 0 auto' },
@@ -986,11 +1522,13 @@ const styles = {
   ul: { margin: 0, paddingLeft: 19 },
   liveCard: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, background: 'linear-gradient(180deg,#F8FBFF,#F1F6FB)', border: '1px solid #DFE9F3', borderRadius: 12, padding: '11px 13px', marginTop: 2, marginBottom: 4 },
   liveCardCompact: { gridTemplateColumns: 'repeat(3, 1fr)', padding: '7px 9px', gap: 6 },
+  liveCardClean4: { gridTemplateColumns: 'repeat(2, minmax(0,1fr))', padding: '7px 7px', gap: 4, marginBottom: 7 },
   liveItem: { display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11.5, color: '#78909C', minWidth: 0 },
   railBtn: { border: '1px solid #CFD8DC', background: 'rgba(255,255,255,0.92)', color: '#546E7A', borderRadius: 999, padding: '5px 10px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(38,50,56,0.08)' },
   railOn: { border: '1px solid #FB8C00', background: '#FFF3E0', color: '#E65100', fontWeight: 700 },
   railGo: { border: '1px solid #FB8C00', background: 'rgba(255,243,224,0.95)', color: '#E65100', fontWeight: 700 },
   primary: { width: '100%', border: '1px solid #FB8C00', background: 'linear-gradient(180deg,#FFF8EC,#FFEFD6)', color: '#E65100', borderRadius: 11, padding: '12px 10px', fontSize: 14.5, fontWeight: 800, cursor: 'pointer', boxShadow: '0 2px 10px rgba(251,140,0,0.16)', lineHeight: 1.45 },
+  primaryClean: { padding: '8px 6px', fontSize: 11.5, lineHeight: '1.3', borderRadius: 9, boxSizing: 'border-box' },
   busy: { opacity: 0.62, cursor: 'default' },
   footNote: { marginTop: 8, fontSize: 11, lineHeight: 1.6, color: '#90A4AE', textAlign: 'left' },
 }
